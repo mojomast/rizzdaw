@@ -53,6 +53,11 @@ any Windows handoff. Record the results in
 - [ ] Offline range render equals the matching slice of the full render,
       where the packet requires it.
 - [ ] CPU is measured against the card's budget, in a release build.
+- [ ] Routing (B lane): every new edge (send, pre-fader tap, device key)
+      goes through `Graph::build`'s single cycle check and `connect`'s
+      latency compensation. Tap and key buffers are reserved at compile.
+      v1 patches take the v1 arithmetic path, and the existing routing
+      tests are unchanged.
 
 ## Review checklists
 
@@ -91,6 +96,10 @@ containing:
    - UI at 1280×720 and at 125% and 150% scaling;
    - new effect editors with hosted plugins present;
    - MIDI keyboard input, if available;
+   - J8: the mixer popped out onto a second monitor at a different
+     scaling, focus and shortcuts, geometry restore with the monitor
+     unplugged;
+   - J7 (NL2): a real CLAP and VST3 sidechain plugin keyed from a kick;
 5. snapshots expected to change, with reasons.
 
 Don't publish releases from the Linux side. The Windows agent integrates,

@@ -16,6 +16,9 @@ verify and report.
 `docs/next-level/README.md`:
 - **NL1 · Wobble:** the Forge synth, modulation everywhere, bass-music
   effects, a Dubstep style pack, agent listening, and core usability;
+  plus proper routing (B lane: multiple pre/post sends, Return buses,
+  ghost-key duck, Compressor/Gate keys) and a pop-out mixer window
+  (W lane);
 - **NL2 · Studio;**
 - **NL3 · Time.**
 
@@ -114,7 +117,7 @@ exactly as each card's `tier` in `dispatch.json` says.
    - the `context.md` sections it needs;
    - its owned paths and the acceptance;
    - the handoff format (SPEC §10.5).
-5. **Design cards first.** V0, M0, X0, A1, G0 and U0 are Astra design
+5. **Design cards first.** V0, M0, X0, A1, G0, U0, B0 and W0 are Astra design
    cards. Their deliverables are interfaces and **red tests** that let
    Flash cards fill in bodies. Don't dispatch their dependents until you've
    reviewed the design and it's accepted. If a design changes an

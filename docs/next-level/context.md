@@ -117,6 +117,55 @@ builders read the whole file. Paths are relative to the repository root, at
 - **Agent Link v1:** status and transport only. Proposal verbs need
   authenticated v2 pairing, which is still a draft.
 
+### Routing today
+
+These details come from reading the v0.9.0 code: `crates/rizz-engine/src/mix.rs`,
+`mix/graph.rs`, `mix/dsp.rs`, `plan.rs::connect` and
+`render.rs::process_graph`.
+
+- **Per-track `Patch`** (extension `org.rizzdaw.mix`, version 1):
+  - `role`: Track, Group, Echo or Room;
+  - `output`: a Group, or the final mix;
+  - one `send` with `send_db` (−60…0);
+  - one `duck_from` with `duck_db` (0…24);
+  - `volume`/`pan`/`cutoff` lanes, at most 1,024 points each.
+- **Per-track processing order:**
+  1. clips;
+  2. sum bus inputs;
+  3. **insert chain** (`run_chain`);
+  4. `Channel`: the Echo/Room wet effect, the low-pass lane, the duck,
+     and the volume/pan lanes;
+  5. `mix_track`: fader, pan and mute (`audible`), in place;
+  6. sends and keys read the result.
+
+  So sends and keys are **post-fader and post-mute**. Echo/Room inserts
+  run **before** the built-in effect.
+- **Duck:**
+  - linked peak detector, 6 ms attack and 140 ms release;
+  - a key at −6 dBFS gives full depth;
+  - a muted key gives no duck (a test asserts this).
+- **The graph:**
+  - Kahn topological sort with document-order ties, so a flat project
+    sums in its exact order;
+  - one cycle check covers outputs, sends and duck keys;
+  - dangling IDs warn and fall back to the final mix;
+  - solo uses `through` (audible path) and `needed` (control-only
+    upstream).
+- **Latency compensation:** `connect` aligns every input at its
+  destination, and delays a ducked track's signal to meet its key.
+- **Built-in Compressor** (`rizz-dsp/src/compressor.rs`): self-keyed
+  only. Hosted plugins load with aux inputs deactivated
+  (`rizz-plugin/src/layout.rs`, VST3 `activateBus` in
+  `rizz-plugin-clap/src/vst3/component.rs`).
+- **UI:**
+  - the mixer is a dock tab with a "Full mixer" toggle
+    (`rizz-ui/src/app_shell/docks.rs::mixer_panel`);
+  - the routing canvas is in `apps/rizzdaw/src/canvas/`;
+  - the egui adapter for routing edits is `apps/rizzdaw/src/app/mixer.rs`.
+- **Windows:** eframe/egui 0.38 and wgpu 30. No child viewports are used
+  yet. Plugin editors open their own host-created windows
+  (`rizz-plugin-clap/src/editor.rs`).
+
 ### UI
 
 - **The shipping app is egui:**
@@ -154,6 +203,8 @@ builders read the whole file. Paths are relative to the repository root, at
 | No scale lock, chord tool, MIDI effects or slide notes | K lane |
 | Beginner path: no style gallery, scattered browsers, no help on controls | U lane |
 | Open audit items (WASAPI tests, bench gate, patch register, portable math, 256-frame path) | Q lane |
+| One post-fader send, fixed returns, a duck that dies when its key is muted, no device or plugin sidechain | B lane |
+| Mixer can't leave the main window; no two-screen layouts | W lane |
 
 ## 4. Wiring checklists
 

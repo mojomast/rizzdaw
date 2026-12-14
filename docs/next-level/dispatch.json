@@ -22,7 +22,9 @@
     "U0",
     "K8",
     "T5",
-    "D2"
+    "D2",
+    "B0",
+    "W0"
   ],
   "rules": [
     "IDs are planning labels. Allocate real task numbers at dispatch, starting at task_numbers_start_at and skipping any number already used by a branch or doc.",
@@ -1631,6 +1633,271 @@
       "size": "M",
       "windows_verification": false,
       "outcome": "Preview branches, milestone gates, evidence and Windows handoffs"
+    },
+    {
+      "id": "B0",
+      "lane": "B",
+      "packet": "b-routing.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "docs/next-level/routing-v2.md",
+        "docs/changes/CR-draft-routing-v2.md",
+        "crates/rizz-engine/src/mix.rs",
+        "crates/rizz-engine/tests/routing_v2.rs"
+      ],
+      "cr": "preapproved",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Routing v2 design: 8 sends with pre/post taps, Return role, duck v2, device keys, v1-compatible writes; red tests"
+    },
+    {
+      "id": "B1",
+      "lane": "B",
+      "packet": "b-routing.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "B0"
+      ],
+      "owns": [
+        "crates/rizz-engine/src/mix/graph.rs",
+        "crates/rizz-engine/src/plan.rs",
+        "crates/rizz-engine/src/render.rs"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Engine: multiple sends, pre-fader taps, Return role, solo and PDC for new edges"
+    },
+    {
+      "id": "B2",
+      "lane": "B",
+      "packet": "b-routing.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "B1"
+      ],
+      "owns": [
+        "crates/rizz-engine/src/mix/dsp.rs",
+        "crates/rizz-engine/src/mix/dsp/tests.rs",
+        "crates/rizz-engine/tests/routing_compat.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Duck v2 controls and muted ghost-kick key; v1 bit-exact compatibility suite"
+    },
+    {
+      "id": "B3",
+      "lane": "B",
+      "packet": "b-routing.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "B1",
+        "X0"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/key.rs",
+        "crates/rizz-dsp/src/compressor.rs",
+        "crates/rizz-dsp/src/gate.rs"
+      ],
+      "cr": "preapproved",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "External sidechain key for built-in Compressor and Gate; key-capable device interface"
+    },
+    {
+      "id": "B4",
+      "lane": "B",
+      "packet": "b-routing.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL2",
+      "requires": [
+        "B3"
+      ],
+      "owns": [
+        "crates/rizz-plugin/src/layout.rs",
+        "crates/rizz-plugin-clap/src/vst3/component.rs",
+        "crates/rizz-plugin-clap/tests/vst3.rs",
+        "crates/rizz-plugin-clap/tests/common/"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": true,
+      "outcome": "CLAP/VST3 sidechain aux input activated and fed an aligned key"
+    },
+    {
+      "id": "B5",
+      "lane": "B",
+      "packet": "b-routing.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "B2",
+        "B3"
+      ],
+      "owns": [
+        "apps/rizzdaw-cli/src/agent/edit/route.rs",
+        "apps/rizzdaw-cli/tests/route_v2.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Agent route v2 (sends, taps, duck, device keys) and add_return op; v1 fields still accepted"
+    },
+    {
+      "id": "B6",
+      "lane": "B",
+      "packet": "b-routing.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "B2",
+        "B3",
+        "U0"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/vm/mixer.rs",
+        "crates/rizz-ui/src/views/mixer/sends.rs",
+        "crates/rizz-ui/src/views/mixer/routing.rs",
+        "apps/rizzdaw/src/canvas/graph.rs",
+        "apps/rizzdaw/src/canvas/inspector.rs",
+        "apps/rizzdaw/src/session/mix.rs"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Mixer send slots with pre/post, duck panel with muted-trigger toggle, device Key picker, canvas key edges"
+    },
+    {
+      "id": "B7",
+      "lane": "B",
+      "packet": "b-routing.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "B5",
+        "B6"
+      ],
+      "owns": [
+        "crates/rizz-engine/src/mix/recipes.rs",
+        "apps/rizzdaw-cli/src/agent/edit/routing_recipe.rs",
+        "docs/routing.md"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Routing recipes: drum bus, parallel crush, reverb return, ghost-kick pump, kick-bass duck"
+    },
+    {
+      "id": "B8",
+      "lane": "B",
+      "packet": "b-routing.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "B2",
+        "B3",
+        "B5"
+      ],
+      "owns": [
+        "crates/rizz-engine/tests/j7_routing.rs",
+        "apps/rizzdaw-cli/tests/j7_routing.rs"
+      ],
+      "cr": "none",
+      "size": "S",
+      "windows_verification": false,
+      "outcome": "J7 routing journey automated"
+    },
+    {
+      "id": "W0",
+      "lane": "W",
+      "packet": "w-windows.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "docs/next-level/detached-windows.md",
+        "crates/rizz-ui/src/app_shell/detached.rs",
+        "apps/rizzdaw/tests/mixer_window.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Detachable-panel design and measured spike: immediate vs deferred viewport, input routing, geometry, embedded fallback"
+    },
+    {
+      "id": "W1",
+      "lane": "W",
+      "packet": "w-windows.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "W0"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/app_shell/detached.rs",
+        "crates/rizz-ui/src/app_shell/docks.rs",
+        "apps/rizzdaw/src/app.rs",
+        "apps/rizzdaw/tests/mixer_window.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": true,
+      "outcome": "Mixer pops out to its own OS window (button, menu, Ctrl+Shift+M), re-docks on close, geometry remembered"
+    },
+    {
+      "id": "W2",
+      "lane": "W",
+      "packet": "w-windows.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "W1",
+        "B6"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/views/mixer/layout.rs",
+        "crates/rizz-ui/src/views/mixer/mod.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": true,
+      "outcome": "Big-screen mixer layout: strip widths, group folding, pinned returns and master, full sends"
+    },
+    {
+      "id": "W3",
+      "lane": "W",
+      "packet": "w-windows.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "W1"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/app_shell/layouts.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Devices and Browser detachable; saved two-screen workspace layouts"
     }
   ]
 }

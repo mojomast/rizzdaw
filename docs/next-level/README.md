@@ -8,6 +8,9 @@ orchestrator running many parallel builder agents. It covers four areas:
 3. Genre-aware starting points.
 4. Closed-loop "listening" for agents, plus the usability work that lets a
    first-time musician get there without a manual.
+5. Proper routing (multiple pre/post sends, return buses with real
+   inserts, sidechain keys on devices and plugins) and a mixer that pops
+   out onto a second screen.
 
 Start with [ORCHESTRATOR_PROMPT.md](ORCHESTRATOR_PROMPT.md). That is the prompt
 the orchestrator receives. Everything else in this folder is reference
@@ -52,6 +55,13 @@ route to a tempo-locked wobble is blocked:
 - **Agents can't hear what they made.** `analyze` and `review` report
   loudness, peak, RMS and correlation, but nothing about modulation, rhythm
   or spectrum over time.
+- **Routing is careful but narrow.** One post-fader send per track, fixed
+  Echo/Room returns that run their inserts *before* the effect, a duck
+  whose key dies when the trigger track is muted, and no external key for
+  the Compressor, Gate or plugins (`crates/rizz-engine/src/mix*`,
+  [b-routing.md](b-routing.md)).
+- **The mixer is stuck in the main window.** It's a dock tab, and nothing
+  uses egui's multi-window viewports yet ([w-windows.md](w-windows.md)).
 
 The fix is not one preset. It's a capability stack, and wobble bass is its
 first acceptance test:
@@ -79,8 +89,10 @@ Forge synth (stateful voices, resonant ZDF filters, wavetables, synced LFOs)
 | A | [a-agent.md](a-agent.md) | `listen` descriptors (wobble detector), `critique`, intents, sound-design ops, eval harness | Mixed |
 | U | [u-ux.md](u-ux.md) | View-model boundary for Rune, first run, unified browser, help, undo history, knob ergonomics | Flash-heavy |
 | D | [d-docs.md](d-docs.md) | Docs, website tour, release train | Flash + integrator |
+| B | [b-routing.md](b-routing.md) | Up to 8 pre/post sends, Return buses with inserts after the effect, duck v2 with muted ghost key, sidechain keys for Compressor, Gate and plugins | Astra core, Flash periphery |
+| W | [w-windows.md](w-windows.md) | Mixer pops out to its own OS window and second monitor, big-screen mixer layout, two-screen workspace layouts | Astra design, Flash build |
 
-There are 85 cards in total: 22 Astra, 61 DeepSeek Flash and 2
+There are 98 cards in total: 27 Astra, 69 DeepSeek Flash and 2
 integrator-only. [dispatch.json](dispatch.json) is authoritative.
 `validate_dispatch.py --summary` prints the current counts.
 
@@ -91,8 +103,8 @@ single preview branch, with a handoff, before any release.
 
 | Milestone | Contents | Gate |
 |---|---|---|
-| **NL1 · Wobble** (53 cards) | Q1–Q5, Q7; V0–V5, V8–V13; M0–M5, M7; X0–X5, X9; K1, K7, K8; G0, G1, G6, G8; A1–A7, A9; U0–U3, U5; D1 | [acceptance.md](acceptance.md) J1 + J2 + J3 pass; Windows handoff |
-| **NL2 · Studio** (26 cards) | Q6, Q8; V6, V7; M6; X6–X8, X10; K2–K6, K9; T5; G2–G5, G7; A8; U4, U6–U8 | J4 + J5 pass; the agent eval harness stays at or above its NL1 bar |
+| **NL1 · Wobble** (64 cards) | Q1–Q5, Q7; V0–V5, V8–V13; M0–M5, M7; X0–X5, X9; K1, K7, K8; G0, G1, G6, G8; A1–A7, A9; U0–U3, U5; D1; B0–B3, B5–B8; W0–W2 | [acceptance.md](acceptance.md) J1 + J2 + J3 + J7 + J8 pass; Windows handoff |
+| **NL2 · Studio** (28 cards) | Q6, Q8; V6, V7; M6; X6–X8, X10; K2–K6, K9; T5; G2–G5, G7; A8; U4, U6–U8; B4; W3 | J4 + J5 pass, plus J7's plugin-sidechain checks; the agent eval harness stays at or above its NL1 bar |
 | **NL3 · Time** (5 cards) | T1–T4, U9 (conditional) | J6 passes; the tempo-map migration is proven on every example project |
 | Every milestone | D2 (integrator release train) | — |
 
@@ -104,7 +116,7 @@ has had a human listening session.
 
 1. **[AGENTS.md](../../AGENTS.md) and SPEC §0.2, §4.1 and §10.2 are binding.**
    Builders copy the SPEC §10.2 standard instruction verbatim.
-2. **Inspire stays bit-exact.** Old projects must render identically, so
+2. **Inspire and v1 routing stay bit-exact.** Old projects must render identically, so
    Forge is a new instrument, not a rewrite of Inspire. Every existing render
    oracle (Afterglow hash, the showcase PCM, the 0.8.3 parity fixtures) must
    still pass at the end of each milestone.

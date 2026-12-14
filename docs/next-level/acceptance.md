@@ -133,6 +133,78 @@ identical renders for projects without changes. Ramp tests compare the
 sample positions of beat onsets against the analytic integral of the tempo
 curve, within ±1 frame.
 
+## J7 · Proper routing (NL1; plugin part NL2)
+
+**Human:** a 140 BPM project with a kick, a muted "ghost kick", a bass, a
+pad and drums.
+- Send bass and pad to a **Reverb return** with an EQ *after* the reverb.
+- Send the drums **pre-fader** to a parallel crush return, then pull the
+  drum fader down.
+- Duck bass and pad from the muted ghost kick.
+- Key the drum-bus Compressor from the kick.
+
+**Pass if:**
+- **Sends:**
+  - every send is audible at its own level;
+  - the pre-fader send keeps feeding the return while the drum fader is
+    at −60 dB;
+  - each track takes up to 8 sends.
+- **Ghost key:**
+  - the muted ghost kick contributes exactly 0.0 to the master;
+  - it still ducks bass and pad by the configured depth (12 dB ± 0.1 at
+    steady state);
+  - A2 `listen` reports a duck depth of at least 3 dB at the half-time
+    rate.
+- **Return inserts:** an insert after the effect on a Return processes
+  the wet signal (Return [Reverb, Gain −6 dB] = Reverb × 0.5012 ± 1e-6).
+- **Compressor key:**
+  - silent key: output equals input bit for bit;
+  - key at −6 dBFS, threshold −20 dB, ratio 4:1: 10.5 dB ± 0.5 dB of
+    gain reduction;
+  - key audio never reaches the output (correlation under 0.01).
+- **Latency compensation:** a 64-sample-latency insert on a Return
+  aligns with the dry path at the master, ±0 samples. This holds at block
+  sizes 1, 64, 97 and 512, under the allocation guard.
+- **Compatibility:**
+  - every v1 project renders bit-identically;
+  - a project that uses no v2 feature is saved as routing v1 and opens in
+    0.9.0.
+- **Agent path:** with ops only (`route` v2, `add_return`,
+  `routing_recipe`), an agent rebuilds the whole setup from an empty
+  project in ≤ 15 tool calls, with DeepSeek Flash passing 4 of 5 runs.
+- **NL2:** a CLAP and a VST3 sidechain plugin receive a sample-aligned key
+  (test fixture on Linux; a real plugin on Windows).
+
+**Automated:** B8 (`j7_routing.rs` in rizz-engine and rizzdaw-cli). The
+plugin part is in B4's fixture tests.
+
+## J8 · A mixer on the second screen (NL1)
+
+**Human:** with two monitors at different scaling (100% and 150%), press
+**Ctrl+Shift+M** (or click "Pop out" on the mixer).
+- Drag the mixer window to the second monitor and maximise it.
+- Mix while the song plays, then press Space in the mixer window.
+- Quit, relaunch, and pop the mixer out again.
+- Close the mixer window.
+
+**Pass if:**
+- the mixer opens in its own OS window, with a "Bring back" placeholder in
+  the dock;
+- text is crisp and meters are smooth on the 150% monitor;
+- every edit in the detached mixer lands on the same undo stack;
+- Space and undo/redo work while the mixer window has focus;
+- after relaunch, it reopens at the same place and size;
+- if that monitor is gone, it opens centred on the main window's monitor,
+  never off-screen;
+- closing it re-docks the mixer;
+- quitting from either window runs the unsaved-changes prompt once;
+- UI CPU with the mixer detached stays within the budget recorded in W0
+  (at most +35% over docked).
+
+**Automated:** W0/W1 kittest tests in embedded-viewport mode
+(`apps/rizzdaw/tests/mixer_window.rs`) and W2 layout tests. Multi-monitor,
+DPI and focus checks are in the Windows handoff.
+
 ## Guardrails that hold at every milestone
 
 - Afterglow's render hash is unchanged:
@@ -142,6 +214,9 @@ curve, within ±1 frame.
 - The showcase and factory PCM references are unchanged on Linux.
   `tools/check-renders.py` and `generate.py --check --render` must pass.
 - The 0.8.3 parity fixtures (`tools/render-parity.py`) are unchanged.
+- Every existing routing test (`routing.rs`, `routing_time.rs`,
+  `mix/dsp/tests.rs`) passes *unchanged*. B-lane cards add tests, never
+  edit these.
 - R-PERF-01 offline throughput stays ≥ 8×, and a new Forge-heavy fixture
   (V13) has its own budget.
 - Every new RT path runs under the allocation guard.
