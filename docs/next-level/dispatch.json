@@ -1,0 +1,1636 @@
+{
+  "schema": 1,
+  "plan": "next-level",
+  "baseline": "745e4ab7",
+  "task_numbers_start_at": "T-210",
+  "max_parallel": {
+    "flash": 12,
+    "astra": 4
+  },
+  "first_dispatch": [
+    "Q1",
+    "Q2",
+    "Q3",
+    "Q4",
+    "Q5",
+    "Q7",
+    "V0",
+    "M0",
+    "X0",
+    "A1",
+    "G0",
+    "U0",
+    "K8",
+    "T5",
+    "D2"
+  ],
+  "rules": [
+    "IDs are planning labels. Allocate real task numbers at dispatch, starting at task_numbers_start_at and skipping any number already used by a branch or doc.",
+    "A card is ready when every id in requires is accepted on the integration base. Check file leases before dispatch: two active cards may not own the same path.",
+    "tier selects the builder model (flash = DeepSeek deepseek-flash, astra = Astra subagent, integrator = orchestrator only). review selects the reviewer model. See models.md.",
+    "cr: preapproved means the orchestrator may accept the CR on preview branches; owner means stop after the draft until the owner approves on GitHub; none means no contract change is expected.",
+    "windows_verification: true means the card is not done until the Windows agent verifies it through a milestone handoff.",
+    "This board is data, not an auto-merge instruction. Read README.md and verification.md with every card."
+  ],
+  "cards": [
+    {
+      "id": "Q1",
+      "lane": "Q",
+      "packet": "q-foundation.md",
+      "tier": "integrator",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "scripts/check.ps1",
+        "docs/linux-development.md",
+        "benches/perf/"
+      ],
+      "cr": "none",
+      "size": "S",
+      "windows_verification": false,
+      "outcome": "Standalone manifests gated; perf fixture exhaustive; Inspire-era fixture variant"
+    },
+    {
+      "id": "Q2",
+      "lane": "Q",
+      "packet": "q-foundation.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "crates/rizz-audio-io/tests/wasapi_cycles.rs",
+        "crates/rizz-audio-io/tests/wasapi_cpal_raw.rs"
+      ],
+      "cr": "none",
+      "size": "S",
+      "windows_verification": true,
+      "outcome": "WASAPI cycle tests that can fail: assertions, slope, in-cpal rejected config, input direction"
+    },
+    {
+      "id": "Q3",
+      "lane": "Q",
+      "packet": "q-foundation.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "vendor/cpal/RIZZDAW-PATCHES.md",
+        "vendor/cpal/src/host/wasapi/stream.rs"
+      ],
+      "cr": "none",
+      "size": "S",
+      "windows_verification": true,
+      "outcome": "Patch register cites upstream 68f6f75; priority fallback failure reports RealtimeDenied"
+    },
+    {
+      "id": "Q4",
+      "lane": "Q",
+      "packet": "q-foundation.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "crates/rizz-dsp/src/math.rs",
+        "docs/changes/CR-draft-<task>.md"
+      ],
+      "cr": "owner",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Portable deterministic math module, cost measurement and render-hash policy note for the owner"
+    },
+    {
+      "id": "Q5",
+      "lane": "Q",
+      "packet": "q-foundation.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "apps/rizzdaw/src/audio/soak.rs",
+        "tools/check-soak.py",
+        "tools/test_check_soak.py"
+      ],
+      "cr": "none",
+      "size": "S",
+      "windows_verification": true,
+      "outcome": "Soak records private bytes, handle/fd counts and slope; report committed as evidence"
+    },
+    {
+      "id": "Q6",
+      "lane": "Q",
+      "packet": "q-foundation.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL2",
+      "requires": [],
+      "owns": [
+        "vendor/cpal/src/host/wasapi/",
+        "vendor/cpal/RIZZDAW-PATCHES.md",
+        "crates/rizz-audio-io/src/"
+      ],
+      "cr": "owner",
+      "size": "L",
+      "windows_verification": true,
+      "outcome": "Opt-in IAudioClient3 low-latency shared mode and per-endpoint period probe"
+    },
+    {
+      "id": "Q7",
+      "lane": "Q",
+      "packet": "q-foundation.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "tests/journeys/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Recording acceptance journey: punch bars 3-7, count-in variants, gap sidecar, Overdub here"
+    },
+    {
+      "id": "Q8",
+      "lane": "Q",
+      "packet": "q-foundation.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL2",
+      "requires": [
+        "Q4"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/",
+        "crates/rizz-engine/src/"
+      ],
+      "cr": "owner",
+      "size": "M",
+      "windows_verification": true,
+      "outcome": "Render-path transcendental calls migrated to portable math with recorded re-baseline"
+    },
+    {
+      "id": "V0",
+      "lane": "V",
+      "packet": "v-forge.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "docs/forge-design.md",
+        "crates/rizz-dsp/src/forge/",
+        "crates/rizz-dsp/src/motion/division.rs",
+        "docs/schema/forge-patch.schema.json"
+      ],
+      "cr": "preapproved",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Forge architecture, CR draft, registry schema, interfaces and red tests for V1-V5"
+    },
+    {
+      "id": "V1",
+      "lane": "V",
+      "packet": "v-forge.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "V0"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/forge/osc.rs",
+        "crates/rizz-dsp/src/forge/tables.rs"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Band-limited mipmapped wavetable oscillator with morph, warp and 16-voice unison"
+    },
+    {
+      "id": "V2",
+      "lane": "V",
+      "packet": "v-forge.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "V0"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/zdf/"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "TPT/ZDF SVF, ladder, comb and formant filters stable under audio-rate modulation"
+    },
+    {
+      "id": "V3",
+      "lane": "V",
+      "packet": "v-forge.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "V0"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/forge/env.rs"
+      ],
+      "cr": "none",
+      "size": "S",
+      "windows_verification": false,
+      "outcome": "Curved ADSR envelopes with retrigger modes"
+    },
+    {
+      "id": "V4",
+      "lane": "V",
+      "packet": "v-forge.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "V0"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/motion/lfo.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Tempo-aware LFO library: shapes, sync divisions, retrigger, delay/fade, pure in musical time"
+    },
+    {
+      "id": "V5",
+      "lane": "V",
+      "packet": "v-forge.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "V1",
+        "V2",
+        "V3",
+        "V4"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/forge/matrix.rs",
+        "crates/rizz-dsp/src/forge/voice.rs"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "16-slot mod matrix with via sources; voice manager with mono, legato, glide and stealing"
+    },
+    {
+      "id": "V6",
+      "lane": "V",
+      "packet": "v-forge.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL2",
+      "requires": [
+        "V5"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/forge/osc_extras.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "FM, ring, sub and noise oscillator extras"
+    },
+    {
+      "id": "V7",
+      "lane": "V",
+      "packet": "v-forge.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL2",
+      "requires": [
+        "V5"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/forge/fx.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Post-voice FX slots reusing built-in processors"
+    },
+    {
+      "id": "V8",
+      "lane": "V",
+      "packet": "v-forge.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "V5"
+      ],
+      "owns": [
+        "crates/rizz-engine/src/forge_node.rs",
+        "crates/rizz-engine/tests/forge_wobble.rs"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Forge plays live and offline from native MIDI clips with chase, freeze and parity"
+    },
+    {
+      "id": "V9",
+      "lane": "V",
+      "packet": "v-forge.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "V8"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/forge/params.rs",
+        "apps/rizzdaw-cli/src/agent/edit/forge.rs",
+        "apps/rizzdaw-cli/tests/forge.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Registry wired to automation, macros, persistence and the CLI forge op"
+    },
+    {
+      "id": "V10",
+      "lane": "V",
+      "packet": "v-forge.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "V9",
+        "U0"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/views/forge/",
+        "crates/rizz-ui/src/vm/forge.rs"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Forge editor essentials: Simple, Oscillators, Filter and Mod pages"
+    },
+    {
+      "id": "V11",
+      "lane": "V",
+      "packet": "v-forge.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "V1"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/forge/recipes.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "48+ original wavetable recipes as code"
+    },
+    {
+      "id": "V12",
+      "lane": "V",
+      "packet": "v-forge.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "V9",
+        "V11"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/forge/presets/"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "128+ original Forge presets with wobble macros, tags and listening tests"
+    },
+    {
+      "id": "V13",
+      "lane": "V",
+      "packet": "v-forge.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "V8"
+      ],
+      "owns": [
+        "benches/perf/",
+        "crates/rizz-dsp/src/forge/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": true,
+      "outcome": "Forge-heavy perf fixture, profiling and hot-path optimisation within budget"
+    },
+    {
+      "id": "M0",
+      "lane": "M",
+      "packet": "m-modulation.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "docs/modulation-design.md",
+        "docs/schema/modulators.schema.json"
+      ],
+      "cr": "preapproved",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Modulator extension design, CR draft, interfaces and red tests"
+    },
+    {
+      "id": "M1",
+      "lane": "M",
+      "packet": "m-modulation.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "M0",
+        "V4"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/motion/steps.rs",
+        "crates/rizz-dsp/src/motion/follower.rs",
+        "crates/rizz-dsp/src/motion/random.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Steps, envelope follower and random modulators"
+    },
+    {
+      "id": "M2",
+      "lane": "M",
+      "packet": "m-modulation.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "M0",
+        "M1"
+      ],
+      "owns": [
+        "crates/rizz-engine/src/modulators.rs"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Modulators evaluated on the audio thread for any registry parameter, macros and Forge"
+    },
+    {
+      "id": "M3",
+      "lane": "M",
+      "packet": "m-modulation.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "M2"
+      ],
+      "owns": [
+        "crates/rizz-engine/src/rack/",
+        "apps/rizzdaw/src/session/rack/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Recorded rack macro lanes"
+    },
+    {
+      "id": "M4",
+      "lane": "M",
+      "packet": "m-modulation.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "M2",
+        "V9"
+      ],
+      "owns": [
+        "apps/rizzdaw/src/studio/automation.rs"
+      ],
+      "cr": "none",
+      "size": "S",
+      "windows_verification": false,
+      "outcome": "Forge parameters selectable and playable in effect automation"
+    },
+    {
+      "id": "M5",
+      "lane": "M",
+      "packet": "m-modulation.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "M2"
+      ],
+      "owns": [
+        "apps/rizzdaw-cli/src/agent/edit/modulate.rs",
+        "apps/rizzdaw-cli/src/agent/edit/automate.rs",
+        "apps/rizzdaw-cli/tests/modulate.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "modulate op and general automate with shape generators, backward compatible"
+    },
+    {
+      "id": "M6",
+      "lane": "M",
+      "packet": "m-modulation.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "M2",
+        "U0"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/views/modulation/",
+        "crates/rizz-ui/src/vm/modulation.rs"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Modulators panel and drag-to-assign with live rings"
+    },
+    {
+      "id": "M7",
+      "lane": "M",
+      "packet": "m-modulation.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "M1",
+        "V4"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/motion/rate_pattern.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "LFO rate patterns for talking wobble"
+    },
+    {
+      "id": "X0",
+      "lane": "X",
+      "packet": "x-effects.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "crates/rizz-dsp/src/oversample.rs",
+        "crates/rizz-dsp/src/template_effect.rs",
+        "docs/next-level/effect-template.md"
+      ],
+      "cr": "preapproved",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Oversampling, telemetry pattern, effect template and one CR for all new kinds"
+    },
+    {
+      "id": "X1",
+      "lane": "X",
+      "packet": "x-effects.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "X0"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/squash.rs"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Squash three-band upward/downward compressor"
+    },
+    {
+      "id": "X2",
+      "lane": "X",
+      "packet": "x-effects.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "X0"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/shaper.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Shaper waveshaper with six curves and oversampling"
+    },
+    {
+      "id": "X3",
+      "lane": "X",
+      "packet": "x-effects.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "X0"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/crush.rs"
+      ],
+      "cr": "none",
+      "size": "S",
+      "windows_verification": false,
+      "outcome": "Crush bit and rate reducer"
+    },
+    {
+      "id": "X4",
+      "lane": "X",
+      "packet": "x-effects.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "X0",
+        "V2",
+        "V4"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/auto_filter.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Auto Filter with synced LFO, rate pattern and follower"
+    },
+    {
+      "id": "X5",
+      "lane": "X",
+      "packet": "x-effects.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "X0",
+        "V4"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/pump.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Pump tempo-synced volume shaper"
+    },
+    {
+      "id": "X6",
+      "lane": "X",
+      "packet": "x-effects.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL2",
+      "requires": [
+        "X0"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/freq_shift.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Hilbert frequency shifter and ring modulator"
+    },
+    {
+      "id": "X7",
+      "lane": "X",
+      "packet": "x-effects.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "X0"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/transient.rs"
+      ],
+      "cr": "none",
+      "size": "S",
+      "windows_verification": false,
+      "outcome": "Transient shaper"
+    },
+    {
+      "id": "X8",
+      "lane": "X",
+      "packet": "x-effects.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "X0",
+        "V2"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/formant.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Formant and comb effect"
+    },
+    {
+      "id": "X9",
+      "lane": "X",
+      "packet": "x-effects.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "X1",
+        "X2",
+        "X3",
+        "X4",
+        "X5",
+        "U0"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/views/devices/",
+        "crates/rizz-dsp/src/chains.rs",
+        "docs/sound-bass.md"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Editors with telemetry, 12+ factory chains and bass-music sound docs"
+    },
+    {
+      "id": "X10",
+      "lane": "X",
+      "packet": "x-effects.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "X1"
+      ],
+      "owns": [
+        "crates/rizz-dsp/src/multiband.rs",
+        "crates/rizz-dsp/src/limiter.rs",
+        "crates/rizz-dsp/src/gate.rs",
+        "crates/rizz-dsp/src/de_esser.rs",
+        "crates/rizz-ui/src/views/mixer/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Real gain-reduction telemetry for every dynamics device"
+    },
+    {
+      "id": "K1",
+      "lane": "K",
+      "packet": "k-compose.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "crates/rizz-engine/src/music/scale.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Scales, snapping, key detection and project key extension"
+    },
+    {
+      "id": "K2",
+      "lane": "K",
+      "packet": "k-compose.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "K1",
+        "U0"
+      ],
+      "owns": [
+        "apps/rizzdaw/src/midi/roll/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Scale lock, highlight and fold in the piano roll"
+    },
+    {
+      "id": "K3",
+      "lane": "K",
+      "packet": "k-compose.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "K1"
+      ],
+      "owns": [
+        "apps/rizzdaw/src/midi/chords.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Chord stamping, voicings, strum and chord lane"
+    },
+    {
+      "id": "K4",
+      "lane": "K",
+      "packet": "k-compose.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL2",
+      "requires": [
+        "V5"
+      ],
+      "owns": [
+        "docs/schema/",
+        "crates/rizz-engine/src/synth.rs",
+        "crates/rizz-engine/src/instrument.rs"
+      ],
+      "cr": "preapproved",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Pattern v2 with slide notes and per-note expression"
+    },
+    {
+      "id": "K5",
+      "lane": "K",
+      "packet": "k-compose.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL2",
+      "requires": [
+        "K1"
+      ],
+      "owns": [
+        "crates/rizz-engine/src/midi_fx/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Compile-time MIDI effects: arp, chord, scale, repeat, velocity, humanize"
+    },
+    {
+      "id": "K6",
+      "lane": "K",
+      "packet": "k-compose.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "U0"
+      ],
+      "owns": [
+        "apps/rizzdaw/src/midi/steps/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Melodic step sequencer"
+    },
+    {
+      "id": "K7",
+      "lane": "K",
+      "packet": "k-compose.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "K1"
+      ],
+      "owns": [
+        "crates/rizz-engine/src/compose.rs",
+        "apps/rizzdaw-cli/src/studio.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Compose generators: wobble_bass, riddim, 808, reese, pluck, hook, pad; seeds and sections"
+    },
+    {
+      "id": "K8",
+      "lane": "K",
+      "packet": "k-compose.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "apps/rizzdaw/src/studio/drums/generate.rs",
+        "apps/rizzdaw-cli/src/rack.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Euclidean, fill, build and half-time generators for drum racks"
+    },
+    {
+      "id": "K9",
+      "lane": "K",
+      "packet": "k-compose.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "K7"
+      ],
+      "owns": [
+        "apps/rizzdaw/src/midi/variations.rs"
+      ],
+      "cr": "none",
+      "size": "S",
+      "windows_verification": false,
+      "outcome": "Three-way MIDI clip variations with Ideas-style compare"
+    },
+    {
+      "id": "T1",
+      "lane": "T",
+      "packet": "t-timeline.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL3",
+      "requires": [],
+      "owns": [
+        "crates/rizz-core/src/time.rs",
+        "crates/rizz-persist/src/",
+        "crates/rizz-engine/src/"
+      ],
+      "cr": "owner",
+      "size": "XL",
+      "windows_verification": true,
+      "outcome": "Tempo ramps and time-signature map with migrations and ripple tests"
+    },
+    {
+      "id": "T2",
+      "lane": "T",
+      "packet": "t-timeline.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL3",
+      "requires": [
+        "T1",
+        "U0"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/views/arrange/tempo_lane.rs",
+        "apps/rizzdaw-cli/src/agent/edit/tempo.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Tempo and meter lanes and CLI map form"
+    },
+    {
+      "id": "T3",
+      "lane": "T",
+      "packet": "t-timeline.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL3",
+      "requires": [],
+      "owns": [
+        "crates/rizz-engine/src/launcher.rs"
+      ],
+      "cr": "owner",
+      "size": "XL",
+      "windows_verification": false,
+      "outcome": "Clip launcher model, quantized RT scheduling and follow actions"
+    },
+    {
+      "id": "T4",
+      "lane": "T",
+      "packet": "t-timeline.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL3",
+      "requires": [
+        "T3",
+        "U0"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/views/launcher/",
+        "crates/rizz-ui/src/vm/launcher.rs"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Launcher grid UI and capture to arrangement"
+    },
+    {
+      "id": "T5",
+      "lane": "T",
+      "packet": "t-timeline.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [],
+      "owns": [
+        "apps/rizzdaw/src/session/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Insert, delete and duplicate time across every timeline-anchored type"
+    },
+    {
+      "id": "G0",
+      "lane": "G",
+      "packet": "g-genres.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "docs/schema/style.schema.json",
+        "examples/styles/",
+        "apps/rizzdaw-cli/src/style.rs"
+      ],
+      "cr": "preapproved",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Style-pack format, validator and deterministic generator over recipe ops"
+    },
+    {
+      "id": "G1",
+      "lane": "G",
+      "packet": "g-genres.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "G0",
+        "V12",
+        "M7",
+        "K7",
+        "K8"
+      ],
+      "owns": [
+        "examples/styles/dubstep/"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Dubstep flagship pack meeting J2"
+    },
+    {
+      "id": "G2",
+      "lane": "G",
+      "packet": "g-genres.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "G0",
+        "V12"
+      ],
+      "owns": [
+        "examples/styles/dnb/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Drum and bass pack"
+    },
+    {
+      "id": "G3",
+      "lane": "G",
+      "packet": "g-genres.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "G0",
+        "V12"
+      ],
+      "owns": [
+        "examples/styles/house/",
+        "examples/styles/techno/",
+        "examples/styles/ukg/"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "House, techno and UK garage packs"
+    },
+    {
+      "id": "G4",
+      "lane": "G",
+      "packet": "g-genres.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "G0",
+        "V12"
+      ],
+      "owns": [
+        "examples/styles/trap/",
+        "examples/styles/future-bass/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Trap and future bass packs"
+    },
+    {
+      "id": "G5",
+      "lane": "G",
+      "packet": "g-genres.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "G0",
+        "V12"
+      ],
+      "owns": [
+        "examples/styles/lofi/",
+        "examples/styles/synthwave/",
+        "examples/styles/ambient/"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Lo-fi, synthwave and ambient packs"
+    },
+    {
+      "id": "G6",
+      "lane": "G",
+      "packet": "g-genres.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "G0"
+      ],
+      "owns": [
+        "apps/rizzdaw-cli/src/agent/edit/style.rs",
+        "apps/rizzdaw-cli/src/new_song.rs",
+        "apps/rizzdaw-cli/tests/style.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "style list, new-song --style and section insert op"
+    },
+    {
+      "id": "G7",
+      "lane": "G",
+      "packet": "g-genres.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL2",
+      "requires": [
+        "G1",
+        "A5"
+      ],
+      "owns": [
+        "examples/showcase/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Original dubstep showcase built the documented way"
+    },
+    {
+      "id": "G8",
+      "lane": "G",
+      "packet": "g-genres.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "G0"
+      ],
+      "owns": [
+        "examples/styles/sound.py"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Procedural one-shots and FX for the packs"
+    },
+    {
+      "id": "A1",
+      "lane": "A",
+      "packet": "a-agent.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "docs/listen-design.md",
+        "docs/schema/listen.schema.json",
+        "apps/rizzdaw-cli/src/listen.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "listen descriptor design, schema, CLI shape and red tests"
+    },
+    {
+      "id": "A2",
+      "lane": "A",
+      "packet": "a-agent.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "A1"
+      ],
+      "owns": [
+        "crates/rizz-engine/src/analysis/spectral.rs",
+        "crates/rizz-engine/src/analysis/rhythm.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Spectral and rhythm descriptors incl. half-time score"
+    },
+    {
+      "id": "A3",
+      "lane": "A",
+      "packet": "a-agent.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "A1"
+      ],
+      "owns": [
+        "crates/rizz-engine/src/analysis/wobble.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Wobble and modulation-rate detector (acceptance oracle)"
+    },
+    {
+      "id": "A4",
+      "lane": "A",
+      "packet": "a-agent.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "A1"
+      ],
+      "owns": [
+        "crates/rizz-engine/src/analysis/lowend.rs",
+        "crates/rizz-engine/src/analysis/key.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Sub mono, sidechain dip, crest and key descriptors"
+    },
+    {
+      "id": "A5",
+      "lane": "A",
+      "packet": "a-agent.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "A2",
+        "A3",
+        "A4",
+        "G0"
+      ],
+      "owns": [
+        "apps/rizzdaw-cli/src/critique.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "critique against style targets with ready-to-plan fixes"
+    },
+    {
+      "id": "A6",
+      "lane": "A",
+      "packet": "a-agent.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [
+        "A5",
+        "A7",
+        "G6"
+      ],
+      "owns": [
+        "tools/agent-eval/"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Model-agnostic agent eval harness with replay mode; DeepSeek Flash passes J3"
+    },
+    {
+      "id": "A7",
+      "lane": "A",
+      "packet": "a-agent.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "V9",
+        "M5",
+        "M7"
+      ],
+      "owns": [
+        "apps/rizzdaw-cli/src/agent/edit/wobble.rs",
+        "apps/rizzdaw-cli/src/agent/edit/riser.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "wobble and riser ops"
+    },
+    {
+      "id": "A8",
+      "lane": "A",
+      "packet": "a-agent.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL2",
+      "requires": [
+        "A7"
+      ],
+      "owns": [
+        "apps/rizzdaw-cli/src/intents/"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Intent library producing plans from musician phrases"
+    },
+    {
+      "id": "A9",
+      "lane": "A",
+      "packet": "a-agent.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "A5",
+        "A7",
+        "G6"
+      ],
+      "owns": [
+        "docs/agent-guide.md",
+        "docs/mcp.md"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Closed-loop agent guide, cookbooks and MCP tool docs"
+    },
+    {
+      "id": "U0",
+      "lane": "U",
+      "packet": "u-ux.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL1",
+      "requires": [],
+      "owns": [
+        "crates/rizz-ui/src/vm/",
+        "docs/next-level/viewmodel-pattern.md"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "UX audit, framework-free view-model boundary with worked example, style guide"
+    },
+    {
+      "id": "U1",
+      "lane": "U",
+      "packet": "u-ux.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "U0",
+        "G6"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/vm/welcome.rs",
+        "apps/rizzdaw/src/app/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Welcome, style gallery and skippable guided tour"
+    },
+    {
+      "id": "U2",
+      "lane": "U",
+      "packet": "u-ux.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "U0"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/vm/browser.rs",
+        "crates/rizz-ui/src/views/browser/"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Unified browser with tags, audition and drag-and-drop"
+    },
+    {
+      "id": "U3",
+      "lane": "U",
+      "packet": "u-ux.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "U0"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/vm/help.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Registry-driven help cards and F1 doc links"
+    },
+    {
+      "id": "U4",
+      "lane": "U",
+      "packet": "u-ux.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "U0"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/vm/history.rs"
+      ],
+      "cr": "none",
+      "size": "S",
+      "windows_verification": false,
+      "outcome": "Undo history panel and command labels"
+    },
+    {
+      "id": "U5",
+      "lane": "U",
+      "packet": "u-ux.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "U0"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/widgets/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Knob ergonomics, unit-aware value entry, modulation rings"
+    },
+    {
+      "id": "U6",
+      "lane": "U",
+      "packet": "u-ux.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [],
+      "owns": [
+        "apps/rizzdaw/src/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Plain-language user-facing errors"
+    },
+    {
+      "id": "U7",
+      "lane": "U",
+      "packet": "u-ux.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL2",
+      "requires": [
+        "U0"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/keymap/"
+      ],
+      "cr": "none",
+      "size": "S",
+      "windows_verification": false,
+      "outcome": "Keyboard and accessibility for new panels"
+    },
+    {
+      "id": "U8",
+      "lane": "U",
+      "packet": "u-ux.md",
+      "tier": "flash",
+      "review": "astra",
+      "milestone": "NL2",
+      "requires": [
+        "U0"
+      ],
+      "owns": [
+        "crates/rizz-ui/src/vm/cpu.rs"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "CPU meter breakdown from real telemetry"
+    },
+    {
+      "id": "U9",
+      "lane": "U",
+      "packet": "u-ux.md",
+      "tier": "astra",
+      "review": "astra",
+      "milestone": "NL3",
+      "requires": [
+        "U0"
+      ],
+      "owns": [
+        "experimental/rune/"
+      ],
+      "cr": "none",
+      "size": "L",
+      "windows_verification": false,
+      "outcome": "Rune adapters for new view-models (only if Rune continues)"
+    },
+    {
+      "id": "D1",
+      "lane": "D",
+      "packet": "d-docs.md",
+      "tier": "flash",
+      "review": "flash",
+      "milestone": "NL1",
+      "requires": [
+        "A9",
+        "G6",
+        "V10"
+      ],
+      "owns": [
+        "docs/forge.md",
+        "docs/modulation.md",
+        "docs/styles.md",
+        "docs/listen.md",
+        "website/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "User docs and website tour for NL1"
+    },
+    {
+      "id": "D2",
+      "lane": "D",
+      "packet": "d-docs.md",
+      "tier": "integrator",
+      "review": "astra",
+      "milestone": "all",
+      "requires": [],
+      "owns": [
+        "docs/evidence/",
+        "docs/handoff/"
+      ],
+      "cr": "none",
+      "size": "M",
+      "windows_verification": false,
+      "outcome": "Preview branches, milestone gates, evidence and Windows handoffs"
+    }
+  ]
+}
