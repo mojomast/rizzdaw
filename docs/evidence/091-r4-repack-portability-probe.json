@@ -1,0 +1,31 @@
+{
+  "artifact": {
+    "bytes": 88135434,
+    "entries": 516,
+    "filename": "rizzdaw-0.9.1-eval-usability-r4.zip",
+    "sha256": "a66f8393026a053ab5e6ffc5fe051f61c05c8b1ee43a51737d2626ddc7bbc978"
+  },
+  "create_system_zero_linux_repack": {
+    "byte_identical": true,
+    "bytes": 88135434,
+    "sha256": "a66f8393026a053ab5e6ffc5fe051f61c05c8b1ee43a51737d2626ddc7bbc978",
+    "test_change": "single explicit info.create_system = 0 before writing each entry"
+  },
+  "generated_utc": "2026-12-18T12:47:04Z",
+  "ok": true,
+  "producer_reference": {
+    "path": "scripts/zip_package.py",
+    "revision": "344b566b6339cfd0cbb62a1b6538f52cf0aca3e4",
+    "sha256": "96dd958594b2ff098a4b321c75587dbfdabf5c8544d2d5295de82cc47c457efa"
+  },
+  "schema_version": 1,
+  "scope": "evaluation artifact probe only; not final-candidate evidence. This motivates an integrator-owned packaging hardening CR and does not modify scripts/.",
+  "subject": "evaluation R4 deterministic repack portability probe",
+  "tool": "release-engineering-r4-repack-probe",
+  "unmodified_linux_repack": {
+    "byte_identical": false,
+    "bytes": 88135434,
+    "only_observed_metadata_difference": "ZipInfo.create_system 0 in the Windows-produced artifact versus 3 in the Linux repack; entry order, names, timestamps, compression metadata, sizes and payloads otherwise matched",
+    "sha256": "8e63313d8397fbba479caf229d1db843178ab193c97370ee4afe6c7c0dab6730"
+  }
+}

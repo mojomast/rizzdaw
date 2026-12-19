@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "generated_utc": "2026-12-19T02:29:27Z",
+  "sender": "Windows Integrator",
+  "delivery_owner": "Release Engineering session c97a7e1071e04497a5646d5a2f27bc90",
+  "receiver": "Windows Verification Agent session 8586c001a9014d108028e349ae196b57",
+  "mechanism": "Private Devin attachment",
+  "artifact": {
+    "product": "RizzDAW",
+    "profile": "0.9.1-rc4-final",
+    "platform": "Windows x64",
+    "revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+    "name": "rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+    "bytes": 88154251,
+    "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+  },
+  "events": [
+    {
+      "stage": "BUILD_COMPLETE",
+      "actor": "Windows Integrator",
+      "evidence": "Windows Integrator receipt PR #2 comment 7859231545: exactly one private deterministic ZIP produced from clean detached exact 251cba2f using the two approved commands; composition manifest 39/39; no copies distributed before transfer.",
+      "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+    },
+    {
+      "stage": "ARTIFACT_HASHED",
+      "actor": "Windows Integrator",
+      "evidence": "Producer and independent Release Engineering local measurements agree: 88,154,251 bytes, SHA-256 f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5; independent same-host repack is byte-identical.",
+      "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+    },
+    {
+      "stage": "TRANSFER_INITIATED",
+      "actor": "Release Engineering session c97a7e1071e04497a5646d5a2f27bc90",
+      "evidence": "Release Engineering initiates the sole approved private Devin-attachment delivery to Windows Verification Agent session 8586c001a9014d108028e349ae196b57; sender log frozen at these first three events before attachment upload.",
+      "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+    },
+    {
+      "stage": "AVAILABLE_TO_RECEIVER",
+      "actor": "Windows Verification Agent session 8586c001a9014d108028e349ae196b57",
+      "evidence": "Canonical Release Engineering private Devin attachment downloaded to C:\\Users\\Administrator\\attachments\\9ff02ad7-6390-4138-a4f5-10908e277310\\rizzdaw-0.9.1-rc4-final-windows-x64.zip alongside frozen 3-event private-sender-log.json. Separate in-flight duplicate QA-control attachment (110bba78-...) was independently rehashed and confirmed byte-identical; canonical RE copy used exclusively for extraction, repack, and verification.",
+      "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+    },
+    {
+      "stage": "RECEIVER_HASH_VERIFIED",
+      "actor": "Windows Verification Agent session 8586c001a9014d108028e349ae196b57",
+      "evidence": "Pre-extraction independent measurement: 88,154,251 bytes, SHA-256 f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5 (exact match); raw central-directory and local-file-header audit confirmed 517 entries, 0 LFH mismatches, 0 backslashes, 0 bad names, 0 duplicates, 517/517 fixed 2026-01-01 timestamps, and testzip() CRC pass (None).",
+      "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+      "observed_bytes": 88154251,
+      "observed_sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+    },
+    {
+      "stage": "VERIFICATION_CLAIMED",
+      "actor": "Windows Verification Agent session 8586c001a9014d108028e349ae196b57",
+      "evidence": "Extracted canonical RE ZIP to fresh disposable directory C:\\Users\\Administrator\\rc4-final-extract-f2958f1e outside all checkouts and claimed independent Windows Verification Agent cloud-VM verification (physical primary-desktop/GPU/DPI/audio-endpoint rows owned by Windows Integrator per PR #2 #7859378412).",
+      "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+      "scope": "C1 final combined RC4 artifact verification: raw archive audit before extraction, consolidated package verification, runtime C1 rows, owner-carried R4 gaps, native Windows interactive verification, and physical primary-desktop/GPU/DPI/audio-endpoint evidence as assigned; no publication authorization"
+    },
+    {
+      "stage": "VERIFICATION_COMPLETE",
+      "actor": "Windows Verification Agent session 8586c001a9014d108028e349ae196b57",
+      "evidence": "All assigned independent verification gates passed: SHA256SUMS.txt 516/516; independent deterministic cross-host repack via detached 251cba2f scripts/zip_package.py (Python 3.13.12 / zlib 1.3.1) byte-identical (88,154,251 B, f2958f1e...); check_091_overlay.py (exact 69f23874) 10/10 ancestors / 0 mismatches; check_composition_source.py 38/38; check_composition_manifest.py 39/39 (both locally bound and 634de469 producer manifest); verify_release_candidate.py --require-complete (74476c2c, zero .py delta to 634de469/8fcc13d0) 16/16 passed (0 failed, 0 skipped, including 0.9.0 CLI compat and upgrade/rollback); extracted studio.exe (448523f6...) live Space/Tab/dismiss/transport-isolation/pointer-Recover/background-inertness/guarded-Ctrl+S/long-title/z-order/original-integrity checks passed (--null-audio). Physical primary-desktop/GPU/DPI/audio-endpoint rows remain explicitly delegated to Windows Integrator.",
+      "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+      "scope": "C1 final combined RC4 artifact verification: raw archive audit before extraction, consolidated package verification, runtime C1 rows, owner-carried R4 gaps, native Windows interactive verification, and physical primary-desktop/GPU/DPI/audio-endpoint evidence as assigned; no publication authorization"
+    },
+    {
+      "stage": "ACCEPTED",
+      "actor": "Windows Verification Agent session 8586c001a9014d108028e349ae196b57",
+      "evidence": "ACCEPTED within Windows Verification Agent assigned independent artifact/package/cloud-VM runtime scope on exact bytes f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5 (88,154,251 B); physical primary-desktop/GPU/DPI/audio-endpoint rows are not claimed by this VM and remain Windows Integrator owned. Publication HOLD remains active; no publication, tag, merge, or copy authorized.",
+      "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+      "scope": "C1 final combined RC4 artifact verification: raw archive audit before extraction, consolidated package verification, runtime C1 rows, owner-carried R4 gaps, native Windows interactive verification, and physical primary-desktop/GPU/DPI/audio-endpoint evidence as assigned; no publication authorization"
+    }
+  ]
+}

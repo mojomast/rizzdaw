@@ -1,0 +1,197 @@
+{
+  "candidate_revision": "0b602facfc7cc86e0bc7fb0724dc89d666761d3b",
+  "candidate_tree": "b13ee390ba7a0a4dcd59b8cd082075d7cf2f4f16",
+  "checks": [
+    {
+      "code": "candidate-revision-readable",
+      "detail": "candidate revision resolves to tree b13ee390ba7a0a4dcd59b8cd082075d7cf2f4f16",
+      "status": "passed"
+    },
+    {
+      "code": "input-tip-readable-rc3-base",
+      "detail": "rc3-base input ade891149c697030cdfde09803f814e01df3aea9 is readable (ancestor); path effects below prove inclusion",
+      "status": "passed"
+    },
+    {
+      "code": "input-tip-readable-rc4-notices",
+      "detail": "rc4-notices input 5d9d135c8208e25f34d82620c402f4c2a929adff is readable (ancestor); path effects below prove inclusion",
+      "status": "passed"
+    },
+    {
+      "code": "input-tip-readable-usability-input",
+      "detail": "usability-input input f92979da49343cd9c739439d4b2fa7e89d178b4a is readable (ancestor); path effects below prove inclusion",
+      "status": "passed"
+    },
+    {
+      "code": "input-tip-readable-audio-default",
+      "detail": "audio-default input 443e20fd214403cba4f31fed530755ca6edb4dae is readable (ancestor); path effects below prove inclusion",
+      "status": "passed"
+    },
+    {
+      "code": "input-tip-readable-template-location",
+      "detail": "template-location input 8cd1af7040e671a802582be50a733aaf2be85d4e is readable (ancestor); path effects below prove inclusion",
+      "status": "passed"
+    },
+    {
+      "code": "input-tip-readable-ui-zoom",
+      "detail": "ui-zoom input cd13478def4e20f13527809556d20b49c7e7984e is readable (ancestor); path effects below prove inclusion",
+      "status": "passed"
+    },
+    {
+      "code": "input-tip-readable-device-memory",
+      "detail": "device-memory input 36107ba33b7e951001ed7ed9beaadc98f4b5d6d3 is readable (ancestor); path effects below prove inclusion",
+      "status": "passed"
+    },
+    {
+      "code": "input-tip-readable-menu-hint-align",
+      "detail": "menu-hint-align input 4c64746d148d4c53938509aa19226f5394ba756c is readable (ancestor); path effects below prove inclusion",
+      "status": "passed"
+    },
+    {
+      "code": "readme-script-present",
+      "detail": "README generation script and template are present",
+      "status": "passed"
+    },
+    {
+      "code": "readme-branch-independent",
+      "detail": "README provenance does not render checkout-local branch state",
+      "status": "passed"
+    },
+    {
+      "code": "readme-lf-model-render",
+      "detail": "LF README model renders without placeholders: 4668 bytes sha256 547fdf39bf835d6a3f060b50bfa8d0f8b3bf4ddea63d375148b7c6fa5e6796d6",
+      "status": "passed"
+    },
+    {
+      "code": "source-file-session",
+      "detail": "session source file is readable at candidate",
+      "status": "passed"
+    },
+    {
+      "code": "source-file-studio",
+      "detail": "studio source file is readable at candidate",
+      "status": "passed"
+    },
+    {
+      "code": "source-file-audio",
+      "detail": "audio source file is readable at candidate",
+      "status": "passed"
+    },
+    {
+      "code": "source-file-score",
+      "detail": "score source file is readable at candidate",
+      "status": "passed"
+    },
+    {
+      "code": "source-file-layout",
+      "detail": "layout source file is readable at candidate",
+      "status": "passed"
+    },
+    {
+      "code": "source-file-menus",
+      "detail": "menus source file is readable at candidate",
+      "status": "passed"
+    },
+    {
+      "code": "source-file-mixer",
+      "detail": "mixer source file is readable at candidate",
+      "status": "passed"
+    },
+    {
+      "code": "source-file-welcome",
+      "detail": "welcome source file is readable at candidate",
+      "status": "passed"
+    },
+    {
+      "code": "template-in-place-save-test-enabled",
+      "detail": "#[test] immediately precedes open_adopts_save_target_and_saves_in_place",
+      "status": "passed"
+    },
+    {
+      "code": "save-as-recents-effects",
+      "detail": "session records recents in 2 verified Save As success paths",
+      "status": "passed"
+    },
+    {
+      "code": "template-location-dialog-effect",
+      "detail": "template-location dialog directory correction is present",
+      "status": "passed"
+    },
+    {
+      "code": "template-location-successor-effects",
+      "detail": "portable platform Documents resolution without phantom USERPROFILE/HOME fallback, owner-required visible retry guidance/precreation, bounded Welcome notice wrap, and exact directories dependency/lock effects are present",
+      "status": "passed"
+    },
+    {
+      "code": "usability-recovery-invalidation-effect",
+      "detail": "Usability recovery scan invalidates the memoized welcome screen",
+      "status": "passed"
+    },
+    {
+      "code": "usability-cross-project-recovery-scan",
+      "detail": "cross-project recovery discovery is present either through the integrated controller selector or a welcome-side scan",
+      "status": "passed"
+    },
+    {
+      "code": "usability-cross-project-recovery-selection",
+      "detail": "the recovery surface uses the integrated selected-path flow or consumes scanned cross-project checkpoints",
+      "status": "passed"
+    },
+    {
+      "code": "usability-checkpoint-recency-ordering-mechanism",
+      "detail": "checkpoint discovery uses verified parsing plus generation/mtime ordering in the integrated controller flow, or explicit recency ordering in a welcome-side implementation, rather than directory enumeration; runtime QA remains authoritative for newest/intended selection",
+      "status": "passed"
+    },
+    {
+      "code": "audio-default-effects",
+      "detail": "silent-boot audio fallback and hermetic RIZZ_AUDIO guard effects are present in Studio and mixer entry points",
+      "status": "passed"
+    },
+    {
+      "code": "ui-zoom-effects",
+      "detail": "UI zoom layout persistence and application effects are present",
+      "status": "passed"
+    },
+    {
+      "code": "device-memory-source-effects",
+      "detail": "remembered output identity/rate/buffer fields, boot reconfiguration and Settings persistence hooks are present, and the known c598ce86 no-memory-silent-Retry/nameless-plain-default/name-only-early-return defect shapes are absent; runtime evidence remains mandatory",
+      "status": "passed"
+    },
+    {
+      "code": "menu-hint-source-effects",
+      "detail": "menu shortcut hint layout correction and label-budget regression test are present; physical spacing/activation evidence remains mandatory",
+      "status": "passed"
+    },
+    {
+      "code": "welcome-manual-union-layout-effects",
+      "detail": "the confirmed fixed-coordinate Welcome notice/recovery overlap and hard compact-column bottom-strip overlap shape are absent; physical viewport evidence remains mandatory",
+      "status": "passed"
+    },
+    {
+      "code": "welcome-recovery-bottom-strip-effects",
+      "detail": "the recovery card must not use the exact 7d8cb2f9 purely content-derived height detached from the bottom strip; bounded/scrolled/modal alternatives still require physical viewport evidence",
+      "status": "passed"
+    },
+    {
+      "code": "welcome-recovery-usable-surface",
+      "detail": "the exact 0419f27b zero-cap plus fixed-dismiss-outside-scroll shape can collapse recovery to a clipped sliver at compact/zoomed viewports; modal/reflow/compact alternatives require physical viewport evidence",
+      "status": "failed"
+    },
+    {
+      "code": "welcome-test-hygiene",
+      "detail": "final Welcome source must not carry committed non-asserting throwaway probe instrumentation such as zz_zoom_probe_throwaway",
+      "status": "passed"
+    },
+    {
+      "code": "collect-save-menu-effect",
+      "detail": "Collect and save menu registration is present",
+      "status": "passed"
+    }
+  ],
+  "failed_count": 1,
+  "generated_utc": "2026-12-18T22:06:24Z",
+  "ok": false,
+  "passed_count": 36,
+  "schema_version": 1,
+  "tool": "check_composition_source"
+}

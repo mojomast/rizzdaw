@@ -1,0 +1,101 @@
+{
+  "checks": [
+    {
+      "code": "forge-archive-integrity",
+      "detail": "raw archive member validation passes",
+      "status": "passed"
+    },
+    {
+      "code": "forge-package-zip-readable",
+      "detail": "ZIP has 9 entries",
+      "status": "passed"
+    },
+    {
+      "code": "forge-package-required-files",
+      "detail": "required package metadata/license files are present",
+      "status": "passed"
+    },
+    {
+      "code": "forge-manifest-readable",
+      "detail": "manifest.json is valid JSON",
+      "status": "passed"
+    },
+    {
+      "code": "forge-source-commit-binding",
+      "detail": "manifest source commit is 52c21a1219a54dedca6adf707a115606438d33bb",
+      "status": "passed"
+    },
+    {
+      "code": "forge-vst3-class-id",
+      "detail": "manifest carries the expected VST3 class ID",
+      "status": "passed"
+    },
+    {
+      "code": "forge-modules-present",
+      "detail": "manifest declares 1 module(s)",
+      "status": "passed"
+    },
+    {
+      "code": "forge-module-manifest-rows",
+      "detail": "module rows declare supported platforms, portable bundle paths, sizes and hashes",
+      "status": "passed"
+    },
+    {
+      "code": "forge-module-payloads-match",
+      "detail": "archived module payload bytes match manifest hashes and sizes",
+      "status": "passed"
+    },
+    {
+      "code": "forge-required-notices",
+      "detail": "required dependency notice rows are present",
+      "status": "passed"
+    },
+    {
+      "code": "forge-validation-evidence-binding",
+      "detail": "validation status is not_supplied; caller-supplied reports must bind to the package source commit",
+      "status": "passed"
+    },
+    {
+      "code": "forge-matrix-readable",
+      "detail": "portable-state matrix JSON is readable",
+      "status": "passed"
+    },
+    {
+      "code": "forge-matrix-count-contract",
+      "detail": "matrix declares 352 positive, 15 negative, 176 cross-version pairs, 128 presets and 48 recipe identities",
+      "status": "passed"
+    },
+    {
+      "code": "forge-matrix-row-counts",
+      "detail": "matrix row counts match the declared fixture contract",
+      "status": "passed"
+    },
+    {
+      "code": "forge-fixture-file-hashes",
+      "detail": "every positive and negative fixture file exists with matrix-recorded bytes and SHA-256",
+      "status": "passed"
+    },
+    {
+      "code": "forge-cross-version-pairs",
+      "detail": "every cross-version pair references exact/legacy fixtures with matching parameter and patch hashes",
+      "status": "passed"
+    },
+    {
+      "code": "forge-recipe-identities",
+      "detail": "48 unique nonzero immutable recipe identities are declared",
+      "status": "passed"
+    },
+    {
+      "code": "forge-preset-references",
+      "detail": "128 unique factory preset references carry patch hashes",
+      "status": "passed"
+    }
+  ],
+  "expected_source_revision": "52c21a1219a54dedca6adf707a115606438d33bb",
+  "failed_count": 0,
+  "generated_utc": "2026-12-18T05:43:46Z",
+  "ok": true,
+  "passed_count": 18,
+  "schema_version": 1,
+  "tool": "check_forge_package"
+}

@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-final-rc4-transfer-initiation",
+  "generated_utc": "2026-12-19T02:33:08Z",
+  "artifact": {
+    "filename": "rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+    "bytes": 88154251,
+    "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+    "source_revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "source_tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44"
+  },
+  "producer_receipt": {
+    "reference": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7859231545",
+    "composition_manifest": "docs/evidence/091-final-rc4-composition-manifest.json",
+    "producer_report": "docs/evidence/091-final-rc4-composition-manifest-producer-report.json",
+    "zip_inventory": "docs/evidence/091-final-rc4-zip-inventory.json",
+    "composition_manifest_producer_file_sha256_crlf": "bce404038e01f9efe32d9d16cd2bdb10d77d1054593de624cbe0a05d3c798f4b",
+    "composition_manifest_repository_lf_sha256": "919d89bbace29ba33aaaebe0e5646681d7afa067bf2a0847ecb7a3620095d011",
+    "producer_report_producer_file_sha256_crlf": "1517efa1682a4356e6c6c5bc4ce41a738230e68362b041c404d86e356f48a420",
+    "producer_report_repository_lf_sha256": "1c7b4f6f179107d21bcf4f20e21ad92f136039627fe1e7d6bf576c3265e62af9",
+    "zip_inventory_producer_file_sha256_crlf": "c1826dafc99ab99882278f2ba6aa2b72dc1e9a62c92161e8858c183e39d21918",
+    "zip_inventory_repository_lf_sha256": "cb209be6f537c61ee469da988a4383448013eafc90ce79888f94937c47182e1e",
+    "line_endings_note": "Producer evidence files observed on Windows used CRLF line endings; Git stores repository copies normalized to LF. Canonical parsed JSON is identical. Artifact ZIP hashes are unaffected and exact."
+  },
+  "release_engineering_independent_observations": {
+    "origin_local_sha256_verified": true,
+    "vm_transfer_staging_sha256_verified": true,
+    "raw_zip_audit": {
+      "entries": 517,
+      "raw_backslash_member_names": 0,
+      "bad_member_names": 0,
+      "create_systems_observed": [
+        0
+      ],
+      "fixed_timestamp": "2026-01-01T00:00:00",
+      "fixed_timestamp_unique_count": 1
+    },
+    "payload_sha256sums": {
+      "rows": 516,
+      "ok": 516,
+      "bad": 0,
+      "missing": 0,
+      "unparsed": 0,
+      "zip_file_members": 517
+    },
+    "inventory_comparison": {
+      "entries_actual": 517,
+      "entries_inventory": 517,
+      "missing_in_zip": 0,
+      "extra_in_zip": 0,
+      "mismatched_crc_or_bytes": 0
+    },
+    "deterministic_repack": {
+      "performed_independently_on_same_windows_host": true,
+      "bytes": 88154251,
+      "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+      "byte_identical_to_original": true
+    },
+    "composition_manifest_recheck": {
+      "path": "docs/evidence/091-final-rc4-re-composition-manifest-check.json",
+      "passed": 39,
+      "failed": 0,
+      "artifact_sha256_bound": true,
+      "artifact_bytes_bound": true
+    },
+    "archive_integrity_checker": {
+      "path": "docs/evidence/091-final-rc4-re-archive-integrity-check.json",
+      "passed": 10,
+      "failed": 0,
+      "covers": "raw central/local names, portable safe paths, duplicate exact/extraction names, Unicode path metadata, CRC/decompression and expected SHA-256"
+    }
+  },
+  "transfer": {
+    "mechanism": "Private Devin attachment",
+    "sender": "Windows Integrator",
+    "delivery_owner": "Release Engineering session c97a7e1071e04497a5646d5a2f27bc90",
+    "receiver": "Windows Verification Agent session 8586c001a9014d108028e349ae196b57",
+    "sender_log_frozen_at": "TRANSFER_INITIATED",
+    "sender_log_sha256": "c04eb73d50ed016a914a1e6a1b218e3d1c69d6fd9601db0641e1256a44272306",
+    "artifact_attachment": "https://app.devin.ai/attachments/ef4fe081-d604-4cf2-830b-88816194a66d/rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+    "sender_log_attachment": "https://app.devin.ai/attachments/6013c91d-7dd2-4a62-977c-778cde0815ad/private-sender-log.json",
+    "receiver_message_sent_utc": "2026-12-19T02:31:00Z",
+    "status": "AVAILABLE_TO_RECEIVER pending receiver acknowledgement/rehash",
+    "sender_log_repository_copy": "docs/evidence/091-final-rc4-private-sender-log.json"
+  },
+  "verification_scope": "C1 final combined RC4 artifact verification: raw archive audit before extraction, consolidated package verification, runtime C1 rows, owner-carried R4 gaps, native Windows interactive verification, and physical primary-desktop/GPU/DPI/audio-endpoint evidence as assigned; no publication authorization",
+  "boundaries": [
+    "artifact production and private transfer initiation are complete",
+    "receiver independent rehash, raw audit before extraction, runtime verification and final ACCEPTED/REJECTED receipt remain pending",
+    "physical primary-desktop/GPU/DPI/audio-endpoint rows remain final evidence owned by Windows Integrator with independent QA review/verification as assigned",
+    "not publication authorization; publication HOLD remains active"
+  ]
+}

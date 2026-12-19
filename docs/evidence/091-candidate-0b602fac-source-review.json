@@ -1,0 +1,53 @@
+{
+  "candidate": {
+    "branch": "task/091-rc4-candidate",
+    "disposition": "rejected before final packaging/transfer acceptance: probe hygiene is fixed, but the successor is test-only and leaves the rejected cap-only clipped-sliver product layout unchanged",
+    "parent": "0419f27bed343144aa083aaf69d6e5cfc160cbae",
+    "revision": "0b602facfc7cc86e0bc7fb0724dc89d666761d3b",
+    "subject": "test(rc4): drop the zoom probe, widen recovery strip coverage",
+    "tree": "b13ee390ba7a0a4dcd59b8cd082075d7cf2f4f16"
+  },
+  "composition_source": {
+    "failed_count": 1,
+    "failed_rows": [
+      "welcome-recovery-usable-surface"
+    ],
+    "passed_count": 36,
+    "passed_relevant_rows": [
+      "welcome-test-hygiene",
+      "welcome-recovery-bottom-strip-effects",
+      "welcome-manual-union-layout-effects"
+    ],
+    "path": "docs/evidence/091-candidate-0b602fac-composition-source.json"
+  },
+  "delta_audit": {
+    "files": [
+      "experimental/rune/src/studio/welcome.rs"
+    ],
+    "new_behavioral_test_scope": "h=512/125% four-row scroll/click proof; does not exercise decisive 150%+notice h\u2248426.7 clipped-sliver case",
+    "over": "0419f27bed343144aa083aaf69d6e5cfc160cbae",
+    "production_layout_delta": false,
+    "test_hygiene_fixed": true
+  },
+  "generated_utc": "2026-12-18T22:07:20Z",
+  "integrator_declared_artifact": {
+    "bytes": 88150434,
+    "disposition": "rejected with the source candidate before transfer; do not consume a private transfer slot or treat as final evidence",
+    "name": "rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+    "sha256": "c85bf21815d4628cf6ad2d74090a81208868ce35b1f0b5ed10ae3d5c99629071"
+  },
+  "prior_native_runtime_evidence": {
+    "pr_comment_ids": [
+      7854298193,
+      7854530426,
+      7854534198
+    ],
+    "reused_only_as_negative_evidence": true,
+    "summary": "Windows QA rehearsal on unchanged 0419f27b product layout showed the 150%+notice card crushed to about 18pt/27px, Recover clipped or absent, dismiss spilling the border and multi-row actions not meaningfully reachable; because 0b602fac has zero product-layout delta, that evidence remains directly negative."
+  },
+  "publication_hold": true,
+  "re_pr_comment_id": 7854654852,
+  "required_correction": "product redesign using a modal/bounded overlay, scrolling/reflowed whole Welcome surface, compact recovery presentation or equivalent; cap-only/test-only successors are not admissible. The redesign must satisfy QA objective operability rubric and the full 20-row runtime matrix plus restore proof.",
+  "schema_version": 1,
+  "tool": "release-engineering-candidate-source-review"
+}

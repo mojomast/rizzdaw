@@ -1,0 +1,12 @@
+{
+  "expected_verdict": "timestamp-only",
+  "produced_verdict": "timestamp-only",
+  "classes": [
+    "timestamp"
+  ],
+  "details": [
+    "timestamp: README.txt: dos time/date fields differ, payload identical",
+    "timestamp: bin/studio.exe: dos time/date fields differ, payload identical",
+    "timestamp: data/preset.json: dos time/date fields differ, payload identical"
+  ]
+}

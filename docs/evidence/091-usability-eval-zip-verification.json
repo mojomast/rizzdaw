@@ -1,0 +1,104 @@
+{
+  "artifact": {
+    "bytes": 88111539,
+    "directory_entries": [
+      "examples/styles/",
+      "examples/factory/sessions/"
+    ],
+    "extracted_bytes": 178769772,
+    "extracted_files": 516,
+    "filename": "rizzdaw-0.9.1-eval-usability.zip",
+    "layout": "flat archive root with no single top-level folder",
+    "sha256": "080fbee6d6f09ca3eacaea330d8f450eadb4485f9ac739ff53b44c6e9de5a477",
+    "sha256sums_mismatches": 0,
+    "sha256sums_rows": 515,
+    "sha256sums_unlisted_files": 0,
+    "zip_directory_entries": 2,
+    "zip_file_entries": 516,
+    "zip_total_entries": 518
+  },
+  "artifact_identity": "usability-eval-reported-zip",
+  "ingested_utc": "2026-12-18T01:02:22Z",
+  "qa_state": "holding VM idle for corrected usability/RC4 respin pin",
+  "rebuild_delta": {
+    "bit_identical_files": 512,
+    "compared_against": "pkg-out-0d6af6dc independent rebuild",
+    "differing_files": {
+      "SHA256SUMS.txt": {
+        "eval_bytes": 56425,
+        "eval_sha256_prefix": "f73e8dbc",
+        "rebuild_sha256_prefix": "b57e0a9b"
+      },
+      "rizzdaw-cli.exe": {
+        "eval_bytes": 11551744,
+        "eval_sha256_prefix": "83a9bc31",
+        "note": "byte-identical to rc3-reported-zip",
+        "rebuild_sha256_prefix": "717c17da"
+      },
+      "rizzdaw.exe": {
+        "eval_bytes": 37501952,
+        "eval_sha256_prefix": "8db43224",
+        "note": "byte-identical to rc3-reported-zip",
+        "rebuild_sha256_prefix": "9f07b6c0"
+      },
+      "studio.exe": {
+        "eval_bytes": 62947328,
+        "eval_sha256": "d9c188bd3f7f7124a8777f9c21da67fca5ba43958b90ef0c4bf6fae68defbc2a",
+        "rebuild_sha256_prefix": "246528c1"
+      }
+    },
+    "filename_matches": 516,
+    "filename_only_in_eval": 0,
+    "filename_only_in_rebuild": 0,
+    "identical_notice_files": {
+      "THIRD_PARTY_LICENSES.md": {
+        "bytes": 266663,
+        "sha256_prefix": "569c5de5"
+      },
+      "THIRD_PARTY_LICENSES_RUNE.md": {
+        "bytes": 324416,
+        "sha256": "a77cd8484d723467e0a78da0cf03f53c9d93613f55608704c485e6667ea92923"
+      }
+    },
+    "total_files": 516
+  },
+  "schema_version": 1,
+  "scope_boundary": "RC4-input/non-final evaluation evidence only; not an RC4 release candidate and not final release evidence",
+  "source": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7826387504",
+  "source_revision": "0d6af6dc0121e50e90514dca86086c58b3919fc4",
+  "standing_blockers": "Known runtime/layout/notice blockers from PR #2 comments 7824892127 and 7825142334 still apply and were not retriaged",
+  "tool": "usability_eval_zip_verification_ingest",
+  "verification": {
+    "duration_seconds": 8,
+    "exit_code": 1,
+    "failed": 1,
+    "failed_checks": {
+      "rune-notices": {
+        "detail": "same Anomaly MIT attribution failure as Phase 1 because THIRD_PARTY_LICENSES_RUNE.md is byte-identical",
+        "failed": 18,
+        "passed": 7,
+        "report_sha256_prefix": "f89a5a0a",
+        "total": 25
+      }
+    },
+    "helper_revision": "bb347864c60e534aae0beaefc02c32cc81a20701",
+    "passed": 8,
+    "passed_checks": {
+      "assets": "passed",
+      "audit-archive": "0 errors, 0 warnings",
+      "audit-tree": "0 errors, 0 warnings",
+      "manifest-archive": "passed",
+      "manifest-compare": "passed",
+      "manifest-tree": "passed",
+      "smoke-cli": "passed; PCM prefix 473a1732",
+      "version": "0.9.1 passed"
+    },
+    "payload_digest": "4e33613ae1ba933476a3db18a98ecebe954e03b8bba7d7569d907e9471a8d4a3",
+    "release_verification_sha256": "62872e81664d6da3b16164f7659802e53e9a1d5de03960fee62a43f4d044d1af",
+    "skipped": 2,
+    "skipped_checks": {
+      "compat": "omitted for non-final evaluation inspection",
+      "upgrade-rollback": "omitted for non-final evaluation inspection"
+    }
+  }
+}

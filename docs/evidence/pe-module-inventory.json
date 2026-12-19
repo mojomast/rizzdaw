@@ -1,0 +1,66 @@
+{
+ "item": "RE-TOOLS-22",
+ "input_pins": {
+  "Z": "5dde374f8c07a78a4105e239e4dd97ac9096633d",
+  "F": "876a0d09c7c2278dffa0e8f53c49e2d13cc4ce82"
+ },
+ "checks": [
+  {
+   "name": "synthetic-roundtrip",
+   "pass": true,
+   "detail": "machine x64 imports ['KERNEL32.dll', 'vcruntime140.dll'] delay ['d3d11.dll']"
+  },
+  {
+   "name": "arch-x86-detected",
+   "pass": true,
+   "detail": "0x14c -> x86"
+  },
+  {
+   "name": "arch-x64-detected",
+   "pass": true,
+   "detail": "0x8664 -> x64"
+  },
+  {
+   "name": "arch-arm64-detected",
+   "pass": true,
+   "detail": "0xaa64 -> arm64"
+  },
+  {
+   "name": "stale-platform-claim-rejected",
+   "pass": true,
+   "detail": "module0: stale platform claim \u2014 machine x86 in x64 bundle"
+  },
+  {
+   "name": "clean-x64-no-stale-finding",
+   "pass": true,
+   "detail": "x64 module in x64 bundle passes"
+  },
+  {
+   "name": "runtime-vs-system-distinguished",
+   "pass": true,
+   "detail": "vcruntime140 runtime, kernel32 system"
+  },
+  {
+   "name": "api-ms-win-classified-runtime",
+   "pass": true,
+   "detail": "forwarded API-set contracts are runtime surface"
+  },
+  {
+   "name": "unknown-classified-application",
+   "pass": true,
+   "detail": "first-party module is application surface"
+  },
+  {
+   "name": "delay-loads-separated",
+   "pass": true,
+   "detail": "delay imports ['d3d11.dll', 'vcruntime140.dll'] tracked separately from required imports"
+  },
+  {
+   "name": "malformed-fails-closed",
+   "pass": true,
+   "detail": "ValueError on non-PE"
+  }
+ ],
+ "passed": 11,
+ "total": 11
+}

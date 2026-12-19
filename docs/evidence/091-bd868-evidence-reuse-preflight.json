@@ -1,0 +1,65 @@
+{
+  "generated_utc": "2026-12-18T04:21:30Z",
+  "probe_revision": "bd8689972ab714f78687666ce528335faa1fd732",
+  "probe_tree": "caccb130dfcde2a184e6057059fcfcd43e72a519",
+  "publication_hold": true,
+  "rows": [
+    {
+      "basis": "POSIX replacement payload is verified notices-only evidence, but the combined probe intentionally changes product/onboarding files; whole-payload reuse is invalid",
+      "final_acceptance": "integrator manifest must use reused-bit-identical with exact comparison for unchanged files or regenerated/invalidated for affected checks",
+      "id": "rc4-notices-payload",
+      "preflight_disposition": "reused-bit-identical-only-per-file"
+    },
+    {
+      "basis": "zip_package.py content matches the R3 input at SHA-256 96dd958594b2ff098a4b321c75587dbfdabf5c8544d2d5295de82cc47c457efa, but every final ZIP requires fresh raw-name and deterministic-repack evidence",
+      "final_acceptance": "exact final producer revision/command, raw central/local names pass, independent repack byte-equality",
+      "id": "posix-archive-producer",
+      "preflight_disposition": "regenerated-for-final-artifact"
+    },
+    {
+      "basis": "corrected probe has zero lockfile/dependency-manifest changes versus RC3 baseline ade89114",
+      "final_acceptance": "if final composition preserves zero lock/manifest changes, validate reused inventories against final source; otherwise regenerate",
+      "id": "dependency-inventory",
+      "preflight_disposition": "reused-if-final-preserves-zero-dependency-diff"
+    },
+    {
+      "basis": "same zero dependency diff preflight; technical review does not replace owner/integrator pinned-git approval",
+      "final_acceptance": "reuse only with unchanged dependency graph plus explicit owner/integrator approval; otherwise regenerate",
+      "id": "rune-git-source-review",
+      "preflight_disposition": "reused-if-final-preserves-zero-dependency-diff"
+    },
+    {
+      "basis": "rc3 upgrade/rollback passed on the RC3 artifact, but final combined product/package differs",
+      "final_acceptance": "fresh 0.9.0 compatibility and upgrade/rollback execution on exact final artifact",
+      "id": "rc3-compatibility-rollback",
+      "preflight_disposition": "invalidated-for-final-artifact"
+    },
+    {
+      "basis": "R2 fixed six defects but failed recovery-card and Save-As-recents acceptance",
+      "final_acceptance": "no final evidence reuse except historical defect comparison",
+      "id": "usability-r2-package-static",
+      "preflight_disposition": "invalidated-as-release-evidence"
+    },
+    {
+      "basis": "R3 pin is an ancestor of the corrected probe, but integration can alter behavior",
+      "final_acceptance": "independent interactive acceptance on exact R3 input first; final combined artifact still requires final runtime verification or explicit justified reuse",
+      "id": "usability-r3-source-static",
+      "preflight_disposition": "conditionally-reusable-only-if-final-source-is-bit-identical-in-affected-paths"
+    },
+    {
+      "basis": "integrator reports 193/193 studio tests at probe line; README merge did not touch Rust product code",
+      "final_acceptance": "reuse only if final candidate commit/tree exactly matches tested probe or affected Rust/test inputs are unchanged and integrator documents comparison; otherwise rerun",
+      "id": "combined-probe-studio-tests",
+      "preflight_disposition": "conditionally-reusable-only-if-final-candidate-is-exact-probe-tip"
+    },
+    {
+      "basis": "no final exact artifact exists",
+      "final_acceptance": "real GPU, keyboard/GUI, dialogs, mixed-DPI, physical audio/MIDI/listening and owner acceptance on final exact artifact",
+      "id": "visual-hardware-interactive",
+      "preflight_disposition": "missing"
+    }
+  ],
+  "schema_version": 1,
+  "subject": "Evidence reuse/invalidation preflight for corrected probe bd868997",
+  "tool": "release-engineering-evidence-reuse-preflight"
+}

@@ -1,0 +1,226 @@
+{
+  "version": 1,
+  "preset": null,
+  "osc": [
+    {
+      "pos": 0.0,
+      "level": null,
+      "warp": {
+        "mode": "none",
+        "amount": 0.0
+      },
+      "unison": 1,
+      "detune_cents": 0.0,
+      "curve": 0.25,
+      "spread": 0.0,
+      "blend": 0.0,
+      "random": 0.0
+    },
+    {
+      "pos": 0.0,
+      "level": null,
+      "warp": {
+        "mode": "none",
+        "amount": 0.0
+      },
+      "unison": 1,
+      "detune_cents": 0.0,
+      "curve": 0.25,
+      "spread": 0.0,
+      "blend": 0.0,
+      "random": 0.0
+    }
+  ],
+  "tables": [
+    "Basic",
+    "Basic"
+  ],
+  "filters": [
+    {
+      "cutoff_hz": null,
+      "resonance": null,
+      "drive_db": null,
+      "vowel": null,
+      "cascade": false,
+      "negative_feedback": false,
+      "mode": "off",
+      "enabled": false
+    },
+    {
+      "cutoff_hz": null,
+      "resonance": null,
+      "drive_db": null,
+      "vowel": null,
+      "cascade": false,
+      "negative_feedback": false,
+      "mode": "off",
+      "enabled": false
+    }
+  ],
+  "envelopes": [
+    {
+      "attack_s": null,
+      "decay_s": null,
+      "sustain": null,
+      "release_s": null,
+      "curves": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "retrigger": "restart"
+    },
+    {
+      "attack_s": null,
+      "decay_s": null,
+      "sustain": null,
+      "release_s": null,
+      "curves": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "retrigger": "restart"
+    },
+    {
+      "attack_s": null,
+      "decay_s": null,
+      "sustain": null,
+      "release_s": null,
+      "curves": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "retrigger": "restart"
+    }
+  ],
+  "lfos": [
+    {
+      "rate": {
+        "kind": "free-hz",
+        "hz": 1.0
+      },
+      "fine": 0.5,
+      "phase_deg": 0.0,
+      "delay_bars": 0.0,
+      "fade_bars": 0.0,
+      "width": 0.01,
+      "bipolar": false,
+      "count": null,
+      "steps": {},
+      "origin": "note",
+      "shape": "sine"
+    },
+    {
+      "rate": {
+        "kind": "free-hz",
+        "hz": 1.0
+      },
+      "fine": 0.5,
+      "phase_deg": 0.0,
+      "delay_bars": 0.0,
+      "fade_bars": 0.0,
+      "width": 0.01,
+      "bipolar": false,
+      "count": null,
+      "steps": {},
+      "origin": "note",
+      "shape": "sine"
+    },
+    {
+      "rate": {
+        "kind": "free-hz",
+        "hz": 1.0
+      },
+      "fine": 0.5,
+      "phase_deg": 0.0,
+      "delay_bars": 0.0,
+      "fade_bars": 0.0,
+      "width": 0.01,
+      "bipolar": false,
+      "count": null,
+      "steps": {},
+      "origin": "note",
+      "shape": "sine"
+    },
+    {
+      "rate": {
+        "kind": "free-hz",
+        "hz": 1.0
+      },
+      "fine": 0.5,
+      "phase_deg": 0.0,
+      "delay_bars": 0.0,
+      "fade_bars": 0.0,
+      "width": 0.01,
+      "bipolar": false,
+      "count": null,
+      "steps": {},
+      "origin": "note",
+      "shape": "sine"
+    }
+  ],
+  "macros": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.65
+  ],
+  "voices": {
+    "mode": "poly",
+    "polyphony": 32,
+    "glide_s": 0.0,
+    "legato_only": false,
+    "constant_rate": false
+  },
+  "parallel": false,
+  "routes": [
+    null,
+    {
+      "slot": 2,
+      "source": {
+        "kind": "env",
+        "index": 3
+      },
+      "via": {
+        "kind": "macro",
+        "index": 8
+      },
+      "dest": "osc2.pos",
+      "depth": 0.5,
+      "depth_origin": "matrix.2.depth",
+      "depth_wire": 0.75
+    },
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+  ],
+  "patterns": [
+    null,
+    null,
+    null,
+    null
+  ],
+  "global": [
+    false,
+    false,
+    false,
+    false
+  ]
+}

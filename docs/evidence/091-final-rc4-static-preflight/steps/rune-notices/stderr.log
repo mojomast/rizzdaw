@@ -1,0 +1,25 @@
+PASSED: root-license:LICENSE-MIT: present as a nonempty regular file
+PASSED: root-license:LICENSE-APACHE: present as a nonempty regular file
+PASSED: notice-files: 2 candidate notice files
+PASSED: bsl-section-present: 1 Boost/BSL sections found
+PASSED: bsl-full-text: canonical BSL-1.0 text is complete after whitespace normalization
+PASSED: bsl-crate:clipboard-win: clipboard-win 5.5.0 attributed in THIRD_PARTY_LICENSES_RUNE.md (Boost Software License 1.0)
+PASSED: bsl-crate:error-code: error-code 3.4.0 attributed in THIRD_PARTY_LICENSES_RUNE.md (Boost Software License 1.0)
+PASSED: rune-mit-anomaly-attribution: 1 MIT sections contain Copyright (c) 2026 Anomaly
+PASSED: rune-mit-crate:procwatch: procwatch 0.1.0 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune: rune 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-core: rune-core 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-edit: rune-edit 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-gpu: rune-gpu 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-image: rune-image 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-justify: rune-justify 0.1.0 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-motion: rune-motion 0.1.0 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-paint: rune-paint 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-present: rune-present 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-preview: rune-preview 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-render: rune-render 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-spell: rune-spell 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-staging: rune-staging 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-taffy: rune-taffy 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-text: rune-text 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)
+PASSED: rune-mit-crate:rune-transfer: rune-transfer 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)

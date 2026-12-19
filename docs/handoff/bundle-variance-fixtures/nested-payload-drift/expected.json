@@ -1,0 +1,10 @@
+{
+  "expected_verdict": "payload-drift",
+  "produced_verdict": "payload-drift",
+  "classes": [
+    "payload"
+  ],
+  "details": [
+    "payload: nested.zip: nested zip \u2014 payload: inner.txt: member payload bytes differ (7 vs 7 bytes)"
+  ]
+}

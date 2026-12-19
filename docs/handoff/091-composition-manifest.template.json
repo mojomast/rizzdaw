@@ -1,0 +1,347 @@
+{
+  "schema_version": 1,
+  "release": {
+    "version": "0.9.1",
+    "candidate_revision": "<exact-40-hex-final-candidate-revision>",
+    "candidate_tree": "<exact-40-hex-final-candidate-tree>",
+    "variant": "release",
+    "publication_hold": true
+  },
+  "inputs": [
+    {
+      "id": "rc3-base",
+      "role": "<input role/scope>",
+      "branch": "<branch-or-source>",
+      "revision": "ade891149c697030cdfde09803f814e01df3aea9",
+      "tree": "0791f229611c7080d7b42bb38e301d26bf5cb711",
+      "include_decision": "included",
+      "evidence": "<url-or-report-reference>",
+      "inclusion_mode": "<ancestor-or-exact-path-delta>",
+      "inclusion_evidence": "<evidence that input content is present in final candidate>",
+      "changed_paths": [
+        "<path-affected-by-input; required for exact-path-delta>"
+      ],
+      "path_delta_evidence": "<exact per-path delta comparison; required for exact-path-delta>",
+      "required_tests": [],
+      "path_effects": []
+    },
+    {
+      "id": "rc4-notices",
+      "role": "<input role/scope>",
+      "branch": "<branch-or-source>",
+      "revision": "5d9d135c8208e25f34d82620c402f4c2a929adff",
+      "tree": "089fcb7ad8bb5225a3ac34dfc68b35344a802374",
+      "include_decision": "included",
+      "evidence": "<url-or-report-reference>",
+      "inclusion_mode": "<ancestor-or-exact-path-delta>",
+      "inclusion_evidence": "<evidence that input content is present in final candidate>",
+      "changed_paths": [
+        "<path-affected-by-input; required for exact-path-delta>"
+      ],
+      "path_delta_evidence": "<exact per-path delta comparison; required for exact-path-delta>",
+      "required_tests": [],
+      "path_effects": [
+        {
+          "path": "scripts/package.ps1",
+          "evidence": "<exact attached/detached README byte-equality evidence>"
+        },
+        {
+          "path": "scripts/package-readme.md",
+          "evidence": "<exact onboarding/README content reconciliation evidence>"
+        }
+      ]
+    },
+    {
+      "id": "usability-input",
+      "role": "<input role/scope>",
+      "branch": "<branch-or-source>",
+      "revision": "f92979da49343cd9c739439d4b2fa7e89d178b4a",
+      "tree": "f49b14386ff4fc475e501f243b290cb473018eef",
+      "include_decision": "included",
+      "evidence": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7840071877",
+      "inclusion_mode": "<ancestor-or-exact-path-delta>",
+      "inclusion_evidence": "<evidence that input content is present in final candidate>",
+      "changed_paths": [
+        "<path-affected-by-input; required for exact-path-delta>"
+      ],
+      "path_delta_evidence": "<exact per-path delta comparison; required for exact-path-delta>",
+      "required_tests": [],
+      "path_effects": [],
+      "acceptance_evidence": {
+        "checkpoint_ordering": "<independent two-pass newest-first and generation-vs-mtime disambiguation evidence>",
+        "recovery_selection": "<independent intended-project chooser/keyboard-selection evidence>",
+        "real_restore": "<real autosave edited-content restoration and unchanged-original evidence>",
+        "layout_nonoverlap": "<standard/scaled capture nonoverlap evidence>",
+        "invalid_torn_stale_controls": "<malformed, torn, wrong-project, future-generation, alias, equal-source and stale-control evidence>",
+        "guarded_save_continuity": "<post-recovery guarded Save/Save As, recents/layout persistence and reopen evidence>",
+        "worker_correctness": "<nonblocking scan, stale-result isolation and checkpoint-refresh evidence>",
+        "focused_regression": "<focused regression evidence or exact delta reuse justification>"
+      }
+    },
+    {
+      "id": "audio-default",
+      "role": "<input role/scope>",
+      "branch": "<branch-or-source>",
+      "revision": "443e20fd214403cba4f31fed530755ca6edb4dae",
+      "tree": "5a85b7e813952aab7c45c6b9e011b80bb1857eef",
+      "include_decision": "included",
+      "evidence": "<url-or-report-reference>",
+      "inclusion_mode": "<ancestor-or-exact-path-delta>",
+      "inclusion_evidence": "<evidence that input content is present in final candidate>",
+      "changed_paths": [
+        "<path-affected-by-input; required for exact-path-delta>"
+      ],
+      "path_delta_evidence": "<exact per-path delta comparison; required for exact-path-delta>",
+      "required_tests": [],
+      "path_effects": []
+    },
+    {
+      "id": "device-memory",
+      "role": "<input role/scope>",
+      "branch": "<branch-or-source>",
+      "revision": "36107ba33b7e951001ed7ed9beaadc98f4b5d6d3",
+      "tree": "b2fc5196e8254eb93bf22278658a84febe1ee598",
+      "include_decision": "included",
+      "evidence": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7852835127",
+      "inclusion_mode": "<ancestor-or-exact-path-delta>",
+      "inclusion_evidence": "<evidence that input content is present in final candidate>",
+      "changed_paths": [
+        "<path-affected-by-input; required for exact-path-delta>"
+      ],
+      "path_delta_evidence": "<exact per-path delta comparison; required for exact-path-delta>",
+      "required_tests": [],
+      "path_effects": []
+    },
+    {
+      "id": "template-location",
+      "role": "<input role/scope>",
+      "branch": "<branch-or-source>",
+      "revision": "8cd1af7040e671a802582be50a733aaf2be85d4e",
+      "tree": "8cd9f861c55ae9e2667fac20f4e3eba49dfaa607",
+      "include_decision": "included",
+      "evidence": "<url-or-report-reference>",
+      "inclusion_mode": "<ancestor-or-exact-path-delta>",
+      "inclusion_evidence": "<evidence that input content is present in final candidate>",
+      "changed_paths": [
+        "<path-affected-by-input; required for exact-path-delta>"
+      ],
+      "path_delta_evidence": "<exact per-path delta comparison; required for exact-path-delta>",
+      "required_tests": [
+        "open_adopts_save_target_and_saves_in_place"
+      ],
+      "path_effects": [],
+      "base_revision": "dbef78e2648715077db70e86d5e25525b2e9f67b",
+      "base_tree": "de43f42588433b22e4ded63c35d5483a8f420d6e"
+    },
+    {
+      "id": "ui-zoom",
+      "role": "<input role/scope>",
+      "branch": "<branch-or-source>",
+      "revision": "cd13478def4e20f13527809556d20b49c7e7984e",
+      "tree": "bdbd2bea4c418d1d24c8b4c1282fbf6e8bcd3903",
+      "include_decision": "included",
+      "evidence": "<url-or-report-reference>",
+      "inclusion_mode": "<ancestor-or-exact-path-delta>",
+      "inclusion_evidence": "<evidence that input content is present in final candidate>",
+      "changed_paths": [
+        "<path-affected-by-input; required for exact-path-delta>"
+      ],
+      "path_delta_evidence": "<exact per-path delta comparison; required for exact-path-delta>",
+      "required_tests": [],
+      "path_effects": []
+    },
+    {
+      "id": "menu-hint-align",
+      "role": "<input role/scope>",
+      "branch": "<branch-or-source>",
+      "revision": "4c64746d148d4c53938509aa19226f5394ba756c",
+      "tree": "e442fe27362400b12a24d6fe49dea1a48f9453a9",
+      "include_decision": "included",
+      "evidence": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7849046463",
+      "inclusion_mode": "<ancestor-or-exact-path-delta>",
+      "inclusion_evidence": "<evidence that input content is present in final candidate>",
+      "changed_paths": [
+        "<path-affected-by-input; required for exact-path-delta>"
+      ],
+      "path_delta_evidence": "<exact per-path delta comparison; required for exact-path-delta>",
+      "required_tests": [],
+      "path_effects": []
+    }
+  ],
+  "composition": {
+    "integration_order": [
+      "rc3-base",
+      "usability-input",
+      "audio-default",
+      "ui-zoom",
+      "menu-hint-align",
+      "template-location",
+      "rc4-notices",
+      "device-memory"
+    ],
+    "lockfiles_changed": true,
+    "dependency_manifests_changed": true,
+    "product_code_changed": true,
+    "conflict_resolutions": [
+      {
+        "path": "<path>",
+        "resolution": "<exact resolution>",
+        "evidence": "<review-reference>"
+      }
+    ],
+    "extra_files": [
+      {
+        "path": "<path>",
+        "source": "<input-or-generated>",
+        "reason": "<why shipped>"
+      }
+    ],
+    "integration_events": [
+      {
+        "input_id": "audio-default",
+        "revision": "035e05f1e9007f9fc0d0cee39f3a989eac9f475a",
+        "action": "merge audio-default correction into usability/R4 combined source",
+        "evidence": "<integrator merge evidence plus RE merge-review reference>"
+      },
+      {
+        "input_id": "menu-hint-align",
+        "revision": "f5a8193e82b051a6492aa92818c147d6b04166ae",
+        "action": "merge UI zoom and menu-hint alignment inputs",
+        "evidence": "<integrator merge evidence plus RE merge-review reference>"
+      },
+      {
+        "input_id": "template-location",
+        "revision": "177c729c0884d7dd24510f570cb4be5db19e7218",
+        "action": "merge accepted template-location successor 8cd1af70",
+        "evidence": "<integrator merge evidence plus RE merge-review reference>"
+      },
+      {
+        "input_id": "rc4-notices",
+        "revision": "8acc39c5b30aedb247f7c077610bc3b63123347e",
+        "action": "merge corrected notices and reproducible README provenance input",
+        "evidence": "<integrator merge evidence plus RE merge-review reference>"
+      },
+      {
+        "input_id": "device-memory",
+        "revision": "25c230bdce77abcbd24075c0dbd7a4d0121b1986",
+        "action": "merge scoped-accepted device-memory successor 36107ba3 with manual session/settings union",
+        "evidence": "<integrator merge evidence plus RE merge-review reference>"
+      },
+      {
+        "input_id": "welcome-recovery",
+        "revision": "7d8cb2f991aa178436334d2e64a0b902f4e5b7e7",
+        "action": "rejected Welcome manual-union correction: fixed notice/card and columns/strip defects but left recovery card unbounded above bottom strip; retain only as ancestry/rejection evidence, not final evidence",
+        "evidence": "docs/evidence/091-candidate-7d8cb2f9-qa-rejection.json"
+      },
+      {
+        "input_id": "welcome-recovery",
+        "revision": "0419f27bed343144aa083aaf69d6e5cfc160cbae",
+        "action": "rejected cap-only Welcome recovery correction: removed unbounded bottom-strip shape but can collapse recovery to an unusable clipped sliver and carries zz_zoom_probe_throwaway; retain only as ancestry/rejection evidence, not final evidence",
+        "evidence": "docs/evidence/091-candidate-0419f27b-source-preflight.json"
+      },
+      {
+        "input_id": "welcome-recovery",
+        "revision": "0b602facfc7cc86e0bc7fb0724dc89d666761d3b",
+        "action": "rejected test-only cap-only successor: probe removed and coverage widened, but zero product-layout change leaves the unusable clipped-sliver recovery shape intact; retain only as ancestry/rejection evidence, not final evidence",
+        "evidence": "docs/evidence/091-candidate-0b602fac-source-review.json"
+      },
+      {
+        "input_id": "template-location",
+        "revision": "<exact-corrective-welcome-successor-revision>",
+        "action": "redesigned bounded/modal/reflowed/compact Welcome recovery successor over rejected 7d8cb2f9, 0419f27b and 0b602fac, with genuinely visible and operable Recover/dismiss controls and no throwaway probe instrumentation",
+        "evidence": "<structured evidence passing check_welcome_recovery_successor.py plus physical QA receipt>"
+      }
+    ],
+    "overlay_witness": {
+      "checker": "docs/handoff/check_091_overlay.py",
+      "checker_revision": "69f2387435b2b0c764256d812196d655132ec087",
+      "welcome_successor_revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+      "welcome_successor_tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+      "welcome_successor_blob": "a0ab6b3b1ecb77cdc818f4c6d2e0a299f0ef58ef",
+      "profile": "r4-inputs",
+      "command": "python3 -B <CHECK_091_OVERLAY_PY_AT_69f2387435b2b0c764256d812196d655132ec087> <exact-40-hex-final-candidate-revision> <exact-40-hex-final-candidate-tree> --r4-inputs --location-successor 8cd1af7040e671a802582be50a733aaf2be85d4e 8cd9f861c55ae9e2667fac20f4e3eba49dfaa607 --device-memory 36107ba33b7e951001ed7ed9beaadc98f4b5d6d3 b2fc5196e8254eb93bf22278658a84febe1ee598 --menu-hints 4c64746d148d4c53938509aa19226f5394ba756c e442fe27362400b12a24d6fe49dea1a48f9453a9 --welcome-successor 251cba2fcef174b59c52d2cba01e2ea59245409e 1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44 a0ab6b3b1ecb77cdc818f4c6d2e0a299f0ef58ef",
+      "passed": true,
+      "evidence": "<exact overlay witness output/log reference>"
+    }
+  },
+  "artifact": {
+    "filename": "rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+    "bytes": 0,
+    "sha256": "<exact-64-hex-lowercase>",
+    "payload_source_revision": "<exact-40-hex-final-candidate-revision>",
+    "producer": {
+      "script": "scripts/zip_package.py",
+      "revision": "<exact-40-hex-producer-source-revision>",
+      "command": "<exact command used>",
+      "raw_member_names": "posix-forward-slash"
+    },
+    "deterministic_repack": {
+      "performed": true,
+      "sha256": "<must-match-artifact-sha256>",
+      "evidence": "<independent-repack-reference>"
+    }
+  },
+  "evidence_reuse": [
+    {
+      "id": "rc4-notices-payload",
+      "evidence": "<prior-evidence>",
+      "disposition": "reused-bit-identical",
+      "comparison": "<payload equality evidence>",
+      "reason": "<why valid>"
+    },
+    {
+      "id": "posix-archive-producer",
+      "evidence": "<prior-evidence>",
+      "disposition": "regenerated",
+      "reason": "<why valid>"
+    },
+    {
+      "id": "dependency-inventory",
+      "evidence": "<prior-or-new-evidence>",
+      "disposition": "regenerated",
+      "reason": "experimental/rune/Cargo.toml adds directories as a direct dependency and Cargo.lock adds it to the rizzdaw-rune dependency list; regenerate final inventory"
+    },
+    {
+      "id": "rune-git-source-review",
+      "evidence": "<prior-or-new-evidence>",
+      "disposition": "regenerated",
+      "reason": "final integration graph includes post-R2 successors and corrective Welcome composition; regenerate exact git-source review"
+    },
+    {
+      "id": "rc3-compatibility-rollback",
+      "evidence": "<prior-or-new-evidence>",
+      "disposition": "reused|invalidated|regenerated",
+      "reason": "<artifact/code comparison>"
+    }
+  ],
+  "rollback": {
+    "compatibility_evidence": "<final verifier/evidence reference>",
+    "upgrade_rollback_evidence": "<final verifier/evidence reference>",
+    "scope": "0.9.0 CLI/project compatibility; document rollback boundary"
+  },
+  "missing_evidence": [
+    {
+      "id": "<remaining-evidence-id>",
+      "owner": "<responsible-agent>",
+      "acceptance_criteria": "<exact closure criterion>"
+    }
+  ],
+  "optional_successor_inputs": {
+    "device-memory": {
+      "status": "scoped-isolated-acceptance-passed-current-input",
+      "current_observed_revision": "36107ba33b7e951001ed7ed9beaadc98f4b5d6d3",
+      "current_observed_tree": "b2fc5196e8254eb93bf22278658a84febe1ee598",
+      "note": "This exact input is part of the current final scope unless the owner explicitly defers it. The final manifest must use a real inputs row and integration_order entry, pass exact --expected-device-memory-input/--expected-device-memory-tree to check_composition_manifest.py, and include --device-memory in a successor-aware overlay witness. Physical WASAPI endpoint rows remain final hardware evidence."
+    },
+    "menu-hint-align": {
+      "status": "scoped-isolated-acceptance-passed-current-input",
+      "current_observed_revision": "4c64746d148d4c53938509aa19226f5394ba756c",
+      "current_observed_tree": "e442fe27362400b12a24d6fe49dea1a48f9453a9",
+      "note": "This exact input is part of the current final scope when declared by the integrator. The final manifest must use a real inputs row and integration_order entry, pass exact --expected-menu-hint-input/--expected-menu-hint-tree to check_composition_manifest.py, and include --menu-hints in the overlay witness."
+    },
+    "welcome-manual-union-correction": {
+      "status": "required-final-composition-effect",
+      "note": "The final candidate must include a corrective simultaneous notice/recovery, compact-columns and recovery-card/bottom-strip layout successor or equivalent final effect. Exact source candidate 7d8cb2f9 is rejected before packaging because its recovery card is not bounded above strip_y; record the exact corrective integration revision and physical viewport evidence. Rejected staging 8acc39c5 and rejected 7d8cb2f9 must not be reused as final evidence."
+    }
+  }
+}

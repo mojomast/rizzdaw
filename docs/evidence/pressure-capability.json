@@ -1,0 +1,151 @@
+{
+ "item": "RE-PRESS-31",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "G": "fa963a085edcd804928088be4083a8a0b1bd5a86"
+ },
+ "phrase": {
+  "format": "rizz-pressure-phrase-v1",
+  "ppq": 960,
+  "events": [
+   {
+    "tick": 0,
+    "type": "note_on",
+    "key": 60,
+    "velocity": 100
+   },
+   {
+    "tick": 0,
+    "type": "channel_pressure",
+    "value": 0
+   },
+   {
+    "tick": 240,
+    "type": "channel_pressure",
+    "value": 32
+   },
+   {
+    "tick": 480,
+    "type": "channel_pressure",
+    "value": 96
+   },
+   {
+    "tick": 480,
+    "type": "poly_aftertouch",
+    "key": 60,
+    "value": 64
+   },
+   {
+    "tick": 720,
+    "type": "channel_pressure",
+    "value": 127
+   },
+   {
+    "tick": 720,
+    "type": "cc",
+    "controller": 64,
+    "value": 127
+   },
+   {
+    "tick": 960,
+    "type": "channel_pressure",
+    "value": 0
+   },
+   {
+    "tick": 1440,
+    "type": "cc",
+    "controller": 64,
+    "value": 0
+   },
+   {
+    "tick": 1440,
+    "type": "note_off",
+    "key": 60,
+    "velocity": 0
+   }
+  ]
+ },
+ "capability_matrix": {
+  "studio": {
+   "velocity": "supported (per-note)",
+   "channel_pressure": "supported as pressure performance input (sample-accurate track)",
+   "sustain_cc64": "supported (pedal lane in schedules)",
+   "poly_aftertouch": "UNSUPPORTED \u2014 discarded"
+  },
+  "plugin": {
+   "velocity": "supported (per-note)",
+   "channel_pressure": "supported (normalized 0..1 mod source + host input)",
+   "sustain_cc64": "supported (host control)",
+   "poly_aftertouch": "UNSUPPORTED \u2014 discarded"
+  }
+ },
+ "survival": {
+  "studio": 9,
+  "plugin": 9,
+  "discarded": 1
+ },
+ "checks": [
+  {
+   "name": "plugin-modulation-readable",
+   "pass": true,
+   "detail": "modulation.rs at pin F"
+  },
+  {
+   "name": "plugin-pressure-modsource",
+   "pass": true,
+   "detail": "pressure is a normalized 0..1 mod source in the Plugin control model"
+  },
+  {
+   "name": "plugin-sustain-cc64",
+   "pass": true,
+   "detail": "sustain CC64 mapped in Plugin controller"
+  },
+  {
+   "name": "plugin-channel-pressure-documented",
+   "pass": true,
+   "detail": "channel-pressure input documented in Plugin README"
+  },
+  {
+   "name": "studio-engine-readable",
+   "pass": true,
+   "detail": "engine.rs at pin U"
+  },
+  {
+   "name": "studio-pressure-track-present",
+   "pass": true,
+   "detail": "pressure surface present in Studio engine"
+  },
+  {
+   "name": "pin-g-pressure-worker",
+   "pass": true,
+   "detail": "sample-accurate pressure enters via Hooks::performance per-sample"
+  },
+  {
+   "name": "poly-aftertouch-unsupported-both",
+   "pass": true,
+   "detail": "no polyphonic-aftertouch handling in Plugin or Studio sources \u2014 per-key pressure events are DISCARDED on import"
+  },
+  {
+   "name": "phrase-note-velocity-survives",
+   "pass": true,
+   "detail": "note velocity 100 survives both hosts"
+  },
+  {
+   "name": "phrase-channel-pressure-survives",
+   "pass": true,
+   "detail": "all 5 channel-pressure events capability-mapped in both hosts"
+  },
+  {
+   "name": "phrase-poly-aftertouch-discarded",
+   "pass": true,
+   "detail": "the single poly-aftertouch event at tick 480 is the ONLY discarded event"
+  },
+  {
+   "name": "sustain-survives-both",
+   "pass": true,
+   "detail": "both sustain pedal transitions survive"
+  }
+ ],
+ "passed": 12,
+ "total": 12
+}

@@ -1,0 +1,154 @@
+{
+  "checker": {
+    "command": "python3 -B docs/handoff/check_forge_reference_portability.py --repo /home/ubuntu/repos/rizzdaw --browser-revision 3d4b2a915841a6758327c25a004c11078ee27658 --playable-revision 8bd5097a4735f4d2995a71c119b67d812aaa8df8 --lab-revision 84a4d662947d0e2b6dc6fddcbfd26cb9c09f41a2 --json /tmp/ref-port.json",
+    "path": "docs/handoff/check_forge_reference_portability.py",
+    "sha256": "f0b7cd5bced9931c90820b5bd7332b42aee37a1300d9b1f74a0d568e539e6bb7"
+  },
+  "generated_utc": "2026-12-19T05:52:23Z",
+  "inputs": {
+    "B": "3d4b2a915841a6758327c25a004c11078ee27658",
+    "B_tree": "a59da4d32182d535ca31b681f8fb12709f3ebf44",
+    "T": "8bd5097a4735f4d2995a71c119b67d812aaa8df8",
+    "T_tree": "f86a0457f4108e1e85bff47c5942c9ffa539bc46",
+    "lab": "84a4d662947d0e2b6dc6fddcbfd26cb9c09f41a2",
+    "lab_alias_basis": "read-only input already linked inside the queue document QA-REF-11 row; the musical reference harness/artifact exist only in the lab checkout",
+    "lab_tree": "8cf99950c6d32ff166a24e852b836a65f3b3ec19"
+  },
+  "observations": {
+    "changed_schedule": "honest restamp rejected on schedule_id before PCM; stale stamp rejected at load binding (Unbound fixture or truncated block list)",
+    "missing_frame": "honest truncation rejected on frames field before PCM",
+    "parity": "identical synthetic banks accepted 1/1",
+    "sample_format": "float64 representation rejected as Unbound audio during divergence binding",
+    "swapped_channels": "rejected with first-differing-frame evidence: PCM frame 0 L",
+    "wrong_preset": "name mutation rejected on name before PCM; program-key mutation rejected as Unpaired cases"
+  },
+  "queue_item": "RE-AUDIO-11",
+  "result": {
+    "browser_revision": "3d4b2a915841a6758327c25a004c11078ee27658",
+    "browser_tree": "a59da4d32182d535ca31b681f8fb12709f3ebf44",
+    "checks": [
+      {
+        "code": "forge-reference-inputs-present",
+        "detail": "pinned lab harness/reference and B/T preset libraries are present",
+        "status": "passed"
+      },
+      {
+        "code": "forge-reference-artifact-valid",
+        "detail": "reference has schema 1, four rates x eight notes with consistent velocities, 32 accepted parity rows across programs [0,17,32,64,66,79,97,126]",
+        "status": "passed"
+      },
+      {
+        "code": "forge-reference-harness-contract",
+        "detail": "pinned compare: field order name<recipe<hz<frames<schedule<pcm, schedule/block binding, interleaved LE float32 stereo shape and wav self-binding all present",
+        "status": "passed"
+      },
+      {
+        "code": "forge-reference-factory-binding",
+        "detail": "all eight referenced program/name pairs match the ordered canonical factory library at both B and T",
+        "status": "passed"
+      },
+      {
+        "code": "forge-reference-synthetic-parity",
+        "detail": "identical synthetic banks accepted 1/1 by the pinned compare",
+        "status": "passed"
+      },
+      {
+        "code": "forge-reference-rejects-swapped-channels",
+        "detail": "channel-swapped PCM rejected with first-differing-frame evidence",
+        "status": "passed"
+      },
+      {
+        "code": "forge-reference-rejects-sample-format",
+        "detail": "non-float32-LE representation rejected as unbound audio during divergence",
+        "status": "passed"
+      },
+      {
+        "code": "forge-reference-rejects-changed-schedule",
+        "detail": "honest restamp rejected on schedule_id before PCM; stale stamp rejected at load binding",
+        "status": "passed"
+      },
+      {
+        "code": "forge-reference-rejects-wrong-preset",
+        "detail": "preset name mismatch rejected on name before PCM; wrong program key rejected as unpaired",
+        "status": "passed"
+      },
+      {
+        "code": "forge-reference-rejects-missing-frame",
+        "detail": "honest frame truncation rejected on frames field before PCM",
+        "status": "passed"
+      }
+    ],
+    "factory_preset_count_B": 128,
+    "factory_preset_count_T": 128,
+    "failed_count": 0,
+    "harness_contract": {
+      "dtype_binding": true,
+      "field_order": true,
+      "pcm_self_binding": true,
+      "schedule_binding": true,
+      "shape_binding": true,
+      "truncation_binding": true
+    },
+    "harness_sha256": "031407e8ccaefaf839e7d68af918b809450a0f813dc3e67c82123789ff70884b",
+    "lab_revision": "84a4d662947d0e2b6dc6fddcbfd26cb9c09f41a2",
+    "lab_tree": "8cf99950c6d32ff166a24e852b836a65f3b3ec19",
+    "ok": true,
+    "passed_count": 10,
+    "playable_revision": "8bd5097a4735f4d2995a71c119b67d812aaa8df8",
+    "playable_tree": "f86a0457f4108e1e85bff47c5942c9ffa539bc46",
+    "reference_sha256": "511cec6e0675c30df16473d35237da8a79a3cec60b1b8a437a26eff50ada7769",
+    "schema_version": 1,
+    "synthetic_comparisons": {
+      "changed_schedule": {
+        "accepted": false,
+        "error": null,
+        "output": "('portable', 0) Wobble 1/8T schedule_id\n0/1 matched"
+      },
+      "changed_schedule_stale_stamp": {
+        "accepted": false,
+        "error": "ValueError: Unbound fixture or truncated block list",
+        "output": ""
+      },
+      "missing_frame": {
+        "accepted": false,
+        "error": null,
+        "output": "('portable', 0) Wobble 1/8T frames\n0/1 matched"
+      },
+      "parity": {
+        "accepted": true,
+        "error": null,
+        "output": "1/1 matched"
+      },
+      "sample_format": {
+        "accepted": false,
+        "error": "ValueError: Unbound audio: /tmp/tmpmizqywjw/banks/format/000-portable.wav",
+        "output": ""
+      },
+      "swapped_channels": {
+        "accepted": false,
+        "error": null,
+        "output": "('portable', 0) Wobble 1/8T PCM frame 0 L: 0.2 vs -0.15000001; max delta 0.89996266, RMS 0.44770153\n0/1 matched"
+      },
+      "wrong_preset": {
+        "name_mutation": {
+          "accepted": false,
+          "error": null,
+          "output": "('portable', 0) Wobble 1/8T name\n0/1 matched"
+        },
+        "program_mutation": {
+          "accepted": false,
+          "error": "ValueError: Unpaired cases: {('portable', 32), ('portable', 0)}",
+          "output": ""
+        }
+      }
+    },
+    "tool": "check_forge_reference_portability"
+  },
+  "schema_version": 1,
+  "scope_limits": [
+    "synthetic comparisons only; no host reruns, no rendering, no adapter edits",
+    "proves rejection semantics of the pinned compare implementation plus reference artifact validity; not host rendering correctness",
+    "the comparison harness trusts report self-consistency except during divergence analysis; QA host consumption remains QA-REF-11 scope",
+    "publication HOLD unchanged; no package or distribution authorization"
+  ]
+}

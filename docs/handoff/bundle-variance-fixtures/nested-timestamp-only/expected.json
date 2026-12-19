@@ -1,0 +1,10 @@
+{
+  "expected_verdict": "timestamp-only",
+  "produced_verdict": "timestamp-only",
+  "classes": [
+    "timestamp"
+  ],
+  "details": [
+    "timestamp: nested.zip: nested zip \u2014 timestamp: inner.txt: dos time/date fields differ, payload identical"
+  ]
+}

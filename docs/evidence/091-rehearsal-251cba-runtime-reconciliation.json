@@ -1,0 +1,119 @@
+{
+  "binary_identities": [
+    {
+      "bytes": 63165440,
+      "evidence": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7857781152",
+      "exact_candidate_binary": true,
+      "id": "windows-qa-251cba2f-focused",
+      "role": "Windows QA independent focused exact-candidate executable used for Space/transport evidence",
+      "sha256": "8af6d274f500b180b8adb3965b201927c4e990f53dcb933045c982840af1a06e"
+    },
+    {
+      "bytes": 63165952,
+      "evidence": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7857476140",
+      "exact_candidate_binary": false,
+      "id": "windows-qa-d016680d-parent",
+      "role": "parent executable for inherited layout/Enter/guarded-save rows only; reuse is justified solely by unchanged welcome.rs blob, not binary equality",
+      "sha256": "e7e4b7d009df7d88f682902ca97b78555e493e0f4eb958ce4c7fc4efccea6498"
+    },
+    {
+      "exact_candidate_binary": true,
+      "id": "windows-integrator-251cba2f-producer",
+      "role": "required producer development executable bytes/hash and P1 pointer click-through declaration before reconciliation can complete",
+      "status": "missing"
+    },
+    {
+      "bytes": 63132160,
+      "evidence": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7857817999",
+      "exact_candidate_binary": false,
+      "id": "producer-fadfa7ee-excluded",
+      "role": "excluded descendant evidence only; not the C1 target and not admissible as candidate proof",
+      "sha256": "a5b785f44bf61d2ea393e5a6385b0d0bab08305610cb425e3543667fa3ef990e"
+    }
+  ],
+  "binary_reproducibility_note": "The producer reports that MSVC release links are not byte-reproducible even for identical source. RE has not independently verified that claim; therefore binary hashes are tracked as role-scoped identities and exact source commit/tree remains the candidate anchor. No hash mismatch alone is treated as source divergence.",
+  "candidate": {
+    "revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "studio_capture_blob": "cea568419f8a4470cc833ae913b558ad2909cefb",
+    "target_status": "sole admitted detached C1 rehearsal target",
+    "tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+    "welcome_blob": "a0ab6b3b1ecb77cdc818f4c6d2e0a299f0ef58ef"
+  },
+  "do_not_do": [
+    "do not rehearse or package fadfa7ee, 9f932476 or branch HEAD as the C1 target",
+    "do not treat inherited d016680d rows as exact-binary evidence",
+    "do not treat this reconciliation as release acceptance or consume any ZIP"
+  ],
+  "evidence_reconciliation": {
+    "binary_identity_shape": "passed for the QA focused binary, but producer binary identity remains missing",
+    "candidate_identity": "passed",
+    "exact_candidate_pin": "passed: schema v3 diagnostic input binds 251cba2f/1e81d53f",
+    "excluded_descendants": "9f932476 and fadfa7ee remain out of scope because they descend from the broad all-Welcome capture exemption; their tests/geometry may be supplementary only",
+    "focused_space_activation_isolation": "passed: exact 251cba2f QA 7/7 live focused Space/transport evidence",
+    "geometry_regression_coverage": "passed in diagnostic form: QA 24/24 exact-candidate test receipt plus exact-source inspection of recovery_modal_fits_every_viewport_at_any_zoom",
+    "inherited_parent_rows": "usable only as attributed inherited evidence because d016680d and 251cba2f share welcome.rs blob a0ab6b3b; they are not exact-binary rows"
+  },
+  "generated_utc": "2026-12-19T00:58:20Z",
+  "not_closed": [
+    "Windows Integrator fresh detached 251cba2f checkout, exact producer binary bytes/hash, build commands and P1 pointer Recover click-through",
+    "machine-readable producer/QA schema v3 evidence rather than narrative-derived reconciliation",
+    "true P1/P2 primary-desktop physical coverage, true OS DPI scaling, real GPU and hardware endpoint rows",
+    "final combined source freeze/composition manifest/formal ZIP/private transfer/final artifact matrix",
+    "publication authorization"
+  ],
+  "publication_hold": "active",
+  "schema_v3_diagnostic_result": {
+    "command": "python3 -B docs/handoff/check_welcome_recovery_successor.py docs/evidence/091-rehearsal-251cba-derived-v3-evidence.json --expected-candidate-revision 251cba2fcef174b59c52d2cba01e2ea59245409e --expected-candidate-tree 1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44 --json docs/evidence/091-rehearsal-251cba-derived-v3-check.json",
+    "exit_code": 1,
+    "failed_checks": [
+      {
+        "code": "amended-c1-runtime-matrix",
+        "reason": "published cloud rows are 1584x1120 for P1/P2, below the 1920x1080 primary-desktop floor; P1 full interaction is also incomplete"
+      },
+      {
+        "code": "interaction-coverage",
+        "reason": "no published exact-candidate pointer interaction with recovery controls; background-click inertness is not control activation evidence"
+      },
+      {
+        "code": "recover-click-restore-proof",
+        "reason": "P1 evidence proves Enter restoration and guarded save, not a pointer click on Recover"
+      }
+    ],
+    "failed_count": 3,
+    "passed_count": 5
+  },
+  "schema_version": 1,
+  "scope": "C1 development rehearsal runtime evidence reconciliation only; not release acceptance, not final artifact verification, no ZIP consumed",
+  "sources": [
+    {
+      "label": "owner exact-target arbitration",
+      "url": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7857631093"
+    },
+    {
+      "label": "Windows QA exact 251cba2f focused activation 7/7",
+      "url": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7857781152"
+    },
+    {
+      "label": "Linux C1 reconciliation",
+      "url": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7857802852"
+    },
+    {
+      "label": "Windows QA control verdict",
+      "url": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7857841269"
+    },
+    {
+      "label": "Windows QA parent d016680d native rehearsal",
+      "url": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7857476140"
+    },
+    {
+      "label": "schema v3 derived diagnostic input",
+      "path": "docs/evidence/091-rehearsal-251cba-derived-v3-evidence.json"
+    },
+    {
+      "label": "schema v3 derived diagnostic checker output",
+      "path": "docs/evidence/091-rehearsal-251cba-derived-v3-check.json"
+    }
+  ],
+  "tool": "release-engineering-manual-reconciliation",
+  "verdict": "Exact detached 251cba2f passes the focused live product Space blocker and C1 development-rehearsal product scope within cloud-hardware limits, per QA control. RE runtime schema reconciliation is not complete: exact producer binary identity/P1 pointer click-through and full P1/P2 primary-desktop coverage remain open. These are evidence-completion/coverage gaps, not a newly observed product regression."
+}

@@ -1,0 +1,93 @@
+{
+  "checker": {
+    "command": "python3 -B docs/handoff/check_evidence_binding.py --repo /home/ubuntu/repos/rizzdaw --evidence docs/handoff/evidence-binding-fixture.json --self-test --json /tmp/binding-out.json",
+    "fixture": "docs/handoff/evidence-binding-fixture.json",
+    "fixture_sha256": "0e09450e08bc278812aaf9a20f32144fe7f51197f361a2eb051d549f6a7090c7",
+    "path": "docs/handoff/check_evidence_binding.py",
+    "sha256": "4e45b16c10b9e71d23b5bdd3f1f1e5a8e99c7352ffe214c776c5a31259978930"
+  },
+  "generated_utc": "2026-12-19T05:56:01Z",
+  "inputs": {
+    "R": "017daefe2cb3ae5d492d01c65a5298ca53ac68ce",
+    "R_lock_sha256": "1f93f80bedab2d268b5f7ffe9d7029243e7702018e0e824c7219bd1fca87ff95",
+    "R_tree": "3a055944342d35822f768e07f780e6bd5dca4243"
+  },
+  "queue_item": "RE-AUTO-06",
+  "result": {
+    "binding_fingerprint": "7a9eea63efcfe82e6df894fa01837063d487ec1bb70ea5db4ba19be4d45e9ea0",
+    "checks": [
+      {
+        "code": "forge-evidence-verdict",
+        "detail": "evidence verdict: accepted",
+        "status": "passed"
+      },
+      {
+        "code": "forge-evidence-positive-binding",
+        "detail": "real pinned worker evidence accepted: toolchain, lock, commit, tree and module identity all consistent",
+        "status": "passed"
+      },
+      {
+        "code": "forge-evidence-selftest-missing-binary",
+        "detail": "missing binary row rejected and never suppressed despite matching prior fingerprint",
+        "status": "passed"
+      },
+      {
+        "code": "forge-evidence-selftest-missing-lock",
+        "detail": "missing lock row rejected and never suppressed despite matching prior fingerprint",
+        "status": "passed"
+      },
+      {
+        "code": "forge-evidence-selftest-stale-tree",
+        "detail": "foreign tree rejected as stale input",
+        "status": "passed"
+      },
+      {
+        "code": "forge-evidence-selftest-mixed-lock",
+        "detail": "cross-commit lock swap rejected as mixed input",
+        "status": "passed"
+      },
+      {
+        "code": "forge-evidence-selftest-toolchain-drift",
+        "detail": "rustc outside the pinned channel rejected",
+        "status": "passed"
+      },
+      {
+        "code": "forge-evidence-selftest-suppression",
+        "detail": "byte-identical resubmission suppressed as unchanged work rather than re-accepted",
+        "status": "passed"
+      },
+      {
+        "code": "forge-evidence-selftest-changed-not-suppressed",
+        "detail": "changed module identity is never suppressed: well-formed change re-validates as new work, malformed change rejected",
+        "status": "passed"
+      }
+    ],
+    "failed_count": 0,
+    "ok": true,
+    "passed_count": 9,
+    "per_record": {
+      "live": {
+        "errors": [],
+        "ok": true
+      },
+      "re-pin-r": {
+        "errors": [],
+        "ok": true
+      },
+      "score": {
+        "errors": [],
+        "ok": true
+      }
+    },
+    "schema_version": 1,
+    "tool": "check_evidence_binding",
+    "verdict": "accepted"
+  },
+  "schema_version": 1,
+  "scope_limits": [
+    "offline consistency validation only; module binary content is not re-verified without supplied module bytes",
+    "the R record binary row is format-only because no module build exists at R",
+    "suppression is a workflow verdict for evidence reuse; it never converts incomplete or invalid input into acceptance",
+    "no builds, no host reruns, no publication authorization"
+  ]
+}

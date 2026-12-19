@@ -1,0 +1,40 @@
+{
+  "checker": {
+    "path": "docs/handoff/check_091_overlay.py",
+    "profile": "--r4-inputs",
+    "revision": "c7baa239fa360b807dc373ed06c2337f4d397d56",
+    "tree": "eedc227c614e923d7f3988346addf073d6e20b6d"
+  },
+  "generated_utc": "2026-12-18T12:36:02Z",
+  "negative_control": {
+    "commit": "d6beecc7ab1d123bc734674113d70096776d1f52",
+    "construction": "same exact tree but synthetic commit omits the usability-r4 parent",
+    "exit_code": 1,
+    "mismatch_count": 0,
+    "passed": false,
+    "tree": "a9e6d3a0073f548751bd9addab7e7cc44b665fc9",
+    "usability_r4_ancestor": false
+  },
+  "ok": true,
+  "positive_control": {
+    "ancestors": {
+      "audio-default": true,
+      "notices": true,
+      "rc3": true,
+      "template-location": true,
+      "ui-zoom": true,
+      "usability-r4": true
+    },
+    "commit": "197873608d3471a0c70f8f7958691fd1c40b338a",
+    "construction": "synthetic local commit whose index exactly matches the overlay reference and whose parents are the six declared inputs; validates checker execution/reference determinism only, not real integration quality",
+    "exit_code": 0,
+    "mismatch_count": 0,
+    "passed": true,
+    "reference_entries": 2545,
+    "tree": "a9e6d3a0073f548751bd9addab7e7cc44b665fc9"
+  },
+  "schema_version": 1,
+  "scope": "source-only witness preflight; synthetic commits are local unreachable objects, not release candidates and not pushed",
+  "subject": "c7baa239 overlay witness executable preflight",
+  "tool": "release-engineering-overlay-witness-preflight"
+}

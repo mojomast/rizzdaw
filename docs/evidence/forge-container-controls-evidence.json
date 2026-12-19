@@ -1,0 +1,96 @@
+{
+  "item": "RE-STATE-14",
+  "generated_by": "docs/handoff/check_forge_container_controls.py",
+  "checker_sha256": "6e3c2229015d15cf32490482fb27204735710f407ebe036489a79692f9cdf173",
+  "pins": {
+    "plugin": "876a0d09c7c2278dffa0e8f53c49e2d13cc4ce82",
+    "re": "5dde374f8c07a78a4105e239e4dd97ac9096633d"
+  },
+  "result": "15/15 passed",
+  "checks": [
+    {
+      "code": "consumer-parser-pins",
+      "status": "passed",
+      "detail": "8 parser semantics pinned at F"
+    },
+    {
+      "code": "atomicity-evidence-pattern-pinned",
+      "status": "passed",
+      "detail": "consumer test asserts parameter state unchanged after rejected container restore"
+    },
+    {
+      "code": "fixture-pin-legacy-flood-lock",
+      "status": "passed",
+      "detail": "checked-in container sha256 906d0c973c0ee0d8\u2026 matches pinned 906d0c973c0ee0d8\u2026"
+    },
+    {
+      "code": "reconstruct-byte-exact-legacy-flood-lock",
+      "status": "passed",
+      "detail": "generator output == checked-in plugins/forge-vst3/fixtures/preset-exchange/flood-lock-legacy-linux.vstpreset \u2014 container format mirror validated"
+    },
+    {
+      "code": "parse-positive-legacy-flood-lock",
+      "status": "passed",
+      "detail": "Flood Lock (legacy identity) parses; component/controller chunks are the pinned legacy state"
+    },
+    {
+      "code": "fixture-pin-current-rain-chain",
+      "status": "passed",
+      "detail": "checked-in container sha256 fb28b79ff4cf0a00\u2026 matches pinned fb28b79ff4cf0a00\u2026"
+    },
+    {
+      "code": "reconstruct-byte-exact-current-rain-chain",
+      "status": "passed",
+      "detail": "generator output == checked-in plugins/forge-vst3/fixtures/preset-exchange/rain-chain-linux.vstpreset \u2014 container format mirror validated"
+    },
+    {
+      "code": "parse-positive-current-rain-chain",
+      "status": "passed",
+      "detail": "Rain Chain (exact identity) parses; component/controller chunks are the pinned exact state"
+    },
+    {
+      "code": "negative-unknown-version",
+      "status": "passed",
+      "detail": "rejects at exactly 'unsupported preset container version' (byte-minimal mutation, 1 bytes differ)"
+    },
+    {
+      "code": "negative-wrong-class",
+      "status": "passed",
+      "detail": "rejects at exactly 'preset class ID does not match Forge' (byte-minimal mutation, 1 bytes differ)"
+    },
+    {
+      "code": "negative-corrupt-length",
+      "status": "passed",
+      "detail": "rejects at exactly 'chunk range is outside the preset' (byte-minimal mutation, 2 bytes differ)"
+    },
+    {
+      "code": "negative-corrupt-list-offset",
+      "status": "passed",
+      "detail": "rejects at exactly 'invalid chunk-list offset' (byte-minimal mutation, 2 bytes differ)"
+    },
+    {
+      "code": "positive-survives-mutation-stages-legacy-flood-lock",
+      "status": "passed",
+      "detail": "positive parses through all four mutation-targeted stages; negatives are discriminative"
+    },
+    {
+      "code": "positive-survives-mutation-stages-current-rain-chain",
+      "status": "passed",
+      "detail": "positive parses through all four mutation-targeted stages; negatives are discriminative"
+    },
+    {
+      "code": "corpus-bytes-stable",
+      "status": "passed",
+      "detail": "6 fixtures byte-identical"
+    }
+  ],
+  "fixture_sha256": {
+    "docs/handoff/forge-container-controls/negative/corrupt-length.vstpreset": "57ef3017a8187b2eb0f743a1fff482c55308d91456f387a28f0f9045c630d9df",
+    "docs/handoff/forge-container-controls/negative/corrupt-list-offset.vstpreset": "0e783826ecad8dc353b23bb76a5415ac3da5ae65bb86be2347ea11de614916d8",
+    "docs/handoff/forge-container-controls/negative/unknown-version.vstpreset": "2608a5b54ff50ddb5b8aac72473cb8061fa4040485e232bd151da0e7941b6330",
+    "docs/handoff/forge-container-controls/negative/wrong-class.vstpreset": "88ae281f30fa0eb616b7a8860d6974dced1056c7f33e442c6907cf39254dcdcc",
+    "docs/handoff/forge-container-controls/positive/current-rain-chain.vstpreset": "fb28b79ff4cf0a0096cceb693f9ec3f9994d1e830d59132441d6ce5bd0dea37e",
+    "docs/handoff/forge-container-controls/positive/legacy-flood-lock.vstpreset": "906d0c973c0ee0d8e75c546cb91e0b7180562d1fcf002e4efc982a7457d3246a"
+  },
+  "scope": "offline fixtures only; no consumer binary executed; positives reconstruct the consumer's own checked-in exchange fixtures byte-exactly"
+}

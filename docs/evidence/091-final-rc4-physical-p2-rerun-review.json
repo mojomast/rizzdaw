@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-physical-p2-rerun-review",
+  "generated_utc": "2026-12-19T03:17:20Z",
+  "subject": "corrected PHYS-P2-longtitle rerun on exact final packaged studio.exe",
+  "producer_run": true,
+  "independent_reexecution": false,
+  "reviewed_in_place_on_physical_host": true,
+  "source_comments": {
+    "integrator_report": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7859868218",
+    "owner_direction": "https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7859883657"
+  },
+  "artifact": {
+    "path": "C:/Users/kyle/scratch/c1ev/extracted-final/studio.exe",
+    "bytes": 63125504,
+    "sha256": "448523f683a25603b833d4388d73e0be182ea7f2106910c164ffb57bb52532fa",
+    "release_engineering_independent_rehash": true
+  },
+  "evidence_files": {
+    "capture": {
+      "path": "C:/Users/kyle/scratch/c1ev/physical-final/p2-rerun-1797649917/PHYS-P2-longtitle.png",
+      "bytes": 179257,
+      "sha256": "7c2e6f663b988298aa3f21044afe7e56c9cd7e33135c9c8efa864ed231fb40e7",
+      "dimensions": "2400x1350"
+    },
+    "harness_log": {
+      "path": "C:/Users/kyle/scratch/c1ev/physical-final/p2-rerun-1797649917/harness-log.json",
+      "bytes": 2057,
+      "sha256": "11c0c9328718cbaaf0fa6d2acded293cb3198bb96d60ba57c9f1f3f3ff2f30a1"
+    }
+  },
+  "fixture": {
+    "owner_project": {
+      "bytes": 1440,
+      "sha256": "bc67ed793aa14512e5cfccf75e681a9ae8808efcedf58abe2a89997175be2c1a",
+      "release_engineering_independent_rehash": true
+    },
+    "checkpoint": {
+      "bytes": 1454,
+      "sha256": "ac4a46e3fdfe1277eaf7a24e08623a5eeb6e0b5e791fb10212d994e3c6a840a3",
+      "release_engineering_independent_rehash": true
+    },
+    "harness_before_after_unchanged": true
+  },
+  "harness": {
+    "passed": true,
+    "passed_checks": 7,
+    "failed_checks": 0,
+    "exit_status_zero": true,
+    "failures": [],
+    "fresh_capture_assertion": true,
+    "exact_executable_assertion": true,
+    "isolated_profile_backup_restore": true,
+    "failure_propagation_present": true,
+    "capture_bytes": 179257,
+    "capture_mtime_after_run_start": true,
+    "scale_mode": "scripted --scale 1.25 (not interactive OS DPI)",
+    "size": "1920x1080",
+    "gpu_stderr": "Intel(R) UHD Graphics primary-display adapter frame telemetry; audio footer separately shows ready"
+  },
+  "visual_review": {
+    "modal_present": true,
+    "long_title_present_and_ellipsized": true,
+    "visible_offer_count": 1,
+    "recover_button_fully_visible": true,
+    "dismiss_x_visible_and_uncrowded": true,
+    "notice_visible_in_modal": false,
+    "audio_device_ready_footer": true,
+    "review_note": "The capture shows one centered recovery modal with one Recover button and a header dismiss control; no second offer or remembered-device notice is visible."
+  },
+  "verdict": "Corrected PHYS-P2-longtitle is acceptable producer-run physical evidence for the long-title single-offer recovery row on the exact final packaged executable. It cures the prior missing-Song.rizz harness defect.",
+  "scope_limits": [
+    "RE did not independently re-execute the Windows GUI run; this is evidence review plus independent in-place hashes/visual inspection, not independent QA execution.",
+    "Scripted --scale 1.25 is not interactive OS-DPI evidence.",
+    "This row does not close owner hands-on unplug/reconnect, MIDI, OS 150%/mixed-DPI, redirected-Documents, listening, output Apply/Retry or other desktop gates.",
+    "No product change, ZIP respin, publication authorization or transfer approval."
+  ],
+  "ok": true
+}

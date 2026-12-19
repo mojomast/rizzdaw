@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "generated_utc": "2026-12-19T02:56:56Z",
+  "scope": "Release Engineering independent pre-review of producer-run physical evidence; not QA acceptance and not publication authorization",
+  "artifact_executable": {
+    "path": "C:/Users/kyle/scratch/c1ev/extracted-final/studio.exe",
+    "bytes": 63125504,
+    "sha256": "448523f683a25603b833d4388d73e0be182ea7f2106910c164ffb57bb52532fa",
+    "matches_final_packaged_studio_exe": true
+  },
+  "host_independent_measurements": {
+    "video_controllers": [
+      {
+        "name": "NVIDIA GeForce RTX 4070 Laptop GPU",
+        "current_horizontal_resolution": 3840,
+        "current_vertical_resolution": 2160
+      },
+      {
+        "name": "Intel(R) UHD Graphics",
+        "current_horizontal_resolution": 2560,
+        "current_vertical_resolution": 1600
+      }
+    ],
+    "sound_devices_status_ok": [
+      "Nahimic VAD",
+      "Nahimic Easy Surround device",
+      "Nahimic mirroring device",
+      "Realtek High Definition Audio(SST)",
+      "NVIDIA High Definition Audio",
+      "NVIDIA Virtual Audio Device (Wave Extensible) (WDM)"
+    ],
+    "system_dpi": 120,
+    "interpretation": "real GPU hardware and physical audio endpoint devices are present; system DPI 120 corresponds to 125% scaling. This does not independently prove application runtime use of those devices."
+  },
+  "producer_harness": {
+    "repository_copy": "docs/evidence/091-final-rc4-physical-gates-producer.py",
+    "bytes": 5973,
+    "longtitle_constant": "PROBE_ROOT / \"longtitle\" / \"Song.rizz\"",
+    "producer_sha256_crlf": "c8af7de528fc1247bfed62fe09257924dd8ff2c4c593b29b6ad91f2c24b83cc2",
+    "repository_lf_sha256": "05adb3364ac7a8adff8fe45c3d4b0fd1a436bf4ba5c77448f09a02c035224565"
+  },
+  "captures": {
+    "PHYS-endpoint-present-no-notice.png": {
+      "bytes": 222087,
+      "sha256": "26007f76d834c195ed693f47457f378cd5f59c67240c0aeb408e9292b00e9923",
+      "observation": "visual support: recovery modal with four Recover controls and dismiss visible; no missing-device notice; bottom status says Audio device ready"
+    },
+    "PHYS-P1-initial.png": {
+      "bytes": 254183,
+      "sha256": "49d37da53996e2e82922837b93712af15d6a806bfac6fdcc23d0d2a93c438c18",
+      "observation": "visual support: topmost modal, notice inside surface, four Recover controls and dismiss visible at native-scale capture"
+    },
+    "PHYS-P1-pointer-recovered.png": {
+      "bytes": 149265,
+      "sha256": "decb99f84d7947f2cd434598cc7f48db2f4617e5e86a3149cbec903ea676d56b",
+      "observation": "visual support: recovered session at 131.0 BPM after scripted click; producer harness separately claims originals byte-unchanged"
+    },
+    "PHYS-P2-longtitle.png": {
+      "bytes": 188584,
+      "sha256": "358e20bd28c5983f7143a392a5f815b2eba03315a85342ddce926d4be337c669",
+      "observation": "NOT evidence of the claimed row: no recovery modal is visible; recents instead say Missing \u2014 C:/Users/kyle/scratch/welcomeproof/longtitle/Song.rizz"
+    },
+    "PHYS-E-hardest.png": {
+      "bytes": 126234,
+      "sha256": "bb8f5b645a64371f154fd0113084d9908b1adf3e95e3ee57f829bc08899255ef",
+      "observation": "visual support: hardest compact/zoom cell shows four Recover controls, dismiss and notice inside modal without bottom-strip occlusion"
+    }
+  },
+  "findings": [
+    {
+      "id": "physical-p2-longtitle-not-evidence",
+      "severity": "blocking-for-that-row",
+      "detail": "The producer harness hardcodes longtitle/Song.rizz, but the fixture directory contains My Very Long Project Title That Tests The Recovery Modal Layout.rizz plus its checkpoint and no Song.rizz. The resulting capture shows the recents entry as Missing and no modal. Therefore PHYS-P2-longtitle does not prove a long-title single-offer recovery row."
+    },
+    {
+      "id": "physical-evidence-producer-run",
+      "severity": "scope-boundary",
+      "detail": "All physical rows are producer-run evidence. They can inform Windows Integrator physical acceptance but do not replace independent QA or owner interactive/musician acceptance."
+    },
+    {
+      "id": "physical-runtime-harness-output-not-preserved",
+      "severity": "evidence-gap",
+      "detail": "The reviewed directory contains captures and one click script but no preserved stdout/stderr or machine-readable row outcomes for the claimed original-file hash verification. Preserve harness logs and per-row metadata in the final physical evidence package."
+    }
+  ],
+  "required_correction": "Correct the long-title fixture path or fixture filename, preserve machine-readable harness output/environment rows, recapture PHYS-P2 on the exact final extracted artifact bytes, and resubmit all physical rows for independent review.",
+  "publication_hold": true,
+  "line_endings_note": "The producer harness copy observed on Windows used CRLF line endings; Git stores the repository copy normalized to LF. Python source content is canonically identical apart from newline encoding."
+}

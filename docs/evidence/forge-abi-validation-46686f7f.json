@@ -1,0 +1,237 @@
+{
+  "contract_acceptance": {
+    "automatable_program_contract_accepted": false,
+    "decision_owner": "Kyle Durepos",
+    "reason": "kCanAutomate exposure while program replacement is eventual/block-boundary ordered remains unresolved; REAPER automation rows are evidence only, not acceptance."
+  },
+  "delta_over_58ae8c9e": {
+    "files": [
+      "docs/forge-editor-adapter-contract.md",
+      "plugins/forge-vst3/src/editor.rs",
+      "plugins/forge-vst3/src/scalar.rs",
+      "plugins/forge-vst3/src/tests.rs"
+    ],
+    "production_change_summary": "native editor shell arrow-key input uses canonical step gestures; Shift fine step, Ctrl/Command host-reserved, matching key-up no-op complement; wheel behavior unchanged",
+    "production_runtime_rust_changed": true
+  },
+  "errors": [],
+  "generated_utc": "2026-12-18T12:44:29Z",
+  "interface_vm_audit": {
+    "changed_files_over_58ae8c9e": [
+      "docs/forge-editor-adapter-contract.md",
+      "plugins/forge-vst3/src/editor.rs",
+      "plugins/forge-vst3/src/scalar.rs",
+      "plugins/forge-vst3/src/tests.rs"
+    ],
+    "dsp_files_changed": [],
+    "exact_tree_match": true,
+    "expected_vm_tree": "e4efe438ad0a21949f314a1010dc04a5036c6bc4",
+    "forge_vm_tree": "e4efe438ad0a21949f314a1010dc04a5036c6bc4",
+    "interface_commit_is_ancestor": false,
+    "interface_commit_vm_tree": "e4efe438ad0a21949f314a1010dc04a5036c6bc4",
+    "interface_stable_commit": "f17a297510475358d80e066b8aff206c52a66d10",
+    "interface_vm_files_changed": [],
+    "no_dsp_or_interface_duplication_observed": true,
+    "note": "new Interface paired-vector tree 80d499bb is not consumed in this target"
+  },
+  "module": {
+    "absolute_home_tmp_path_strings": 0,
+    "bytes": 2938160,
+    "fnv1a64": "bd72bd2d1f7e135b",
+    "sha256": "2db8f1080aca72e046e1c97a277320656a1f280810ade17833d0715ed8c03418"
+  },
+  "negative_fixtures": {
+    "abi": {
+      "command": "cargo test --locked package_rejects_inexact_linux_dynamic_abi -- --nocapture",
+      "exit_code": 0,
+      "passed": true,
+      "result": "ok. 1 passed; 0 failed; 96 filtered out"
+    },
+    "cargo_output_override": {
+      "command": "FORGE_VST3_LINUX_MODULE=<cargo-debug-output> cargo test --locked rizzdaw_native_host_renders_actual_bundle -- --nocapture",
+      "exit_code": 101,
+      "expected_failure": true,
+      "observed": true,
+      "result": "failed closed with FORGE_VST3_LINUX_MODULE must not be Cargo's replaceable build output"
+    },
+    "wrong_package_source": {
+      "passed": true,
+      "result": "preflight wrong-source negative control passed with expected zero revision exit 1"
+    }
+  },
+  "ok": true,
+  "package_artifacts": {
+    "exact_sender_hashes_matched": {
+      "manifest_json": true,
+      "moduleinfo_json": true,
+      "tar_gz": true,
+      "validation_evidence_json": true,
+      "zip": true
+    },
+    "input_provenance": {
+      "module_source": "<caller-supplied>",
+      "report_path": "target/forge-parity-report.json"
+    },
+    "manifest_json": {
+      "bytes": 1590,
+      "repeat_byte_identical": true,
+      "sha256": "78590b0dd7b5a40cdfd1ee184a0ead5485c853b370a36cb0a3b8296096edb833"
+    },
+    "moduleinfo_json": {
+      "bytes": 665,
+      "repeat_byte_identical": true,
+      "sha256": "35be6b83a1ab44d08a72144f98fa924540425dfa44a7a5100829ec617b18d2fe"
+    },
+    "tar_gz": {
+      "bytes": 1037303,
+      "repeat_byte_identical": true,
+      "sha256": "e462d255de8240774ab57091c095e40ca1e878d7d6c2b9ac757c60b6f5b8dc14"
+    },
+    "validation_evidence_json": {
+      "bytes": 515,
+      "repeat_byte_identical": true,
+      "sha256": "a25924eb5ffa1f9a50d3eb86114b57707ed05a7544808b12e2531b81330884b3"
+    },
+    "zip": {
+      "bytes": 1047680,
+      "repeat_byte_identical": true,
+      "sha256": "a52978039b86ed561e5e2a89054f708b7de926e24ca9d4c450f0901b43428284"
+    }
+  },
+  "package_matrix": {
+    "failed_count": 0,
+    "ok": true,
+    "passed_count": 19,
+    "path": "docs/evidence/forge-package-check-46686f7f-automated.json",
+    "require_moduleinfo": null
+  },
+  "parity_report": {
+    "audio_comparison_count": 196,
+    "bytes": 234627,
+    "compatibility_results": {
+      "carla_discovery": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "bd72bd2d1f7e135b",
+        "validated_binary_len": 2938160
+      },
+      "carla_single_smoke": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "bd72bd2d1f7e135b",
+        "validated_binary_len": 2938160
+      },
+      "independent_external_host": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "bd72bd2d1f7e135b",
+        "validated_binary_len": 2938160
+      },
+      "pluginval": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "bd72bd2d1f7e135b",
+        "validated_binary_len": 2938160
+      },
+      "reaper_daw_smoke": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "bd72bd2d1f7e135b",
+        "validated_binary_len": 2938160
+      },
+      "steinberg_vst3_validator": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "bd72bd2d1f7e135b",
+        "validated_binary_len": 2938160
+      }
+    },
+    "host_row_binary_fnv1a64": [
+      "bd72bd2d1f7e135b"
+    ],
+    "host_row_binary_lengths": [
+      2938160
+    ],
+    "host_rows_match_reproducible_module_bytes": true,
+    "independently_observed_host_rows": [
+      "carla_discovery",
+      "carla_single_smoke",
+      "independent_external_host",
+      "pluginval",
+      "reaper_daw_smoke",
+      "steinberg_vst3_validator"
+    ],
+    "linux_host_module_input": {
+      "override_configured": true,
+      "override_environment_variable": "FORGE_VST3_LINUX_MODULE",
+      "source": "caller_supplied"
+    },
+    "performance_measurement_count": 33,
+    "sha256": "68530b488376b76077f720084c3f68a561bdce41a0cd30af83fac2128a0b3b47",
+    "source_commit": "46686f7f541402cce917b78e6fd0a8ad586745d8",
+    "working_tree_dirty": false
+  },
+  "positive_fixtures": {
+    "editor_arrow_keyboard_steps": {
+      "command": "cargo test --locked editor_arrows_use_canonical_keyboard_step_input -- --nocapture",
+      "covers": "Up/Right +1, Down/Left -1, Shift continuous fine step, Ctrl/Command host-reserved and key-up no-op complement",
+      "exit_code": 0,
+      "passed": true,
+      "result": "ok. 1 passed; 0 failed; 96 filtered out"
+    },
+    "overlapping_nonunit_views": {
+      "command": "cargo test --locked overlapping_native_views_negotiate_nonunit_scale_independently -- --nocapture",
+      "exit_code": 0,
+      "passed": true,
+      "result": "ok. 1 passed; 0 failed; 96 filtered out"
+    },
+    "override_source": {
+      "command": "cargo test --locked linux_module_source_preserves_default_and_explicit_override -- --nocapture",
+      "exit_code": 0,
+      "passed": true,
+      "result": "ok. 1 passed; 0 failed; 96 filtered out"
+    },
+    "package_repeatability_moduleinfo": {
+      "command": "cargo test --locked package_output_is_repeatable_and_uses_logical_provenance -- --nocapture",
+      "exit_code": 0,
+      "passed": true,
+      "result": "ok. 1 passed; 0 failed; 96 filtered out"
+    },
+    "unicode_factory_prefetch": {
+      "command": "cargo test --locked factory_bus_mapping_and_parameter_contracts -- --nocapture",
+      "exit_code": 0,
+      "passed": true,
+      "result": "ok. 1 passed; 0 failed; 96 filtered out"
+    }
+  },
+  "readelf": {
+    "banned_gui_audio_dependencies_present": [],
+    "dependencies": [
+      "libc.so.6",
+      "ld-linux-x86-64.so.2",
+      "libm.so.6",
+      "libgcc_s.so.1"
+    ],
+    "dependencies_exact": true,
+    "exports": [
+      "GetPluginFactory",
+      "ModuleEntry",
+      "ModuleExit"
+    ],
+    "exports_exact": true
+  },
+  "reaper_evidence": {
+    "evidence_shape": "transferred exact-package host evidence validated for shape/binding; RE did not independently execute REAPER here",
+    "exact_package_report": {
+      "bytes": 10960,
+      "checks_passed": 35,
+      "checks_total": 35,
+      "cutoff_automation_repeat_pcm_byte_differences": 0,
+      "cutoff_automation_vs_default_pcm_byte_differences": 168260,
+      "cutoff_automation_vs_direct_pcm_byte_differences": 0,
+      "program_automation_envelope_persisted": true,
+      "scalar_automation_envelope_persisted": null,
+      "sha256": "b7020532ae9513fbb1baf17ae571247ea65614b1ee8fe7baea1c499026ddf8fd",
+      "status": "passed"
+    }
+  },
+  "schema_version": 1,
+  "scope": "delta-only Linux exact reproducibility/package/provenance/ABI/negative-control validation over validated 58ae8c9e; not Windows/runtime/interactive/high-DPI/signing/full-commercial-DAW/realtime evidence and not automatable-program contract acceptance",
+  "source_revision": "46686f7f541402cce917b78e6fd0a8ad586745d8",
+  "source_tree": "26e933dea3a41b9145b50706a5adffb0df9aae94",
+  "tool": "release-engineering-forge-abi-validation"
+}

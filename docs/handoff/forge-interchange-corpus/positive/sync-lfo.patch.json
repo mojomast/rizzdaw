@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "set": {
+    "lfo1.sync": "1/8T",
+    "lfo1.shape": "triangle",
+    "lfo1.bipolar": true,
+    "lfo1.origin": "note",
+    "lfo1.width": 0.5,
+    "lfo1.phase": 0.25,
+    "lfo1.pattern": {
+      "mode": "reset",
+      "steps": [
+        {
+          "length": "1/8",
+          "rate": "hold"
+        },
+        {
+          "length": "1/8T",
+          "rate": "1/16"
+        }
+      ]
+    }
+  },
+  "route": [
+    {
+      "slot": 1,
+      "source": "lfo1",
+      "dest": "osc1.pos",
+      "depth": -0.4
+    }
+  ]
+}

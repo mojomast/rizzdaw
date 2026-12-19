@@ -1,0 +1,50 @@
+{
+  "access_scope": "read/hash/copy only; source files not modified",
+  "artifact_identities_must_remain_distinct": [
+    "rc3-reported-zip",
+    "rc3-independent-rebuild",
+    "usability-eval-reported-zip",
+    "rc4-release-candidate"
+  ],
+  "artifacts": {
+    "rc3-reported-zip": {
+      "bytes": 88096030,
+      "copied_path": "/home/ubuntu/rizzqa/artifacts/rizzdaw-0.9.1-rc3-windows-x64.zip",
+      "filename": "rizzdaw-0.9.1-rc3-windows-x64.zip",
+      "identity": "integrator-reported rc3 artifact; distinct from independent rebuild and eventual rc4 artifact",
+      "root_folder_prefix": "rizzdaw-0.9.1-rc3-windows-x64/",
+      "sha256": "a26624f1b8cce82bca3b6cc6e2d31abd1aaca3dcf042d1ea70dd942a6ac20ef3",
+      "sha256_after_transfer": "a26624f1b8cce82bca3b6cc6e2d31abd1aaca3dcf042d1ea70dd942a6ac20ef3",
+      "sha256_before_transfer": "a26624f1b8cce82bca3b6cc6e2d31abd1aaca3dcf042d1ea70dd942a6ac20ef3",
+      "sha256sums_rows": 515,
+      "source_path": "C:\\Users\\kyle\\Desktop\\rizzdaw-0.9.1-rc3-windows-x64.zip",
+      "zip_directory_entries": 0,
+      "zip_file_entries": 516
+    },
+    "usability-eval-reported-zip": {
+      "bytes": 88111539,
+      "copied_path": "/home/ubuntu/rizzqa/artifacts/rizzdaw-0.9.1-eval-usability.zip",
+      "filename": "rizzdaw-0.9.1-eval-usability.zip",
+      "identity": "RC4-input/non-final usability evaluation artifact only; not final RC4 evidence",
+      "layout_note": "no single raw top-level folder; many central-directory filenames use backslashes; native Windows extraction semantics required",
+      "sha256": "080fbee6d6f09ca3eacaea330d8f450eadb4485f9ac739ff53b44c6e9de5a477",
+      "sha256_after_transfer": "080fbee6d6f09ca3eacaea330d8f450eadb4485f9ac739ff53b44c6e9de5a477",
+      "sha256_before_transfer": "080fbee6d6f09ca3eacaea330d8f450eadb4485f9ac739ff53b44c6e9de5a477",
+      "source_path": "C:\\Users\\kyle\\Desktop\\rizzdaw-0.9.1-eval-usability.zip",
+      "zip_directory_entries": 0,
+      "zip_file_entries": 518
+    }
+  },
+  "ingested_utc": "2026-12-18T00:54:47Z",
+  "local_machine": "Windows host BRRRRRRRR user home C:\\Users\\kyle",
+  "release_engineering_helper_pin": {
+    "announced_in": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7826256169",
+    "note": "bb347864 includes corrected check_upgrade_rollback.py behavior and current verify_release_candidate.py; 9e910993 only adds readiness metadata",
+    "stable_pin": "bb347864c60e534aae0beaefc02c32cc81a20701",
+    "supersedes_for_consolidated_verification": "3610ffc56cad4d48b14c0fd1a6b1f07fd4012f91"
+  },
+  "schema_version": 1,
+  "scope_boundary": "transfer/provenance evidence only; packaged-content verification remains pending",
+  "source": "Windows QA session 53f0b21f40a64ebca79371ac88a271fb exact artifact transfer message and attachment artifact-transfer-provenance.md",
+  "tool": "artifact_transfer_provenance_ingest"
+}

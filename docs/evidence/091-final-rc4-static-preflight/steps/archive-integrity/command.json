@@ -1,0 +1,12 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "/home/ubuntu/repos/rizzdaw/docs/handoff/check_archive_integrity.py",
+    "/home/ubuntu/artifacts/rc4-final-251cba/rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+    "--json",
+    "/home/ubuntu/artifacts/rc4-final-251cba/verify-out/archive-integrity.json",
+    "--expected-sha256",
+    "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+  ],
+  "cwd": "/home/ubuntu/repos/rizzdaw"
+}

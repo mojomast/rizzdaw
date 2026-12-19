@@ -1,0 +1,88 @@
+{
+  "checker": {
+    "command": "python3 -B docs/handoff/check_notice_scope.py --inventory docs/evidence/forge-6196e56-windows-inventory.json --json /tmp/notice-scope.json",
+    "path": "docs/handoff/check_notice_scope.py",
+    "sha256": "56153767883ceb6903fbc40e53c6ac4f697dfa7b7dd5b86f12869a232cebe250"
+  },
+  "generated_utc": "2026-12-19T05:57:29Z",
+  "inputs": {
+    "R": "017daefe2cb3ae5d492d01c65a5298ca53ac68ce",
+    "W": "6196e56ed10f8f8e0c94943e51b98c876b12ab3f",
+    "inventory": "docs/evidence/forge-6196e56-windows-inventory.json",
+    "inventory_sha256": "74170b08cd79e597fe5618fafa7bf3ca890b6ff0bd013878b09298428835143c"
+  },
+  "queue_item": "RE-SCOPE-09",
+  "result": {
+    "build_only_delta": [],
+    "build_only_license_differences": [],
+    "build_only_rows": [
+      "autocfg 1.5.2",
+      "cc 1.14.0",
+      "find-msvc-tools 0.1.18",
+      "forge-vst3 0.1.0",
+      "proc-macro2 1.0.107",
+      "quote 1.0.47",
+      "rustversion 1.0.23",
+      "serde_derive 1.0.228",
+      "shlex 2.0.1",
+      "syn 2.0.119",
+      "syn 3.0.10",
+      "thiserror-impl 2.0.21",
+      "tracing-attributes 0.1.32",
+      "unicode-ident 1.0.27",
+      "visibility 0.1.1"
+    ],
+    "checks": [
+      {
+        "code": "notice-scope-inventory-shape",
+        "detail": "locked Windows inventory carries 84 packages: 69 runtime, 4 build, 10 compile, 1 root",
+        "status": "passed"
+      },
+      {
+        "code": "notice-scope-partition",
+        "detail": "every row partitions exactly once: 69 runtime-notice rows, 15 build-only rows, zero overlap",
+        "status": "passed"
+      },
+      {
+        "code": "notice-scope-build-only-delta",
+        "detail": "build-only delta exactly matches the disposition candidates: 4 build-host rows, 10 compile/proc-macro rows, 1 root",
+        "status": "passed"
+      },
+      {
+        "code": "notice-scope-current-clean",
+        "detail": "current inventory has zero missing runtime license rows and zero build-only license differences",
+        "status": "passed"
+      },
+      {
+        "code": "notice-scope-selftest-missing-runtime",
+        "detail": "runtime row arrayvec without license metadata is flagged as exactly one missing runtime license row",
+        "status": "passed"
+      },
+      {
+        "code": "notice-scope-selftest-build-only",
+        "detail": "build-only row cc without license metadata is a build-only difference, never a runtime-notice finding",
+        "status": "passed"
+      },
+      {
+        "code": "notice-scope-selftest-scope-drift",
+        "detail": "build-only row rescoped into runtime is detected in the runtime partition",
+        "status": "passed"
+      }
+    ],
+    "failed_count": 0,
+    "inventory_sha256": "74170b08cd79e597fe5618fafa7bf3ca890b6ff0bd013878b09298428835143c",
+    "missing_runtime_license_rows": [],
+    "ok": true,
+    "passed_count": 7,
+    "runtime_row_count": 69,
+    "schema_version": 1,
+    "tool": "check_notice_scope"
+  },
+  "schema_version": 1,
+  "scope_limits": [
+    "offline classification of the existing locked inventory only; no package production or distribution",
+    "license text presence inside crate archives is outside this derivation; the authoritative license gate remains cargo deny",
+    "build-only differences are classified, not excused: any actual license-metadata loss still needs disposition, just not as a runtime-notice defect",
+    "actual Windows Forge bundle comparison remains pending bundle delivery"
+  ]
+}

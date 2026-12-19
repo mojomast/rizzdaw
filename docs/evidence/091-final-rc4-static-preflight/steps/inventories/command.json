@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "/home/ubuntu/repos/rizzdaw/docs/handoff/check_release_inventories.py",
+    "--source-root",
+    "/tmp/rehearsal-251cba",
+    "--root-inventory",
+    "docs/evidence/091-final-rc4-dependency-inventory.json",
+    "--rune-inventory",
+    "docs/evidence/091-final-rc4-rune-dependency-inventory.json",
+    "--git-source-review",
+    "docs/evidence/091-final-rc4-rune-git-source-review.json",
+    "--json",
+    "/home/ubuntu/artifacts/rc4-final-251cba/verify-out/inventories.json"
+  ],
+  "cwd": "/home/ubuntu/repos/rizzdaw"
+}

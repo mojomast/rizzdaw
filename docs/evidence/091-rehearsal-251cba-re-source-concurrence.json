@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "generated_utc": "2026-12-19T02:07:00Z",
+  "disposition": "RE schema-v3 disposition accepted and source concurrence granted for exactly one private deterministic POSIX ZIP production attempt from detached 251cba2f; this is not final artifact acceptance, transfer acceptance, QA verification or publication authorization.",
+  "candidate": {
+    "revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+    "welcome_blob": "a0ab6b3b1ecb77cdc818f4c6d2e0a299f0ef58ef",
+    "studio_blob": "cea568419f8a4470cc833ae913b558ad2909cefb"
+  },
+  "producer_binary": {
+    "bytes": 63139840,
+    "sha256": "cee481ae443680ffec6d6102d7058d209ba9beeb5b1e296fe83819fd0ea63dc1",
+    "independent_local_observation": "C:/Users/kyle/scratch/c1-rehearsal was detached at exact 251cba2f/tree 1e81d53f with clean git status; experimental/rune/target/release/studio.exe had exactly these bytes/SHA-256 when measured read-only by RE.",
+    "producer_declared_commands": [
+      "git worktree add --detach ../c1-rehearsal 251cba2fcef174b59c52d2cba01e2ea59245409e",
+      "cd c1-rehearsal/experimental/rune && cargo check --locked --bin studio",
+      "cd c1-rehearsal/experimental/rune && cargo build --release --bin studio"
+    ]
+  },
+  "schema_v3_replay": {
+    "evidence_file": "docs/evidence/091-rehearsal-251cba-producer-v3-evidence.json",
+    "checker_file": "docs/evidence/091-rehearsal-251cba-producer-v3-check.json",
+    "checker_sha256": "2b87c48159255d4b2ade55e3897756ce585aca8ddbf97c3c0e7b90c1cf07094b",
+    "result": "8 passed, 0 failed",
+    "invocation": "python3 -B docs/handoff/check_welcome_recovery_successor.py docs/evidence/091-rehearsal-251cba-producer-v3-evidence.json --expected-candidate-revision 251cba2fcef174b59c52d2cba01e2ea59245409e --expected-candidate-tree 1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+    "producer_file_sha256_crlf": "e51a70a1898953d6aadb835a374b2ecb7378c1eed20a28e76abcad8498435aae",
+    "repository_lf_sha256": "5797f6f1d80666dd27646a5ba4922fb9882eb1d3effc17bec4c8dc978a192dc3",
+    "line_endings_note": "The producer copy observed on Windows used CRLF line endings; Git stores the repository copy normalized to LF. Canonical parsed JSON is identical."
+  },
+  "evidence_errata": [
+    "Per PR #2 comment 7858879280 section 1 and Kyle's PR #9 comment 7858893949, preserve the original evidence JSON and treat section 1 as erratum: the actual geometry command was `cargo test --bin studio recovery_modal`, selecting the six-test modal suite; the narrower embedded `recovery_modal_fits_every_viewport_at_any_zoom` filter selects one test. RE independently inspected proof251c/geometry-test.log and observed exactly six modal tests passed with 232 filtered out.",
+    "proof251c/rows.json is interaction/capture metadata, not dimensional metadata; the dimensional evidence used for schema acceptance is the evidence object's per-row physical/OS-DPI/logical/zoom/layout fields. This documentation clarification does not alter the 8/8 schema result."
+  ],
+  "independent_visual_spot_checks": [
+    "proof251c/P1-baseline.png shows a bounded modal with four visible Recover controls and dismiss control.",
+    "proof251c/P1-pointer-recover.png shows the recovered session at 131 BPM after the pointer recovery path.",
+    "proof251c/P1-keyboard-space-first.png shows the recovered session at 131 BPM after focused Space activation.",
+    "proof251c/E-supplement-clamped-wheel-scrolled.png shows all four Recover controls visible after wheel scrolling in the harsher supplementary clamped row."
+  ],
+  "source_witnesses": {
+    "composition_source": {
+      "file": "docs/evidence/091-rehearsal-251cba-final-source-recheck.json",
+      "sha256": "0492f20e7df5f80d36474c260ea22f6bc9e8811a1991921b480eb591f7e719fc",
+      "result": "38 passed, 0 failed"
+    },
+    "overlay": {
+      "file": "docs/evidence/091-rehearsal-251cba-final-overlay-recheck.json",
+      "sha256": "f0f644c95aa8f792da7738dc4d674ab7118a771955939a3f4d1b817565e381eb",
+      "checker_revision": "69f2387435b2b0c764256d812196d655132ec087",
+      "result": "passed true, zero mismatches, all ancestors true"
+    }
+  },
+  "preartifact_composition_manifest": {
+    "manifest_file": "docs/evidence/091-rehearsal-251cba-preartifact-composition-manifest.json",
+    "check_file": "docs/evidence/091-rehearsal-251cba-preartifact-composition-check.json",
+    "check_sha256": "c64c23cf6b530ea63edaadc94531fc90474e2508b16cea03b250284c9e585d1f",
+    "result": "35 passed, 2 failed exactly artifact-identity and deterministic-repack because no ZIP exists yet",
+    "artifact_failure_scope": "pre-artifact structural pendings only; all composition, input, overlay, integration-event, conflict, reuse and rollback accounting rows passed",
+    "producer_file_sha256_crlf": "6b3a47f4ac26b544bb306148da8f20b233b7ecd350467c4e4bb5c139a253cfae",
+    "repository_lf_sha256": "94cef1a9bf899955155e03aabcb593439420b7a9d5f000e90dec03220ca35fd1",
+    "line_endings_note": "The producer copy observed on Windows used CRLF line endings; Git stores the repository copy normalized to LF. Canonical parsed JSON is identical."
+  },
+  "packaging_source_pins": {
+    "package_ps1_blob": "0ca39d9fb1b9e7227d382e1083237992769ce400",
+    "package_readme_template_blob": "0e4ea78094b50f4cf52e7c1a599f69b4778ee731",
+    "package_readme_template_comparison": "byte-identical blob in 251cba2f and 5d9d135c8208e25f34d82620c402f4c2a929adff",
+    "zip_package_py_blob": "497496c525354b1c9ab2c65b26d2dc377178c192",
+    "approved_commands": [
+      "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Variant release -Destination target/package-rc4-final",
+      "python scripts/zip_package.py target/package-rc4-final rizzdaw-0.9.1-rc4-final-windows-x64.zip"
+    ],
+    "constraints": "exactly one private ZIP from the clean detached 251cba2f worktree; no branch-head/fadfa/9f932476 substitution; POSIX member names; record bytes/SHA-256/inventory and byte-identical repack before any transfer"
+  },
+  "remaining_scopes": [
+    "artifact identity/hash/inventory/raw central-directory audit/deterministic repack",
+    "recipient-bound private transfer and QA independent rehash",
+    "final artifact runtime/compatibility/rollback verification",
+    "physical primary-desktop/GPU/DPI/audio-endpoint rows",
+    "publication authorization"
+  ]
+}

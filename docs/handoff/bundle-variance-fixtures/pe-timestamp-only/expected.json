@@ -1,0 +1,10 @@
+{
+  "expected_verdict": "timestamp-only",
+  "produced_verdict": "timestamp-only",
+  "classes": [
+    "timestamp"
+  ],
+  "details": [
+    "timestamp: bin/studio.exe: PE-internal only \u2014 COFF TimeDateStamp 0x66000000 vs 0x67000000"
+  ]
+}

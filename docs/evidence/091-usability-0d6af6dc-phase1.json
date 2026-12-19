@@ -1,0 +1,122 @@
+{
+  "blockers": [
+    {
+      "id": "startup-blank-template-crash",
+      "status": "confirmed",
+      "summary": "Blank and Template startup modes exit 1 because a nonexistent timestamped project path is opened before creation; Welcome and LastProject pass",
+      "type": "product"
+    },
+    {
+      "id": "tour-semantic-layout-overflow",
+      "status": "confirmed",
+      "summary": "capture.py fails on tour overlay semantic layout overflow 12.3pt past parent; standard 47 scenes plus welcome render",
+      "type": "product"
+    },
+    {
+      "id": "package-rune-notices-attribution",
+      "status": "confirmed",
+      "summary": "extracted independent-rebuild package passes BSL rows/full text but fails Anomaly MIT attribution and all 17 exact Rune crate checks",
+      "type": "packaging-compliance"
+    }
+  ],
+  "host": {
+    "msvc": "14.44.35207",
+    "os": "Windows Server 2022 Standard 10.0.20348 x64",
+    "renderer": "WARP software renderer",
+    "rustc": "1.100.1"
+  },
+  "independent_rebuild": {
+    "bytes": 88112032,
+    "layout": "passed",
+    "notices_audit": "failed",
+    "payload_files_including_sha256sums": 516,
+    "sha256_reported_prefix": "a1a2e7de",
+    "sha256sums_entries": 515,
+    "zip": "rizzdaw-0.9.1-eval-rebuild-0d6af6dc.zip"
+  },
+  "ingested_utc": "2026-12-17T23:48:39Z",
+  "interactive_triage": {
+    "additional_confirmed_defects": [
+      {
+        "id": "dirty-interchange-save-close-data-loss",
+        "severity": "high",
+        "summary": "dirty .rizz.json close -> Save -> Save As silently writes 0 files, leaves project dirty and close modal stuck because save_dialog callback returns while Transition::Close prompt is active"
+      },
+      {
+        "id": "missing-recent-relocation-stale-entry",
+        "severity": "product",
+        "summary": "relocating a missing recent adds the relocated entry but leaves the stale missing entry, contradicting intended replacement behavior"
+      },
+      {
+        "id": "positional-open-not-recorded-in-recents",
+        "severity": "product",
+        "summary": "positional startup opens and closes cleanly but leaves recents empty, so last-project startup falls back to Welcome"
+      }
+    ],
+    "ingested_utc": "2026-12-17T23:59:38Z",
+    "passing_spot_checks": [
+      "dirty title/edited indicators plus Cancel and Don't save close path",
+      "interactive Empty project template save and recents recording (1-of-6 spot-check)",
+      "recents pin/unpin/remove/clear persistence",
+      "Quick tour Escape and tour_done persistence"
+    ],
+    "qa_state": "holding for corrected usability/RC4 respin pin or exact artifact transfer",
+    "scope_boundary": "bounded pre-fix interactive triage only; non-final RC4-input evidence",
+    "source": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7825142334",
+    "studio_debug_sha256": "2f6bc2a68dba790e8ee987c3f1354e1aac46d7e0fc6e6dba5d8e7460ec315883"
+  },
+  "packaged_rune_notice_file": {
+    "bytes": 324416,
+    "name": "THIRD_PARTY_LICENSES_RUNE.md",
+    "reference_notice_sha256": "8efe739d2bcc899400c1b6f61c6989f5da9cf7fafd58ab087bc884fb8884311d",
+    "sha256": "a77cd8484d723467e0a78da0cf03f53c9d93613f55608704c485e6667ea92923"
+  },
+  "parent": "47c1278aaa33bc53687238719ecac5e05915ad6b",
+  "release_engineering_note": "Independent rebuild identity is distinct from owner eval ZIP and rc3 integrator ZIP. Use this evidence only to scope corrections before a corrected exact RC4 pin/artifact.",
+  "reported_artifacts_unverified": {
+    "owner_eval_zip_sha256_prefix": "080FBEE6",
+    "rc3_integrator_zip_sha256": "A26624F1B8CCE82BCA3B6CC6E2D31ABD1AACA3DCF042D1EA70DD942A6AC20EF3"
+  },
+  "respin_acceptance_scope": {
+    "ingested_utc": "2026-12-18T00:23:33Z",
+    "requirements": [
+      "Blank/Template startup creates the timestamped project rather than reading it before creation",
+      "Quick tour card has no semantic overflow in exact-pin capture",
+      "extracted THIRD_PARTY_LICENSES_RUNE.md passes check_rune_notices.py including full BSL and all 17 Anomaly-copyright Rune MIT rows",
+      "dirty-close Save on interchange .rizz.json completes Save As, clears dirty state, and continues/cancels pending close without silent no-write modal deadlock",
+      "missing-recent relocation replaces or resolves the stale entry rather than leaving duplicate stale+new rows",
+      "positional project startup participates correctly in recents/last-project behavior or the exception is explicitly documented and owner-approved"
+    ],
+    "scope_boundary": "corrected-respin acceptance requirements only; not final RC4 evidence",
+    "source": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7825157020"
+  },
+  "schema_version": 1,
+  "scope_boundary": "RC4-input evaluation only; not final RC4 release evidence",
+  "selected_counts": {
+    "explicit_tool_tests": {
+      "failed": 0,
+      "passed": 20
+    },
+    "rune_lib_tests": {
+      "failed": 0,
+      "ignored": 4,
+      "passed": 172
+    },
+    "rune_notice_checks": {
+      "failed": 18,
+      "passed": 7,
+      "total": 25
+    },
+    "studio_bin_tests": {
+      "failed": 0,
+      "ignored": 2,
+      "passed": 187
+    }
+  },
+  "source": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7824892127",
+  "source_revision": "0d6af6dc0121e50e90514dca86086c58b3919fc4",
+  "source_tree": "4142396b0a4cd562af1f7df885e7a68a5f6721ee",
+  "tool": "usability_phase1_ingest",
+  "total_confirmed_rc4_input_blockers": 6,
+  "verdict": "6 confirmed RC4-input blockers after bounded interactive triage"
+}

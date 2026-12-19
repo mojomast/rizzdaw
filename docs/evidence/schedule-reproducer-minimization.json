@@ -1,0 +1,102 @@
+{
+ "item": "RE-REPLAY-17",
+ "input_pins": {
+  "Z": "5dde374f8c07a78a4105e239e4dd97ac9096633d",
+  "A": "ffc99d7f5d6ab2440b776a45a7d39172ae24b553"
+ },
+ "render_tail_frames": 1024,
+ "checks": [
+  {
+   "name": "pin-a-reference-readable",
+   "pass": true,
+   "detail": "forge-lab-portable.json at pin A"
+  },
+  {
+   "name": "note-ids-preserved",
+   "pass": true,
+   "detail": "input ids [0, 1, 2, 3, 4] output ids [0, 1, 2, 3, 4]"
+  },
+  {
+   "name": "notes-after-cut-dropped",
+   "pass": true,
+   "detail": "cut 47124, max on 44100"
+  },
+  {
+   "name": "boundary-note-closed",
+   "pass": true,
+   "detail": "note 4 off clamped to 47124"
+  },
+  {
+   "name": "pedal-state-preserved",
+   "pass": true,
+   "detail": "state at cut: False"
+  },
+  {
+   "name": "pedal-events-beyond-cut-dropped",
+   "pass": true,
+   "detail": "retained 2 of 4"
+  },
+  {
+   "name": "tempo-context-preserved",
+   "pass": true,
+   "detail": "tempo at cut 96"
+  },
+  {
+   "name": "automation-trimmed",
+   "pass": true,
+   "detail": "linear_normalized lanes cut-aligned"
+  },
+  {
+   "name": "frames-equal-cut",
+   "pass": true,
+   "detail": "frames 47124"
+  },
+  {
+   "name": "input-not-mutated",
+   "pass": true,
+   "detail": "pure function"
+  },
+  {
+   "name": "idempotent",
+   "pass": true,
+   "detail": "minimizing a minimal reproducer is a fixpoint"
+  },
+  {
+   "name": "monotonic-shrink",
+   "pass": true,
+   "detail": "event count non-increasing"
+  },
+  {
+   "name": "dropped-off-mutation-survives",
+   "pass": true,
+   "detail": "mutated off 54124 vs reference 53100 \u2014 replayable difference preserved"
+  },
+  {
+   "name": "dropped-off-ids-preserved",
+   "pass": true,
+   "detail": "same IDs in minimized mutated and reference reproducers"
+  },
+  {
+   "name": "shifted-mutation-survives",
+   "pass": true,
+   "detail": "shifted on 58125 vs reference 55125"
+  },
+  {
+   "name": "shifted-velocity-identity-intact",
+   "pass": true,
+   "detail": "pitch/velocity preserved through shift+minimize"
+  },
+  {
+   "name": "pin-a-portable-conformance",
+   "pass": true,
+   "detail": "portable 44100Hz schedule minimized: 6 of 8 notes retained, tempo/pedal context preserved"
+  },
+  {
+   "name": "pin-a-provenance-intact",
+   "pass": true,
+   "detail": "tick/velocity provenance identical for retained notes"
+  }
+ ],
+ "passed": 18,
+ "total": 18
+}

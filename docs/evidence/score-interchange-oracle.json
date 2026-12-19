@@ -1,0 +1,96 @@
+{
+ "item": "RE-SCORE-21",
+ "input_pins": {
+  "Z": "5dde374f8c07a78a4105e239e4dd97ac9096633d",
+  "U": "1422144e4304af85f890e97ca8edafc51b34de18"
+ },
+ "checks": [
+  {
+   "name": "instrument-source-readable",
+   "pass": true,
+   "detail": "instrument.rs at pin U"
+  },
+  {
+   "name": "pin-off-before-on-ordering",
+   "pass": true,
+   "detail": "at equal frames: Step 0 < Off 1 < On 2 \u2014 release before attack"
+  },
+  {
+   "name": "pin-lane-reuse-exact-coincidence",
+   "pass": true,
+   "detail": "lane free when previous off <= new start"
+  },
+  {
+   "name": "pin-clamp-and-drop-degenerate",
+   "pass": true,
+   "detail": "clamped to clip interval; degenerate notes dropped"
+  },
+  {
+   "name": "pin-stable-sort-before-lanes",
+   "pass": true,
+   "detail": "global stable sort by start before lane allocation"
+  },
+  {
+   "name": "simultaneous-off-before-on",
+   "pass": true,
+   "detail": "frame 22050 edge kinds [(1, 0), (2, 0)] \u2014 off precedes on"
+  },
+  {
+   "name": "simultaneous-lane-reuse",
+   "pass": true,
+   "detail": "exact coincidence reuses lane: on lanes [0]"
+  },
+  {
+   "name": "self-classify-match",
+   "pass": true,
+   "detail": "match"
+  },
+  {
+   "name": "swapped-order-detected-as-duplicate",
+   "pass": true,
+   "detail": "duplicate-attacks {'lane': 0, 'frame': 22050, 'first_id': 0, 'second_id': 1}"
+  },
+  {
+   "name": "tempo-edge-cumulative-vs-naive",
+   "pass": true,
+   "detail": "cumulative 132300.0 vs naive 66150.0 frames \u2014 constant-rate misplaces tied note"
+  },
+  {
+   "name": "rounding-classified-as-rounding",
+   "pass": true,
+   "detail": "rounding {'max_frame_diff': 1}"
+  },
+  {
+   "name": "tempo-edge-misplacement-beyond-rounding",
+   "pass": true,
+   "detail": "positional-divergence {'max_frame_diff': 66150}"
+  },
+  {
+   "name": "dropped-attack-classified",
+   "pass": true,
+   "detail": "dropped-notes {'missing_ids': [0]}"
+  },
+  {
+   "name": "nonzero-clip-offset-applied",
+   "pass": true,
+   "detail": "first note at 22050 == clip start frames 22050"
+  },
+  {
+   "name": "overrun-clamped-not-dropped",
+   "pass": true,
+   "detail": "off clamped to 110250"
+  },
+  {
+   "name": "degenerate-after-clamp-dropped",
+   "pass": true,
+   "detail": "note fully past clip end dropped"
+  },
+  {
+   "name": "rounding-collapse-dropped",
+   "pass": true,
+   "detail": "zero-length note dropped per n.start < n.off"
+  }
+ ],
+ "passed": 17,
+ "total": 17
+}

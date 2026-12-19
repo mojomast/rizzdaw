@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "set": {
+    "filter1.mode": "low",
+    "env1.attack": 0.02,
+    "env1.decay": 0.35,
+    "env1.sustain": 0.7,
+    "env1.release": 0.45,
+    "env1.attack_curve": 0.75,
+    "env1.decay_curve": 0.25,
+    "env1.release_curve": 0.5,
+    "env1.retrigger": "legato"
+  },
+  "route": [
+    {
+      "slot": 1,
+      "source": "env1",
+      "dest": "filter1.cutoff",
+      "depth": 0.6
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "checks": [
+    {
+      "code": "forge-archive-integrity",
+      "detail": "raw archive member validation passes",
+      "status": "passed"
+    },
+    {
+      "code": "forge-package-zip-readable",
+      "detail": "ZIP has 7 entries",
+      "status": "passed"
+    },
+    {
+      "code": "forge-package-required-files",
+      "detail": "required package metadata/license files are present",
+      "status": "passed"
+    },
+    {
+      "code": "forge-manifest-readable",
+      "detail": "manifest.json is valid JSON",
+      "status": "passed"
+    },
+    {
+      "code": "forge-source-commit-binding",
+      "detail": "manifest source commit is afa7dc32158418c449f5c2e79109738260c3bc2e",
+      "status": "failed"
+    },
+    {
+      "code": "forge-vst3-class-id",
+      "detail": "manifest carries the expected VST3 class ID",
+      "status": "passed"
+    },
+    {
+      "code": "forge-modules-present",
+      "detail": "manifest declares 1 module(s)",
+      "status": "passed"
+    },
+    {
+      "code": "forge-module-manifest-rows",
+      "detail": "module rows declare supported platforms, portable bundle paths, sizes and hashes",
+      "status": "passed"
+    },
+    {
+      "code": "forge-module-payloads-match",
+      "detail": "archived module payload bytes match manifest hashes and sizes",
+      "status": "passed"
+    },
+    {
+      "code": "forge-moduleinfo-binding",
+      "detail": "moduleinfo member, manifest hash and Unicode factory metadata are consistent",
+      "status": "passed"
+    },
+    {
+      "code": "forge-required-notices",
+      "detail": "required dependency notice rows are present",
+      "status": "passed"
+    },
+    {
+      "code": "forge-validation-evidence-binding",
+      "detail": "validation status is caller_supplied; caller-supplied reports must bind to the package source commit",
+      "status": "failed"
+    }
+  ],
+  "expected_source_revision": "0000000000000000000000000000000000000000",
+  "failed_count": 2,
+  "generated_utc": "2026-12-18T23:00:07Z",
+  "ok": false,
+  "passed_count": 10,
+  "schema_version": 1,
+  "tool": "check_forge_package"
+}

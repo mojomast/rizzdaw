@@ -1,0 +1,247 @@
+{
+  "version": 1,
+  "preset": null,
+  "osc": [
+    {
+      "pos": 0.0,
+      "level": null,
+      "warp": {
+        "mode": "none",
+        "amount": 0.0
+      },
+      "unison": 1,
+      "detune_cents": 0.0,
+      "curve": 0.25,
+      "spread": 0.0,
+      "blend": 0.0,
+      "random": 0.0
+    },
+    {
+      "pos": 0.0,
+      "level": null,
+      "warp": {
+        "mode": "none",
+        "amount": 0.0
+      },
+      "unison": 1,
+      "detune_cents": 0.0,
+      "curve": 0.25,
+      "spread": 0.0,
+      "blend": 0.0,
+      "random": 0.0
+    }
+  ],
+  "tables": [
+    "Basic",
+    "Basic"
+  ],
+  "filters": [
+    {
+      "cutoff_hz": null,
+      "resonance": null,
+      "drive_db": null,
+      "vowel": null,
+      "cascade": false,
+      "negative_feedback": false,
+      "mode": "off",
+      "enabled": false
+    },
+    {
+      "cutoff_hz": null,
+      "resonance": null,
+      "drive_db": null,
+      "vowel": null,
+      "cascade": false,
+      "negative_feedback": false,
+      "mode": "off",
+      "enabled": false
+    }
+  ],
+  "envelopes": [
+    {
+      "attack_s": null,
+      "decay_s": null,
+      "sustain": null,
+      "release_s": null,
+      "curves": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "retrigger": "restart"
+    },
+    {
+      "attack_s": null,
+      "decay_s": null,
+      "sustain": null,
+      "release_s": null,
+      "curves": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "retrigger": "restart"
+    },
+    {
+      "attack_s": null,
+      "decay_s": null,
+      "sustain": null,
+      "release_s": null,
+      "curves": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "retrigger": "restart"
+    }
+  ],
+  "lfos": [
+    {
+      "rate": {
+        "kind": "sync",
+        "division": {
+          "divisor": 8,
+          "feel": "triplet"
+        }
+      },
+      "fine": 0.5,
+      "phase_deg": 90.0,
+      "delay_bars": 0.0,
+      "fade_bars": 0.0,
+      "width": 0.5,
+      "bipolar": true,
+      "count": null,
+      "steps": {},
+      "origin": "note",
+      "shape": "triangle"
+    },
+    {
+      "rate": {
+        "kind": "free-hz",
+        "hz": 1.0
+      },
+      "fine": 0.5,
+      "phase_deg": 0.0,
+      "delay_bars": 0.0,
+      "fade_bars": 0.0,
+      "width": 0.01,
+      "bipolar": false,
+      "count": null,
+      "steps": {},
+      "origin": "note",
+      "shape": "sine"
+    },
+    {
+      "rate": {
+        "kind": "free-hz",
+        "hz": 1.0
+      },
+      "fine": 0.5,
+      "phase_deg": 0.0,
+      "delay_bars": 0.0,
+      "fade_bars": 0.0,
+      "width": 0.01,
+      "bipolar": false,
+      "count": null,
+      "steps": {},
+      "origin": "note",
+      "shape": "sine"
+    },
+    {
+      "rate": {
+        "kind": "free-hz",
+        "hz": 1.0
+      },
+      "fine": 0.5,
+      "phase_deg": 0.0,
+      "delay_bars": 0.0,
+      "fade_bars": 0.0,
+      "width": 0.01,
+      "bipolar": false,
+      "count": null,
+      "steps": {},
+      "origin": "note",
+      "shape": "sine"
+    }
+  ],
+  "macros": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "voices": {
+    "mode": "poly",
+    "polyphony": 32,
+    "glide_s": 0.0,
+    "legato_only": false,
+    "constant_rate": false
+  },
+  "parallel": false,
+  "routes": [
+    {
+      "slot": 1,
+      "source": {
+        "kind": "lfo",
+        "index": 1
+      },
+      "via": null,
+      "dest": "osc1.pos",
+      "depth": -0.4,
+      "depth_origin": "route"
+    },
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+  ],
+  "patterns": [
+    {
+      "mode": "reset",
+      "steps": [
+        {
+          "length": {
+            "divisor": 8,
+            "feel": "straight"
+          },
+          "rate": "hold"
+        },
+        {
+          "length": {
+            "divisor": 8,
+            "feel": "triplet"
+          },
+          "rate": "sync",
+          "division": {
+            "divisor": 16,
+            "feel": "straight"
+          }
+        }
+      ]
+    },
+    null,
+    null,
+    null
+  ],
+  "global": [
+    false,
+    false,
+    false,
+    false
+  ]
+}

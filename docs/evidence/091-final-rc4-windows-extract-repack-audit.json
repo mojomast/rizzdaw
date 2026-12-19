@@ -1,0 +1,31 @@
+{
+  "parent_zip_sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+  "parent_matches_re": true,
+  "cd_names_sorted": false,
+  "extract_dir": "C:\\Users\\Administrator\\rc4-final-extract-f2958f1e",
+  "sha256sums_ok": 516,
+  "sha256sums_fail": [],
+  "python_version": "3.13.12 (tags/v3.13.12:1cbe481, Feb  3 2026, 18:22:25) [MSC v.1944 64 bit (AMD64)]",
+  "zlib_version": "1.3.1",
+  "zlib_runtime_version": "1.3.1",
+  "repack_exit": 0,
+  "repack_stdout": "wrote C:\\Users\\Administrator\\repos\\rizzdaw-verify\\logs\\rc4-final-f2958f1e\\repack-independent.zip: 517 entries, 0 backslash separators",
+  "repack_stderr": "",
+  "repack_bytes": 88154251,
+  "repack_sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+  "repack_matches_artifact": true,
+  "executables": {
+    "studio.exe": {
+      "bytes": 63125504,
+      "sha256": "448523f683a25603b833d4388d73e0be182ea7f2106910c164ffb57bb52532fa"
+    },
+    "rizzdaw.exe": {
+      "bytes": 37501952,
+      "sha256": "876b0dd12122d2e087305b83c741013330625dc7614223d5ce8eff78cdc547e0"
+    },
+    "rizzdaw-cli.exe": {
+      "bytes": 11551744,
+      "sha256": "49fbdb8186cf16380860f108d9da24ffaf5cfb9655dcfca4740b83c19ddf6e99"
+    }
+  }
+}

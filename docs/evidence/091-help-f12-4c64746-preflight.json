@@ -1,0 +1,61 @@
+{
+  "checks": [
+    {
+      "code": "evidence-json-readable",
+      "detail": "evidence JSON is readable",
+      "status": "passed"
+    },
+    {
+      "code": "profile-match",
+      "detail": "evidence declares profile help-f12",
+      "status": "passed"
+    },
+    {
+      "code": "correction-identity-shape",
+      "detail": "correction carries exact lowercase full commit and tree IDs",
+      "status": "passed"
+    },
+    {
+      "code": "correction-evidence-reference",
+      "detail": "correction evidence names a substantive integrator/QA reference",
+      "status": "passed"
+    },
+    {
+      "code": "correction-tree-matches-git",
+      "detail": "correction revision resolves in git to the declared tree",
+      "status": "passed"
+    },
+    {
+      "code": "base-identity-shape",
+      "detail": "evidence pins the exact isolated-work base commit/tree",
+      "status": "passed"
+    },
+    {
+      "code": "base-retained",
+      "detail": "declared base resolves to its tree, is retained as a correction ancestor, and the correction has a nonempty source delta",
+      "status": "passed"
+    },
+    {
+      "code": "source-effect-evidence",
+      "detail": "all declared source effects are substantively accounted for",
+      "status": "passed"
+    },
+    {
+      "code": "test-evidence",
+      "detail": "at least one named regression/unit test passed with substantive evidence",
+      "status": "passed"
+    },
+    {
+      "code": "physical-matrix-complete",
+      "detail": "missing physical rows: help_menu_scale_100_no_overlap, help_menu_scale_150_no_overlap, keyboard_f12_opens_overlay, keyboard_menu_activation, mouse_menu_activation_regression",
+      "status": "failed"
+    }
+  ],
+  "failed_count": 1,
+  "generated_utc": "2026-12-18T18:08:30Z",
+  "ok": false,
+  "passed_count": 9,
+  "profile": "help-f12",
+  "schema_version": 1,
+  "tool": "check_isolated_correction_evidence"
+}

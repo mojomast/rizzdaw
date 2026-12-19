@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "tool": "check_final_license_notices.py",
+  "package_root": "/home/ubuntu/artifacts/rc4-final-251cba/extracted",
+  "inventory": "docs/evidence/091-final-rc4-dependency-inventory.json",
+  "checks": [
+    {
+      "name": "root-notices-present",
+      "passed": true,
+      "detail": "/home/ubuntu/artifacts/rc4-final-251cba/extracted/THIRD_PARTY_LICENSES.md"
+    },
+    {
+      "name": "inter-notice",
+      "passed": true,
+      "detail": "present"
+    },
+    {
+      "name": "jetbrains-notice",
+      "passed": true,
+      "detail": "present"
+    },
+    {
+      "name": "lucide-notice",
+      "passed": true,
+      "detail": "present"
+    },
+    {
+      "name": "mpl-packages-inventory",
+      "passed": true,
+      "detail": "14 MPL-2.0 runtime packages in exact final inventory"
+    },
+    {
+      "name": "mpl-unmodified-registry-sources",
+      "passed": true,
+      "detail": "all MPL rows are crates.io registry packages with checksums and no path override"
+    },
+    {
+      "name": "mpl-packages-listed-in-notices",
+      "passed": true,
+      "detail": "all listed"
+    },
+    {
+      "name": "mpl-license-text-present",
+      "passed": true,
+      "detail": "3 MPL sections"
+    },
+    {
+      "name": "mpl-explicit-source-availability-statement",
+      "passed": false,
+      "detail": "absent; must be supplied in release notes/distribution page or a successor notice before publication"
+    }
+  ],
+  "passed_count": 8,
+  "failed_count": 1,
+  "mpl_package_count": 14,
+  "mpl_packages": [
+    {
+      "name": "audio_thread_priority",
+      "version": "0.35.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "7b1b4a0adbf971420cca66a75361a1190f34a6762d66361e5cde03dda35d1ed3",
+      "repository": "https://github.com/padenot/audio_thread_priority",
+      "scopes": [
+        "runtime"
+      ]
+    },
+    {
+      "name": "option-ext",
+      "version": "0.2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d",
+      "repository": "https://github.com/soc/option-ext.git",
+      "scopes": [
+        "runtime"
+      ]
+    },
+    {
+      "name": "symphonia",
+      "version": "0.6.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "a7edef6a96b696d4e0cab5ee9ebb7ca155ed95f30a6b45bbb8b97d2727f02424",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "scopes": [
+        "runtime"
+      ]
+    },
+    {
+      "name": "symphonia-bundle-flac",
+      "version": "0.6.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "6405d5c34ff6f8f7ca08a4101efe66d21e180f7322ef9359900a0e55698a7892",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "scopes": [
+        "runtime"
+      ]
+    },
+    {
+      "name": "symphonia-bundle-mp3",
+      "version": "0.6.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "98ea5ffc8716bff677dfb3b01b420c7b758de901a72b8c330bf2040ab74b4add",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "scopes": [
+        "runtime"
+      ]
+    },
+    {
+      "name": "symphonia-codec-adpcm",
+      "version": "0.6.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "445932ecb0c59362fde9c082dd63a75380650c5077fdb8b80b8cac850442a74c",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "scopes": [
+        "runtime"
+      ]
+    },
+    {
+      "name": "symphonia-codec-pcm",
+      "version": "0.6.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "e04ba75686acbe43542fdd374571195f0530c0b7785ca25cc6840e9c6c4b6eea",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "scopes": [
+        "runtime"
+      ]
+    },
+    {
+      "name": "symphonia-codec-vorbis",
+      "version": "0.6.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "73d90b4fcf796137cc683c538282804ff9629f8ad9dbfd881fcbba331ac4e986",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "scopes": [
+        "runtime"
+      ]
+    },
+    {
+      "name": "symphonia-common",
+      "version": "0.6.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "2acc3fcc18ec9b8cdd48614e259c4cf0d27b71d41e5d9b120b42c5adab12d7c4",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "scopes": [
+        "runtime"
+      ]
+    },
+    {
+      "name": "symphonia-core",
+      "version": "0.6.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "01c412864d599d4750d0c3d684d7e093ec05e5309681ef5252cc1096a437f6e0",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "scopes": [
+        "runtime"
+      ]
+    },
+    {
+      "name": "symphonia-format-mkv",
+      "version": "0.6.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "d015c5c0558864665894b3f4cbd95e10abb01b9c868e751c72670f326a56360e",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "scopes": [
+        "runtime"
+      ]
+    },
+    {
+      "name": "symphonia-format-ogg",
+      "version": "0.6.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "0b5495e7f7e3c7035328d82b6d6e377eef289bb0c4105bdeb557fc93a833f994",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "scopes": [
+        "runtime"
+      ]
+    },
+    {
+      "name": "symphonia-format-riff",
+      "version": "0.6.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "1ff70929083a8c1a5f6cd7c904b6071c7914ad04739b510c2f7239dfc9b7dabe",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "scopes": [
+        "runtime"
+      ]
+    },
+    {
+      "name": "symphonia-metadata",
+      "version": "0.6.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "83713a97705d77bdef7cdbc0768fd6e5a54e4cd7e48d60a806ae85639e2c87c6",
+      "repository": "https://github.com/pdeljanov/Symphonia",
+      "scopes": [
+        "runtime"
+      ]
+    }
+  ],
+  "ok": false,
+  "distribution_review": {
+    "bundled_assets_complete": true,
+    "mpl_unmodified_registry_sources": true,
+    "mpl_source_availability_statement_present": false
+  }
+}

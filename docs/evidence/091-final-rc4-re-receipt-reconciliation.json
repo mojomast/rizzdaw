@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "generated_utc": "2026-12-19T02:53:37Z",
+  "artifact": {
+    "name": "rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+    "revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+    "bytes": 88154251,
+    "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+  },
+  "sources": {
+    "receiver_receipt_pr_comment": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7859532748",
+    "windows_qa_report_pr_comment": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7859506371",
+    "receipt_attachment_sha256": "95b2b52851223ceb3d9b7be133ba557c6a3e23a450461d1fe3e679216eb1180f",
+    "qa_report_attachment_sha256": "689e372bb580620b078afb7c56ce95462fa6bd2f0b074cb105bc33219c2b541c",
+    "release_verification_attachment_sha256": "31aab0788c89f477caf85ca9d589aa5955d71b13d1b7b0d26ece9f41b891b821",
+    "extract_repack_audit_attachment_sha256": "6890470f1138872dc5e169d95945e712773aa744b79b6c8145a86b87de50027b",
+    "comment_extracted_receipt_canonical_equal": true
+  },
+  "evidence_file_hashes": {
+    "091-final-rc4-private-receipt-8stage.json": {
+      "producer_bytes_crlf": 6764,
+      "producer_sha256_crlf": "95b2b52851223ceb3d9b7be133ba557c6a3e23a450461d1fe3e679216eb1180f",
+      "repository_lf_sha256": "9ff785546bf980a493262fbde42755ab4a99dae7d4f735486e128f07f387c110"
+    },
+    "091-final-rc4-windows-qa-report.md": {
+      "producer_bytes_crlf": 6335,
+      "producer_sha256_crlf": "689e372bb580620b078afb7c56ce95462fa6bd2f0b074cb105bc33219c2b541c",
+      "repository_lf_sha256": "66ff50de13da1235732c17002e49556134602b9b6a95678dc4553f096296d271"
+    },
+    "091-final-rc4-windows-release-verification.json": {
+      "producer_bytes_crlf": 16649,
+      "producer_sha256_crlf": "31aab0788c89f477caf85ca9d589aa5955d71b13d1b7b0d26ece9f41b891b821",
+      "repository_lf_sha256": "75716a7bc4e112aed7f8a8d9c7011b6b028faa119c7123d5e9af05dc44b9b044"
+    },
+    "091-final-rc4-windows-extract-repack-audit.json": {
+      "producer_bytes_crlf": 1260,
+      "producer_sha256_crlf": "6890470f1138872dc5e169d95945e712773aa744b79b6c8145a86b87de50027b",
+      "repository_lf_sha256": "99a9a6b022a3953eefdde42047cc867365a8d709656960728a20fd4d1e2f2e31"
+    }
+  },
+  "independent_checker": {
+    "command": "python3 docs/handoff/check_private_receipt.py \u2026",
+    "exit_code": 0,
+    "stdout": "{\n  \"stage\": \"ACCEPTED\",\n  \"independently_delivered\": true,\n  \"verdict\": \"ACCEPTED\",\n  \"local_match\": true,\n  \"event_count\": 8\n}",
+    "stderr": ""
+  },
+  "checks": [
+    {
+      "name": "receipt-eight-stage-accepted",
+      "passed": true,
+      "detail": "8 events, verdict ACCEPTED"
+    },
+    {
+      "name": "receipt-artifact-pins",
+      "passed": true,
+      "detail": "revision/tree/bytes/SHA-256 match exact final artifact pins"
+    },
+    {
+      "name": "sender-metadata-preserved",
+      "passed": true,
+      "detail": "sender, delivery owner, receiver and artifact metadata exactly match frozen sender log"
+    },
+    {
+      "name": "sender-first-three-events-preserved",
+      "passed": true,
+      "detail": "first three receipt events byte-for-byte equal frozen sender events"
+    },
+    {
+      "name": "local-artifact-match",
+      "passed": true,
+      "detail": "RE local artifact bytes/hash match declared artifact"
+    },
+    {
+      "name": "receipt-checker-acceptance",
+      "passed": true,
+      "detail": "check_private_receipt.py cross-log acceptance exits 0 with ACCEPTED/local_match=true"
+    },
+    {
+      "name": "windows-release-verifier-16of16",
+      "passed": true,
+      "detail": "native Windows verify_release_candidate passed 16/16, 0 failed, 0 skipped"
+    },
+    {
+      "name": "windows-verifier-pins",
+      "passed": true,
+      "detail": "verifier source/ZIP pins match final artifact"
+    },
+    {
+      "name": "raw-repack-audit",
+      "passed": true,
+      "detail": "raw extracted SHA256SUMS 516/516 and independent Python 3.13.12/zlib 1.3.1 repack byte-identical"
+    },
+    {
+      "name": "executable-identities",
+      "passed": true,
+      "detail": "studio.exe, rizzdaw.exe and rizzdaw-cli.exe byte/hash identities match packaged artifacts"
+    },
+    {
+      "name": "qa-runtime-smoke-report-present",
+      "passed": true,
+      "detail": "QA report documents row0/row1 keyboard recovery, dismiss/transport isolation, pointer Recover, guarded save and compact long-title/z-order runtime rows"
+    }
+  ],
+  "passed_count": 11,
+  "failed_count": 0,
+  "reconciliation": {
+    "verdict": "accepted within Windows QA assigned artifact/package/cloud-VM scope",
+    "publication_hold": true,
+    "no_new_delivery_authorized": true,
+    "canonical_delivery_used_for_windows_execution": true,
+    "duplicate_qa_control_copy": "byte-identical overlapping copy rehashed only; no second artifact lineage",
+    "delegated_unclosed_scope": [
+      "physical primary-desktop/GPU/DPI/WASAPI/MIDI/OneDrive hardware rows",
+      "owner/integrator explicit pinned-git-source approval",
+      "full native Windows repository source gate on final exact source",
+      "release notes and owner publication authorization"
+    ]
+  },
+  "ok": true,
+  "line_endings_note": "QA evidence attachments observed on Windows used CRLF line endings; Git stores repository copies normalized to LF. Parsed JSON and text content are canonically identical; use producer_sha256_crlf for attachment bytes and repository_lf_sha256 for normalized repository bytes."
+}

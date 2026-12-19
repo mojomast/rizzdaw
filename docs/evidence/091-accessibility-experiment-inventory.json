@@ -1,0 +1,54 @@
+{
+  "acceptance_boundary": "successful experiment evidence informs an owner decision only; it does not make accessibility part of 0.9.1 and does not alter the final RC4 gate",
+  "confirmed_current_state": {
+    "accessibility_feature_present": false,
+    "accesskit_windows_in_lock": false,
+    "enabled_rune_features": [
+      "embedded-fonts",
+      "png",
+      "tooling",
+      "wayland-csd-title",
+      "x11",
+      "native-file-dialog"
+    ],
+    "inspected_revision": "dbef78e2648715077db70e86d5e25525b2e9f67b",
+    "inspected_tree": "de43f42588433b22e4ded63c35d5483a8f420d6e",
+    "lock_accesskit_entries": [
+      "accesskit 0.25.2"
+    ],
+    "lock_package_count": 476,
+    "rune_dependency": "git https://github.com/anomalyco/rune.git rev be411453add75cc6c9fae62d627a54d7a4e9a8a3, default-features=false",
+    "windows_uia_finding": "PR #2 comment 7840201380: sustained genuine UIA client probing saw the window with zero descendants because the adapter is not compiled in"
+  },
+  "generated_utc": "2026-12-18T13:07:50Z",
+  "locally_cached_upstream_metadata": {
+    "accesskit": "0.25.2, MIT OR Apache-2.0",
+    "accesskit_windows": "0.35.3, MIT OR Apache-2.0; direct registry metadata references accesskit 0.25.2, accesskit_consumer 0.39.3, hashbrown 0.17, static_assertions, windows 0.62 Win32_UI_Accessibility/COM/Ole/Variant features and windows-core 0.62",
+    "caveat": "cache metadata is not a lockfile diff; the isolated experiment must generate and review its own exact separate lockfile"
+  },
+  "ok": true,
+  "release_inclusion": "not authorized; experiment must remain opt-in and separate from the release candidate unless owner explicitly admits it",
+  "required_experiment_isolation": [
+    "separate source branch/worktree and separate lockfile; no edit to release-candidate lockfiles or shipping feature set",
+    "exact base/successor commit and tree, exact cargo feature diff and complete lockfile dependency diff",
+    "record all added/updated/removed package names, versions, checksums and licenses/notices deltas",
+    "record source/build command, target triple, feature flags, profile and clean/dirty state"
+  ],
+  "required_measurements": [
+    "shipping and experiment studio.exe byte counts and SHA-256, plus dependent binary size delta",
+    "cold and warm startup timing with identical fixture/profile, enough repetitions to report median and range",
+    "memory/startup regressions large enough to affect owner inclusion decision",
+    "physical UIA client evidence: nonzero descendants, visible control names, focus events/actions and keyboard interaction witnesses",
+    "screen-reader or genuine UIA client identity/version, not a compile-only inspection",
+    "deactivation/idle behavior and no startup audio/dialog regression witnesses"
+  ],
+  "required_notices_inventory": [
+    "compare root/Rune notices before and after the experiment",
+    "attribute accesskit/accesskit_windows/accesskit_consumer and any newly introduced transitive dependencies",
+    "cargo-deny license/advisory/ban evidence for the separate lockfile",
+    "no notice evidence may be reused for release inclusion without exact final-lock validation"
+  ],
+  "schema_version": 1,
+  "subject": "isolated Rune accessibility-feature experiment inventory",
+  "tool": "release-engineering-accessibility-experiment-inventory"
+}

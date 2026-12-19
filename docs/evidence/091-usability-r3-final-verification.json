@@ -1,0 +1,40 @@
+{
+  "artifact_bytes": 88131446,
+  "artifact_id": "usability-r3-reported-zip",
+  "artifact_name": "rizzdaw-0.9.1-eval-usability-r3.zip",
+  "artifact_sha256": "9b90ffc4d4952d197866fc377c2f82c91ec21e38f545656c952c28a0f019f446",
+  "blocking_product_defect": {
+    "id": "competing-recovery-checkpoint-ordering",
+    "secondary_visual_defect": "welcome recovery card overlaps the first RECENT PROJECTS row",
+    "summary": "scan_recovery uses directory enumeration order and renders only the first candidate, so a stale alphabetically-first checkpoint can shadow a newer autosave with no way to choose the intended project"
+  },
+  "evidence": {
+    "detailed_verification": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7830078724",
+    "minimum_r4_scope": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7830107910"
+  },
+  "generated_utc": "2026-12-18T04:27:37Z",
+  "minimum_r4_scope": [
+    "deterministic checkpoint ordering by real recency rather than filename/directory enumeration",
+    "musician can recover the intended project through explicit chooser or documented selection design",
+    "two-pass older/newer reversed alphabetical/creation-order control restores the newer intended project both times",
+    "single-checkpoint real autosave recovery still restores edited content",
+    "recovery card does not overlap welcome content",
+    "focused regression reuse only with exact r4 delta justification"
+  ],
+  "passed_scopes": [
+    "exact artifact transfer/hash and portable ZIP names",
+    "source fmt/clippy/studio/lib tests",
+    "capture pipeline 47/47",
+    "single-checkpoint real autosave hard-kill recovery",
+    "ordinary and dirty-close Save As recents persistence",
+    "cancel/failure negative controls",
+    "Studio UI Render WAV",
+    "missing-media degraded playback",
+    "Collect and save"
+  ],
+  "schema_version": 1,
+  "source_revision": "344b566b6339cfd0cbb62a1b6538f52cf0aca3e4",
+  "source_tree": "99de671513a7d4d93299a62de36d7b8ee3124867",
+  "tool": "release-engineering-usability-r3-ingest",
+  "verdict": "rejected-as-final-usability-input"
+}

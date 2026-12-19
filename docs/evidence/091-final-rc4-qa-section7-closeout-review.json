@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-ingest-qa-section7-closeout",
+  "generated_utc": "2026-12-19T03:33:34Z",
+  "receipt": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7860078611",
+  "owner_direction": "https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7860109435",
+  "exact_source": {
+    "revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44"
+  },
+  "exact_artifact": {
+    "bytes": 88154251,
+    "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+  },
+  "identity_review": {
+    "source_matches": true,
+    "tree_matches": true,
+    "studio_exe": {
+      "bytes": 63125504,
+      "sha256": "448523f683a25603b833d4388d73e0be182ea7f2106910c164ffb57bb52532fa",
+      "matches_final_package": true
+    },
+    "rizzdaw_cli_exe": {
+      "bytes": 11551744,
+      "sha256": "49fbdb8186cf16380860f108d9da24ffaf5cfb9655dcfca4740b83c19ddf6e99",
+      "matches_final_package": true
+    },
+    "welcome_blob_unchanged": true
+  },
+  "count_review": {
+    "check_ps1": "exit 1 solely from five owner-accepted cloud-VM WARP/software-renderer rizz-ui pixel-diff snapshots; fmt/perf/journeys/clippy/test-fault/deny/cleanroom passed",
+    "test_counts": {
+      "passed": 1452,
+      "failed_warp_only": 5,
+      "ignored": 25
+    },
+    "fault_injection": {
+      "passed": 88,
+      "failed": 0,
+      "ignored": 0
+    },
+    "focused_rune_studio": {
+      "passed": 5,
+      "failed": 0,
+      "ignored": 0,
+      "filtered_out": 233
+    },
+    "cleanroom_files": 2545,
+    "mtime_arithmetic": {
+      "now_epoch_set": 1797649080.141,
+      "checkpoint_mtime": 1797641890.141,
+      "target_delta_sec": 7190,
+      "observed_age_at_capture_sec": 7194.05,
+      "strictly_below_7200": true,
+      "does_not_claim_at_or_above_7200": true
+    },
+    "linux_count_timing_check": "Receipt counts and timestamp arithmetic are internally consistent with the values stated in the receipt."
+  },
+  "accepted_scope": [
+    "native exact-source scripts/check.ps1 gate within cloud-VM scope, retaining actual exit 1 and the five WARP-only accepted deviations",
+    "deny passed with advisories/bans/licenses ok",
+    "locked persistence fault injection passed 88/88",
+    "focused Rune Studio invalidation/close/quit tests passed 5/5",
+    "extracted exact-final-byte open/edit/save/reopen/WAV-export traversal passed",
+    "7190-second checkpoint accounting passed without claiming the >=7200-second boundary",
+    "1024x640 at 150% scaled keyboard chooser row focus/activation passed"
+  ],
+  "remaining_explicit_rows": [
+    {
+      "owner": "Windows Verification Agent",
+      "row": "one residual pair-order/menu-Quit probe: \u00a77 measured the age of one checkpoint, while the dirty-close source test sets Close; pair ordering and actual menu-Quit behavior are not yet closed by the consolidated receipt"
+    },
+    {
+      "owner": "Windows integrator",
+      "row": "physical primary-desktop/hardware-GPU review of the five WARP-only snapshot deviations plus physical DPI/WASAPI/MIDI/OneDrive rows"
+    },
+    {
+      "owner": "owner",
+      "row": "hands-on owner-session acceptance rows remain separate"
+    }
+  ],
+  "non_claims": [
+    "no physical hardware evidence",
+    "no publication authorization",
+    "no artifact respin/replacement",
+    "no proof of the >=7200-second boundary"
+  ],
+  "ok": true
+}

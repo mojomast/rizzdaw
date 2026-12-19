@@ -1,0 +1,216 @@
+{
+  "checker": {
+    "command": "python3 -B docs/handoff/check_forge_portable_compat.py --repo /home/ubuntu/repos/rizzdaw --plugin-revision faff3555a19c7a77c2a94cc6620a79cf86bb3596 --integrator-revision 7336051e0a9ec8ea336675f841c773e2e9dce5b5 --self-test --json /tmp/forge-portable-compat-re-route.json",
+    "path": "docs/handoff/check_forge_portable_compat.py",
+    "sha256": "314426c1cf931020b5454ccc81b8e513aabc5831cfe530220ef3b4526bec36fd"
+  },
+  "generated_utc": "2026-12-19T05:38:07Z",
+  "inputs": {
+    "P": "faff3555a19c7a77c2a94cc6620a79cf86bb3596",
+    "P_tree": "c840240c323676d224c90589fde95d8eedae6467",
+    "S": "7336051e0a9ec8ea336675f841c773e2e9dce5b5",
+    "S_tree": "5cd0f605d910a8463c5a7f8219b911afc16ef374"
+  },
+  "negative_selftests": {
+    "lost-nonscalar-route": "exactly fails forge-portable-canonical-patch-map and forge-portable-canonical-preset-reference-map",
+    "stale-depth-override": "detected independently as depth only",
+    "stale-patch-fingerprint": "exactly fails forge-portable-fixture-fingerprints",
+    "stale-recipe-implementation": "exactly fails forge-portable-recipe-implementation-alignment",
+    "stripped-via": "detected independently as via only",
+    "wrong-program-map": "exactly fails forge-portable-program-version-map"
+  },
+  "observations": {
+    "canonical_patch_map": "all 352 positive portable fixture patches exactly match independently expanded canonical preset/recipe patches",
+    "nonscalar_routes": "338 corpus route rows across 256 positive cases survive exact/legacy pairing; one synthetic exact/legacy pair round-trips a via-scaled route and distinct depth override byte-exactly",
+    "program_map": "factory program positions use PROGRAM index 13 and subject_index/127; recipe fixtures use the factory default program position",
+    "stale_fingerprints": "all positive and negative matrix fixture byte/patch/params hashes are current; recipe implementation drift is detected independently of unchanged recipe revision metadata",
+    "synthetic_route": "slot 2 env3 -> osc2.pos with via macro8, base depth -0.5 and matrix.2.depth wire 0.75 (plain +0.5 through the pinned linear -1..1 descriptor)"
+  },
+  "queue_item": "RE-PORT-03 + RE-ROUTE-10",
+  "result": {
+    "canonical_file_sha256": {
+      "crates/rizz-dsp/src/forge/params.rs": "fdd1f06722808e33911bef569bceb759a340fcc6b1da52c39dcc5b09d1682101",
+      "crates/rizz-dsp/src/forge/params/catalog.rs": "ec064a31d037c93e1cb1055c1553f5df6aa45cee9d2d0d812ebfd86018bfda33",
+      "crates/rizz-dsp/src/forge/presets/library.rs": "c27446ecad71f5f97380eb7aea00c69e22a1262c74fe42dbb336b2aaa22752aa",
+      "crates/rizz-dsp/src/forge/presets/mod.rs": "e84ad2949f65491d9ea05358a249461d197b842ae265a5a8f1f486f0989383ba",
+      "docs/schema/forge-patch.schema.json": "edb3c390002d1d0e4ae47cf1a41fe254f5bca99028df43ea7068845fd0969ba4"
+    },
+    "checks": [
+      {
+        "code": "forge-portable-inputs-present",
+        "detail": "all required portable/canonical input files are present",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-canonical-files-shared",
+        "detail": "schema, parameter catalog and preset library are byte-identical across P and S",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-recipe-implementation-alignment",
+        "detail": "both pins expose 48 recipes in the same order/families with identical implementation suffix",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-matrix-readable",
+        "detail": "portable matrix schema/version/top-level arrays are readable",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-matrix-counts",
+        "detail": "matrix counts are internally exact: {\"cross_version_pairs\": 176, \"negative_cases\": 15, \"positive_cases\": 352, \"presets\": 128, \"recipe_identities\": 48}",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-recipe-version-map",
+        "detail": "48 matrix recipe identities exactly match canonical order/name/family with nonzero revisions and the catalog version",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-program-surface",
+        "detail": "host-neutral PROGRAM index 13, 14-parameter bank and preset-count normalized program mapping are pinned",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-patch-schema-available",
+        "detail": "jsonschema Draft202012 validator is available and accepts the shared schema",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-canonical-preset-reference-map",
+        "detail": "128 independently expanded canonical preset patch hashes exactly match matrix references",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-fixture-fingerprints",
+        "detail": "all 352 positive fixture byte, patch and params fingerprints are current",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-negative-fixture-fingerprints",
+        "detail": "all 15 negative fixture hashes are current",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-canonical-patch-validation",
+        "detail": "every portable patch validates against the shared canonical patch schema plus route/rate dependent constraints",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-canonical-patch-map",
+        "detail": "all 352 positive fixture patches exactly match independently expanded canonical preset/recipe patches",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-program-version-map",
+        "detail": "session/patch versions, exact/legacy recipe identities and normalized factory-program positions match canonical evidence",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-cross-version-parity",
+        "detail": "all 176 exact/legacy pairs share patch bytes, parameter bytes and fingerprints",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-synthetic-via-depth-roundtrip",
+        "detail": "synthetic exact/legacy portable states round-trip one via-scaled route and one distinct normalized depth override byte-exactly; schema, occupied-slot semantics and linear -1..1 conversion pass",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-nonscalar-route-preservation",
+        "detail": "338 corpus routes across 256 portable cases plus one synthetic via/depth exact/legacy round trip survive; positive-corpus gaps covered synthetically: [\"via-scaled matrix routes\", \"matrix depth overrides\"]",
+        "status": "passed"
+      },
+      {
+        "code": "forge-integrator-nonscalar-route-carry",
+        "detail": "integrator Draft request, matrix editor, via feedback and canonical depth-override denormalization carry non-scalar routes",
+        "status": "passed"
+      },
+      {
+        "code": "forge-integrator-adapter-route-evidence",
+        "detail": "pinned adapter tests exercise 16-slot route transport, via-scaled routes, ordering normalization and invalid-route rejection",
+        "status": "passed"
+      },
+      {
+        "code": "forge-integrator-print-fingerprint-binding",
+        "detail": "integrator compatibility print key binds ordered generated-table content fingerprints",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-selftest-stale-patch-fingerprint",
+        "detail": "mutated fixture fails exactly ['forge-portable-fixture-fingerprints']",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-selftest-lost-nonscalar-route",
+        "detail": "mutated fixture fails exactly ['forge-portable-canonical-patch-map', 'forge-portable-canonical-preset-reference-map']",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-selftest-wrong-program-map",
+        "detail": "mutated fixture fails exactly ['forge-portable-program-version-map']",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-selftest-stripped-via",
+        "detail": "mutated synthetic fixture is detected independently as ['via']",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-selftest-stale-depth-override",
+        "detail": "mutated synthetic fixture is detected independently as ['depth']",
+        "status": "passed"
+      },
+      {
+        "code": "forge-portable-selftest-stale-recipe-implementation",
+        "detail": "unchanged portable recipe revisions cannot hide canonical recipe implementation drift",
+        "status": "passed"
+      }
+    ],
+    "coverage_gaps": [],
+    "failed_count": 0,
+    "integrator_adapter_test_sha256": "f1596c646debce3efba473449f25db6943d401b98e30869bea1a4412ff3940e0",
+    "integrator_revision": "7336051e0a9ec8ea336675f841c773e2e9dce5b5",
+    "integrator_tree": "5cd0f605d910a8463c5a7f8219b911afc16ef374",
+    "nonscalar_route_stats": {
+      "depth_overrides": 0,
+      "positive_cases_with_routes": 256,
+      "rate_patterns": 2,
+      "route_rows": 338,
+      "via_routes": 0
+    },
+    "ok": true,
+    "passed_count": 26,
+    "plugin_revision": "faff3555a19c7a77c2a94cc6620a79cf86bb3596",
+    "plugin_tree": "c840240c323676d224c90589fde95d8eedae6467",
+    "positive_corpus_coverage_gaps": [
+      "via-scaled matrix routes",
+      "matrix depth overrides"
+    ],
+    "recipe_catalog_version": 1,
+    "recipe_math_suffix_sha256": "5514abf02576bf3019c203e5c0dc4cab56358b603839cad1c7dcbf96d3bfb024",
+    "schema_version": 1,
+    "synthetic_route_roundtrip": {
+      "base_depth": -0.5,
+      "depth_descriptor_pinned": true,
+      "depth_override_plain": 0.5,
+      "depth_override_wire": 0.75,
+      "dest": "osc2.pos",
+      "exact_payload_sha256": "8d16ffefd57bae40a5c869ef2d705a12ea1f628c94c8b22619e41d5325dc6f81",
+      "legacy_payload_sha256": "e1ecb7c052dd54ed1ec2d2367dafca7cb296af8a129bdf44a0c9989d490cc969",
+      "patch_sha256": "faac298f68132dea22e0c21cbc8f463fac6745168f125418dbb0f4a576f7831d",
+      "slot": 2,
+      "source": "env3",
+      "via": "macro8"
+    },
+    "tool": "check_forge_portable_compat"
+  },
+  "schema_version": 1,
+  "scope_limits": [
+    "offline static/fixture evidence only; no adapter tests were edited or executed",
+    "schema validation requires and uses a jsonschema Draft202012Validator; matrix rate-pattern and route dependent constraints are additionally checked explicitly",
+    "passing rows prove fixture/canonical evidence consistency at the exact P and S pins, not host runtime compatibility, audio identity, package correctness or publication authorization",
+    "via-scaled matrix routes and matrix depth overrides remain absent from the original positive portable corpus; RE-ROUTE-10 covers those shapes with explicit synthetic exact/legacy round-trip fixtures and independent mutation detection"
+  ],
+  "uncovered_signal_paths": []
+}

@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-forge-abi-interface-validation",
+  "generated_utc": "2026-12-18T20:14:56Z",
+  "source_revision": "5cb84e7c4700f134530845d1c78f6e1335d4c847",
+  "source_tree": "558464856f0378a89ac349c516a0d09c81af2d83",
+  "scope": "independent Linux reproducibility/package/provenance/moduleinfo/ELF ABI/negative-fixture/exact-host-row-binding/editor-harness-methodology/Interface-tree-consumption validation only; not acceptance of interactive keyboard input, simultaneous visual gestures, Windows runtime, display-scale physical evidence, signing, realtime hardware or RizzDAW release-gate evidence",
+  "ok": true,
+  "errors": [],
+  "module": {
+    "bytes": 2950912,
+    "sha256": "d41f2fea9afcda178eef5a1493ade51423c677a1a7218482a49245a6617bed5e",
+    "fnv1a64": "fba05e98f6a0ff0b",
+    "absolute_home_tmp_path_strings": 0,
+    "two_clean_worktrees_byte_identical": true
+  },
+  "readelf": {
+    "exports": [
+      "GetPluginFactory",
+      "ModuleEntry",
+      "ModuleExit"
+    ],
+    "exports_exact": true,
+    "dependencies": [
+      "ld-linux-x86-64.so.2",
+      "libc.so.6",
+      "libgcc_s.so.1",
+      "libm.so.6"
+    ],
+    "dependencies_exact": true,
+    "banned_gui_audio_dependencies_present": []
+  },
+  "package_matrix": {
+    "ok": true,
+    "passed_count": 19,
+    "failed_count": 0,
+    "require_moduleinfo": true,
+    "path": "docs/evidence/forge-package-check-5cb84e7c-automated.json"
+  },
+  "package_artifacts": {
+    "manifest_json": {
+      "bytes": 1590,
+      "repeat_byte_identical": true,
+      "sha256": "0633167ea20bb283c92717e2597db7dc8924baf7333c54a80ebd66231326a9b1"
+    },
+    "moduleinfo_json": {
+      "bytes": 665,
+      "repeat_byte_identical": true,
+      "sha256": "35be6b83a1ab44d08a72144f98fa924540425dfa44a7a5100829ec617b18d2fe"
+    },
+    "package_input_provenance": {
+      "module_source": "<caller-supplied>",
+      "report_path": "target/forge-parity-report.json"
+    },
+    "packaged_module": {
+      "bytes": 2950912,
+      "sha256": "d41f2fea9afcda178eef5a1493ade51423c677a1a7218482a49245a6617bed5e"
+    },
+    "tar_gz": {
+      "bytes": 1040866,
+      "repeat_byte_identical": true,
+      "sha256": "598c81aef1c1fddb07a904820a514648b795118897c3ed00f5483b42098456c4"
+    },
+    "validation_evidence_json": {
+      "bytes": 515,
+      "repeat_byte_identical": true,
+      "sha256": "9dd71b9579931446cb98fa2a488023d783e06b094fffca389c2305f6b881f8a5"
+    },
+    "zip": {
+      "bytes": 1051346,
+      "repeat_byte_identical": true,
+      "sha256": "11f938c292cb6b8c9e533c595e583e7057b688c435e3d3aad6815a65a683febc"
+    }
+  },
+  "parity_report": {
+    "bytes": 259230,
+    "sha256": "78e29bf766ddd2436eb32c3e9f11169d32023f2ecc5b4d7914dfa5f134b1e04f",
+    "source_commit": "5cb84e7c4700f134530845d1c78f6e1335d4c847",
+    "working_tree_dirty": false,
+    "audio_comparison_count": 196,
+    "audio_comparisons_all_passed": true,
+    "runtime_fingerprint": "bca4035e3977bd02",
+    "runtime_revision": "5cb84e7c4700f134530845d1c78f6e1335d4c847",
+    "linux_host_module_input": {
+      "override_configured": true,
+      "override_environment_variable": "FORGE_VST3_LINUX_MODULE",
+      "source": "caller_supplied"
+    },
+    "independent_host_rows_match_exact_module": true
+  },
+  "packaged_reaper_report": {
+    "bytes": 44242,
+    "sha256": "2665b0fe178ebcc52cc7c09b7e479cdecb18aeb97f4a7a56e7d0069609bdbd1a",
+    "status": "passed",
+    "checks_total": 107,
+    "checks_passed": 107,
+    "failed_rows": [],
+    "factory_program_automation_contract": {
+      "exposure": "factory program kCanAutomate withdrawn; stable parameter ID, manual selection, program list, preset exchange and state recall retained",
+      "reaper_new_lane_observation": "REAPER did not create a new factory-program automation envelope for the nonautomatable parameter",
+      "reaper_legacy_lane_observation": "an archived real pre-upgrade project lane offline-rendered PCM-identically to the unautomated project; reopening did not expose the lane to ReaScript and save-copy dropped it; direct manual program selection recovered Rain Chain exactly",
+      "fallback_input_semantics": "if a host nevertheless emits the stable program ID in processor input, the adapter treats it as a queue-only eventual structural request; this is compatibility tolerance, not a deterministic sample-accurate or offline-render timing promise"
+    }
+  },
+  "editor_input_harness_review": {
+    "sender_report_status": "passed",
+    "classification": "sender-produced exact-host evidence; independently reviewed for methodology but not re-executed because the pinned Carla host binaries are absent on this RE VM",
+    "exact_binary_bound": true,
+    "validated_binary_sha256": "d41f2fea9afcda178eef5a1493ade51423c677a1a7218482a49245a6617bed5e",
+    "wheel_up_delta_matches": true,
+    "wheel_reversal_net_delta_matches": true,
+    "non_target_parameters_unchanged": true,
+    "keyboard_status": "host_nondelivery_observed",
+    "methodology_source_audit": "carla-editor-input.py drives a visible real Carla/JUCE VST3 host with XTEST input and validates state through saved host IComponent/IEditController chunks; production native_view.rs has no XSelectInput/direct platform input capture, so wheel delivery is consistent with host-mediated IPlugView propagation rather than plugin-side X11 event consumption"
+  },
+  "positive_fixtures": {
+    "package_repeatability_moduleinfo": {
+      "result": "1 passed; 0 failed; 101 filtered out"
+    },
+    "unicode_factory_prefetch": {
+      "result": "1 passed; 0 failed; 101 filtered out"
+    },
+    "override_source": {
+      "result": "1 passed; 0 failed; 101 filtered out"
+    },
+    "profile_report_paths": {
+      "result": "1 passed; 0 failed; 101 filtered out"
+    },
+    "full_test_suite": {
+      "result": "102 passed; 0 failed",
+      "fmt": "passed",
+      "clippy_all_targets": "passed"
+    }
+  },
+  "negative_fixtures": {
+    "abi": {
+      "result": "1 passed; 0 failed; 101 filtered out"
+    },
+    "wrong_package_source": {
+      "passed": true,
+      "result": "preflight wrong-source negative control passed"
+    }
+  },
+  "interface_vm_audit": {
+    "expected_vm_tree": "22ccfb03002d0331bb41c609ca6149fe91183ef1",
+    "forge_vm_tree": "22ccfb03002d0331bb41c609ca6149fe91183ef1",
+    "exact_tree_match": true,
+    "changed_files_over_084d5dba": [
+      "docs/forge-clap-adapter-plan.md",
+      "docs/forge-editor-adapter-contract.md",
+      "docs/forge-parameter-id-mapping.md",
+      "docs/forge-plugin-integration.md",
+      "docs/forge-plugin-release.md",
+      "plugins/forge-vst3/README.md",
+      "plugins/forge-vst3/scripts/carla-editor-input.py",
+      "plugins/forge-vst3/src/tests.rs"
+    ],
+    "production_runtime_rust_changed": false,
+    "tests_rs_cfg_test_only": true,
+    "no_dsp_or_interface_duplication_observed": true
+  },
+  "contract_acceptance": {
+    "automatable_program_contract_accepted": false,
+    "decision_owner": "Kyle Durepos",
+    "reason": "Option A withdrawal remains the active contract; exact REAPER evidence continues to show no new host lane and compatibility-tolerant legacy-lane behavior"
+  },
+  "not_accepted": [
+    "publication approval",
+    "RizzDAW 0.9.1 inclusion",
+    "real-host interactive keyboard input",
+    "simultaneous multi-control visual gestures",
+    "editor-gesture-versus-host-automation supersession",
+    "commercial/full interactive DAW validation",
+    "Windows physical high-DPI evidence",
+    "signing/notarization",
+    "realtime hardware performance",
+    "note expression/MPE/per-note controllers",
+    "CLAP implementation"
+  ],
+  "evidence_files": {
+    "preflight": "docs/evidence/forge-preflight-automation-5cb84e7c.json",
+    "package_matrix": "docs/evidence/forge-package-check-5cb84e7c-automated.json"
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "checks": [
+    {
+      "code": "evidence-json-readable",
+      "detail": "evidence JSON is readable",
+      "status": "passed"
+    },
+    {
+      "code": "profile-match",
+      "detail": "evidence declares profile help-f12",
+      "status": "passed"
+    },
+    {
+      "code": "correction-identity-shape",
+      "detail": "correction carries exact lowercase full commit and tree IDs",
+      "status": "passed"
+    },
+    {
+      "code": "correction-evidence-reference",
+      "detail": "correction evidence names a substantive integrator/QA reference",
+      "status": "passed"
+    },
+    {
+      "code": "correction-tree-matches-git",
+      "detail": "correction revision resolves in git to the declared tree",
+      "status": "passed"
+    },
+    {
+      "code": "base-identity-shape",
+      "detail": "evidence pins the exact isolated-work base commit/tree",
+      "status": "passed"
+    },
+    {
+      "code": "base-retained",
+      "detail": "declared base resolves to its tree, is retained as a correction ancestor, and the correction has a nonempty source delta",
+      "status": "passed"
+    },
+    {
+      "code": "source-effect-evidence",
+      "detail": "all declared source effects are substantively accounted for",
+      "status": "passed"
+    },
+    {
+      "code": "test-evidence",
+      "detail": "at least one named regression/unit test passed with substantive evidence",
+      "status": "passed"
+    },
+    {
+      "code": "physical-matrix-complete",
+      "detail": "all required physical witness rows pass with substantive evidence and typed measurements",
+      "status": "passed"
+    }
+  ],
+  "failed_count": 0,
+  "generated_utc": "2026-12-18T18:07:43Z",
+  "ok": true,
+  "passed_count": 10,
+  "profile": "help-f12",
+  "schema_version": 1,
+  "tool": "check_isolated_correction_evidence"
+}

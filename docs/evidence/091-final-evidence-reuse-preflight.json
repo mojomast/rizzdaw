@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-evidence-reuse-preflight",
+  "generated_utc": "2026-12-18T11:59:09Z",
+  "subject": "Current evidence reuse/invalidation preflight for final combined RC4",
+  "publication_hold": true,
+  "rows": [
+    {
+      "id": "rc4-notices-payload",
+      "preflight_disposition": "reused-bit-identical-only-per-file",
+      "basis": "POSIX replacement payload is verified notices-only evidence, but final combined product/onboarding files differ",
+      "final_acceptance": "integrator manifest must use reused-bit-identical with exact comparison for unchanged files or regenerated/invalidated for affected checks"
+    },
+    {
+      "id": "posix-archive-producer",
+      "preflight_disposition": "regenerated-for-final-artifact",
+      "basis": "raw ZIP member names and deterministic repack are artifact-specific",
+      "final_acceptance": "exact final producer revision/command, raw central/local names pass, independent repack byte equality"
+    },
+    {
+      "id": "dependency-inventory",
+      "preflight_disposition": "reused-if-final-preserves-zero-dependency-diff",
+      "basis": "corrected audio/template/zoom/notices inputs each show zero Cargo.lock/workspace manifest/deny/experimental manifest changes versus their declared bases",
+      "final_acceptance": "validate reused inventories against exact final source only if final composition preserves zero dependency diff; otherwise regenerate"
+    },
+    {
+      "id": "rune-git-source-review",
+      "preflight_disposition": "reused-if-final-preserves-zero-dependency-diff-plus-explicit-approval",
+      "basis": "technical review can be reused only for an unchanged dependency graph; it does not replace owner/integrator approval",
+      "final_acceptance": "unchanged dependency graph plus explicit owner/integrator approval; otherwise regenerate"
+    },
+    {
+      "id": "rc3-compatibility-rollback",
+      "preflight_disposition": "invalidated-for-final-artifact",
+      "basis": "RC3 evidence ran on RC3 artifact, not final combined product/package",
+      "final_acceptance": "fresh 0.9.0 compatibility and upgrade/rollback execution on exact final artifact"
+    },
+    {
+      "id": "usability-r2-package-static",
+      "preflight_disposition": "invalidated-as-release-evidence",
+      "basis": "R2 failed recovery-card and Save-As-recents acceptance",
+      "final_acceptance": "historical defect comparison only"
+    },
+    {
+      "id": "usability-r3",
+      "preflight_disposition": "invalidated-rejected-negative-evidence-only",
+      "basis": "R3 is explicitly rejected for stale competing-checkpoint selection and card overlap; probe bd868997 carries rejected R3 and is historical only",
+      "final_acceptance": "no positive final evidence reuse; adversarial fixtures may be reused only as negative controls against exact R4/successor"
+    },
+    {
+      "id": "usability-r4-static-and-transfer",
+      "preflight_disposition": "reusable-as-accepted-input-composition-and-identity-evidence-only",
+      "basis": "exact R4 source static review, transfer/hash evidence and formal isolated QA verdict bind f92979da/f49b1438 as the accepted usability input, but they are not final-candidate evidence",
+      "final_acceptance": "bind f92979da in final manifest/verifier through --expected-usability-input and validate its exact inclusion/path effects in the combined candidate"
+    },
+    {
+      "id": "r4-formal-runtime-evaluation",
+      "preflight_disposition": "isolated-r4-pass-with-owner-carried-combined-gaps",
+      "basis": "Windows QA formal exact-artifact matrix passed isolated R4 scope at PR #2 comment 7840071877; owner instruction 7840095655 closes the isolated run while carrying specified coverage gaps into the single combined gate",
+      "final_acceptance": "do not rerun the isolated matrix; packaged R4 physical distinctive-content/original-intact closure is recorded, while exact 7190-second mtime accounting, keyboard/scaled capture, worker/session invalidation and rapid close/menu Quit coverage carry into final combined verification"
+    },
+    {
+      "id": "combined-probe-tests",
+      "preflight_disposition": "invalidated-because-probe-is-superseded",
+      "basis": "bd868997 carries rejected R3 and cannot be final; tests at probe line do not validate a successor composition",
+      "final_acceptance": "rerun required gates on exact final candidate or document path-identical reuse with integrator evidence"
+    },
+    {
+      "id": "visual-hardware-interactive",
+      "preflight_disposition": "missing",
+      "basis": "no final exact artifact exists",
+      "final_acceptance": "real GPU, keyboard/GUI, dialogs, mixed-DPI, physical audio/MIDI/listening and owner acceptance on final exact artifact"
+    },
+    {
+      "id": "forge-package-evidence",
+      "preflight_disposition": "separate-non-gate",
+      "basis": "Forge package/ABI evidence is separate Forge distribution evidence unless owner changes release scope",
+      "final_acceptance": "do not use as RizzDAW 0.9.1 release-gate evidence"
+    }
+  ],
+  "ok": true
+}

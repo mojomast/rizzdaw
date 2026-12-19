@@ -1,0 +1,185 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-final-residual-list",
+  "generated_utc": "2026-12-19T03:58:17Z",
+  "publication_hold": true,
+  "frozen_source": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+  "frozen_tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+  "frozen_zip_sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+  "rows": [
+    {
+      "classification": "satisfied",
+      "item": "C1 exact source, composition and original bytes",
+      "owner": "Release Engineering Agent / Windows integrator",
+      "acceptance": "Exact detached 251cba2f/tree 1e81d53f and ZIP f2958f1e are frozen; composition manifest 39/39, archive integrity 10/10, SHA256SUMS 516/516, inventory 517/517 and receiver reconciliation 11/11 passed. No mutation/replacement authorized.",
+      "evidence": [
+        "docs/evidence/091-final-rc4-re-composition-manifest-check.json",
+        "docs/evidence/091-final-rc4-re-receipt-reconciliation.json"
+      ]
+    },
+    {
+      "classification": "satisfied",
+      "item": "Artifact/package/cloud-VM verification",
+      "owner": "Windows Verification Agent",
+      "acceptance": "Eight-stage receipt ACCEPTED; native final verifier 16/16; overlay 10/10; composition source 38/38; manifest 39/39; packaged runtime smoke passed in cloud scope.",
+      "evidence": [
+        "docs/evidence/091-final-rc4-windows-qa-report.md",
+        "docs/evidence/091-final-rc4-re-receipt-reconciliation.json"
+      ]
+    },
+    {
+      "classification": "satisfied",
+      "item": "ZIP producer reproducibility",
+      "owner": "Windows Verification Agent / Release Engineering Agent",
+      "acceptance": "Byte-identical repack proven on Windows Python 3.13.12/zlib 1.3.1; producer used Python 3.13.7/zlib 1.3.1. POSIX layout and fixed timestamps verified.",
+      "evidence": [
+        "docs/evidence/091-final-rc4-toolchain-evidence.json",
+        "docs/evidence/091-final-rc4-windows-qa-report.md"
+      ]
+    },
+    {
+      "classification": "satisfied",
+      "item": "Native exact-source gate and fault injection within cloud scope",
+      "owner": "Windows Verification Agent",
+      "acceptance": "Exact detached source gate completed; check.ps1 exit 1 retained solely for five owner-accepted WARP-only pixel diffs; fmt/perf/journeys/clippy/test-fault/deny/cleanroom passed; test 1452/5 WARP-only/25 ignored; locked persistence fault injection 88/88; focused Rune invalidation/close tests 5/5.",
+      "evidence": [
+        "docs/evidence/091-final-rc4-qa-section7-closeout-review.json",
+        "docs/evidence/091-final-rc4-qa-control-verdict.json"
+      ]
+    },
+    {
+      "classification": "satisfied",
+      "item": "Rune pinned dependency approval and final notices/inventories",
+      "owner": "owner / Release Engineering Agent",
+      "acceptance": "Owner ratified all 22 pinned Rune packages at exact anomalyco/rune@be411453add75cc6c9fae62d627a54d7a4e9a8a3; final root/Rune inventories and notices pass exact artifact validation.",
+      "evidence": [
+        "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7859965137",
+        "docs/evidence/091-final-rc4-re-static-preflight.json"
+      ]
+    },
+    {
+      "classification": "satisfied",
+      "item": "Cloud interactive/runtime rows closed in \u00a77",
+      "owner": "Windows Verification Agent",
+      "acceptance": "Keyboard/scaled runtime rows, exact 7190-second accounting, 150% scaled keyboard chooser, worker/session invalidation source tests, rapid-close/dirty-close source tests and exact-final-byte edit/save/export passed within cloud scope.",
+      "evidence": [
+        "docs/evidence/091-final-rc4-qa-section7-closeout-review.json"
+      ]
+    },
+    {
+      "classification": "satisfied",
+      "item": "Corrected PHYS-P2 long-title producer row",
+      "owner": "Windows integrator / Release Engineering Agent",
+      "acceptance": "Accepted only as producer-run physical evidence for the scripted long-title row on exact packaged Studio; one visible offer, clear dismissal, no notice and unchanged original/checkpoint verified. It is not independent QA or OS-DPI evidence.",
+      "evidence": [
+        "docs/evidence/091-final-rc4-physical-p2-rerun-review.json"
+      ]
+    },
+    {
+      "classification": "satisfied",
+      "item": "Residual pair-order/menu-Quit probe",
+      "owner": "Windows Verification Agent",
+      "acceptance": "Exact packaged studio.exe passed the owner-required residual probe: newest checkpoint ZetaFresh177 sorted to row 0 in both recents directions despite alphabetical order; row 0/row 1 keyboard recovery selected the correct projects and originals stayed byte-identical. The actual visible File -> Quit RizzDAW path deferred on a dirty project, Cancel and Save As cancel left the app open/dirty, and completed Save As flushed a valid project before continuing the pending quit with exit 0.",
+      "evidence": [
+        "https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7860109435",
+        "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7860198305",
+        "docs/evidence/091-final-rc4-qa-control-verdict.json",
+        "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7860279895",
+        "docs/evidence/091-final-rc4-residual-pair-menu-quit-review.json"
+      ]
+    },
+    {
+      "classification": "missing",
+      "item": "Real-GPU visual and interactive keyboard/GUI acceptance",
+      "owner": "Windows integrator",
+      "acceptance": "Hardware-backed capture/tree_check/snapshot and keyboard evidence on exact final artifact; review the five accepted cloud WARP-only diffs on real GPU or obtain explicit owner disposition.",
+      "evidence": [
+        "docs/evidence/091-final-rc4-qa-section7-closeout-review.json"
+      ]
+    },
+    {
+      "classification": "missing",
+      "item": "Physical hardware/desktop acceptance matrix",
+      "owner": "Windows integrator / owner",
+      "acceptance": "True OS-DPI/mixed-DPI, physical primary desktop, physical WASAPI input/output and hot-unplug/replug plus Retry restoration, MIDI where applicable, listening, output Apply/Retry gestures, redirected Documents/KFM, factory samples, Forge audition, first-run creation, musician acceptance and rollback/hardware limitations must be evidenced or explicitly dispositioned.",
+      "evidence": [
+        "docs/evidence/091-final-rc4-physical-p2-rerun-review.json"
+      ]
+    },
+    {
+      "classification": "missing",
+      "item": "Final release notes generation",
+      "owner": "Release Engineering Agent",
+      "acceptance": "Generate final notes only after tracked blockers close; preserve MPL source availability and exact display/first-run/second-F12/upgrade-rollback wording. Current final gate correctly refuses with two open tracked blockers.",
+      "evidence": [
+        "docs/handoff/091-release-notes-draft.md",
+        "docs/evidence/091-release-notes-final-gate.json"
+      ]
+    },
+    {
+      "classification": "missing",
+      "item": "Publication/tag authorization",
+      "owner": "owner",
+      "acceptance": "Explicit owner authorization after the missing rows close or are explicitly dispositioned. No tag, publication, merge or live distribution change before then.",
+      "evidence": [
+        "https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7859988487"
+      ]
+    },
+    {
+      "classification": "documented limitation",
+      "item": "Executable byte reproducibility",
+      "owner": "Release Engineering Agent / owner",
+      "acceptance": "All three executables embed wall-clock COFF timestamps matching producer link times; exact toolchain evidence is recorded. Executable reproducibility is therefore not established even though ZIP repack reproducibility is proven. Current owner direction preserves frozen bytes; this is a documented limitation, not a C1 respin gate.",
+      "evidence": [
+        "docs/evidence/091-final-rc4-binary-reproducibility-review.json",
+        "docs/evidence/091-final-rc4-toolchain-evidence.json"
+      ]
+    },
+    {
+      "classification": "documented limitation",
+      "item": "Timestamp boundary coverage",
+      "owner": "Windows Verification Agent",
+      "acceptance": "Exact 7190-second evidence is strictly below 7200 seconds and does not prove the >=7200-second boundary. No broader claim is made.",
+      "evidence": [
+        "docs/evidence/091-final-rc4-qa-section7-closeout-review.json"
+      ]
+    },
+    {
+      "classification": "documented limitation",
+      "item": "Cloud/WARP scope",
+      "owner": "Windows integrator / owner",
+      "acceptance": "The native gate is complete only within cloud-VM scope; five WARP/software-renderer pixel diffs are owner-accepted for that scope but still require hardware-GPU review or explicit final owner disposition.",
+      "evidence": [
+        "docs/evidence/091-final-rc4-qa-section7-closeout-review.json"
+      ]
+    },
+    {
+      "classification": "documented limitation",
+      "item": "Upgrade/rollback evidence scope",
+      "owner": "Release Engineering Agent",
+      "acceptance": "Upgrade/rollback verification is CLI/project-format evidence using released 0.9.0 CLI, exact final CLI and sample-v1.rizz; it does not cover installer/shell integration, GUI recovery, hardware, user-data migration or application-state rollback.",
+      "evidence": [
+        "docs/handoff/091-release-notes-draft.md"
+      ]
+    },
+    {
+      "classification": "proposed explicit disposition",
+      "item": "Post-C1 package-hardening successor",
+      "owner": "owner / Windows integrator",
+      "acceptance": "No active authorization. If later desired, owner must make a new durable decision; only then use the existing optional checker/template/verifier for normalized PE timestamps, deterministic rebuild proof, MSI identity/metadata, final changelog copy and preflight validation. This tooling must not trigger a respin, MSI delivery, replacement artifact or rehearsal by itself.",
+      "evidence": [
+        "docs/changes/CR-draft-091-package-hardening.md",
+        "docs/handoff/091-final-verifier-invocation.md"
+      ]
+    },
+    {
+      "classification": "proposed explicit disposition",
+      "item": "Owner disposition alternative for residual probes",
+      "owner": "owner",
+      "acceptance": "If any missing physical row is not executed, the owner may explicitly accept the limitation in writing with scope and consequences; otherwise it remains a release blocker.",
+      "evidence": [
+        "docs/handoff/091-readiness.json"
+      ]
+    }
+  ]
+}

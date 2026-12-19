@@ -1,0 +1,10 @@
+{
+  "expected_verdict": "payload-drift",
+  "produced_verdict": "payload-drift",
+  "classes": [
+    "payload"
+  ],
+  "details": [
+    "payload: README.txt: member payload bytes differ (14 vs 14 bytes)"
+  ]
+}

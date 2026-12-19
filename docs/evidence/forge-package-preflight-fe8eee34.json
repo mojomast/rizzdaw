@@ -1,0 +1,134 @@
+{
+  "artifacts": {
+    "manifest": {
+      "bytes": 1438,
+      "format_version": 2,
+      "plugin_hash_matches": true,
+      "plugin_reported_sha256": "4f9049babfc7e3c4605236d69d421b66dbdca9b74ae98467628a9a53c7842a35",
+      "repeat_byte_compare": "cmp exit 0",
+      "sha256": "4f9049babfc7e3c4605236d69d421b66dbdca9b74ae98467628a9a53c7842a35",
+      "source": "target/release/libforge_vst3.so",
+      "source_commit_matches": true
+    },
+    "tar_gz": {
+      "bytes": 1029738,
+      "plugin_hash_matches": true,
+      "plugin_reported_sha256": "d55fa706b1a94f3fffeb62cebc1d667260ae17bc13fd85d06c00ea50344ba1eb",
+      "repeat_byte_compare": "cmp exit 0",
+      "sha256": "d55fa706b1a94f3fffeb62cebc1d667260ae17bc13fd85d06c00ea50344ba1eb"
+    },
+    "validation_evidence": {
+      "bytes": 501,
+      "note": "adjacent non-packaged evidence records logical caller report location; the exact distributable ZIP/tar/manifest bytes still match Plugin exactly",
+      "plugin_hash_matches": false,
+      "plugin_reported_sha256": "03e7510fc5e7f4f5e311f1cfb7cd8835ca8b3775b78b815adf7160c112ed1123",
+      "repeat_byte_compare": "cmp exit 0",
+      "sha256": "3c4ed136c4abd6ec9f1e8fbc0e9a856ec0a33b4d2bb51133bba1b009d481ab04"
+    },
+    "zip": {
+      "bytes": 1041832,
+      "plugin_hash_matches": true,
+      "plugin_reported_sha256": "89201528fe3d655ef9b124be92b6222d4ea95fa5de51a117f6217de9f076facc",
+      "repeat_byte_compare": "cmp exit 0",
+      "sha256": "89201528fe3d655ef9b124be92b6222d4ea95fa5de51a117f6217de9f076facc"
+    }
+  },
+  "commands": [
+    {
+      "command": "git checkout --detach fe8eee34305f6b375e271ca08fa86863459ef00a in clean worktrees rizzdawforge-repro-a and rizzdawforge-repro-b",
+      "result": "pass"
+    },
+    {
+      "command": "bash plugins/forge-vst3/scripts/reproducible-build.sh plugins/forge-vst3/target/release/libforge_vst3.so (worktree A)",
+      "duration_seconds": 19.6,
+      "result": "pass"
+    },
+    {
+      "command": "bash plugins/forge-vst3/scripts/reproducible-build.sh plugins/forge-vst3/target/release/libforge_vst3.so (worktree B)",
+      "duration_seconds": 21.53,
+      "result": "pass"
+    },
+    {
+      "command": "python3 package.py --linux target/release/libforge_vst3.so --parity-report <exact-transferred-report> --output /tmp/forge-dist-fe8-{a,b}",
+      "result": "pass; repeated caller-evidence packages byte-identical"
+    },
+    {
+      "command": "python3 -B docs/handoff/check_archive_integrity.py /tmp/forge-dist-fe8-a/Forge-vst3.zip",
+      "result": "9 passed, 0 failed"
+    },
+    {
+      "command": "python3 -B docs/handoff/check_forge_package.py --zip /tmp/forge-dist-fe8-a/Forge-vst3.zip --matrix fixtures/portable-state/matrix.json --fixture-root fixtures/portable-state --expected-source-revision fe8eee34305f6b375e271ca08fa86863459ef00a --json docs/evidence/forge-package-check-fe8eee34.json",
+      "result": "18 passed, 0 failed"
+    },
+    {
+      "command": "python3 -B docs/handoff/check_forge_package.py --zip /tmp/forge-dist-fe8-a/Forge-vst3.zip --expected-source-revision 0000000000000000000000000000000000000000",
+      "result": "negative control exit 1; forge-source-commit-binding failed as expected"
+    }
+  ],
+  "environment": {
+    "cargo": "1.100.1 (3acc79c0c 2026-11-05)",
+    "os": "Linux x86_64 Ubuntu 22.04/glibc 2.35 cloud VM",
+    "rustc": "1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "external_native_evidence": {
+    "label": "plugin deterministic packaging hardened-pin evidence for the same source pin",
+    "scope": "87/87 Linux tests, clippy/fmt, Windows GNU compile-only, 196/196 parity with pluginval/Steinberg/Carla/REAPER against the reproducible module, repeated byte-identical module/package reported by Plugin",
+    "url": "https://github.com/mojomast/rizzdaw/pull/6#issuecomment-7832992257"
+  },
+  "gaps": [
+    "package assembly is not host compatibility evidence",
+    "no Windows module or Windows bitwise reproducibility claim in this Linux preflight",
+    "native Windows execution/package validation for this exact pin remains pending externally",
+    "adjacent validation-evidence.json is outside the distributable ZIP and its byte hash can vary with logical caller report location",
+    "macOS modules, signing/notarization, commercial/full DAW workflow and target-machine real-time evidence remain external gaps"
+  ],
+  "generated_utc": "2026-12-18T07:08:00Z",
+  "module": {
+    "absolute_home_tmp_path_strings": 0,
+    "architecture": "x86_64",
+    "bytes": 2920176,
+    "cross_machine_result": "independent RE Linux build exactly matches the plugin-reported module hash",
+    "path": "Contents/x86_64-linux/Forge.so",
+    "plugin_reported_sha256": "cbe95df0b6b954c6504b7dbea13631cbd9781d2e57d45ddf8eecfd9bee0a0099",
+    "sha256": "cbe95df0b6b954c6504b7dbea13631cbd9781d2e57d45ddf8eecfd9bee0a0099",
+    "worktree_a_sha256": "cbe95df0b6b954c6504b7dbea13631cbd9781d2e57d45ddf8eecfd9bee0a0099",
+    "worktree_b_sha256": "cbe95df0b6b954c6504b7dbea13631cbd9781d2e57d45ddf8eecfd9bee0a0099",
+    "worktree_byte_compare": "cmp exit 0"
+  },
+  "notices": {
+    "sha256": "7db3032cd60f4a254f3c4f1dbe5f0245f258d3aa57efff7e504bc77ea26b3eb8",
+    "source": "cargo_about_generate"
+  },
+  "package_fixture_validation": {
+    "checker_fixtures": "synthetic forge-package fixtures: 11 passed (unchanged checker source)",
+    "cross_version_pairs": 176,
+    "negative_cases": 15,
+    "positive_cases": 352,
+    "report": "docs/evidence/forge-package-check-fe8eee34.json",
+    "report_sha256": "b6f7a1e615b774f3f56ae2e1907a2155f2e963afae072ca8ffb908bbaae56838",
+    "result": "18 passed, 0 failed",
+    "scope": "standalone package manifest/module/notices/archive plus portable-state matrix counts, fixture file hashes, cross-version pair consistency, recipe identities and preset references"
+  },
+  "recommendation": "Accept the Linux reproducible-build and fixed-input caller-evidence packaging evidence as closing the prior Linux deterministic cross-checkout packaging/provenance gap for this exact pin, while keeping Windows reproducibility/runtime validation, signing and external runtime evidence open.",
+  "reproducibility": {
+    "absolute_path_provenance": "pass: module contains zero /home or /tmp path strings; manifest module source is logical relative target/release/libforge_vst3.so; manifest and validation evidence contain no /home or /tmp path strings",
+    "byte_reproducible_for_fixed_inputs": true,
+    "module_cross_machine": "pass: independent RE module exactly matches Plugin-reported module hash from a separate session/machine",
+    "ordinary_cargo_build": "remains non-reproducible by design; reproducibility claim applies only to scripts/reproducible-build.sh plus deterministic package.py inputs",
+    "package_cross_machine": "pass for distributable artifacts: independent RE ZIP, tar.gz and manifest exactly match Plugin-reported hashes when using the exact transferred parity report"
+  },
+  "schema_version": 1,
+  "scope": "independent Linux reproducible Forge package preflight only; not a RizzDAW 0.9.1 release gate and not host compatibility evidence",
+  "source_revision": "fe8eee34305f6b375e271ca08fa86863459ef00a",
+  "source_tree": "14a8d794e294ebbd7e90fa21e7fb59b63270c655",
+  "tool": "release-engineering-forge-reproducible-package-preflight",
+  "transferred_validation_report": {
+    "attachment_scope": "exact caller-supplied parity report transferred by Forge Plugin session",
+    "audio_comparison_count": 196,
+    "bytes": 223817,
+    "runtime_fingerprint": "9e0ee9625656783a",
+    "runtime_revision": "fe8eee34305f6b375e271ca08fa86863459ef00a",
+    "sha256": "e2acf46e42a468501bb59502e59fa6f0cae8e5067021025d984a5226fe934882",
+    "source_commit": "fe8eee34305f6b375e271ca08fa86863459ef00a"
+  }
+}

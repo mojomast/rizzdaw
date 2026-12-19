@@ -1,0 +1,156 @@
+{
+ "item": "RE-ROUTES-20",
+ "input_pins": {
+  "Z": "5dde374f8c07a78a4105e239e4dd97ac9096633d",
+  "F": "876a0d09c7c2278dffa0e8f53c49e2d13cc4ce82"
+ },
+ "checks": [
+  {
+   "name": "binder-source-readable",
+   "pass": true,
+   "detail": "forge_patch.rs at pin F"
+  },
+  {
+   "name": "pin-duplicate-diagnostic",
+   "pass": true,
+   "detail": "duplicate slot rejected at second occurrence"
+  },
+  {
+   "name": "pin-depth-range-diagnostic",
+   "pass": true,
+   "detail": "route depth range -1..=1 enforced"
+  },
+  {
+   "name": "pin-via-diagnostic",
+   "pass": true,
+   "detail": "invalid via rejected with route[i].via"
+  },
+  {
+   "name": "pin-route-count-limit",
+   "pass": true,
+   "detail": "16-slot route limit"
+  },
+  {
+   "name": "pin-pure-bind-construction",
+   "pass": true,
+   "detail": "bind builds local patch, returns it only on success \u2014 active recipe untouched on error"
+  },
+  {
+   "name": "pin-routes-before-controls",
+   "pass": true,
+   "detail": "route validation precedes control application: deterministic diagnostic ordering"
+  },
+  {
+   "name": "positive-single-route",
+   "pass": true,
+   "detail": "valid route accepted"
+  },
+  {
+   "name": "positive-depth-boundaries",
+   "pass": true,
+   "detail": "depth exactly +/-1 accepted"
+  },
+  {
+   "name": "positive-via-scaled",
+   "pass": true,
+   "detail": "valid via accepted"
+  },
+  {
+   "name": "positive-all-static-sources",
+   "pass": true,
+   "detail": "all 7 static sources accepted"
+  },
+  {
+   "name": "negative-duplicate-slot-diagnostic",
+   "pass": true,
+   "detail": "second occurrence: 'route[1].slot: duplicate'"
+  },
+  {
+   "name": "duplicate-isolation-control",
+   "pass": true,
+   "detail": "single slot-3 route fine"
+  },
+  {
+   "name": "negative-via-lfo-out-of-range",
+   "pass": true,
+   "detail": "'lfo5' -> 'route[0].via'"
+  },
+  {
+   "name": "negative-via-env-out-of-range",
+   "pass": true,
+   "detail": "'env4' -> 'route[0].via'"
+  },
+  {
+   "name": "negative-via-macro-out-of-range",
+   "pass": true,
+   "detail": "'macro9' -> 'route[0].via'"
+  },
+  {
+   "name": "negative-via-leading-zero",
+   "pass": true,
+   "detail": "'lfo01' -> 'route[0].via'"
+  },
+  {
+   "name": "negative-via-unknown-token",
+   "pass": true,
+   "detail": "'nonexistent' -> 'route[0].via'"
+  },
+  {
+   "name": "negative-via-empty",
+   "pass": true,
+   "detail": "'' -> 'route[0].via'"
+  },
+  {
+   "name": "negative-depth-above",
+   "pass": true,
+   "detail": "1.5 -> 'route[0].depth'"
+  },
+  {
+   "name": "negative-depth-below",
+   "pass": true,
+   "detail": "-1.5 -> 'route[0].depth'"
+  },
+  {
+   "name": "negative-depth-double",
+   "pass": true,
+   "detail": "2.0 -> 'route[0].depth'"
+  },
+  {
+   "name": "negative-depth-nan",
+   "pass": true,
+   "detail": "nan -> 'route[0].depth'"
+  },
+  {
+   "name": "negative-source-env-out-of-range",
+   "pass": true,
+   "detail": "env4 -> 'route[0].source'"
+  },
+  {
+   "name": "negative-slot-zero",
+   "pass": true,
+   "detail": "slot 0 -> 'route[0].slot'"
+  },
+  {
+   "name": "negative-slot-17",
+   "pass": true,
+   "detail": "slot 17 -> 'route[0].slot'"
+  },
+  {
+   "name": "negative-route-count-overflow",
+   "pass": true,
+   "detail": "17 entries -> 'route: more than 16 slots'"
+  },
+  {
+   "name": "pin-inactive-override-rejection",
+   "pass": true,
+   "detail": "set matrix.N.depth requires existing route slot; else whole patch rejected"
+  },
+  {
+   "name": "mirror-no-partial-state",
+   "pass": true,
+   "detail": "rejection path returns diagnostic only; host active recipe cannot be disturbed"
+  }
+ ],
+ "passed": 29,
+ "total": 29
+}

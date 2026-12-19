@@ -1,0 +1,128 @@
+{
+  "commit": "d016680dbc27507b2fc535183ab2cf9ff8db0713",
+  "tree": "f8185c58f6948ff3aef24e41eb8c87b5b772fd94",
+  "ancestors": {
+    "rc3": true,
+    "notices": true,
+    "usability-r4": true,
+    "audio-default": true,
+    "template-location": true,
+    "ui-zoom": true,
+    "location-successor": true,
+    "device-memory": true,
+    "menu-hints": true,
+    "welcome-successor": true
+  },
+  "inputs": {
+    "rc3": "ade891149c697030cdfde09803f814e01df3aea9",
+    "notices": "5d9d135c8208e25f34d82620c402f4c2a929adff",
+    "usability-r4": "f92979da49343cd9c739439d4b2fa7e89d178b4a",
+    "audio-default": "443e20fd214403cba4f31fed530755ca6edb4dae",
+    "template-location": "dbef78e2648715077db70e86d5e25525b2e9f67b",
+    "ui-zoom": "cd13478def4e20f13527809556d20b49c7e7984e",
+    "location-successor": "8cd1af7040e671a802582be50a733aaf2be85d4e",
+    "device-memory": "36107ba33b7e951001ed7ed9beaadc98f4b5d6d3",
+    "menu-hints": "4c64746d148d4c53938509aa19226f5394ba756c",
+    "welcome-successor": "d016680dbc27507b2fc535183ab2cf9ff8db0713"
+  },
+  "scope": "source-only",
+  "reference_entries": 2545,
+  "location_successor": [
+    "8cd1af7040e671a802582be50a733aaf2be85d4e",
+    "8cd9f861c55ae9e2667fac20f4e3eba49dfaa607"
+  ],
+  "welcome_successor": [
+    "d016680dbc27507b2fc535183ab2cf9ff8db0713",
+    "f8185c58f6948ff3aef24e41eb8c87b5b772fd94",
+    "a0ab6b3b1ecb77cdc818f4c6d2e0a299f0ef58ef"
+  ],
+  "manual_union": {
+    "experimental/rune/src/studio/session.rs": "33135c51fe44d3428e5e1342a29f9624640d07b6",
+    "experimental/rune/src/studio/settings.rs": "2e24304409997178966ca64508143e97de52c83f",
+    "experimental/rune/src/studio/welcome.rs": "d918f64cd31cd44cf4359a2b6672e642506cf0a2"
+  },
+  "device_memory": [
+    "36107ba33b7e951001ed7ed9beaadc98f4b5d6d3",
+    "b2fc5196e8254eb93bf22278658a84febe1ee598"
+  ],
+  "menu_hints": [
+    "4c64746d148d4c53938509aa19226f5394ba756c",
+    "e442fe27362400b12a24d6fe49dea1a48f9453a9"
+  ],
+  "rejected_inputs": [],
+  "overlap_blobs": {
+    "experimental/rune/src/bin/studio.rs": "100644 blob 6be89bb23f6ffe66b69d5728f6874e2ec80bf61f",
+    "experimental/rune/src/studio/layout.rs": "100644 blob ced9d61883fe514aa01be60582d058200af76e0f",
+    "experimental/rune/src/studio/session.rs": "100644 blob 33135c51fe44d3428e5e1342a29f9624640d07b6",
+    "experimental/rune/src/studio/welcome.rs": "100644 blob a0ab6b3b1ecb77cdc818f4c6d2e0a299f0ef58ef",
+    "experimental/rune/src/studio/settings.rs": "100644 blob 2e24304409997178966ca64508143e97de52c83f",
+    "experimental/rune/src/studio/art.rs": "100644 blob c9e52229a6bd192e0761583cc54ad80a2ce5cf99"
+  },
+  "contributors": {
+    "experimental/rune/src/bin/studio.rs": [
+      "usability-r4",
+      "audio-default",
+      "template-location",
+      "ui-zoom"
+    ],
+    "experimental/rune/src/controller/recovery.rs": [
+      "usability-r4"
+    ],
+    "experimental/rune/src/studio/journey.rs": [
+      "usability-r4"
+    ],
+    "experimental/rune/src/studio/layout.rs": [
+      "usability-r4",
+      "audio-default",
+      "ui-zoom"
+    ],
+    "experimental/rune/src/studio/session.rs": [
+      "usability-r4",
+      "audio-default",
+      "template-location",
+      "ui-zoom"
+    ],
+    "experimental/rune/src/studio/welcome.rs": [
+      "usability-r4",
+      "template-location",
+      "welcome-successor"
+    ],
+    "scripts/zip_package.py": [
+      "usability-r4"
+    ],
+    "experimental/rune/src/bin/mixer.rs": [
+      "audio-default"
+    ],
+    "experimental/rune/src/controller/audio.rs": [
+      "audio-default"
+    ],
+    "experimental/rune/src/studio/score.rs": [
+      "audio-default"
+    ],
+    "experimental/rune/src/studio/settings.rs": [
+      "audio-default",
+      "ui-zoom"
+    ],
+    "experimental/rune/Cargo.lock": [
+      "template-location"
+    ],
+    "experimental/rune/Cargo.toml": [
+      "template-location"
+    ],
+    "experimental/rune/src/studio/art.rs": [
+      "template-location",
+      "ui-zoom"
+    ],
+    "experimental/rune/src/studio/ctxmenu.rs": [
+      "ui-zoom"
+    ],
+    "experimental/rune/src/studio/menus.rs": [
+      "ui-zoom"
+    ],
+    "scripts/package-readme.md": [
+      "notices"
+    ]
+  },
+  "mismatches": [],
+  "passed": true
+}

@@ -1,0 +1,10 @@
+{
+  "expected_verdict": "order-only",
+  "produced_verdict": "order-only",
+  "classes": [
+    "order"
+  ],
+  "details": [
+    "order: member order differs: ['README.txt', 'bin/studio.exe', 'data/preset.json'] vs ['data/preset.json', 'README.txt', 'bin/studio.exe']"
+  ]
+}

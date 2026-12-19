@@ -1,0 +1,268 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-forge-abi-interface-validation",
+  "generated_utc": "2026-12-18T11:35:10Z",
+  "source_revision": "47aba429ed180f82f3030733587653fc954582dd",
+  "source_tree": "4781dcf92611f98d0edf9ced4e4611900151f088",
+  "scope": "independent Linux reproducibility/package/provenance/moduleinfo/ELF ABI/negative-fixture/exact-host-row-binding/Interface-tree-consumption validation only; not acceptance of the automatable-program contract, Windows runtime, interactive host, display-scale, signing or RizzDAW release-gate evidence",
+  "ok": true,
+  "errors": [],
+  "module": {
+    "bytes": 2932840,
+    "sha256": "f3156d79be6850e73f450453600adbd619faf71d30cfb031d22d099a62da0853",
+    "fnv1a64": "967fb0c427f4c875",
+    "absolute_home_tmp_path_strings": 0
+  },
+  "readelf": {
+    "exports": [
+      "GetPluginFactory",
+      "ModuleEntry",
+      "ModuleExit"
+    ],
+    "exports_exact": true,
+    "dependencies": [
+      "ld-linux-x86-64.so.2",
+      "libc.so.6",
+      "libgcc_s.so.1",
+      "libm.so.6"
+    ],
+    "dependencies_exact": true,
+    "banned_gui_audio_dependencies_present": []
+  },
+  "package_matrix": {
+    "ok": true,
+    "passed_count": 19,
+    "failed_count": 0,
+    "require_moduleinfo": true,
+    "path": "docs/evidence/forge-package-check-47aba429-automated.json"
+  },
+  "package_artifacts": {
+    "manifest_json": {
+      "bytes": 1590,
+      "repeat_byte_identical": true,
+      "sha256": "0b7daa699d9d8cea61a39b0353e5ca8b5cdea26b92d03c470471d613365bb0bd"
+    },
+    "moduleinfo_json": {
+      "bytes": 665,
+      "repeat_byte_identical": true,
+      "sha256": "35be6b83a1ab44d08a72144f98fa924540425dfa44a7a5100829ec617b18d2fe"
+    },
+    "package_input_provenance": {
+      "module_source": "<caller-supplied>",
+      "report_path": "target/forge-parity-report.json"
+    },
+    "packaged_module": {
+      "bytes": 2932840,
+      "sha256": "f3156d79be6850e73f450453600adbd619faf71d30cfb031d22d099a62da0853"
+    },
+    "tar_gz": {
+      "bytes": 1034702,
+      "repeat_byte_identical": true,
+      "sha256": "9d4264bf5afb55d2960c6d9ad129c434516fe98fcd67ab86528ac514ee355245"
+    },
+    "validation_evidence_json": {
+      "bytes": 515,
+      "repeat_byte_identical": true,
+      "sha256": "4c3eb644b74c27b775b8f75ed6f922f604fa27965921bea3ab29bfcb1d99b2ac"
+    },
+    "zip": {
+      "bytes": 1045425,
+      "repeat_byte_identical": true,
+      "sha256": "e4e8e1632f807d6e5c3c9e9aa83d0d04b98b0c71d2918907b2bfe5f228ef696e"
+    },
+    "exact_sender_hashes_matched": {
+      "zip": true,
+      "tar_gz": true,
+      "manifest_json": true,
+      "validation_evidence_json": true
+    }
+  },
+  "moduleinfo": {
+    "bytes": 665,
+    "sha256": "35be6b83a1ab44d08a72144f98fa924540425dfa44a7a5100829ec617b18d2fe",
+    "repeat_byte_identical": true,
+    "package_matrix_check": "forge-moduleinfo-binding passed: moduleinfo member, manifest hash and Unicode factory metadata are consistent"
+  },
+  "parity_report": {
+    "bytes": 231653,
+    "sha256": "f0cd1e4fb62304c7bb4e547a9f2b9f89aff22383ca5c073dd09a78983977bd70",
+    "source_commit": "47aba429ed180f82f3030733587653fc954582dd",
+    "working_tree_dirty": false,
+    "audio_comparison_count": 196,
+    "performance_measurement_count": 33,
+    "runtime_fingerprint": "5e3e87d1f31748a2",
+    "runtime_revision": "47aba429ed180f82f3030733587653fc954582dd",
+    "linux_host_module_input": {
+      "override_configured": true,
+      "override_environment_variable": "FORGE_VST3_LINUX_MODULE",
+      "source": "caller_supplied"
+    },
+    "compatibility_results": {
+      "carla_discovery": {
+        "status": "passed",
+        "validated_binary_len": 2932840,
+        "validated_binary_fnv1a64": "967fb0c427f4c875"
+      },
+      "carla_single_smoke": {
+        "status": "passed",
+        "validated_binary_len": 2932840,
+        "validated_binary_fnv1a64": "967fb0c427f4c875"
+      },
+      "independent_external_host": {
+        "status": "passed",
+        "validated_binary_len": 2932840,
+        "validated_binary_fnv1a64": "967fb0c427f4c875"
+      },
+      "pluginval": {
+        "status": "passed",
+        "validated_binary_len": 2932840,
+        "validated_binary_fnv1a64": "967fb0c427f4c875"
+      },
+      "reaper_daw_smoke": {
+        "status": "passed",
+        "validated_binary_len": 2932840,
+        "validated_binary_fnv1a64": "967fb0c427f4c875"
+      },
+      "steinberg_vst3_validator": {
+        "status": "passed",
+        "validated_binary_len": 2932840,
+        "validated_binary_fnv1a64": "967fb0c427f4c875"
+      }
+    },
+    "independently_observed_host_rows": [
+      "carla_discovery",
+      "carla_single_smoke",
+      "independent_external_host",
+      "pluginval",
+      "reaper_daw_smoke",
+      "steinberg_vst3_validator"
+    ],
+    "host_row_binary_lengths": [
+      2932840
+    ],
+    "host_row_binary_fnv1a64": [
+      "967fb0c427f4c875"
+    ],
+    "host_rows_match_reproducible_module_bytes": true
+  },
+  "reaper_evidence": {
+    "embedded_exact_module_report": {
+      "bytes": 9161,
+      "sha256": "9917728e38ae434741e3e4c44caceb1ef79c2cc314be773c903b29aad0e4bddf",
+      "status": "passed",
+      "checks_passed": 28,
+      "checks_total": 28,
+      "exact_vs_legacy_pcm_byte_differences": 0,
+      "host_program_vs_exact_rain_pcm_byte_differences": 0,
+      "program_automation_vs_exact_rain_pcm_byte_differences": 0
+    },
+    "exact_package_report": {
+      "bytes": 9273,
+      "sha256": "d99167a591418093c91d1929aab5457397cd15ed94a494473e21fa7ffeac2a4b",
+      "status": "passed",
+      "checks_passed": 28,
+      "checks_total": 28,
+      "exact_vs_legacy_pcm_byte_differences": 0,
+      "host_program_vs_exact_rain_pcm_byte_differences": 0,
+      "program_automation_vs_exact_rain_pcm_byte_differences": 0
+    }
+  },
+  "positive_fixtures": {
+    "package_repeatability_moduleinfo": {
+      "command": "cargo test --locked package_output_is_repeatable_and_uses_logical_provenance -- --nocapture",
+      "exit_code": 0,
+      "result": "1 passed; 0 failed; 92 filtered out"
+    },
+    "unicode_factory_prefetch": {
+      "command": "cargo test --locked factory_bus_mapping_and_parameter_contracts -- --nocapture",
+      "exit_code": 0,
+      "result": "1 passed; 0 failed; 92 filtered out",
+      "covers": "IPluginFactory2 compatibility, IPluginFactory3 Unicode metadata, kUnicode flag, invalid-index negative, ignored host context, IPrefetchableSupport kIsYetPrefetchable and null-output rejection"
+    },
+    "override_source": {
+      "command": "cargo test --locked linux_module_source_preserves_default_and_explicit_override -- --nocapture",
+      "exit_code": 0,
+      "result": "1 passed; 0 failed; 92 filtered out"
+    },
+    "profile_report_paths": {
+      "command": "cargo test --locked parity_report_paths_are_profile_scoped -- --nocapture",
+      "exit_code": 0,
+      "result": "1 passed; 0 failed; 92 filtered out"
+    }
+  },
+  "negative_fixtures": {
+    "abi": {
+      "command": "cargo test --locked package_rejects_inexact_linux_dynamic_abi -- --nocapture",
+      "exit_code": 0,
+      "result": "1 passed; 0 failed; 92 filtered out"
+    },
+    "wrong_package_source": {
+      "passed": true,
+      "result": "preflight wrong-source negative control passed"
+    },
+    "cargo_output_override": {
+      "command": "FORGE_VST3_LINUX_MODULE=<cargo-debug-output> cargo test --locked rizzdaw_native_host_renders_actual_bundle -- --nocapture",
+      "exit_code": 101,
+      "expected_failure": true,
+      "result": "failed closed with FORGE_VST3_LINUX_MODULE must not be Cargo's replaceable build output",
+      "observed": true
+    }
+  },
+  "interface_vm_audit": {
+    "interface_stable_commit": "f17a297510475358d80e066b8aff206c52a66d10",
+    "expected_vm_tree": "e4efe438ad0a21949f314a1010dc04a5036c6bc4",
+    "forge_vm_tree": "e4efe438ad0a21949f314a1010dc04a5036c6bc4",
+    "interface_commit_vm_tree": "e4efe438ad0a21949f314a1010dc04a5036c6bc4",
+    "exact_tree_match": true,
+    "interface_commit_is_ancestor": false,
+    "consumption_note": "exact tree equality is cryptographic evidence of the consumed crates/rizz-vm content; the Interface commit itself is not an ancestor, so ancestry is not being claimed",
+    "changed_files_over_d0939bcb": [
+      "crates/rizz-vm/examples/forge_audition.rs",
+      "crates/rizz-vm/src/forge.rs",
+      "crates/rizz-vm/src/forge/analysis.rs",
+      "crates/rizz-vm/src/forge/control.rs",
+      "crates/rizz-vm/src/forge/direct.rs",
+      "crates/rizz-vm/src/forge/envelope.rs",
+      "crates/rizz-vm/src/forge/filter.rs",
+      "crates/rizz-vm/src/forge/tests.rs",
+      "docs/forge-editor-adapter-contract.md",
+      "docs/forge-plugin-integration.md",
+      "plugins/forge-vst3/src/lib.rs",
+      "plugins/forge-vst3/src/processor.rs",
+      "plugins/forge-vst3/src/tests.rs"
+    ],
+    "dsp_files_changed": [],
+    "plugin_src_files_changed": [
+      "plugins/forge-vst3/src/lib.rs",
+      "plugins/forge-vst3/src/processor.rs",
+      "plugins/forge-vst3/src/tests.rs"
+    ],
+    "direct_manipulation_symbols_outside_shared_vm": [],
+    "shared_control_source_audit": "new envelope/filter/direct/control mechanics bind canonical rizz-dsp descriptors/V1 keys, mutate Draft patch state atomically, and do not authorize host parameters or direct patch writes; response analysis uses canonical rizz-dsp filter types rather than copied filter DSP",
+    "no_dsp_or_interface_duplication_observed": true
+  },
+  "delta_over_d0939bcb": {
+    "files": [
+      "crates/rizz-vm/examples/forge_audition.rs",
+      "crates/rizz-vm/src/forge.rs",
+      "crates/rizz-vm/src/forge/analysis.rs",
+      "crates/rizz-vm/src/forge/control.rs",
+      "crates/rizz-vm/src/forge/direct.rs",
+      "crates/rizz-vm/src/forge/envelope.rs",
+      "crates/rizz-vm/src/forge/filter.rs",
+      "crates/rizz-vm/src/forge/tests.rs",
+      "docs/forge-editor-adapter-contract.md",
+      "docs/forge-plugin-integration.md",
+      "plugins/forge-vst3/src/lib.rs",
+      "plugins/forge-vst3/src/processor.rs",
+      "plugins/forge-vst3/src/tests.rs"
+    ],
+    "production_change_summary": "shared rizz-vm editor-control/direct-manipulation mechanics plus narrow VST3 IPrefetchableSupport advertisement; no rizz-dsp DSP implementation changed",
+    "production_runtime_rust_changed": true
+  },
+  "contract_acceptance": {
+    "automatable_program_contract_accepted": false,
+    "decision_owner": "Kyle Durepos",
+    "reason": "kCanAutomate exposure while program replacement is eventual/block-boundary ordered remains unresolved; REAPER automation rows are evidence only, not acceptance."
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "profile": "rizzdaw-0.9.1-package-hardening",
+  "source_revision": "<exact-runtime-source-commit>",
+  "source_tree": "<exact-runtime-source-tree>",
+  "scope": {
+    "package_only": true,
+    "no_runtime_source_delta": true,
+    "no_new_rehearsal_claimed": true,
+    "provenance": "<producer/QA evidence references and exact package-harness delta, if any>"
+  },
+  "pe_normalization": {
+    "method": "<post-link normalization or linker reproducibility control>",
+    "normalized_timestamp": 0,
+    "executables": {
+      "studio.exe": {"bytes": 0, "sha256": "<64-hex>", "pe_timestamp": 0},
+      "rizzdaw.exe": {"bytes": 0, "sha256": "<64-hex>", "pe_timestamp": 0},
+      "rizzdaw-cli.exe": {"bytes": 0, "sha256": "<64-hex>", "pe_timestamp": 0}
+    }
+  },
+  "deterministic_rebuild": {
+    "final_matches_rebuild": true,
+    "runs": [
+      {
+        "builder": "<producer or QA identity>",
+        "clean_checkout": true,
+        "command": "<exact rebuild command>",
+        "exit_code": 0,
+        "environment": "<toolchain/OS/Python/zlib evidence>",
+        "outputs": {
+          "studio.exe": {"bytes": 0, "sha256": "<64-hex>"},
+          "rizzdaw.exe": {"bytes": 0, "sha256": "<64-hex>"},
+          "rizzdaw-cli.exe": {"bytes": 0, "sha256": "<64-hex>"}
+        }
+      },
+      {
+        "builder": "<second independent or controlled rebuild identity>",
+        "clean_checkout": true,
+        "command": "<exact rebuild command>",
+        "exit_code": 0,
+        "environment": "<toolchain/OS/Python/zlib evidence>",
+        "outputs": {
+          "studio.exe": {"bytes": 0, "sha256": "<64-hex>"},
+          "rizzdaw.exe": {"bytes": 0, "sha256": "<64-hex>"},
+          "rizzdaw-cli.exe": {"bytes": 0, "sha256": "<64-hex>"}
+        }
+      }
+    ]
+  },
+  "msi": {
+    "name": "<exact MSI filename>",
+    "bytes": 0,
+    "sha256": "<64-hex>",
+    "ole_magic_validated": true,
+    "metadata_evidence": "<ProductName/ProductVersion/upgrade-code or installer-table evidence reference>"
+  },
+  "changelog": {
+    "path": "<root-relative changelog filename>",
+    "bytes": 0,
+    "sha256": "<64-hex>",
+    "required_clauses": {
+      "display_requirement": true,
+      "first_run_welcome_vs_night_market": true,
+      "inherited_second_f12": true,
+      "upgrade_rollback_limits": true,
+      "mpl_source_availability": true
+    }
+  },
+  "preflight": {
+    "command": "<exact preflight command>",
+    "exit_code": 0,
+    "clean_source": true,
+    "exact_source": true,
+    "package_inputs_present": true,
+    "fresh_outputs": true,
+    "evidence": "<preflight output/log reference>"
+  }
+}

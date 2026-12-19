@@ -1,0 +1,65 @@
+{
+  "checks": [
+    {
+      "code": "zip-readable",
+      "detail": "ZIP central directory is readable",
+      "status": "passed"
+    },
+    {
+      "code": "raw-central-directory",
+      "detail": "raw central-directory names are parseable before platform normalization",
+      "status": "passed"
+    },
+    {
+      "code": "central-directory-nonempty",
+      "detail": "517 central-directory entries",
+      "status": "passed"
+    },
+    {
+      "code": "local-central-name-consistency",
+      "detail": "local and central raw member names match",
+      "status": "passed"
+    },
+    {
+      "code": "unicode-path-metadata",
+      "detail": "Unicode path metadata is absent or valid UTF-8 with matching name CRCs",
+      "status": "passed"
+    },
+    {
+      "code": "portable-safe-entry-paths",
+      "detail": "all raw and Unicode-extra entry paths are portable relative paths",
+      "status": "passed"
+    },
+    {
+      "code": "no-duplicate-exact-names",
+      "detail": "no duplicate exact central-directory names",
+      "status": "passed"
+    },
+    {
+      "code": "no-duplicate-extraction-names",
+      "detail": "no duplicate effective extraction paths after Unicode path metadata",
+      "status": "passed"
+    },
+    {
+      "code": "payload-crc",
+      "detail": "all compressed members pass CRC/decompression validation",
+      "status": "passed"
+    },
+    {
+      "code": "expected-sha256",
+      "detail": "ZIP SHA-256 matches expected provenance hash",
+      "status": "passed"
+    }
+  ],
+  "entry_count": 517,
+  "expected_sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+  "failed_count": 0,
+  "generated_utc": "2026-12-19T02:41:56Z",
+  "ok": true,
+  "passed_count": 10,
+  "schema_version": 1,
+  "tool": "check_archive_integrity",
+  "zip": "/home/ubuntu/artifacts/rc4-final-251cba/rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+  "zip_bytes": 88154251,
+  "zip_sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+}

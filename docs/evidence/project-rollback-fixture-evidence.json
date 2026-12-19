@@ -1,0 +1,129 @@
+{
+  "acceptance_mapping": {
+    "corrupt_rejection": "hash-damaged container inspect/apply rejections, no output, exact input hash retained",
+    "future_rejection": "future schema inspects read_only=true; apply write is rejected with the exact read-only banner, no output, exact input hash retained",
+    "gui_cli_scope": "headless CLI batch/project-format evidence only; GUI save/recovery dialogs, autosave UX, installer migration, shell integration and hardware are explicitly outside",
+    "original_hash_restoration": "source-not-mutated, corrupt-hash-restored, future-hash-restored and source-hash-restored-final rows",
+    "separately_upgraded_copy": "new-apply-output, source-not-mutated, upgraded JSON copy and schema-current rows",
+    "valid_older_input": "older-input-schema-confirmed plus old/new validate/info consistency and new-apply-upgrade rows"
+  },
+  "checker": {
+    "handoff": "docs/handoff/project-rollback-fixture.md",
+    "path": "docs/handoff/check_upgrade_rollback.py",
+    "sha256": "dece29ac0c3d10f60ceb474d2ac524e230d208459a38ac16e6fcdeca53ba0462"
+  },
+  "fixture_inputs": {
+    "fixture_bytes_identical_across_L_and_N": true,
+    "sample_v1_rizz_json_sha256": "43e390ec3757a83186bd83e7e4911466c72df62e27b0527fa0c4bdf054244368",
+    "sample_v1_rizz_sha256": "5c40ebcfe170364155f52738a9baf5626b8d6b0d57c8f081129a5c1674debab8",
+    "v0_expected_v1_sha256": "4c993418a4f0c1bdf8a2f72363cc075a752ad6c5b49468103dde10c395737ef0",
+    "v0_synthetic_sha256": "870655e8985775a0d9568b3649878f89aea6dde478e72494e746ed85d191d5cd"
+  },
+  "generated_utc": "2026-12-19T05:06:37Z",
+  "harness_validation": {
+    "current_format_control_command": "python3 -B docs/handoff/check_upgrade_rollback.py /tmp/rizzdaw-l-rollback/target/debug/rizzdaw-cli /tmp/rizzdaw-n-rollback/target/debug/rizzdaw-cli /tmp/rizzdaw-n-rollback/tests/fixtures/projects/sample-v1.rizz /tmp/rollback-fixture-run-ln-v1 --json /tmp/rollback-report-ln-v1.json",
+    "current_format_control_result": {
+      "expected_passed_count": 38,
+      "failed_count": 0,
+      "ok": true,
+      "passed_count": 38,
+      "report_sha256": "d111bdff65226caf528fb7603ef25fff4b33590a2dbf1f8dff11a786575c3c85"
+    },
+    "new_cli": {
+      "path": "/tmp/rizzdaw-n-rollback/target/debug/rizzdaw-cli",
+      "revision": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c",
+      "sha256": "be6d9f30917f28ddd54bfa098d652dfa8a7ac891ef4bdde45b61ffadd526b8e3"
+    },
+    "old_cli": {
+      "path": "/tmp/rizzdaw-l-rollback/target/debug/rizzdaw-cli",
+      "revision": "405340f3e6e8101263a3b70c8591ad6bb5bd4bd8",
+      "sha256": "75544801b0c9b80d9ab803f65bd329357bcb0b231f0cdc3198452891703262a1"
+    },
+    "older_input_command": "python3 -B docs/handoff/check_upgrade_rollback.py /tmp/rizzdaw-l-rollback/target/debug/rizzdaw-cli /tmp/rizzdaw-n-rollback/target/debug/rizzdaw-cli /tmp/rizzdaw-n-rollback/tests/fixtures/projects/v0-synthetic.json /tmp/rollback-fixture-run-ln --require-older-schema --json /tmp/rollback-report-ln.json",
+    "older_input_result": {
+      "check_names": [
+        "older-input-schema-confirmed",
+        "old-validate-source",
+        "new-validate-source",
+        "old-info-source",
+        "new-info-source",
+        "source-info-consistency",
+        "new-apply-upgrade",
+        "new-apply-output",
+        "source-not-mutated",
+        "new-validate-upgraded",
+        "old-validate-upgraded",
+        "old-info-upgraded",
+        "new-info-upgraded",
+        "upgraded-info-consistency",
+        "old-apply-rollback",
+        "old-rollback-output",
+        "old-validate-rollback",
+        "new-validate-rollback",
+        "old-info-rollback",
+        "new-info-rollback",
+        "rollback-info-consistency",
+        "upgrade-rollback-roundtrip-consistency",
+        "new-apply-json-copy",
+        "new-json-copy-output",
+        "upgraded-input-not-mutated",
+        "new-validate-json-copy",
+        "upgraded-json-schema-current",
+        "corrupt-fixture-created",
+        "corrupt-inspect-rejected",
+        "corrupt-apply-rejected",
+        "corrupt-output-absent",
+        "corrupt-hash-restored",
+        "future-fixture-created",
+        "future-inspect-read-only",
+        "future-read-only-flag",
+        "future-apply-write-rejected",
+        "future-output-absent",
+        "future-hash-restored",
+        "source-hash-restored-final"
+      ],
+      "expected_passed_count": 39,
+      "failed_count": 0,
+      "ok": true,
+      "passed_count": 39,
+      "report_sha256": "f6919dd084f0cbec2ae02c33e2f8b28a4069e90fe9607ea51121ad76be815317"
+    },
+    "scope": "locally built debug CLI harness validation at exact L/N pins; not packaged-release or distinct-release-version evidence"
+  },
+  "inputs": {
+    "L": "405340f3e6e8101263a3b70c8591ad6bb5bd4bd8",
+    "L_is_ancestor_of_N": true,
+    "L_tree": "ea5b41395810f9219a5969c038b021cc5ca66a44",
+    "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c",
+    "N_tree": "0157edce0765aa90cd57a6071b704096b13a0b22"
+  },
+  "queue_item": "RE-ROLLBACK-04",
+  "schema_version": 1,
+  "scope_limits": [
+    "the harness validation used locally built debug binaries, not packaged release executables",
+    "old and new positions mean exact L and N source pins here; QA must rerun with the exact released-old and candidate-new CLI binaries for release evidence",
+    "same-value master-volume recipes prove format/write compatibility without claiming audible render parity or GUI interaction",
+    "no package production, distribution, merge, tag or publication is authorized by this evidence"
+  ],
+  "source_scope_comparison": {
+    "apps/rizzdaw-cli/src/agent/batch.rs": {
+      "L_sha256": "59897de2da650069f316d5bd8eb84c1c9fba4ff54f3847a4776ce0b673a6e3b3",
+      "N_sha256": "bf946c5321862eb67bdf85e8d8848896a363c52e9cde0b9fdcc9cfceb46642aa",
+      "changed": true,
+      "observed_delta": "N includes an explicit loaded.read_only rejection in the CLI recipe path before mutation/publication"
+    },
+    "apps/rizzdaw/src/project.rs": {
+      "L_sha256": "89e0187ad972cb30fa170b51e60f67ab31b4e29331f1134ec93afa2a2e7afe02",
+      "N_sha256": "89e0187ad972cb30fa170b51e60f67ab31b4e29331f1134ec93afa2a2e7afe02",
+      "changed": false
+    },
+    "crates/rizz-persist/tests/atomic_save.rs": {
+      "changed": false,
+      "sha256_both": "f0e890486fb9d5cb36b81afbc9508133920a956b79554ee8667d4132fc01e6cb"
+    },
+    "crates/rizz-persist/tests/format.rs": {
+      "changed": false,
+      "sha256_both": "e1e676bfc7b7284115c30680494a974787a1c37d4246ec1cd298cfb47922e5a8"
+    }
+  }
+}

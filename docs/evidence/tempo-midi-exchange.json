@@ -1,0 +1,66 @@
+{
+ "item": "RE-TEMPO-26",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "checks": [
+  {
+   "name": "time-source-readable",
+   "pass": true,
+   "detail": "time.rs at pin N"
+  },
+  {
+   "name": "pin-ppq-960",
+   "pass": true,
+   "detail": "project PPQ 960"
+  },
+  {
+   "name": "pin-tempo-range",
+   "pass": true,
+   "detail": "tempo validated [20,999]"
+  },
+  {
+   "name": "pin-deterministic-rounding",
+   "pass": true,
+   "detail": "tie cases exact"
+  },
+  {
+   "name": "ppq-480-integer-ratio-lossless",
+   "pass": true,
+   "detail": "960->480->960 exact: lossless"
+  },
+  {
+   "name": "noninteger-positions-exist",
+   "pass": true,
+   "detail": "tick 1 at 480ppq is non-integer (0.5 file ticks) \u2014 rescale boundary identified"
+  },
+  {
+   "name": "drift-grows-with-distance",
+   "pass": true,
+   "detail": "misplaced tempo event: errors [(1920, 0.0), (2880, 0.0009), (3840, 0.0009), (7680, 0.0009), (15360, 0.0009)] \u2014 nonzero past discontinuity, linear growth in the affected span"
+  },
+  {
+   "name": "rescaling-bounded-no-growth",
+   "pass": true,
+   "detail": "rescale errors [(1920, 0), (2880, 0), (3840, 0), (7680, 0), (15360, 0), (1921, 0), (2881, 0)] \u2014 bounded <=1 project tick and flat with distance, unlike drift"
+  },
+  {
+   "name": "discontinuity-events-survive",
+   "pass": true,
+   "detail": "note exactly at tempo-change tick survives with tempo event co-located"
+  },
+  {
+   "name": "discontinuity-ordering-documented",
+   "pass": true,
+   "detail": "exchange writers must emit tempo before same-tick content events; oracle input preserves insertion order at equal ticks"
+  },
+  {
+   "name": "rescaled-discontinuity-survives",
+   "pass": true,
+   "detail": "960->480->960 round trip preserves discontinuity co-location exactly (even ticks rescale losslessly)"
+  }
+ ],
+ "passed": 11,
+ "total": 11
+}

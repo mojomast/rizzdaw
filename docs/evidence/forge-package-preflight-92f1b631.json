@@ -1,0 +1,99 @@
+{
+  "artifacts": {
+    "manifest": {
+      "bytes": 1112,
+      "sha256": "6c08e8c80c3ef9cf316f46d1ce55895bd671221566ee305e3b0164b3c6fd319a",
+      "source_commit_matches": true
+    },
+    "tar_gz": {
+      "bytes": 939556,
+      "sha256": "ca9ce8a2eb9f35c389cc2c5b2b70063ecd8163995f8680626b6b25ea599b02dd"
+    },
+    "zip": {
+      "bytes": 949401,
+      "raw_member_names": "portable-forward-slash; archive checker 9/9 pass",
+      "sha256": "14ffd31fcf893ae010131a90c8c8959f98dab93e70a5509edd4c6d96b85e93b4"
+    }
+  },
+  "commands": [
+    {
+      "command": "git worktree add --detach /home/ubuntu/repos/rizzdawforge-preflight 92f1b6313ce53daa47f5bf16d91a731f4e9f233e",
+      "result": "pass"
+    },
+    {
+      "command": "cargo build --locked --release (plugins/forge-vst3)",
+      "duration_seconds": 24.86,
+      "result": "pass"
+    },
+    {
+      "command": "python3 package.py --linux target/release/libforge_vst3.so --output /tmp/forge-dist-preflight",
+      "result": "pass"
+    },
+    {
+      "command": "python3 -B docs/handoff/check_archive_integrity.py /tmp/forge-dist-preflight/Forge-vst3.zip",
+      "result": "9 passed, 0 failed"
+    },
+    {
+      "command": "python3 -B docs/handoff/check_forge_package.py --zip /tmp/forge-dist-preflight/Forge-vst3.zip --matrix /home/ubuntu/repos/rizzdawforge-preflight/plugins/forge-vst3/fixtures/portable-state/matrix.json --fixture-root /home/ubuntu/repos/rizzdawforge-preflight/plugins/forge-vst3/fixtures/portable-state --expected-source-revision 92f1b6313ce53daa47f5bf16d91a731f4e9f233e --json docs/evidence/forge-package-check-92f1b631.json",
+      "result": "18 passed, 0 failed"
+    },
+    {
+      "command": "python3 -B docs/handoff/check_forge_package.py --zip /tmp/forge-dist-preflight/Forge-vst3.zip --expected-source-revision 0000000000000000000000000000000000000000",
+      "result": "negative control exit 1; forge-source-commit-binding failed as expected"
+    }
+  ],
+  "gaps": [
+    "package assembly is not host compatibility evidence",
+    "no Windows module in this Linux preflight",
+    "no signing/notarization decision",
+    "no caller-supplied fresh parity report in this preflight",
+    "package output is not byte-reproducible across immediate repeated runs"
+  ],
+  "generated_utc": "2026-12-18T04:40:19Z",
+  "layout": [
+    "Forge.vst3/Contents/x86_64-linux/Forge.so",
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "README.txt",
+    "THIRD_PARTY_LICENSES.md",
+    "manifest.json"
+  ],
+  "module": {
+    "architecture": "x86_64",
+    "bytes": 2683600,
+    "path": "Contents/x86_64-linux/Forge.so",
+    "sha256": "3117945b8de58c1b4b984f88adebe1ceafe7d36e889e71e8179d2a6956e855a8"
+  },
+  "notices": {
+    "required_names_present": [
+      "blake3 1.8.9",
+      "rustfft 6.4.1",
+      "serde_json 1.0.157",
+      "vst3 package entry"
+    ],
+    "sha256": "7db3032cd60f4a254f3c4f1dbe5f0245f258d3aa57efff7e504bc77ea26b3eb8",
+    "source": "cargo_about_generate"
+  },
+  "package_fixture_validation": {
+    "checker_fixtures": "synthetic forge-package fixtures: 10 passed",
+    "cross_version_pairs": 176,
+    "negative_cases": 15,
+    "positive_cases": 352,
+    "report": "docs/evidence/forge-package-check-92f1b631.json",
+    "report_sha256": "41761355d67997cee0f02bd3790d2d4c22321345f103609460e53aa5d4da4269",
+    "result": "18 passed, 0 failed",
+    "scope": "standalone package manifest/module/notices/archive plus portable-state matrix counts, fixture file hashes, cross-version pair consistency, recipe identities and preset references"
+  },
+  "recommendation": "Plugin agent/integrator should decide whether deterministic package output is required; if so normalize or exclude generated timestamps and archive metadata before distribution acceptance.",
+  "reproducibility": {
+    "byte_reproducible": false,
+    "first_difference": "manifest generated_utc changes; archive bytes also differ because generated content and archive timestamps are not normalized",
+    "second_run_manifest_sha256": "815ab8e9cbd9aeca34ac711883947d47df878b58f85f08235d81f90e519f1a53",
+    "second_run_zip_sha256": "4fca21277cc862c7586c0b68eecb09e7eeb4b74fdc4f35f7c63b7cf3a1dd60f9"
+  },
+  "schema_version": 1,
+  "scope": "independent Linux Forge package preflight only; not a RizzDAW 0.9.1 release gate and not host compatibility evidence",
+  "source_revision": "92f1b6313ce53daa47f5bf16d91a731f4e9f233e",
+  "source_tree": "839d145bdf7f748a2f8c70ce52cfe052e465abde",
+  "tool": "release-engineering-forge-package-preflight"
+}

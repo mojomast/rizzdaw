@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "successor": {
+    "revision": "<exact-40-hex-successor-revision>",
+    "tree": "<exact-40-hex-successor-tree>",
+    "evidence": "<Windows integrator/QA evidence reference>"
+  },
+  "base": {
+    "revision": "dbef78e2648715077db70e86d5e25525b2e9f67b",
+    "tree": "de43f42588433b22e4ded63c35d5483a8f420d6e"
+  },
+  "source_effects": {
+    "project_home_precreation": "<how New prepares project home before the chooser>",
+    "failure_visible": "<how unavailable/obstructed home is visibly reported rather than silently using install/MRU>",
+    "save_as_rules_preserved": "<evidence that ordinary Save As directory behavior is unchanged>"
+  },
+  "physical_matrix": {
+    "ctrl_n_new_absent_home": {"status": "passed", "evidence": "<real Ctrl+N New Project with absent project home>"},
+    "ctrl_n_new_existing_home": {"status": "passed", "evidence": "<real Ctrl+N New Project with existing project home>"},
+    "ctrl_n_new_obstructed_home_visible_failure": {"status": "passed", "evidence": "<real obstructed-home failure visible, no silent fallback>"},
+    "mru_install_not_selected": {"status": "passed", "evidence": "<MRU pointed at install but chooser does not select it>"},
+    "cancel_no_install_writes": {"status": "passed", "evidence": "<cancel evidence and no writes to install>"},
+    "sibling_project_take_location": {"status": "passed", "evidence": "<sibling project and take location evidence>"},
+    "ordinary_save_as": {"status": "passed", "evidence": "<ordinary Save As evidence>"},
+    "in_place_save_regression": {"status": "passed", "evidence": "<open_adopts_save_target_and_saves_in_place regression evidence>"},
+    "welcome_refusal_no_overlap_1280x800": {"status": "passed", "evidence": "<measured/native evidence that the Welcome refusal has a separate non-overlapping slot at 1280x800>"},
+    "welcome_refusal_bounded_1024x640_logical": {"status": "passed", "evidence": "<measured/native evidence that the Welcome refusal is bounded/wrapped without right-edge clipping at 1024x640 logical viewport>"},
+    "studio_footer_refusal_no_overlap": {"status": "passed", "evidence": "<measured/native evidence that the Studio footer refusal remains clean and non-overlapping>"}
+  }
+}

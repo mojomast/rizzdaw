@@ -1,0 +1,106 @@
+{
+ "item": "RE-DICT-25",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "I": "2bfc53a2c666cf5bb0768a00480adf13762c2a68"
+ },
+ "checks": [
+  {
+   "name": "sources-readable",
+   "pass": true,
+   "detail": "forge_node.rs + matrix.rs at pin I"
+  },
+  {
+   "name": "pin-seven-destinations",
+   "pass": true,
+   "detail": "exactly 7 matrix destinations"
+  },
+  {
+   "name": "pin-destination-keys",
+   "pass": true,
+   "detail": "registry keys forge.-prefixed, v1 route dest unprefixed"
+  },
+  {
+   "name": "pin-scopecheck-fixpoint",
+   "pass": true,
+   "detail": "monotone fixpoint dependency analysis"
+  },
+  {
+   "name": "pin-shared-lfo-violation",
+   "pass": true,
+   "detail": "targeting a global LFO from local sources is a violation"
+  },
+  {
+   "name": "source-alphabet-complete",
+   "pass": true,
+   "detail": "22 valid sources: 7 static + 3 env + 4 lfo + 8 macro"
+  },
+  {
+   "name": "invalid-sources-rejected",
+   "pass": true,
+   "detail": "10/10 invalid forms rejected"
+  },
+  {
+   "name": "dest-matrix-enumerated",
+   "pass": true,
+   "detail": "22x7 = 154 source-dest combinations enumerated"
+  },
+  {
+   "name": "renamed-alias-prefixed-form-unsupported",
+   "pass": true,
+   "detail": "'forge.filter1.cutoff' in a v1 route dest is unsupported \u2014 the registry namespace is not an alias"
+  },
+  {
+   "name": "non-destination-keys-unsupported",
+   "pass": true,
+   "detail": "osc1.pitch/env1.attack/filter1.resonance are not matrix destinations"
+  },
+  {
+   "name": "clean-route-no-violation",
+   "pass": true,
+   "detail": "velocity->cutoff clean"
+  },
+  {
+   "name": "shared-lfo-targeted-violation",
+   "pass": true,
+   "detail": "local source targeting global lfo1 -> slot 1"
+  },
+  {
+   "name": "local-lfo-targeted-clean",
+   "pass": true,
+   "detail": "targeting non-global lfo is fine"
+  },
+  {
+   "name": "constant-source-no-dependency",
+   "pass": true,
+   "detail": "constant is dependency-free even targeting global lfo"
+  },
+  {
+   "name": "indirect-macro-chain-violation",
+   "pass": true,
+   "detail": "velocity->macro1, macro1->global lfo1: indirect violation at slot 2"
+  },
+  {
+   "name": "via-chain-violation",
+   "pass": true,
+   "detail": "via-carried indirect dependency violation at slot 2"
+  },
+  {
+   "name": "depth-targeting-propagates",
+   "pass": true,
+   "detail": "constant->global-lfo1 clean alone (None); with velocity->matrix.1.depth the violation surfaces at slot 1"
+  },
+  {
+   "name": "disabled-slot-inert",
+   "pass": true,
+   "detail": "None slots skipped entirely"
+  },
+  {
+   "name": "all-disabled-no-violation",
+   "pass": true,
+   "detail": "empty matrix is violation-free"
+  }
+ ],
+ "passed": 19,
+ "total": 19
+}

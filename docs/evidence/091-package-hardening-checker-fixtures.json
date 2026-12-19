@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "tool": "package-hardening-checker-fixture",
+  "generated_utc": "2026-12-19T03:19:34Z",
+  "positive_fixture": {
+    "exit_code": 0,
+    "passed_count": 10,
+    "failed_count": 0,
+    "failed_codes": []
+  },
+  "mismatched_rebuild_negative_control": {
+    "exit_code": 1,
+    "passed_count": 9,
+    "failed_count": 1,
+    "failed_codes": [
+      "deterministic-rebuild-evidence"
+    ]
+  },
+  "ok": true
+}

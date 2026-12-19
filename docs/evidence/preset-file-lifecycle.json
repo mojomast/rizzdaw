@@ -1,0 +1,96 @@
+{
+ "item": "RE-ATOMIC-28",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "U": "1422144e4304af85f890e97ca8edafc51b34de18"
+ },
+ "checks": [
+  {
+   "name": "preset-source-readable",
+   "pass": true,
+   "detail": "preset.rs at pin U"
+  },
+  {
+   "name": "pin-temp-uuid-same-dir",
+   "pass": true,
+   "detail": "uuid-suffixed temp in target directory"
+  },
+  {
+   "name": "pin-sync-before-rename",
+   "pass": true,
+   "detail": "durability: sync before atomic rename"
+  },
+  {
+   "name": "pin-cleanup-on-error",
+   "pass": true,
+   "detail": "temp cleanup on failure"
+  },
+  {
+   "name": "baseline-write",
+   "pass": true,
+   "detail": "initial write"
+  },
+  {
+   "name": "baseline-readback",
+   "pass": true,
+   "detail": "content round trip"
+  },
+  {
+   "name": "no-temp-residue",
+   "pass": true,
+   "detail": "dir contents ['preset.rizzpreset']"
+  },
+  {
+   "name": "concurrent-overwrite-no-temp-collision",
+   "pass": true,
+   "detail": "8 writers, errors []"
+  },
+  {
+   "name": "concurrent-final-content-intact",
+   "pass": true,
+   "detail": "final content is one complete writer payload \u2014 never a torn interleave"
+  },
+  {
+   "name": "concurrent-no-residue",
+   "pass": true,
+   "detail": "no temp files leaked by concurrent protocol"
+  },
+  {
+   "name": "interrupted-replace-preserves-target",
+   "pass": true,
+   "detail": "crash stage crashed-after-write: target unchanged"
+  },
+  {
+   "name": "interrupted-temp-recognizable",
+   "pass": true,
+   "detail": "leaked temp ['preset.rizzpreset.tmp-c741329ff43a4f6b'] \u2014 recognizable by .tmp- prefix for janitor sweep"
+  },
+  {
+   "name": "stale-identity-detectable",
+   "pass": true,
+   "detail": "content-hash selection detects replacement"
+  },
+  {
+   "name": "same-content-rewrite-identity-stable",
+   "pass": true,
+   "detail": "identical content rewrite preserves selection identity"
+  },
+  {
+   "name": "name-only-selection-stale-prone-documented",
+   "pass": true,
+   "detail": "path/name selection cannot distinguish replacement \u2014 content identity required"
+  },
+  {
+   "name": "missing-directory-fails-closed",
+   "pass": true,
+   "detail": "io-error \u2014 error path, no partial state"
+  },
+  {
+   "name": "io-error-no-residue",
+   "pass": true,
+   "detail": "failed write creates nothing"
+  }
+ ],
+ "passed": 17,
+ "total": 17
+}

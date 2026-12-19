@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "tool": "template-location-portable-compile-negative-control",
+  "generated_utc": "2026-12-18T17:41:53Z",
+  "revision": "a7659e787cf706374eff9dcd39f0be0d6216de79",
+  "tree": "a36af9da29873e4434c108e76cfeaac420a6d1a1",
+  "archive_scope": "full exact revision including root manifests and path dependencies",
+  "metadata_resolution": "passed",
+  "cargo_check": "failed",
+  "checker_status": "failed",
+  "detail": "cargo metadata resolves, but cargo check --locked --bin studio fails on Linux for the exact full extracted successor:     |         ^^^^^^^^^^^^^ not found in this scope /     | / note: found an item that was configured out /    --> src/bin/studio.rs:200:4 /     | / 199 | #[cfg(windows)] /     |       ------- the item is gated here / 200 | fn documents_dir() -> Option<PathBuf> { /     |    ^^^^^^^^^^^^^ /  / For more information about this error, try `rustc --explain E0425`. / error: could not compile `rizzdaw-rune` (bin \"studio\") due to 1 previous error",
+  "classification": "product portable compile failure E0425, distinguished from archive extraction/metadata-resolution failure",
+  "ok": false
+}

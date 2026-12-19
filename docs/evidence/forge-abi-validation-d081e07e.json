@@ -1,0 +1,196 @@
+{
+  "contract_acceptance": {
+    "automatable_factory_program_contract": "owner-directed Option A remains in force; this review does not reopen it",
+    "no_publication_approval": true
+  },
+  "delta_audit": {
+    "changed_files": [
+      "plugins/forge-vst3/src/tests.rs"
+    ],
+    "over": "1d115d198f7b2aa4afa03b6bfe4130aaec867bbb",
+    "production_delta_observed": false,
+    "production_module_bytes_changed": false,
+    "scope": "Linux Xvfb validation-display hardening only: generated 0600 Xauthority cookie, cookie passed to xauth over stdin, harness clients receive XAUTHORITY, regression verifies unauthenticated clients are rejected"
+  },
+  "generated_utc": "2026-12-18T22:21:53Z",
+  "interface_vm_audit": {
+    "exact_tree_match": true,
+    "expected_vm_tree": "85c1bc7584d94a3d63c7b387fab82dc59a52b7d0",
+    "forge_vm_tree": "85c1bc7584d94a3d63c7b387fab82dc59a52b7d0",
+    "interface_revision": "c29a2f430bb9b2f5e827cee5c15c8b4b80dd862b",
+    "no_dsp_or_interface_duplication_observed": true
+  },
+  "module": {
+    "actual_reproducible_build_script_output": true,
+    "bytes": 2952688,
+    "cross_checkout_byte_identity": true,
+    "fnv1a64": "8702f25283b64f38",
+    "independent_worktree_a_sha256": "ce581b9e90fa5d64ecf70452f32a8a8b985ad81ba9d7dd865551b6d40d3b2a37",
+    "independent_worktree_b_sha256": "ce581b9e90fa5d64ecf70452f32a8a8b985ad81ba9d7dd865551b6d40d3b2a37",
+    "sender_declared_match": true,
+    "sha256": "ce581b9e90fa5d64ecf70452f32a8a8b985ad81ba9d7dd865551b6d40d3b2a37"
+  },
+  "native_windows_qa": {
+    "comment_id": 7854898409,
+    "verdict": "PASS scoped native MSVC audit retained; zero production delta; cargo test 92/92 and clippy clean"
+  },
+  "not_accepted": [
+    "RizzDAW 0.9.1 inclusion or publication approval",
+    "commercial-host coverage or full interactive DAW validation",
+    "real user interactive keyboard delivery; host nondelivery remains explicit for the probed Up arrow",
+    "simultaneous visual multi-control gestures",
+    "physical Windows/high-DPI evidence",
+    "signing/notarization or target-machine realtime guarantees",
+    "note expression/MPE/per-note controllers or CLAP",
+    ".vstpreset third-party host loading beyond harness coverage"
+  ],
+  "ok": true,
+  "package_artifacts": {
+    "licenses": {
+      "bytes": 69877,
+      "sender_declared_match": true,
+      "sha256": "7db3032cd60f4a254f3c4f1dbe5f0245f258d3aa57efff7e504bc77ea26b3eb8"
+    },
+    "manifest": {
+      "bytes": 1590,
+      "repeat_byte_identical": true,
+      "sender_declared_match": true,
+      "sha256": "56682401550a1eb1499db703e5203ae35400f46409715b0635e0ea6abd3e17bd"
+    },
+    "moduleinfo": {
+      "bytes": 665,
+      "sender_declared_match": true,
+      "sha256": "35be6b83a1ab44d08a72144f98fa924540425dfa44a7a5100829ec617b18d2fe"
+    },
+    "tar_gz": {
+      "bytes": 1041322,
+      "repeat_byte_identical": true,
+      "sender_declared_match": true,
+      "sha256": "ae96630e8563e9acaf94b1ebe0992b3f5e066a3791c48e23c5d9f0562d087c2f"
+    },
+    "zip": {
+      "bytes": 1052138,
+      "repeat_byte_identical": true,
+      "sender_declared_match": true,
+      "sha256": "1342a39cbc1ddc795f4ec78e41b0696729ec0a0ce0f1f7e719f15b64d928db8c"
+    }
+  },
+  "package_matrix": {
+    "failed_count": 0,
+    "ok": true,
+    "passed_count": 19,
+    "path": "docs/evidence/forge-package-check-d081e07e-independent.json",
+    "require_moduleinfo": true,
+    "wrong_source_negative_control_path": "docs/evidence/forge-package-check-d081e07e-wrong-source-negative.json"
+  },
+  "packaged_reaper_report": {
+    "bytes": 44592,
+    "checks_passed": 107,
+    "checks_total": 107,
+    "embedded_binary_identity": false,
+    "evidence_role": "sender-produced exact-package semantic evidence; exact package bytes are independently reproduced and match sender-declared hashes, but this report itself does not embed module/package binary identity",
+    "sha256_exact": "4a6fdfd1b9d70c30b7c5c3601552d76d1ea2c9f8e208c2bfd2fcf8a7a0ba5296"
+  },
+  "parent_revision": "3dc1c54f6626b033648fc67a76d44dd29466f496",
+  "parity_report": {
+    "audio_comparison_count": 196,
+    "audio_comparisons_all_passed": true,
+    "bytes": 318501,
+    "evidence_role": "sender-produced host/parity evidence, hash-verified and methodology-reviewed; not independently re-executed external-host evidence",
+    "external_host_rows": {
+      "carla_discovery": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "8702f25283b64f38",
+        "validated_binary_len": 2952688
+      },
+      "carla_editor_input": {
+        "status": "passed",
+        "validated_binary_len": 2952688
+      },
+      "carla_single_smoke": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "8702f25283b64f38",
+        "validated_binary_len": 2952688
+      },
+      "independent_external_host": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "8702f25283b64f38",
+        "validated_binary_len": 2952688
+      },
+      "pluginval": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "8702f25283b64f38",
+        "validated_binary_len": 2952688
+      },
+      "reaper_daw_smoke": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "8702f25283b64f38",
+        "validated_binary_len": 2952688
+      },
+      "steinberg_vst3_validator": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "8702f25283b64f38",
+        "validated_binary_len": 2952688
+      }
+    },
+    "linux_host_module_input": {
+      "override_configured": true,
+      "override_environment_variable": "FORGE_VST3_LINUX_MODULE",
+      "source": "caller_supplied"
+    },
+    "sha256_exact": "81ea321dbe52777d4d42d4768a81d9d6860891462d6f02abe0e6f2e1e59b548a",
+    "source_commit_exact": true,
+    "working_tree_dirty": false
+  },
+  "positive_fixtures": {
+    "clippy_all_targets": {
+      "result": "passed"
+    },
+    "fmt": {
+      "result": "passed"
+    },
+    "full_plugin_test_suite_debug": {
+      "result": "105 passed; 0 failed"
+    },
+    "full_plugin_test_suite_release": {
+      "result": "105 passed; 0 failed"
+    },
+    "package_matrix_moduleinfo": {
+      "result": "19 passed; 0 failed"
+    },
+    "rizz_vm_forge_tests": {
+      "result": "69 passed; 0 failed"
+    },
+    "tar_archive_integrity": {
+      "result": "passed: tar -tzf completed successfully"
+    },
+    "wrong_package_source_negative_control": {
+      "result": "passed: expected wrong source rejected with 17 passed / 2 failed"
+    },
+    "zip_archive_integrity": {
+      "result": "passed: unzip -t reported no errors"
+    }
+  },
+  "readelf": {
+    "banned_gui_audio_dependencies_present": [],
+    "dependencies": [
+      "ld-linux-x86-64.so.2",
+      "libc.so.6",
+      "libgcc_s.so.1",
+      "libm.so.6"
+    ],
+    "dependencies_exact": true,
+    "evidence_carryforward_basis": "exact module bytes are identical to the canonical ce581b9e module ELF-validated during the 1d115d19 review",
+    "exports": [
+      "GetPluginFactory",
+      "ModuleEntry",
+      "ModuleExit"
+    ],
+    "exports_exact": true
+  },
+  "schema_version": 1,
+  "source_revision": "d081e07e0e8540e3a36c172b13fe0373b6bf48f5",
+  "source_tree": "f452f20a19ade4468dfacefc67161a0168cb60e9",
+  "tool": "release-engineering-forge-abi-validation",
+  "verdict": "PASS scoped Linux Release Engineering validation: exact canonical reproducible module, deterministic package/provenance/moduleinfo, ELF ABI shape, test-harness delta, negative controls and sender host-row canonical-module binding all match independent evidence"
+}

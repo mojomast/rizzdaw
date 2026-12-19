@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "profile": "help-f12",
+  "correction": {
+    "revision": "<exact-40-hex-isolated-correction-revision>",
+    "tree": "<exact-40-hex-isolated-correction-tree>",
+    "base_revision": "<exact-40-hex-isolated-base-revision>",
+    "base_tree": "<exact-40-hex-isolated-base-tree>",
+    "evidence": "<Windows integrator correction evidence reference>"
+  },
+  "source_effects": {
+    "shortcut_hint_spacing": "<how the small delta guarantees a positive label/shortcut gap>",
+    "menu_activation_preserved": "<why Help menu item activation behavior is unchanged>",
+    "diagnostics_overlay_preserved": "<why F12/diagnostics overlay behavior is unchanged>"
+  },
+  "tests": [
+    {"name": "<exact layout/keyboard regression test name>", "status": "passed", "evidence": "<command/result evidence>"}
+  ],
+  "physical_matrix": {
+    "help_menu_scale_100_no_overlap": {"status": "passed", "evidence": "<100% capture/crop evidence>", "measured_gap_px": 0},
+    "help_menu_scale_125_no_collision": {"status": "passed", "evidence": "<125% capture/crop evidence>", "measured_gap_px": 0},
+    "help_menu_scale_150_no_overlap": {"status": "passed", "evidence": "<150% capture/crop evidence>", "measured_gap_px": 0},
+    "keyboard_f12_opens_overlay": {"status": "passed", "evidence": "<physical F12 open/close evidence>", "witness": "<keyboard witness/capture>"},
+    "keyboard_menu_activation": {"status": "passed", "evidence": "<keyboard menu navigation/activation evidence>", "witness": "<keyboard witness/capture>"},
+    "mouse_menu_activation_regression": {"status": "passed", "evidence": "<mouse Help activation evidence>", "witness": "<mouse witness/capture>"}
+  }
+}

@@ -1,0 +1,159 @@
+{
+  "artifact_bytes": 88135434,
+  "artifact_sha256": "a66f8393026a053ab5e6ffc5fe051f61c05c8b1ee43a51737d2626ddc7bbc978",
+  "checks": [
+    {
+      "code": "evidence-schema",
+      "detail": "evidence has schema_version 1 and a tool identity",
+      "status": "passed"
+    },
+    {
+      "code": "evidence-ok",
+      "detail": "evidence records a successful transfer",
+      "status": "passed"
+    },
+    {
+      "code": "artifact-identity-fields",
+      "detail": "artifact filename, positive byte count and SHA-256 are present",
+      "status": "passed"
+    },
+    {
+      "code": "artifact-declared-hash-match",
+      "detail": "transferred artifact SHA-256 matches its declared sender hash",
+      "status": "passed"
+    },
+    {
+      "code": "expected-artifact-hash-match",
+      "detail": "artifact SHA-256 matches externally expected hash a66f8393026a053ab5e6ffc5fe051f61c05c8b1ee43a51737d2626ddc7bbc978",
+      "status": "passed"
+    },
+    {
+      "code": "expected-artifact-bytes-match",
+      "detail": "artifact byte count matches externally expected count 88135434",
+      "status": "passed"
+    },
+    {
+      "code": "source-pin-fields",
+      "detail": "exact source revision and tree are full lowercase hexadecimal object IDs",
+      "status": "passed"
+    },
+    {
+      "code": "expected-source-revision-match",
+      "detail": "artifact source revision matches f92979da49343cd9c739439d4b2fa7e89d178b4a",
+      "status": "passed"
+    },
+    {
+      "code": "expected-source-tree-match",
+      "detail": "artifact source tree matches externally pinned tree f49b14386ff4fc475e501f243b290cb473018eef",
+      "status": "passed"
+    },
+    {
+      "code": "transfer-role-fields",
+      "detail": "sender, transfer-owner and receiver roles are independently recorded",
+      "status": "passed"
+    },
+    {
+      "code": "expected-sender-role-match",
+      "detail": "sender role matches windows-integrator",
+      "status": "passed"
+    },
+    {
+      "code": "expected-transfer-owner-role-match",
+      "detail": "transfer-owner role matches release-engineering",
+      "status": "passed"
+    },
+    {
+      "code": "expected-receiver-role-match",
+      "detail": "receiver role matches windows-verification",
+      "status": "passed"
+    },
+    {
+      "code": "receiver-identity-present",
+      "detail": "recipient session identity is present",
+      "status": "passed"
+    },
+    {
+      "code": "expected-receiver-match",
+      "detail": "artifact was delivered to expected receiver 8586c001a9014d108028e349ae196b57",
+      "status": "passed"
+    },
+    {
+      "code": "transfer-chain-verified",
+      "detail": "sender-origin and post-transfer digests were both verified",
+      "status": "passed"
+    },
+    {
+      "code": "delivery-route-present",
+      "detail": "a delivery attachment or receiver-visible delivery reference is recorded",
+      "status": "passed"
+    },
+    {
+      "code": "receiver-receipt-present",
+      "detail": "receiver independently reported artifact receipt",
+      "status": "passed"
+    },
+    {
+      "code": "receipt-witness-role-match",
+      "detail": "receipt witness role independently matches the intended receiver role",
+      "status": "passed"
+    },
+    {
+      "code": "receipt-witness-expected-role-match",
+      "detail": "receipt witness role matches the externally expected receiver role",
+      "status": "passed"
+    },
+    {
+      "code": "receipt-witness-session-match",
+      "detail": "receipt witness session matches the delivery destination",
+      "status": "passed"
+    },
+    {
+      "code": "receipt-witness-present",
+      "detail": "receipt witness identity is present",
+      "status": "passed"
+    },
+    {
+      "code": "expected-receipt-witness-match",
+      "detail": "receipt witness identity matches the externally expected witness",
+      "status": "passed"
+    },
+    {
+      "code": "receipt-time-present",
+      "detail": "receiver receipt carries a parseable timezone-aware UTC timestamp",
+      "status": "passed"
+    },
+    {
+      "code": "receiver-digest-match",
+      "detail": "receiver whole-artifact SHA-256 matches transferred artifact",
+      "status": "passed"
+    },
+    {
+      "code": "receiver-byte-count-match",
+      "detail": "receiver byte count matches transferred artifact",
+      "status": "passed"
+    },
+    {
+      "code": "receiver-expected-hash-match",
+      "detail": "receiver digest matches the externally expected hash",
+      "status": "passed"
+    },
+    {
+      "code": "receiver-expected-bytes-match",
+      "detail": "receiver byte count matches the externally expected count",
+      "status": "passed"
+    },
+    {
+      "code": "non-acceptance-scope-explicit",
+      "detail": "evidence explicitly states that transfer is not runtime/final acceptance",
+      "status": "passed"
+    }
+  ],
+  "delivered_to_session": "8586c001a9014d108028e349ae196b57",
+  "evidence": "docs/evidence/091-usability-r4-artifact-transfer.json",
+  "failed_count": 0,
+  "generated_utc": "2026-12-18T12:12:30Z",
+  "ok": true,
+  "passed_count": 29,
+  "schema_version": 1,
+  "tool": "check_artifact_transfer"
+}

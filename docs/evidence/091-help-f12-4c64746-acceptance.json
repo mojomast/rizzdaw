@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "profile": "help-f12",
+  "correction": {
+    "revision": "4c64746d148d4c53938509aa19226f5394ba756c",
+    "tree": "e442fe27362400b12a24d6fe49dea1a48f9453a9",
+    "base_revision": "cd13478def4e20f13527809556d20b49c7e7984e",
+    "base_tree": "bdbd2bea4c418d1d24c8b4c1282fbf6e8bcd3903",
+    "evidence": "Independent native Windows QA PR #2 comment 7849046463; integrator evidence PR #2 comment 7848664247"
+  },
+  "source_effects": {
+    "shortcut_hint_spacing": "Shortcut hints right-align by reserved worst-case width and labels elide before the hint column; accessibility labels retain full text",
+    "menu_activation_preserved": "Menu rows remain keyboard/mouse activatable; only label/hint layout geometry changed",
+    "diagnostics_overlay_preserved": "Developer diagnostics entry and F12 overlay behavior are unchanged apart from visible menu hint separation"
+  },
+  "tests": [
+    {
+      "name": "every_menu_label_fits_before_its_shortcut_column",
+      "status": "passed",
+      "evidence": "Windows MSVC exact binary/source: focused regression test passed 1/1; studio bin suite 191 passed, 0 failed, 2 ignored"
+    },
+    {
+      "name": "cargo clippy --locked --all-targets -- -D warnings",
+      "status": "passed",
+      "evidence": "Windows MSVC exit 0 with zero warnings/errors"
+    },
+    {
+      "name": "cargo fmt --check",
+      "status": "passed",
+      "evidence": "Windows MSVC exit 0 clean"
+    }
+  ],
+  "physical_matrix": {
+    "help_menu_scale_100_no_overlap": {
+      "status": "passed",
+      "evidence": "Measured rendered capture H1_help_100.png: Developer diagnostics label ink x264..398; F12 hint ink x446..462",
+      "measured_gap_px": 47,
+      "witness": "H1_help_100.png / PR #2 comment 7849046463"
+    },
+    "help_menu_scale_125_no_collision": {
+      "status": "passed",
+      "evidence": "Measured rendered capture H1_help_125.png: Developer diagnostics label ink x331..497; F12 hint ink x558..578",
+      "measured_gap_px": 60,
+      "witness": "H1_help_125.png / PR #2 comment 7849046463"
+    },
+    "help_menu_scale_150_no_overlap": {
+      "status": "passed",
+      "evidence": "Measured rendered capture H1_help_150.png: Developer diagnostics label ink x397..597; F12 hint ink x670..693",
+      "measured_gap_px": 72,
+      "witness": "H1_help_150.png / PR #2 comment 7849046463"
+    },
+    "keyboard_f12_opens_overlay": {
+      "status": "passed",
+      "evidence": "F12 opens Developer overlay / Engine telemetry in H2a_f12_on_125.png. QA notes Esc closes it and a second F12 does not toggle off; that behavior is inherited from base cd13478d and outside this spacing correction.",
+      "witness": "H2a_f12_on_125.png / PR #2 comment 7849046463"
+    },
+    "keyboard_menu_activation": {
+      "status": "passed",
+      "evidence": "Alt+H, Down x5, Enter opens Developer overlay / Engine telemetry in H3b_kbd_help_diag_125.png",
+      "witness": "H3b_kbd_help_diag_125.png / PR #2 comment 7849046463"
+    },
+    "mouse_menu_activation_regression": {
+      "status": "passed",
+      "evidence": "Mouse Help -> Developer diagnostics opens Developer overlay / Engine telemetry in H3_mouse_help_diag_125.png",
+      "witness": "H3_mouse_help_diag_125.png / PR #2 comment 7849046463"
+    }
+  }
+}

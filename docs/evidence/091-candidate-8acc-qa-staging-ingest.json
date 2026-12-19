@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-qa-staging-ingest",
+  "generated_utc": "2026-12-18T20:01:27Z",
+  "candidate": {
+    "revision": "8acc39c5b30aedb247f7c077610bc3b63123347e",
+    "tree": "189a9124e654c52757c27e80cc8892e75e9b9cf4",
+    "artifact_sha256": "d955cce93d28d23c447718c5bad5c57ee33ff18b0b53004d4d85b58252990c9b",
+    "artifact_bytes": 88155141,
+    "artifact_entries": 517
+  },
+  "overall_disposition": "rejected_final_candidate_staging_probe",
+  "source_receipts": {
+    "integrator_declaration": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7850973957",
+    "qa_scoped_receipt": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7851424743",
+    "qa_manual_union_addendum": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7851625957",
+    "qa_control_disposition": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7851656976",
+    "re_geometry_confirmation": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7851655617"
+  },
+  "scoped_passing_rows": {
+    "raw_archive": [
+      "517 entries",
+      "zero backslash separators",
+      "one fixed DOS timestamp",
+      "deterministic repack byte-identical"
+    ],
+    "rust_gates": [
+      "cargo fmt clean",
+      "all-target clippy clean",
+      "177/177 lib tests (4 ignored)",
+      "209/209 studio tests with canonical long TEMP (2 ignored)"
+    ],
+    "physical_probe_rows": [
+      "template project-home creation and install-tree isolation",
+      "obstructed-home bounded refusal at 1280x800 and 1024x640",
+      "menu-hint/F12 rows at in-app 100/125/150",
+      "live autosave hard-kill recovery",
+      "newest-first competing checkpoints",
+      "torn-newest valid-older fallback"
+    ]
+  },
+  "defects": [
+    {
+      "id": "device-memory-excluded",
+      "status": "blocking",
+      "detail": "owner-required device-memory correction absent; 8c81d2f6 and c598ce86 both rejected; no owner deferral"
+    },
+    {
+      "id": "welcome-notice-recovery-overlap",
+      "status": "blocking",
+      "detail": "fixed notice band 95.5u..126.5u overlaps recovery card anchored at 96u whenever both are present"
+    },
+    {
+      "id": "compact-columns-bottom-strip-overlap",
+      "status": "blocking",
+      "detail": "hard region lower bound can force CREATE/RECENT into EXPLORE DEMOS/LEARN at compact 1024x640/in-app zoom"
+    }
+  ],
+  "reusable_evidence_scope": "archive/repack/source-gate/manual-conflict/recovery/template/menu rows may be reused only as scoped staging evidence after explicit evidence-reuse mapping; no row promotes 8acc39c5 to final candidacy",
+  "unavailable_or_open": [
+    "corrective successor",
+    "successor-aware Linux overlay witness",
+    "frozen final artifact transfer",
+    "final physical matrix",
+    "physical audio hardware",
+    "true OS DPI",
+    "0.9.0 old-cli compatibility/rollback execution"
+  ]
+}

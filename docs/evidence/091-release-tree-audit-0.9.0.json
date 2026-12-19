@@ -1,0 +1,2517 @@
+{
+  "artifact_count": 491,
+  "executables": {
+    "cli": {
+      "path": "rizzdaw-cli.exe",
+      "sha256": "565becef338ee4fceb11b097cec20ad409d84f8fa5dc796a612004e00cc6825f",
+      "size": 7771648
+    },
+    "desktop": {
+      "path": "rizzdaw.exe",
+      "sha256": "69d8d7fede1464824ccfe1f5b60959ec25da7f35e6c47b1138037fa872f3dd26",
+      "size": 33565696
+    }
+  },
+  "files": [
+    {
+      "executable": false,
+      "path": "LICENSE-APACHE",
+      "size": 11351
+    },
+    {
+      "executable": false,
+      "path": "LICENSE-MIT",
+      "size": 1077
+    },
+    {
+      "executable": false,
+      "path": "THIRD_PARTY_LICENSES.md",
+      "size": 266619
+    },
+    {
+      "executable": false,
+      "path": "docs/agent-guide.md",
+      "size": 10339
+    },
+    {
+      "executable": false,
+      "path": "docs/compose.md",
+      "size": 5016
+    },
+    {
+      "executable": false,
+      "path": "docs/flow.md",
+      "size": 3171
+    },
+    {
+      "executable": false,
+      "path": "docs/inspire-browser.md",
+      "size": 3918
+    },
+    {
+      "executable": false,
+      "path": "docs/inspire-mixer.md",
+      "size": 2779
+    },
+    {
+      "executable": false,
+      "path": "docs/inspire-sampler.md",
+      "size": 5277
+    },
+    {
+      "executable": false,
+      "path": "docs/inspire-synth.md",
+      "size": 4861
+    },
+    {
+      "executable": false,
+      "path": "docs/inspire.md",
+      "size": 2405
+    },
+    {
+      "executable": false,
+      "path": "docs/link-design.md",
+      "size": 3054
+    },
+    {
+      "executable": false,
+      "path": "docs/link.md",
+      "size": 6397
+    },
+    {
+      "executable": false,
+      "path": "docs/mastering.md",
+      "size": 3678
+    },
+    {
+      "executable": false,
+      "path": "docs/mcp.md",
+      "size": 11263
+    },
+    {
+      "executable": false,
+      "path": "docs/performance.md",
+      "size": 6494
+    },
+    {
+      "executable": false,
+      "path": "docs/pulse-design.md",
+      "size": 3053
+    },
+    {
+      "executable": false,
+      "path": "docs/pulse.md",
+      "size": 6365
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/clip-detail.png",
+      "size": 195792
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/clip-waveforms.png",
+      "size": 219290
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/compose-inspector.png",
+      "size": 185394
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/compose-roll.png",
+      "size": 210960
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/create-filter.png",
+      "size": 223335
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/create-generator.png",
+      "size": 97668
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/create-roll.png",
+      "size": 102021
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/flow-clip.png",
+      "size": 173106
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/flow-drop.png",
+      "size": 205753
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/flow-note.png",
+      "size": 222131
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/flow-shortcuts.png",
+      "size": 281372
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/flow-step.png",
+      "size": 248254
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/inspire-eq.png",
+      "size": 211886
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/inspire-mixer.png",
+      "size": 198216
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/inspire-synth.png",
+      "size": 169710
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/learn-drums.png",
+      "size": 200260
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/learn-export.png",
+      "size": 205737
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/learn-float.png",
+      "size": 281035
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/learn-generate.png",
+      "size": 189804
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/learn-grid.png",
+      "size": 272680
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/learn-ideas.png",
+      "size": 65527
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/learn-note.png",
+      "size": 229849
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/learn-slices.png",
+      "size": 213597
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/link-access.png",
+      "size": 66642
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/link-ideas.png",
+      "size": 65660
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/link-print.png",
+      "size": 54023
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/link-radio.png",
+      "size": 122183
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/link-timing.png",
+      "size": 90517
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/live-fit.png",
+      "size": 117096
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/live-instrument.png",
+      "size": 160473
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/live-library.png",
+      "size": 145670
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/night-arcade.png",
+      "size": 239419
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/performance-comp.png",
+      "size": 165662
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/performance-punch.png",
+      "size": 216345
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/performance-rhythm.png",
+      "size": 246891
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/signal-search.png",
+      "size": 152487
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/signal-start.png",
+      "size": 111269
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/studio-prints.png",
+      "size": 165887
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/timeline-count.png",
+      "size": 164244
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/timeline-overdub.png",
+      "size": 160234
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/timeline-passes.png",
+      "size": 236341
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/workspace-midi.png",
+      "size": 199499
+    },
+    {
+      "executable": false,
+      "path": "docs/screenshots/workspace-sampler.png",
+      "size": 192100
+    },
+    {
+      "executable": false,
+      "path": "docs/signal.md",
+      "size": 2675
+    },
+    {
+      "executable": false,
+      "path": "docs/sound-color.md",
+      "size": 3288
+    },
+    {
+      "executable": false,
+      "path": "docs/sound-dynamics.md",
+      "size": 3961
+    },
+    {
+      "executable": false,
+      "path": "docs/sound-eq.md",
+      "size": 1718
+    },
+    {
+      "executable": false,
+      "path": "docs/sound-space.md",
+      "size": 4040
+    },
+    {
+      "executable": false,
+      "path": "docs/sound.md",
+      "size": 3404
+    },
+    {
+      "executable": false,
+      "path": "docs/studio.md",
+      "size": 22884
+    },
+    {
+      "executable": false,
+      "path": "docs/vst3.md",
+      "size": 3596
+    },
+    {
+      "executable": false,
+      "path": "docs/workspace.md",
+      "size": 7611
+    },
+    {
+      "executable": false,
+      "path": "examples/afterglow/Afterglow-Mix.rizz.json",
+      "size": 12624
+    },
+    {
+      "executable": false,
+      "path": "examples/afterglow/break.wav",
+      "size": 384044
+    },
+    {
+      "executable": false,
+      "path": "examples/afterglow/chords.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/afterglow/glass.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/afterglow/moonrise.recipe.json",
+      "size": 747
+    },
+    {
+      "executable": false,
+      "path": "examples/afterglow/radio-walk.recipe.json",
+      "size": 458
+    },
+    {
+      "executable": false,
+      "path": "examples/afterglow/side-street.rack.json",
+      "size": 410
+    },
+    {
+      "executable": false,
+      "path": "examples/afterglow/sub.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/README.md",
+      "size": 4478
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/catalog.json",
+      "size": 56414
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/generate.py",
+      "size": 11907
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Blue Finch Lift.rack.json",
+      "size": 3541
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Blue Finch Pocket.rack.json",
+      "size": 3538
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Cinder Lift.rack.json",
+      "size": 3534
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Cinder Pocket.rack.json",
+      "size": 3532
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Gold Wire Lift.rack.json",
+      "size": 3538
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Gold Wire Pocket.rack.json",
+      "size": 3533
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Hammock Lift.rack.json",
+      "size": 3537
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Hammock Pocket.rack.json",
+      "size": 3532
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Kite String Lift.rack.json",
+      "size": 3534
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Kite String Pocket.rack.json",
+      "size": 3532
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Lift Shaft Lift.rack.json",
+      "size": 3539
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Lift Shaft Pocket.rack.json",
+      "size": 3533
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Polar Light Lift.rack.json",
+      "size": 3526
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Polar Light Pocket.rack.json",
+      "size": 3524
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Rose Quartz Lift.rack.json",
+      "size": 3534
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Rose Quartz Pocket.rack.json",
+      "size": 3531
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Signal Hill Lift.rack.json",
+      "size": 3531
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Signal Hill Pocket.rack.json",
+      "size": 3524
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Silt Radio Lift.rack.json",
+      "size": 3532
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/kits/Silt Radio Pocket.rack.json",
+      "size": 3528
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Blue Finch Answer.mid",
+      "size": 101
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Blue Finch Arp.mid",
+      "size": 311
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Blue Finch Bass.mid",
+      "size": 229
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Blue Finch Chords.mid",
+      "size": 441
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Blue Finch Lead.mid",
+      "size": 190
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Cinder Answer.mid",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Cinder Arp.mid",
+      "size": 309
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Cinder Bass.mid",
+      "size": 193
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Cinder Chords.mid",
+      "size": 305
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Cinder Lead.mid",
+      "size": 187
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Gold Wire Answer.mid",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Gold Wire Arp.mid",
+      "size": 311
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Gold Wire Bass.mid",
+      "size": 265
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Gold Wire Chords.mid",
+      "size": 578
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Gold Wire Lead.mid",
+      "size": 226
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Hammock Answer.mid",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Hammock Arp.mid",
+      "size": 309
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Hammock Bass.mid",
+      "size": 193
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Hammock Chords.mid",
+      "size": 578
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Hammock Lead.mid",
+      "size": 188
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Kite String Answer.mid",
+      "size": 101
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Kite String Arp.mid",
+      "size": 311
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Kite String Bass.mid",
+      "size": 189
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Kite String Chords.mid",
+      "size": 578
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Kite String Lead.mid",
+      "size": 190
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Lift Shaft Answer.mid",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Lift Shaft Arp.mid",
+      "size": 309
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Lift Shaft Bass.mid",
+      "size": 261
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Lift Shaft Chords.mid",
+      "size": 442
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Lift Shaft Lead.mid",
+      "size": 225
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Polar Light Answer.mid",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Polar Light Arp.mid",
+      "size": 309
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Polar Light Bass.mid",
+      "size": 113
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Polar Light Chords.mid",
+      "size": 169
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Polar Light Lead.mid",
+      "size": 113
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Rose Quartz Answer.mid",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Rose Quartz Arp.mid",
+      "size": 311
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Rose Quartz Bass.mid",
+      "size": 193
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Rose Quartz Chords.mid",
+      "size": 578
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Rose Quartz Lead.mid",
+      "size": 222
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Signal Hill Answer.mid",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Signal Hill Arp.mid",
+      "size": 311
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Signal Hill Bass.mid",
+      "size": 189
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Signal Hill Chords.mid",
+      "size": 441
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Signal Hill Lead.mid",
+      "size": 185
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Silt Radio Answer.mid",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Silt Radio Arp.mid",
+      "size": 311
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Silt Radio Bass.mid",
+      "size": 153
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Silt Radio Chords.mid",
+      "size": 305
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/midi/Silt Radio Lead.mid",
+      "size": 190
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Bass.wav",
+      "size": 49578
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Bell.wav",
+      "size": 59896
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Block.wav",
+      "size": 19650
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Chord.wav",
+      "size": 62992
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Clap.wav",
+      "size": 29970
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Clave.wav",
+      "size": 14492
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Closed Hat.wav",
+      "size": 11396
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Conga.wav",
+      "size": 26874
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Keys.wav",
+      "size": 61960
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Kick.wav",
+      "size": 42354
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Laser.wav",
+      "size": 24810
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Open Hat.wav",
+      "size": 46482
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Pluck.wav",
+      "size": 45450
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Ride.wav",
+      "size": 69184
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Rim.wav",
+      "size": 14492
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Shaker.wav",
+      "size": 18618
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Snare.wav",
+      "size": 34098
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Sub Kick.wav",
+      "size": 64024
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Swell.wav",
+      "size": 70216
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Blue Finch Tom.wav",
+      "size": 38226
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Bass.wav",
+      "size": 36782
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Bell.wav",
+      "size": 44436
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Block.wav",
+      "size": 14586
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Chord.wav",
+      "size": 46732
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Clap.wav",
+      "size": 22240
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Clave.wav",
+      "size": 10760
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Closed Hat.wav",
+      "size": 8464
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Conga.wav",
+      "size": 19944
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Keys.wav",
+      "size": 45966
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Kick.wav",
+      "size": 31424
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Laser.wav",
+      "size": 18414
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Open Hat.wav",
+      "size": 34486
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Pluck.wav",
+      "size": 33720
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Ride.wav",
+      "size": 51324
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Rim.wav",
+      "size": 10760
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Shaker.wav",
+      "size": 13820
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Snare.wav",
+      "size": 25302
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Sub Kick.wav",
+      "size": 47498
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Swell.wav",
+      "size": 52090
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Cinder Tom.wav",
+      "size": 28364
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Bass.wav",
+      "size": 38382
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Bell.wav",
+      "size": 46368
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Block.wav",
+      "size": 15220
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Chord.wav",
+      "size": 48764
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Clap.wav",
+      "size": 23206
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Clave.wav",
+      "size": 11226
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Closed Hat.wav",
+      "size": 8830
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Conga.wav",
+      "size": 20810
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Keys.wav",
+      "size": 47966
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Kick.wav",
+      "size": 32790
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Laser.wav",
+      "size": 19212
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Open Hat.wav",
+      "size": 35986
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Pluck.wav",
+      "size": 35186
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Ride.wav",
+      "size": 53556
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Rim.wav",
+      "size": 11226
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Shaker.wav",
+      "size": 14420
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Snare.wav",
+      "size": 26402
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Sub Kick.wav",
+      "size": 49564
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Swell.wav",
+      "size": 54356
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Gold Wire Tom.wav",
+      "size": 29596
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Bass.wav",
+      "size": 47978
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Bell.wav",
+      "size": 57964
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Block.wav",
+      "size": 19018
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Chord.wav",
+      "size": 60960
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Clap.wav",
+      "size": 29004
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Clave.wav",
+      "size": 14024
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Closed Hat.wav",
+      "size": 11028
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Conga.wav",
+      "size": 26008
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Keys.wav",
+      "size": 59962
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Kick.wav",
+      "size": 40988
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Laser.wav",
+      "size": 24010
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Open Hat.wav",
+      "size": 44982
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Pluck.wav",
+      "size": 43984
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Ride.wav",
+      "size": 66952
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Rim.wav",
+      "size": 14024
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Shaker.wav",
+      "size": 18020
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Snare.wav",
+      "size": 32998
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Sub Kick.wav",
+      "size": 61958
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Swell.wav",
+      "size": 67950
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Hammock Tom.wav",
+      "size": 36992
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Bass.wav",
+      "size": 39980
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Bell.wav",
+      "size": 48302
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Block.wav",
+      "size": 15852
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Chord.wav",
+      "size": 50798
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Clap.wav",
+      "size": 24172
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Clave.wav",
+      "size": 11692
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Closed Hat.wav",
+      "size": 9196
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Conga.wav",
+      "size": 21676
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Keys.wav",
+      "size": 49966
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Kick.wav",
+      "size": 34156
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Laser.wav",
+      "size": 20012
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Open Hat.wav",
+      "size": 37484
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Pluck.wav",
+      "size": 36652
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Ride.wav",
+      "size": 55790
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Rim.wav",
+      "size": 11692
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Shaker.wav",
+      "size": 15020
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Snare.wav",
+      "size": 27500
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Sub Kick.wav",
+      "size": 51630
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Swell.wav",
+      "size": 56622
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Kite String Tom.wav",
+      "size": 30828
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Bass.wav",
+      "size": 44780
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Bell.wav",
+      "size": 54098
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Block.wav",
+      "size": 17752
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Chord.wav",
+      "size": 56894
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Clap.wav",
+      "size": 27072
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Clave.wav",
+      "size": 13092
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Closed Hat.wav",
+      "size": 10296
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Conga.wav",
+      "size": 24276
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Keys.wav",
+      "size": 55962
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Kick.wav",
+      "size": 38256
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Laser.wav",
+      "size": 22412
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Open Hat.wav",
+      "size": 41984
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Pluck.wav",
+      "size": 41052
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Ride.wav",
+      "size": 62486
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Rim.wav",
+      "size": 13092
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Shaker.wav",
+      "size": 16820
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Snare.wav",
+      "size": 30800
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Sub Kick.wav",
+      "size": 57826
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Swell.wav",
+      "size": 63418
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Lift Shaft Tom.wav",
+      "size": 34528
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Bass.wav",
+      "size": 43180
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Bell.wav",
+      "size": 52166
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Block.wav",
+      "size": 17118
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Chord.wav",
+      "size": 54862
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Clap.wav",
+      "size": 26106
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Clave.wav",
+      "size": 12626
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Closed Hat.wav",
+      "size": 9930
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Conga.wav",
+      "size": 23410
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Keys.wav",
+      "size": 53964
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Kick.wav",
+      "size": 36890
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Laser.wav",
+      "size": 21612
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Open Hat.wav",
+      "size": 40484
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Pluck.wav",
+      "size": 39586
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Ride.wav",
+      "size": 60254
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Rim.wav",
+      "size": 12626
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Shaker.wav",
+      "size": 16220
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Snare.wav",
+      "size": 29700
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Sub Kick.wav",
+      "size": 55760
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Swell.wav",
+      "size": 61152
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Polar Light Tom.wav",
+      "size": 33294
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Bass.wav",
+      "size": 46378
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Bell.wav",
+      "size": 56032
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Block.wav",
+      "size": 18384
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Chord.wav",
+      "size": 58928
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Clap.wav",
+      "size": 28038
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Clave.wav",
+      "size": 13558
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Closed Hat.wav",
+      "size": 10662
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Conga.wav",
+      "size": 25142
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Keys.wav",
+      "size": 57962
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Kick.wav",
+      "size": 39622
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Laser.wav",
+      "size": 23212
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Open Hat.wav",
+      "size": 43482
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Pluck.wav",
+      "size": 42518
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Ride.wav",
+      "size": 64720
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Rim.wav",
+      "size": 13558
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Shaker.wav",
+      "size": 17420
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Snare.wav",
+      "size": 31898
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Sub Kick.wav",
+      "size": 59892
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Swell.wav",
+      "size": 65684
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Rose Quartz Tom.wav",
+      "size": 35760
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Bass.wav",
+      "size": 41580
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Bell.wav",
+      "size": 50234
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Block.wav",
+      "size": 16486
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Chord.wav",
+      "size": 52830
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Clap.wav",
+      "size": 25138
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Clave.wav",
+      "size": 12158
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Closed Hat.wav",
+      "size": 9562
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Conga.wav",
+      "size": 22542
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Keys.wav",
+      "size": 51964
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Kick.wav",
+      "size": 35522
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Laser.wav",
+      "size": 20812
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Open Hat.wav",
+      "size": 38984
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Pluck.wav",
+      "size": 38118
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Ride.wav",
+      "size": 58022
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Rim.wav",
+      "size": 12158
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Shaker.wav",
+      "size": 15620
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Snare.wav",
+      "size": 28600
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Sub Kick.wav",
+      "size": 53696
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Swell.wav",
+      "size": 58888
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Signal Hill Tom.wav",
+      "size": 32062
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Bass.wav",
+      "size": 35182
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Bell.wav",
+      "size": 42504
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Block.wav",
+      "size": 13954
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Chord.wav",
+      "size": 44700
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Clap.wav",
+      "size": 21274
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Clave.wav",
+      "size": 10292
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Closed Hat.wav",
+      "size": 8096
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Conga.wav",
+      "size": 19078
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Keys.wav",
+      "size": 43968
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Kick.wav",
+      "size": 30058
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Laser.wav",
+      "size": 17614
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Open Hat.wav",
+      "size": 32986
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Pluck.wav",
+      "size": 32254
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Ride.wav",
+      "size": 49092
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Rim.wav",
+      "size": 10292
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Shaker.wav",
+      "size": 13222
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Snare.wav",
+      "size": 24202
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Sub Kick.wav",
+      "size": 45432
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Swell.wav",
+      "size": 49824
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/samples/Silt Radio Tom.wav",
+      "size": 27130
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/score.py",
+      "size": 8783
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Blue Finch/Bass.wav",
+      "size": 341378
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Blue Finch/Blue Finch - Starter.rizz.json",
+      "size": 16261
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Blue Finch/Blue Finch Marbles 90 Eb.wav",
+      "size": 512044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Blue Finch/Blue Finch Skins 90 Eb.wav",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Blue Finch/Chords.wav",
+      "size": 341378
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Blue Finch/Lead.wav",
+      "size": 341378
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Blue Finch/Pocket.wav",
+      "size": 341378
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Cinder/Bass.wav",
+      "size": 213378
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Cinder/Chords.wav",
+      "size": 213378
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Cinder/Cinder - Starter.rizz.json",
+      "size": 15047
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Cinder/Cinder Marbles 144 Gm.wav",
+      "size": 320044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Cinder/Cinder Skins 144 Gm.wav",
+      "size": 160044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Cinder/Lead.wav",
+      "size": 213378
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Cinder/Pocket.wav",
+      "size": 213378
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Gold Wire/Bass.wav",
+      "size": 274330
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Gold Wire/Chords.wav",
+      "size": 274330
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Gold Wire/Gold Wire - Starter.rizz.json",
+      "size": 17732
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Gold Wire/Gold Wire Marbles 112 Bb.wav",
+      "size": 411472
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Gold Wire/Gold Wire Skins 112 Bb.wav",
+      "size": 205758
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Gold Wire/Lead.wav",
+      "size": 274330
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Gold Wire/Pocket.wav",
+      "size": 274330
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Hammock/Bass.wav",
+      "size": 320044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Hammock/Chords.wav",
+      "size": 320044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Hammock/Hammock - Starter.rizz.json",
+      "size": 16996
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Hammock/Hammock Marbles 96 F.wav",
+      "size": 480044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Hammock/Hammock Skins 96 F.wav",
+      "size": 240044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Hammock/Lead.wav",
+      "size": 320044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Hammock/Pocket.wav",
+      "size": 320044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Kite String/Bass.wav",
+      "size": 240044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Kite String/Chords.wav",
+      "size": 240044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Kite String/Kite String - Starter.rizz.json",
+      "size": 17001
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Kite String/Kite String Marbles 128 Bm.wav",
+      "size": 360044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Kite String/Kite String Skins 128 Bm.wav",
+      "size": 180044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Kite String/Lead.wav",
+      "size": 240044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Kite String/Pocket.wav",
+      "size": 240044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Lift Shaft/Bass.wav",
+      "size": 227600
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Lift Shaft/Chords.wav",
+      "size": 227600
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Lift Shaft/Lead.wav",
+      "size": 227600
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Lift Shaft/Lift Shaft - Starter.rizz.json",
+      "size": 16749
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Lift Shaft/Lift Shaft Marbles 135 Cm.wav",
+      "size": 341378
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Lift Shaft/Lift Shaft Skins 135 Cm.wav",
+      "size": 170710
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Lift Shaft/Pocket.wav",
+      "size": 227600
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Polar Light/Bass.wav",
+      "size": 409644
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Polar Light/Chords.wav",
+      "size": 409644
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Polar Light/Lead.wav",
+      "size": 409644
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Polar Light/Pocket.wav",
+      "size": 409644
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Polar Light/Polar Light - Starter.rizz.json",
+      "size": 13062
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Polar Light/Polar Light Marbles 75 Am.wav",
+      "size": 614444
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Polar Light/Polar Light Skins 75 Am.wav",
+      "size": 307244
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Answer.wav",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Bass.wav",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Bridge Bass.wav",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Bridge Chords.wav",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Bridge Lead.wav",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Chords.wav",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Lead.wav",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Lift.wav",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Pocket.wav",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Rose Quartz - Full Mix.rizz.json",
+      "size": 92551
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Rose Quartz - Starter.rizz.json",
+      "size": 17246
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Rose Quartz Marbles 120 Ab.wav",
+      "size": 384044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Rose Quartz Skins 120 Ab.wav",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Tail Chords.wav",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Rose Quartz/Tail Lead.wav",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Answer.wav",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Bass.wav",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Bridge Bass.wav",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Bridge Chords.wav",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Bridge Lead.wav",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Chords.wav",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Lead.wav",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Lift.wav",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Pocket.wav",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Signal Hill - Full Mix.rizz.json",
+      "size": 83884
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Signal Hill - Starter.rizz.json",
+      "size": 15989
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Signal Hill Marbles 168 Em.wav",
+      "size": 274330
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Signal Hill Skins 168 Em.wav",
+      "size": 137186
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Tail Chords.wav",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Signal Hill/Tail Lead.wav",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Answer.wav",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Bass.wav",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Bridge Bass.wav",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Bridge Chords.wav",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Bridge Lead.wav",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Chords.wav",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Lead.wav",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Lift.wav",
+      "size": 365760
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Pocket.wav",
+      "size": 365760
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Silt Radio - Full Mix.rizz.json",
+      "size": 77512
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Silt Radio - Starter.rizz.json",
+      "size": 14785
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Silt Radio Marbles 84 Dm.wav",
+      "size": 548616
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Silt Radio Skins 84 Dm.wav",
+      "size": 274330
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Tail Chords.wav",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sessions/Silt Radio/Tail Lead.wav",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "path": "examples/factory/sound.py",
+      "size": 6404
+    },
+    {
+      "executable": false,
+      "path": "examples/glass-ferry.json",
+      "size": 1947
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/Night Market.rizz.json",
+      "size": 215313
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/README.md",
+      "size": 4102
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/amber-tide.wav",
+      "size": 1536044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/arcade.wav",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/around-the-corner.wav",
+      "size": 384044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/closing-time.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/cutaway.wav",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/daybreak.wav",
+      "size": 384044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/double-time.wav",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/first-light.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/footsteps.wav",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/glass-tide.wav",
+      "size": 1536044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/goodnight.wav",
+      "size": 384044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/lantern-call.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/last-train.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/lights-out.wav",
+      "size": 576044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/neon-ninths.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/open-door.wav",
+      "size": 576044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/over-the-roofs.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/paper-birds.wav",
+      "size": 576044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/paper-wind.wav",
+      "size": 384044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/passing-by.wav",
+      "size": 576044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/quiet-crossing.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/raindrops.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/reflections.wav",
+      "size": 384044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/roll-up.wav",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/shuffle.wav",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/shutters.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/side-step.wav",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/sparks.wav",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/still-water.wav",
+      "size": 1536044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/teahouse.wav",
+      "size": 576044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/turnaround.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/two-voices.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/underpass-1.wav",
+      "size": 576044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/underpass-2.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/underpass-3.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/underpass-4.wav",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/underpass-7.wav",
+      "size": 576044
+    },
+    {
+      "executable": false,
+      "path": "examples/night-market/water-garden.wav",
+      "size": 1536044
+    },
+    {
+      "executable": true,
+      "path": "rizzdaw-cli.exe",
+      "size": 7771648
+    },
+    {
+      "executable": true,
+      "path": "rizzdaw.exe",
+      "size": 33565696
+    },
+    {
+      "executable": false,
+      "path": "scripts/rizz-mcp.py",
+      "size": 25963
+    }
+  ],
+  "findings": [
+    {
+      "code": "source-generator-or-test",
+      "detail": "Python source outside the shipped MCP bridge; generators and test tools stay in the repository",
+      "path": "examples/factory/generate.py",
+      "severity": "error"
+    },
+    {
+      "code": "source-generator-or-test",
+      "detail": "Python source outside the shipped MCP bridge; generators and test tools stay in the repository",
+      "path": "examples/factory/score.py",
+      "severity": "error"
+    },
+    {
+      "code": "source-generator-or-test",
+      "detail": "Python source outside the shipped MCP bridge; generators and test tools stay in the repository",
+      "path": "examples/factory/sound.py",
+      "severity": "error"
+    }
+  ],
+  "input": {
+    "kind": "zip",
+    "path": "rizzdaw-0.9.0-windows-x64.zip",
+    "root_prefix": "",
+    "sha256": "657779a9fe83549ad8e3fd63e00fe8828c82ebb4d1a13cd854d485f7c54d7592"
+  },
+  "profile": "rizzdaw-0.9.0",
+  "schema_version": 1,
+  "summary": {
+    "errors": 3,
+    "missing_required": 0,
+    "warnings": 0
+  },
+  "tool": "audit_release_tree",
+  "top_level": {
+    "LICENSE-APACHE": 1,
+    "LICENSE-MIT": 1,
+    "THIRD_PARTY_LICENSES.md": 1,
+    "docs": 67,
+    "examples": 418,
+    "rizzdaw-cli.exe": 1,
+    "rizzdaw.exe": 1,
+    "scripts": 1
+  },
+  "total_bytes": 107551844
+}

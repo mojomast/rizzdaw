@@ -1,0 +1,167 @@
+{
+  "checks": [
+    {
+      "detail": "present as a nonempty regular file",
+      "name": "root-license:LICENSE-MIT",
+      "status": "passed"
+    },
+    {
+      "detail": "present as a nonempty regular file",
+      "name": "root-license:LICENSE-APACHE",
+      "status": "passed"
+    },
+    {
+      "detail": "2 candidate notice files",
+      "name": "notice-files",
+      "status": "passed"
+    },
+    {
+      "detail": "1 Boost/BSL sections found",
+      "name": "bsl-section-present",
+      "status": "passed"
+    },
+    {
+      "detail": "canonical BSL-1.0 text is complete after whitespace normalization",
+      "name": "bsl-full-text",
+      "status": "passed"
+    },
+    {
+      "detail": "clipboard-win 5.5.0 attributed in THIRD_PARTY_LICENSES_RUNE.md (Boost Software License 1.0)",
+      "name": "bsl-crate:clipboard-win",
+      "status": "passed"
+    },
+    {
+      "detail": "error-code 3.4.0 attributed in THIRD_PARTY_LICENSES_RUNE.md (Boost Software License 1.0)",
+      "name": "bsl-crate:error-code",
+      "status": "passed"
+    },
+    {
+      "detail": "1 MIT sections contain Copyright (c) 2026 Anomaly",
+      "name": "rune-mit-anomaly-attribution",
+      "status": "passed"
+    },
+    {
+      "detail": "procwatch 0.1.0 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:procwatch",
+      "status": "passed"
+    },
+    {
+      "detail": "rune 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-core 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-core",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-edit 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-edit",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-gpu 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-gpu",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-image 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-image",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-justify 0.1.0 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-justify",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-motion 0.1.0 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-motion",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-paint 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-paint",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-present 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-present",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-preview 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-preview",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-render 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-render",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-spell 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-spell",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-staging 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-staging",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-taffy 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-taffy",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-text 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-text",
+      "status": "passed"
+    },
+    {
+      "detail": "rune-transfer 0.0.1 attributed in THIRD_PARTY_LICENSES_RUNE.md (MIT License)",
+      "name": "rune-mit-crate:rune-transfer",
+      "status": "passed"
+    }
+  ],
+  "generated_utc": "2026-12-19T02:42:05Z",
+  "notice_files": [
+    {
+      "bytes": 266663,
+      "path": "THIRD_PARTY_LICENSES.md"
+    },
+    {
+      "bytes": 213431,
+      "path": "THIRD_PARTY_LICENSES_RUNE.md"
+    }
+  ],
+  "ok": true,
+  "package_root": "/home/ubuntu/artifacts/rc4-final-251cba/extracted",
+  "required_bsl_crates": {
+    "clipboard-win": "5.5.0",
+    "error-code": "3.4.0"
+  },
+  "required_rune_mit_crates": {
+    "procwatch": "0.1.0",
+    "rune": "0.0.1",
+    "rune-core": "0.0.1",
+    "rune-edit": "0.0.1",
+    "rune-gpu": "0.0.1",
+    "rune-image": "0.0.1",
+    "rune-justify": "0.1.0",
+    "rune-motion": "0.1.0",
+    "rune-paint": "0.0.1",
+    "rune-present": "0.0.1",
+    "rune-preview": "0.0.1",
+    "rune-render": "0.0.1",
+    "rune-spell": "0.0.1",
+    "rune-staging": "0.0.1",
+    "rune-taffy": "0.0.1",
+    "rune-text": "0.0.1",
+    "rune-transfer": "0.0.1"
+  },
+  "schema_version": 1,
+  "tool": "check_rune_notices"
+}

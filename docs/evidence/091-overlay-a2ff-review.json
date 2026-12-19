@@ -1,0 +1,47 @@
+{
+  "generated_utc": "2026-12-18T22:45:42Z",
+  "independent_checks": {
+    "exact_identity": {
+      "result": "passed: worktree HEAD and HEAD^{tree} exactly match declared revision/tree"
+    },
+    "manual_contract_review": {
+      "observations": [
+        "accepted location identity is exactly 8cd1af70/tree and four-file delta over a7659e78",
+        "accepted device-memory identity is exactly 36107ba3/tree; rejected 8c81d2f6/c598ce86 are not admissible",
+        "accepted menu-hint identity is exactly 4c64746d/tree over zoom",
+        "manual 25c230bd session/settings blobs and exact 5d9d135c README/producer are retained",
+        "Welcome successor must descend from 0b602fac, alter only welcome.rs, have a regular-mode blob exactly matching independent Linux review, and differ in product code from union/rejected layouts",
+        "final candidate must carry every required ancestor and exactly match the 2,545-entry source union with the reviewed Welcome blob substituted"
+      ],
+      "result": "passed"
+    },
+    "unit_fixtures": {
+      "command": "PYTHONPATH=docs/handoff python3 -B -m unittest -v docs/handoff/test_afternoon_overlay.py",
+      "result": "2 tests passed: reviewed-input negatives and exact synthetic delta/extra-file replacement controls"
+    }
+  },
+  "not_closed": [
+    "Welcome product redesign/development rehearsal",
+    "exact final candidate source/tree/ZIP",
+    "native QA/final artifact gates",
+    "publication authorization"
+  ],
+  "ok": true,
+  "overlay": {
+    "branch": "task/091-team-handoff",
+    "checker_path": "docs/handoff/check_091_overlay.py",
+    "convergence_revision": "316883f4d6d9de489a037f4cac5a62fb2c9a039c",
+    "convergence_tree": "35672a28f8667e2df9c6421b6bb86bfba7f2e059",
+    "revision": "a2ff112f7c7046b1724127734b4ec2ac06cb5518",
+    "tree": "d82f2f405281bfd86d349be7a034ceb6bd344b83"
+  },
+  "publication_hold": true,
+  "required_use": [
+    "pass --expected-overlay-checker-revision a2ff112f7c7046b1724127734b4ec2ac06cb5518 in both composition-manifest and consolidated final verification",
+    "append --welcome-successor REVIEWED_COMMIT REVIEWED_TREE REVIEWED_WELCOME_BLOB from independent Linux review; never derive those pins from the proposed final candidate",
+    "require all ancestors true and zero mismatches for the exact final candidate"
+  ],
+  "schema_version": 1,
+  "tool": "release-engineering-overlay-review",
+  "verdict": "PASS scoped Release Engineering admission review: the overlay is successor-aware and suitable as the externally pinned source witness contract; final use still requires independent Linux-reviewed Welcome pins and an exact final candidate"
+}

@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "generated_utc": "2026-12-19T02:29:27Z",
+  "sender": "Windows Integrator",
+  "delivery_owner": "Release Engineering session c97a7e1071e04497a5646d5a2f27bc90",
+  "receiver": "Windows Verification Agent session 8586c001a9014d108028e349ae196b57",
+  "mechanism": "Private Devin attachment",
+  "artifact": {
+    "product": "RizzDAW",
+    "profile": "0.9.1-rc4-final",
+    "platform": "Windows x64",
+    "revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+    "name": "rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+    "bytes": 88154251,
+    "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+  },
+  "events": [
+    {
+      "stage": "BUILD_COMPLETE",
+      "actor": "Windows Integrator",
+      "evidence": "Windows Integrator receipt PR #2 comment 7859231545: exactly one private deterministic ZIP produced from clean detached exact 251cba2f using the two approved commands; composition manifest 39/39; no copies distributed before transfer.",
+      "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+    },
+    {
+      "stage": "ARTIFACT_HASHED",
+      "actor": "Windows Integrator",
+      "evidence": "Producer and independent Release Engineering local measurements agree: 88,154,251 bytes, SHA-256 f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5; independent same-host repack is byte-identical.",
+      "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+    },
+    {
+      "stage": "TRANSFER_INITIATED",
+      "actor": "Release Engineering session c97a7e1071e04497a5646d5a2f27bc90",
+      "evidence": "Release Engineering initiates the sole approved private Devin-attachment delivery to Windows Verification Agent session 8586c001a9014d108028e349ae196b57; sender log frozen at these first three events before attachment upload.",
+      "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+    }
+  ]
+}

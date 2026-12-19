@@ -1,0 +1,2591 @@
+{
+  "artifact": "rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+  "entries": 517,
+  "members": [
+    {
+      "name": "LICENSE-APACHE",
+      "bytes": 11351,
+      "crc32": "e902338b"
+    },
+    {
+      "name": "LICENSE-MIT",
+      "bytes": 1077,
+      "crc32": "018c4c47"
+    },
+    {
+      "name": "READ-ME-FIRST.md",
+      "bytes": 4668,
+      "crc32": "2cd87ea3"
+    },
+    {
+      "name": "SHA256SUMS.txt",
+      "bytes": 56509,
+      "crc32": "aec25535"
+    },
+    {
+      "name": "THIRD_PARTY_LICENSES.md",
+      "bytes": 266663,
+      "crc32": "91b2c7e0"
+    },
+    {
+      "name": "THIRD_PARTY_LICENSES_RUNE.md",
+      "bytes": 213431,
+      "crc32": "d01ddba9"
+    },
+    {
+      "name": "docs/agent-guide.md",
+      "bytes": 24887,
+      "crc32": "bc0d49e0"
+    },
+    {
+      "name": "docs/agent-modulation.md",
+      "bytes": 9673,
+      "crc32": "b0f31682"
+    },
+    {
+      "name": "docs/agent-sound-design.md",
+      "bytes": 3695,
+      "crc32": "eba9970c"
+    },
+    {
+      "name": "docs/compose.md",
+      "bytes": 4929,
+      "crc32": "2c109b1d"
+    },
+    {
+      "name": "docs/first-run.md",
+      "bytes": 2462,
+      "crc32": "67671261"
+    },
+    {
+      "name": "docs/flow-automation.md",
+      "bytes": 7025,
+      "crc32": "a8e24674"
+    },
+    {
+      "name": "docs/flow.md",
+      "bytes": 3171,
+      "crc32": "6e3a4887"
+    },
+    {
+      "name": "docs/forge-design.md",
+      "bytes": 20228,
+      "crc32": "8a2efab1"
+    },
+    {
+      "name": "docs/forge-playback.md",
+      "bytes": 2618,
+      "crc32": "5eb0fc5e"
+    },
+    {
+      "name": "docs/forge-warp-quality.md",
+      "bytes": 4752,
+      "crc32": "caf1ae1c"
+    },
+    {
+      "name": "docs/forge.md",
+      "bytes": 4576,
+      "crc32": "895511dd"
+    },
+    {
+      "name": "docs/inspire-browser.md",
+      "bytes": 10635,
+      "crc32": "aaac2e14"
+    },
+    {
+      "name": "docs/inspire-mixer.md",
+      "bytes": 3861,
+      "crc32": "f9b41276"
+    },
+    {
+      "name": "docs/inspire-sampler.md",
+      "bytes": 5277,
+      "crc32": "f717319d"
+    },
+    {
+      "name": "docs/inspire-synth.md",
+      "bytes": 4861,
+      "crc32": "4890bb15"
+    },
+    {
+      "name": "docs/inspire.md",
+      "bytes": 2362,
+      "crc32": "55bb571f"
+    },
+    {
+      "name": "docs/link-design.md",
+      "bytes": 3054,
+      "crc32": "a41003a5"
+    },
+    {
+      "name": "docs/link.md",
+      "bytes": 6397,
+      "crc32": "e606a334"
+    },
+    {
+      "name": "docs/listen-design.md",
+      "bytes": 19643,
+      "crc32": "25fab481"
+    },
+    {
+      "name": "docs/listen.md",
+      "bytes": 6420,
+      "crc32": "358f12d7"
+    },
+    {
+      "name": "docs/mastering.md",
+      "bytes": 3678,
+      "crc32": "9af8b444"
+    },
+    {
+      "name": "docs/mcp.md",
+      "bytes": 14887,
+      "crc32": "98e784cb"
+    },
+    {
+      "name": "docs/modulation-design.md",
+      "bytes": 23717,
+      "crc32": "cd0f908f"
+    },
+    {
+      "name": "docs/modulation.md",
+      "bytes": 3290,
+      "crc32": "53fb17e4"
+    },
+    {
+      "name": "docs/performance.md",
+      "bytes": 6378,
+      "crc32": "9d01b277"
+    },
+    {
+      "name": "docs/pulse-design.md",
+      "bytes": 3053,
+      "crc32": "4f2c9d6f"
+    },
+    {
+      "name": "docs/pulse.md",
+      "bytes": 6365,
+      "crc32": "4fecb274"
+    },
+    {
+      "name": "docs/routing.md",
+      "bytes": 4016,
+      "crc32": "15496b5b"
+    },
+    {
+      "name": "docs/schema/forge-patch.schema.json",
+      "bytes": 4740,
+      "crc32": "6e9ce875"
+    },
+    {
+      "name": "docs/schema/listen.schema.json",
+      "bytes": 7165,
+      "crc32": "6c3e8fe8"
+    },
+    {
+      "name": "docs/schema/modulators.schema.json",
+      "bytes": 4748,
+      "crc32": "79eea961"
+    },
+    {
+      "name": "docs/schema/rizz-preset-v1.schema.json",
+      "bytes": 1393,
+      "crc32": "52af3dd2"
+    },
+    {
+      "name": "docs/schema/rizz-project-v1.schema.json",
+      "bytes": 7855,
+      "crc32": "12b159f2"
+    },
+    {
+      "name": "docs/schema/style.schema.json",
+      "bytes": 7746,
+      "crc32": "a12fd189"
+    },
+    {
+      "name": "docs/screenshots/clip-detail.png",
+      "bytes": 195792,
+      "crc32": "31b68aaf"
+    },
+    {
+      "name": "docs/screenshots/clip-waveforms.png",
+      "bytes": 219290,
+      "crc32": "aa26cfcc"
+    },
+    {
+      "name": "docs/screenshots/compose-inspector.png",
+      "bytes": 185394,
+      "crc32": "95629f71"
+    },
+    {
+      "name": "docs/screenshots/compose-roll.png",
+      "bytes": 210960,
+      "crc32": "f9142ee1"
+    },
+    {
+      "name": "docs/screenshots/create-filter.png",
+      "bytes": 223335,
+      "crc32": "36c85375"
+    },
+    {
+      "name": "docs/screenshots/create-generator.png",
+      "bytes": 97668,
+      "crc32": "f0c75c71"
+    },
+    {
+      "name": "docs/screenshots/create-roll.png",
+      "bytes": 102021,
+      "crc32": "53d84b92"
+    },
+    {
+      "name": "docs/screenshots/flow-clip.png",
+      "bytes": 173106,
+      "crc32": "4fa0541f"
+    },
+    {
+      "name": "docs/screenshots/flow-drop.png",
+      "bytes": 205753,
+      "crc32": "d63743cb"
+    },
+    {
+      "name": "docs/screenshots/flow-note.png",
+      "bytes": 222131,
+      "crc32": "303bdd6c"
+    },
+    {
+      "name": "docs/screenshots/flow-shortcuts.png",
+      "bytes": 281372,
+      "crc32": "0d4bef57"
+    },
+    {
+      "name": "docs/screenshots/flow-step.png",
+      "bytes": 248254,
+      "crc32": "0cd27af9"
+    },
+    {
+      "name": "docs/screenshots/inspire-eq.png",
+      "bytes": 211886,
+      "crc32": "33e08734"
+    },
+    {
+      "name": "docs/screenshots/inspire-mixer.png",
+      "bytes": 198216,
+      "crc32": "1e98f5f3"
+    },
+    {
+      "name": "docs/screenshots/inspire-synth.png",
+      "bytes": 169710,
+      "crc32": "33126ee7"
+    },
+    {
+      "name": "docs/screenshots/learn-drums.png",
+      "bytes": 200260,
+      "crc32": "a5012be3"
+    },
+    {
+      "name": "docs/screenshots/learn-export.png",
+      "bytes": 205737,
+      "crc32": "1f845af4"
+    },
+    {
+      "name": "docs/screenshots/learn-float.png",
+      "bytes": 281035,
+      "crc32": "703584b8"
+    },
+    {
+      "name": "docs/screenshots/learn-generate.png",
+      "bytes": 189804,
+      "crc32": "3dea50ef"
+    },
+    {
+      "name": "docs/screenshots/learn-grid.png",
+      "bytes": 272680,
+      "crc32": "0a332689"
+    },
+    {
+      "name": "docs/screenshots/learn-ideas.png",
+      "bytes": 65527,
+      "crc32": "af1fc200"
+    },
+    {
+      "name": "docs/screenshots/learn-note.png",
+      "bytes": 229849,
+      "crc32": "6ba4f601"
+    },
+    {
+      "name": "docs/screenshots/learn-slices.png",
+      "bytes": 213597,
+      "crc32": "0f9eef30"
+    },
+    {
+      "name": "docs/screenshots/link-access.png",
+      "bytes": 66642,
+      "crc32": "e7b51ae8"
+    },
+    {
+      "name": "docs/screenshots/link-ideas.png",
+      "bytes": 65660,
+      "crc32": "8b3cddb5"
+    },
+    {
+      "name": "docs/screenshots/link-print.png",
+      "bytes": 54023,
+      "crc32": "85c455d5"
+    },
+    {
+      "name": "docs/screenshots/link-radio.png",
+      "bytes": 122183,
+      "crc32": "d44d999e"
+    },
+    {
+      "name": "docs/screenshots/link-timing.png",
+      "bytes": 90517,
+      "crc32": "eaf99901"
+    },
+    {
+      "name": "docs/screenshots/live-fit.png",
+      "bytes": 117096,
+      "crc32": "c9d7828f"
+    },
+    {
+      "name": "docs/screenshots/live-instrument.png",
+      "bytes": 160473,
+      "crc32": "b3edb897"
+    },
+    {
+      "name": "docs/screenshots/live-library.png",
+      "bytes": 145670,
+      "crc32": "ff8e9005"
+    },
+    {
+      "name": "docs/screenshots/night-arcade.png",
+      "bytes": 239419,
+      "crc32": "bcb493d0"
+    },
+    {
+      "name": "docs/screenshots/performance-comp.png",
+      "bytes": 165662,
+      "crc32": "4f9a99d3"
+    },
+    {
+      "name": "docs/screenshots/performance-punch.png",
+      "bytes": 216345,
+      "crc32": "432ed043"
+    },
+    {
+      "name": "docs/screenshots/performance-rhythm.png",
+      "bytes": 246891,
+      "crc32": "f9966940"
+    },
+    {
+      "name": "docs/screenshots/signal-search.png",
+      "bytes": 152487,
+      "crc32": "ac0a1b7f"
+    },
+    {
+      "name": "docs/screenshots/signal-start.png",
+      "bytes": 111269,
+      "crc32": "256deca9"
+    },
+    {
+      "name": "docs/screenshots/studio-prints.png",
+      "bytes": 165887,
+      "crc32": "8fd9d535"
+    },
+    {
+      "name": "docs/screenshots/timeline-count.png",
+      "bytes": 164244,
+      "crc32": "bdffb27e"
+    },
+    {
+      "name": "docs/screenshots/timeline-overdub.png",
+      "bytes": 160234,
+      "crc32": "82119c20"
+    },
+    {
+      "name": "docs/screenshots/timeline-passes.png",
+      "bytes": 236341,
+      "crc32": "3e86e84a"
+    },
+    {
+      "name": "docs/screenshots/workspace-midi.png",
+      "bytes": 199499,
+      "crc32": "04e26bb0"
+    },
+    {
+      "name": "docs/screenshots/workspace-sampler.png",
+      "bytes": 192100,
+      "crc32": "6a6f7221"
+    },
+    {
+      "name": "docs/signal.md",
+      "bytes": 2675,
+      "crc32": "df7f4068"
+    },
+    {
+      "name": "docs/sound-bass.md",
+      "bytes": 2892,
+      "crc32": "d899a0d0"
+    },
+    {
+      "name": "docs/sound-color.md",
+      "bytes": 3288,
+      "crc32": "a715cc7a"
+    },
+    {
+      "name": "docs/sound-dynamics.md",
+      "bytes": 3961,
+      "crc32": "abd190c1"
+    },
+    {
+      "name": "docs/sound-eq.md",
+      "bytes": 1718,
+      "crc32": "5a1d13a7"
+    },
+    {
+      "name": "docs/sound-space.md",
+      "bytes": 4040,
+      "crc32": "559a0c25"
+    },
+    {
+      "name": "docs/sound.md",
+      "bytes": 3495,
+      "crc32": "ec11ff97"
+    },
+    {
+      "name": "docs/studio.md",
+      "bytes": 22884,
+      "crc32": "94f93dea"
+    },
+    {
+      "name": "docs/styles.md",
+      "bytes": 3276,
+      "crc32": "b43462b0"
+    },
+    {
+      "name": "docs/vst3.md",
+      "bytes": 3596,
+      "crc32": "9dd7d90d"
+    },
+    {
+      "name": "docs/workspace.md",
+      "bytes": 7611,
+      "crc32": "f0f792c7"
+    },
+    {
+      "name": "examples/afterglow/Afterglow-Mix.rizz.json",
+      "bytes": 12624,
+      "crc32": "1948c147"
+    },
+    {
+      "name": "examples/afterglow/break.wav",
+      "bytes": 384044,
+      "crc32": "1f0e64ac"
+    },
+    {
+      "name": "examples/afterglow/chords.wav",
+      "bytes": 768044,
+      "crc32": "75ddcd7f"
+    },
+    {
+      "name": "examples/afterglow/glass.wav",
+      "bytes": 768044,
+      "crc32": "b102acf8"
+    },
+    {
+      "name": "examples/afterglow/moonrise.recipe.json",
+      "bytes": 747,
+      "crc32": "66d5c3a6"
+    },
+    {
+      "name": "examples/afterglow/radio-walk.recipe.json",
+      "bytes": 458,
+      "crc32": "a4f54e37"
+    },
+    {
+      "name": "examples/afterglow/side-street.rack.json",
+      "bytes": 410,
+      "crc32": "d18b002c"
+    },
+    {
+      "name": "examples/afterglow/sub.wav",
+      "bytes": 768044,
+      "crc32": "ac7bd963"
+    },
+    {
+      "name": "examples/factory/README.md",
+      "bytes": 4478,
+      "crc32": "cd778bab"
+    },
+    {
+      "name": "examples/factory/catalog.json",
+      "bytes": 56414,
+      "crc32": "f1d0f1a6"
+    },
+    {
+      "name": "examples/factory/kits/Blue Finch Lift.rack.json",
+      "bytes": 3541,
+      "crc32": "3d7efd59"
+    },
+    {
+      "name": "examples/factory/kits/Blue Finch Pocket.rack.json",
+      "bytes": 3538,
+      "crc32": "93b55dc7"
+    },
+    {
+      "name": "examples/factory/kits/Cinder Lift.rack.json",
+      "bytes": 3534,
+      "crc32": "38b4329a"
+    },
+    {
+      "name": "examples/factory/kits/Cinder Pocket.rack.json",
+      "bytes": 3532,
+      "crc32": "ef212886"
+    },
+    {
+      "name": "examples/factory/kits/Gold Wire Lift.rack.json",
+      "bytes": 3538,
+      "crc32": "fb28fd8d"
+    },
+    {
+      "name": "examples/factory/kits/Gold Wire Pocket.rack.json",
+      "bytes": 3533,
+      "crc32": "7ddd213f"
+    },
+    {
+      "name": "examples/factory/kits/Hammock Lift.rack.json",
+      "bytes": 3537,
+      "crc32": "a6badf71"
+    },
+    {
+      "name": "examples/factory/kits/Hammock Pocket.rack.json",
+      "bytes": 3532,
+      "crc32": "261c7e64"
+    },
+    {
+      "name": "examples/factory/kits/Kite String Lift.rack.json",
+      "bytes": 3534,
+      "crc32": "d4fcb766"
+    },
+    {
+      "name": "examples/factory/kits/Kite String Pocket.rack.json",
+      "bytes": 3532,
+      "crc32": "601a2959"
+    },
+    {
+      "name": "examples/factory/kits/Lift Shaft Lift.rack.json",
+      "bytes": 3539,
+      "crc32": "220d591c"
+    },
+    {
+      "name": "examples/factory/kits/Lift Shaft Pocket.rack.json",
+      "bytes": 3533,
+      "crc32": "7acc0b87"
+    },
+    {
+      "name": "examples/factory/kits/Polar Light Lift.rack.json",
+      "bytes": 3526,
+      "crc32": "16a18c82"
+    },
+    {
+      "name": "examples/factory/kits/Polar Light Pocket.rack.json",
+      "bytes": 3524,
+      "crc32": "d6c682fb"
+    },
+    {
+      "name": "examples/factory/kits/Rose Quartz Lift.rack.json",
+      "bytes": 3534,
+      "crc32": "2fa1d250"
+    },
+    {
+      "name": "examples/factory/kits/Rose Quartz Pocket.rack.json",
+      "bytes": 3531,
+      "crc32": "581f7c3c"
+    },
+    {
+      "name": "examples/factory/kits/Signal Hill Lift.rack.json",
+      "bytes": 3531,
+      "crc32": "f06d0704"
+    },
+    {
+      "name": "examples/factory/kits/Signal Hill Pocket.rack.json",
+      "bytes": 3524,
+      "crc32": "2b9dc2aa"
+    },
+    {
+      "name": "examples/factory/kits/Silt Radio Lift.rack.json",
+      "bytes": 3532,
+      "crc32": "2c1ac42a"
+    },
+    {
+      "name": "examples/factory/kits/Silt Radio Pocket.rack.json",
+      "bytes": 3528,
+      "crc32": "4fd64d72"
+    },
+    {
+      "name": "examples/factory/midi/Blue Finch Answer.mid",
+      "bytes": 101,
+      "crc32": "e8f5ee85"
+    },
+    {
+      "name": "examples/factory/midi/Blue Finch Arp.mid",
+      "bytes": 311,
+      "crc32": "9226a23c"
+    },
+    {
+      "name": "examples/factory/midi/Blue Finch Bass.mid",
+      "bytes": 229,
+      "crc32": "19023da9"
+    },
+    {
+      "name": "examples/factory/midi/Blue Finch Chords.mid",
+      "bytes": 441,
+      "crc32": "a5a9d351"
+    },
+    {
+      "name": "examples/factory/midi/Blue Finch Lead.mid",
+      "bytes": 190,
+      "crc32": "1c8d919e"
+    },
+    {
+      "name": "examples/factory/midi/Cinder Answer.mid",
+      "bytes": 100,
+      "crc32": "42526e6b"
+    },
+    {
+      "name": "examples/factory/midi/Cinder Arp.mid",
+      "bytes": 309,
+      "crc32": "16e0886c"
+    },
+    {
+      "name": "examples/factory/midi/Cinder Bass.mid",
+      "bytes": 193,
+      "crc32": "9520e3af"
+    },
+    {
+      "name": "examples/factory/midi/Cinder Chords.mid",
+      "bytes": 305,
+      "crc32": "0e7ac3c3"
+    },
+    {
+      "name": "examples/factory/midi/Cinder Lead.mid",
+      "bytes": 187,
+      "crc32": "faf13cdc"
+    },
+    {
+      "name": "examples/factory/midi/Gold Wire Answer.mid",
+      "bytes": 100,
+      "crc32": "48f838e1"
+    },
+    {
+      "name": "examples/factory/midi/Gold Wire Arp.mid",
+      "bytes": 311,
+      "crc32": "020531c5"
+    },
+    {
+      "name": "examples/factory/midi/Gold Wire Bass.mid",
+      "bytes": 265,
+      "crc32": "e74f61e9"
+    },
+    {
+      "name": "examples/factory/midi/Gold Wire Chords.mid",
+      "bytes": 578,
+      "crc32": "02918de5"
+    },
+    {
+      "name": "examples/factory/midi/Gold Wire Lead.mid",
+      "bytes": 226,
+      "crc32": "74bb8df9"
+    },
+    {
+      "name": "examples/factory/midi/Hammock Answer.mid",
+      "bytes": 100,
+      "crc32": "2dc64b79"
+    },
+    {
+      "name": "examples/factory/midi/Hammock Arp.mid",
+      "bytes": 309,
+      "crc32": "e35f64e6"
+    },
+    {
+      "name": "examples/factory/midi/Hammock Bass.mid",
+      "bytes": 193,
+      "crc32": "a2cb163d"
+    },
+    {
+      "name": "examples/factory/midi/Hammock Chords.mid",
+      "bytes": 578,
+      "crc32": "0f5eea57"
+    },
+    {
+      "name": "examples/factory/midi/Hammock Lead.mid",
+      "bytes": 188,
+      "crc32": "ef3f141b"
+    },
+    {
+      "name": "examples/factory/midi/Kite String Answer.mid",
+      "bytes": 101,
+      "crc32": "f0381d49"
+    },
+    {
+      "name": "examples/factory/midi/Kite String Arp.mid",
+      "bytes": 311,
+      "crc32": "915e4ac2"
+    },
+    {
+      "name": "examples/factory/midi/Kite String Bass.mid",
+      "bytes": 189,
+      "crc32": "0d5fc8c4"
+    },
+    {
+      "name": "examples/factory/midi/Kite String Chords.mid",
+      "bytes": 578,
+      "crc32": "1e6b1e82"
+    },
+    {
+      "name": "examples/factory/midi/Kite String Lead.mid",
+      "bytes": 190,
+      "crc32": "de137942"
+    },
+    {
+      "name": "examples/factory/midi/Lift Shaft Answer.mid",
+      "bytes": 100,
+      "crc32": "123247d6"
+    },
+    {
+      "name": "examples/factory/midi/Lift Shaft Arp.mid",
+      "bytes": 309,
+      "crc32": "857d98d2"
+    },
+    {
+      "name": "examples/factory/midi/Lift Shaft Bass.mid",
+      "bytes": 261,
+      "crc32": "036fee53"
+    },
+    {
+      "name": "examples/factory/midi/Lift Shaft Chords.mid",
+      "bytes": 442,
+      "crc32": "0b181e5c"
+    },
+    {
+      "name": "examples/factory/midi/Lift Shaft Lead.mid",
+      "bytes": 225,
+      "crc32": "9657147c"
+    },
+    {
+      "name": "examples/factory/midi/Polar Light Answer.mid",
+      "bytes": 100,
+      "crc32": "945f64cd"
+    },
+    {
+      "name": "examples/factory/midi/Polar Light Arp.mid",
+      "bytes": 309,
+      "crc32": "65642c1e"
+    },
+    {
+      "name": "examples/factory/midi/Polar Light Bass.mid",
+      "bytes": 113,
+      "crc32": "c900369c"
+    },
+    {
+      "name": "examples/factory/midi/Polar Light Chords.mid",
+      "bytes": 169,
+      "crc32": "bd4e3c41"
+    },
+    {
+      "name": "examples/factory/midi/Polar Light Lead.mid",
+      "bytes": 113,
+      "crc32": "23a46f6c"
+    },
+    {
+      "name": "examples/factory/midi/Rose Quartz Answer.mid",
+      "bytes": 100,
+      "crc32": "065144d1"
+    },
+    {
+      "name": "examples/factory/midi/Rose Quartz Arp.mid",
+      "bytes": 311,
+      "crc32": "c714de67"
+    },
+    {
+      "name": "examples/factory/midi/Rose Quartz Bass.mid",
+      "bytes": 193,
+      "crc32": "1af32c8b"
+    },
+    {
+      "name": "examples/factory/midi/Rose Quartz Chords.mid",
+      "bytes": 578,
+      "crc32": "193db25b"
+    },
+    {
+      "name": "examples/factory/midi/Rose Quartz Lead.mid",
+      "bytes": 222,
+      "crc32": "66da2af4"
+    },
+    {
+      "name": "examples/factory/midi/Signal Hill Answer.mid",
+      "bytes": 100,
+      "crc32": "806b767a"
+    },
+    {
+      "name": "examples/factory/midi/Signal Hill Arp.mid",
+      "bytes": 311,
+      "crc32": "f26be124"
+    },
+    {
+      "name": "examples/factory/midi/Signal Hill Bass.mid",
+      "bytes": 189,
+      "crc32": "e0802ab6"
+    },
+    {
+      "name": "examples/factory/midi/Signal Hill Chords.mid",
+      "bytes": 441,
+      "crc32": "420b7b20"
+    },
+    {
+      "name": "examples/factory/midi/Signal Hill Lead.mid",
+      "bytes": 185,
+      "crc32": "7ea828ff"
+    },
+    {
+      "name": "examples/factory/midi/Silt Radio Answer.mid",
+      "bytes": 100,
+      "crc32": "d59d3839"
+    },
+    {
+      "name": "examples/factory/midi/Silt Radio Arp.mid",
+      "bytes": 311,
+      "crc32": "ce36a1f8"
+    },
+    {
+      "name": "examples/factory/midi/Silt Radio Bass.mid",
+      "bytes": 153,
+      "crc32": "6ada4691"
+    },
+    {
+      "name": "examples/factory/midi/Silt Radio Chords.mid",
+      "bytes": 305,
+      "crc32": "68ed763f"
+    },
+    {
+      "name": "examples/factory/midi/Silt Radio Lead.mid",
+      "bytes": 190,
+      "crc32": "4eca0244"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Bass.wav",
+      "bytes": 49578,
+      "crc32": "9ee721c5"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Bell.wav",
+      "bytes": 59896,
+      "crc32": "dfa539c2"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Block.wav",
+      "bytes": 19650,
+      "crc32": "7703d766"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Chord.wav",
+      "bytes": 62992,
+      "crc32": "e30e286c"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Clap.wav",
+      "bytes": 29970,
+      "crc32": "9b275347"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Clave.wav",
+      "bytes": 14492,
+      "crc32": "0d58bd8c"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Closed Hat.wav",
+      "bytes": 11396,
+      "crc32": "c11b4b81"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Conga.wav",
+      "bytes": 26874,
+      "crc32": "c5783282"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Keys.wav",
+      "bytes": 61960,
+      "crc32": "a7326b41"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Kick.wav",
+      "bytes": 42354,
+      "crc32": "6440b2e2"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Laser.wav",
+      "bytes": 24810,
+      "crc32": "6d9ef9c0"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Open Hat.wav",
+      "bytes": 46482,
+      "crc32": "00b806c9"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Pluck.wav",
+      "bytes": 45450,
+      "crc32": "44a1d2d7"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Ride.wav",
+      "bytes": 69184,
+      "crc32": "267af121"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Rim.wav",
+      "bytes": 14492,
+      "crc32": "136dbf90"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Shaker.wav",
+      "bytes": 18618,
+      "crc32": "6967fe0f"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Snare.wav",
+      "bytes": 34098,
+      "crc32": "4e37e0c0"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Sub Kick.wav",
+      "bytes": 64024,
+      "crc32": "14d65015"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Swell.wav",
+      "bytes": 70216,
+      "crc32": "8bcd5142"
+    },
+    {
+      "name": "examples/factory/samples/Blue Finch Tom.wav",
+      "bytes": 38226,
+      "crc32": "4d134df7"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Bass.wav",
+      "bytes": 36782,
+      "crc32": "482cd75c"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Bell.wav",
+      "bytes": 44436,
+      "crc32": "bafccb11"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Block.wav",
+      "bytes": 14586,
+      "crc32": "5f95178b"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Chord.wav",
+      "bytes": 46732,
+      "crc32": "a174ac0f"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Clap.wav",
+      "bytes": 22240,
+      "crc32": "74301343"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Clave.wav",
+      "bytes": 10760,
+      "crc32": "a2815df0"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Closed Hat.wav",
+      "bytes": 8464,
+      "crc32": "9e12a9c4"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Conga.wav",
+      "bytes": 19944,
+      "crc32": "d8c4d5a1"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Keys.wav",
+      "bytes": 45966,
+      "crc32": "83269a21"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Kick.wav",
+      "bytes": 31424,
+      "crc32": "061c5167"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Laser.wav",
+      "bytes": 18414,
+      "crc32": "f7c0ab57"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Open Hat.wav",
+      "bytes": 34486,
+      "crc32": "6de430fc"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Pluck.wav",
+      "bytes": 33720,
+      "crc32": "609e09db"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Ride.wav",
+      "bytes": 51324,
+      "crc32": "fbffb558"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Rim.wav",
+      "bytes": 10760,
+      "crc32": "a9e0fa19"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Shaker.wav",
+      "bytes": 13820,
+      "crc32": "09429e1f"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Snare.wav",
+      "bytes": 25302,
+      "crc32": "e2870f5e"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Sub Kick.wav",
+      "bytes": 47498,
+      "crc32": "7aca6fb4"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Swell.wav",
+      "bytes": 52090,
+      "crc32": "ee3ede70"
+    },
+    {
+      "name": "examples/factory/samples/Cinder Tom.wav",
+      "bytes": 28364,
+      "crc32": "9461d934"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Bass.wav",
+      "bytes": 38382,
+      "crc32": "aa23b47a"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Bell.wav",
+      "bytes": 46368,
+      "crc32": "fa0837eb"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Block.wav",
+      "bytes": 15220,
+      "crc32": "d4da74c8"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Chord.wav",
+      "bytes": 48764,
+      "crc32": "93770e25"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Clap.wav",
+      "bytes": 23206,
+      "crc32": "15a1f13f"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Clave.wav",
+      "bytes": 11226,
+      "crc32": "4cb6ee33"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Closed Hat.wav",
+      "bytes": 8830,
+      "crc32": "2ee80115"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Conga.wav",
+      "bytes": 20810,
+      "crc32": "02453cee"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Keys.wav",
+      "bytes": 47966,
+      "crc32": "f954c63b"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Kick.wav",
+      "bytes": 32790,
+      "crc32": "07ba2cbe"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Laser.wav",
+      "bytes": 19212,
+      "crc32": "e86a3a03"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Open Hat.wav",
+      "bytes": 35986,
+      "crc32": "e7cdaa00"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Pluck.wav",
+      "bytes": 35186,
+      "crc32": "4877ad6d"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Ride.wav",
+      "bytes": 53556,
+      "crc32": "2c8937c8"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Rim.wav",
+      "bytes": 11226,
+      "crc32": "b8e07950"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Shaker.wav",
+      "bytes": 14420,
+      "crc32": "5e1c5baa"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Snare.wav",
+      "bytes": 26402,
+      "crc32": "46a152c5"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Sub Kick.wav",
+      "bytes": 49564,
+      "crc32": "3f60f995"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Swell.wav",
+      "bytes": 54356,
+      "crc32": "3e2433fe"
+    },
+    {
+      "name": "examples/factory/samples/Gold Wire Tom.wav",
+      "bytes": 29596,
+      "crc32": "570a6efe"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Bass.wav",
+      "bytes": 47978,
+      "crc32": "b5587a05"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Bell.wav",
+      "bytes": 57964,
+      "crc32": "ef657b12"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Block.wav",
+      "bytes": 19018,
+      "crc32": "d248bdf3"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Chord.wav",
+      "bytes": 60960,
+      "crc32": "b4fdaad1"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Clap.wav",
+      "bytes": 29004,
+      "crc32": "44b87959"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Clave.wav",
+      "bytes": 14024,
+      "crc32": "1a84fdda"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Closed Hat.wav",
+      "bytes": 11028,
+      "crc32": "e3b6ae0f"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Conga.wav",
+      "bytes": 26008,
+      "crc32": "f0390a3c"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Keys.wav",
+      "bytes": 59962,
+      "crc32": "d626477f"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Kick.wav",
+      "bytes": 40988,
+      "crc32": "419b994e"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Laser.wav",
+      "bytes": 24010,
+      "crc32": "a3771d82"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Open Hat.wav",
+      "bytes": 44982,
+      "crc32": "bdfe6a89"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Pluck.wav",
+      "bytes": 43984,
+      "crc32": "50f60415"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Ride.wav",
+      "bytes": 66952,
+      "crc32": "618835ae"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Rim.wav",
+      "bytes": 14024,
+      "crc32": "04ef8303"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Shaker.wav",
+      "bytes": 18020,
+      "crc32": "37b0895c"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Snare.wav",
+      "bytes": 32998,
+      "crc32": "0ae6d7a1"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Sub Kick.wav",
+      "bytes": 61958,
+      "crc32": "79568850"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Swell.wav",
+      "bytes": 67950,
+      "crc32": "376a15ff"
+    },
+    {
+      "name": "examples/factory/samples/Hammock Tom.wav",
+      "bytes": 36992,
+      "crc32": "5711746b"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Bass.wav",
+      "bytes": 39980,
+      "crc32": "8a589ebe"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Bell.wav",
+      "bytes": 48302,
+      "crc32": "a9804049"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Block.wav",
+      "bytes": 15852,
+      "crc32": "3238b620"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Chord.wav",
+      "bytes": 50798,
+      "crc32": "4b5fcbbc"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Clap.wav",
+      "bytes": 24172,
+      "crc32": "c3b4c92c"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Clave.wav",
+      "bytes": 11692,
+      "crc32": "615810d0"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Closed Hat.wav",
+      "bytes": 9196,
+      "crc32": "1ffcaba5"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Conga.wav",
+      "bytes": 21676,
+      "crc32": "47eeab31"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Keys.wav",
+      "bytes": 49966,
+      "crc32": "65b9f158"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Kick.wav",
+      "bytes": 34156,
+      "crc32": "32edb87b"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Laser.wav",
+      "bytes": 20012,
+      "crc32": "fd8532f9"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Open Hat.wav",
+      "bytes": 37484,
+      "crc32": "79db6a7f"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Pluck.wav",
+      "bytes": 36652,
+      "crc32": "f21bfc43"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Ride.wav",
+      "bytes": 55790,
+      "crc32": "2f9b99e1"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Rim.wav",
+      "bytes": 11692,
+      "crc32": "c174e699"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Shaker.wav",
+      "bytes": 15020,
+      "crc32": "3f02b4ab"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Snare.wav",
+      "bytes": 27500,
+      "crc32": "d1375f80"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Sub Kick.wav",
+      "bytes": 51630,
+      "crc32": "0fc3e7b8"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Swell.wav",
+      "bytes": 56622,
+      "crc32": "e0d616ae"
+    },
+    {
+      "name": "examples/factory/samples/Kite String Tom.wav",
+      "bytes": 30828,
+      "crc32": "6a010027"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Bass.wav",
+      "bytes": 44780,
+      "crc32": "690fea57"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Bell.wav",
+      "bytes": 54098,
+      "crc32": "c9176952"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Block.wav",
+      "bytes": 17752,
+      "crc32": "7a1e8ae4"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Chord.wav",
+      "bytes": 56894,
+      "crc32": "0bcd0da5"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Clap.wav",
+      "bytes": 27072,
+      "crc32": "c368603e"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Clave.wav",
+      "bytes": 13092,
+      "crc32": "58f0e11d"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Closed Hat.wav",
+      "bytes": 10296,
+      "crc32": "e0263c24"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Conga.wav",
+      "bytes": 24276,
+      "crc32": "78b2195e"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Keys.wav",
+      "bytes": 55962,
+      "crc32": "372e87f6"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Kick.wav",
+      "bytes": 38256,
+      "crc32": "45306bed"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Laser.wav",
+      "bytes": 22412,
+      "crc32": "574b7ff6"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Open Hat.wav",
+      "bytes": 41984,
+      "crc32": "267bd7a5"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Pluck.wav",
+      "bytes": 41052,
+      "crc32": "7f229231"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Ride.wav",
+      "bytes": 62486,
+      "crc32": "f3bebf5a"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Rim.wav",
+      "bytes": 13092,
+      "crc32": "0e7d3ad6"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Shaker.wav",
+      "bytes": 16820,
+      "crc32": "bb08a22c"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Snare.wav",
+      "bytes": 30800,
+      "crc32": "0bad85a9"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Sub Kick.wav",
+      "bytes": 57826,
+      "crc32": "527549f9"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Swell.wav",
+      "bytes": 63418,
+      "crc32": "866993ce"
+    },
+    {
+      "name": "examples/factory/samples/Lift Shaft Tom.wav",
+      "bytes": 34528,
+      "crc32": "e3804ad9"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Bass.wav",
+      "bytes": 43180,
+      "crc32": "43471b79"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Bell.wav",
+      "bytes": 52166,
+      "crc32": "3b9eca0d"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Block.wav",
+      "bytes": 17118,
+      "crc32": "83409eb5"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Chord.wav",
+      "bytes": 54862,
+      "crc32": "4a79430b"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Clap.wav",
+      "bytes": 26106,
+      "crc32": "cf0b9bad"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Clave.wav",
+      "bytes": 12626,
+      "crc32": "23fd143f"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Closed Hat.wav",
+      "bytes": 9930,
+      "crc32": "69f47eb3"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Conga.wav",
+      "bytes": 23410,
+      "crc32": "a5779f35"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Keys.wav",
+      "bytes": 53964,
+      "crc32": "f4433acd"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Kick.wav",
+      "bytes": 36890,
+      "crc32": "bb584478"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Laser.wav",
+      "bytes": 21612,
+      "crc32": "f1ad82fe"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Open Hat.wav",
+      "bytes": 40484,
+      "crc32": "2c4b1c52"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Pluck.wav",
+      "bytes": 39586,
+      "crc32": "cd8b7030"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Ride.wav",
+      "bytes": 60254,
+      "crc32": "2c02cd8b"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Rim.wav",
+      "bytes": 12626,
+      "crc32": "bce39698"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Shaker.wav",
+      "bytes": 16220,
+      "crc32": "07fa2885"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Snare.wav",
+      "bytes": 29700,
+      "crc32": "cf5a6280"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Sub Kick.wav",
+      "bytes": 55760,
+      "crc32": "cffb6f81"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Swell.wav",
+      "bytes": 61152,
+      "crc32": "ed5caaf5"
+    },
+    {
+      "name": "examples/factory/samples/Polar Light Tom.wav",
+      "bytes": 33294,
+      "crc32": "c89291c4"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Bass.wav",
+      "bytes": 46378,
+      "crc32": "1d0c9a16"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Bell.wav",
+      "bytes": 56032,
+      "crc32": "e83f405b"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Block.wav",
+      "bytes": 18384,
+      "crc32": "b4fe71aa"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Chord.wav",
+      "bytes": 58928,
+      "crc32": "a109a41f"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Clap.wav",
+      "bytes": 28038,
+      "crc32": "354f5838"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Clave.wav",
+      "bytes": 13558,
+      "crc32": "fe1913fd"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Closed Hat.wav",
+      "bytes": 10662,
+      "crc32": "514b087c"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Conga.wav",
+      "bytes": 25142,
+      "crc32": "3825a03b"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Keys.wav",
+      "bytes": 57962,
+      "crc32": "27cb1b39"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Kick.wav",
+      "bytes": 39622,
+      "crc32": "7a25238a"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Laser.wav",
+      "bytes": 23212,
+      "crc32": "8aff12a2"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Open Hat.wav",
+      "bytes": 43482,
+      "crc32": "690bf91d"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Pluck.wav",
+      "bytes": 42518,
+      "crc32": "13fa333e"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Ride.wav",
+      "bytes": 64720,
+      "crc32": "d9bded72"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Rim.wav",
+      "bytes": 13558,
+      "crc32": "99988344"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Shaker.wav",
+      "bytes": 17420,
+      "crc32": "aa74d3b1"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Snare.wav",
+      "bytes": 31898,
+      "crc32": "713e6218"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Sub Kick.wav",
+      "bytes": 59892,
+      "crc32": "65c58a33"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Swell.wav",
+      "bytes": 65684,
+      "crc32": "4cb80a90"
+    },
+    {
+      "name": "examples/factory/samples/Rose Quartz Tom.wav",
+      "bytes": 35760,
+      "crc32": "157e67ef"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Bass.wav",
+      "bytes": 41580,
+      "crc32": "7603d688"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Bell.wav",
+      "bytes": 50234,
+      "crc32": "fe8544a9"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Block.wav",
+      "bytes": 16486,
+      "crc32": "b1a57caf"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Chord.wav",
+      "bytes": 52830,
+      "crc32": "b77cd35c"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Clap.wav",
+      "bytes": 25138,
+      "crc32": "6068f0f3"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Clave.wav",
+      "bytes": 12158,
+      "crc32": "b9844800"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Closed Hat.wav",
+      "bytes": 9562,
+      "crc32": "3c5bb454"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Conga.wav",
+      "bytes": 22542,
+      "crc32": "bed4b215"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Keys.wav",
+      "bytes": 51964,
+      "crc32": "512f33ed"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Kick.wav",
+      "bytes": 35522,
+      "crc32": "45e3e037"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Laser.wav",
+      "bytes": 20812,
+      "crc32": "1ccc1fd3"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Open Hat.wav",
+      "bytes": 38984,
+      "crc32": "759181cb"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Pluck.wav",
+      "bytes": 38118,
+      "crc32": "9e0c827c"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Ride.wav",
+      "bytes": 58022,
+      "crc32": "010ad454"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Rim.wav",
+      "bytes": 12158,
+      "crc32": "efae22ec"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Shaker.wav",
+      "bytes": 15620,
+      "crc32": "e4517de6"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Snare.wav",
+      "bytes": 28600,
+      "crc32": "87e5b988"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Sub Kick.wav",
+      "bytes": 53696,
+      "crc32": "bb539f1a"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Swell.wav",
+      "bytes": 58888,
+      "crc32": "b3b40f8a"
+    },
+    {
+      "name": "examples/factory/samples/Signal Hill Tom.wav",
+      "bytes": 32062,
+      "crc32": "16909cca"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Bass.wav",
+      "bytes": 35182,
+      "crc32": "146297ae"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Bell.wav",
+      "bytes": 42504,
+      "crc32": "2da606f3"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Block.wav",
+      "bytes": 13954,
+      "crc32": "b3e4827a"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Chord.wav",
+      "bytes": 44700,
+      "crc32": "71950406"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Clap.wav",
+      "bytes": 21274,
+      "crc32": "e956c7ea"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Clave.wav",
+      "bytes": 10292,
+      "crc32": "bed359b9"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Closed Hat.wav",
+      "bytes": 8096,
+      "crc32": "2a4e3ad4"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Conga.wav",
+      "bytes": 19078,
+      "crc32": "6c4bb209"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Keys.wav",
+      "bytes": 43968,
+      "crc32": "3f316351"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Kick.wav",
+      "bytes": 30058,
+      "crc32": "bcc5f506"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Laser.wav",
+      "bytes": 17614,
+      "crc32": "2d901d58"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Open Hat.wav",
+      "bytes": 32986,
+      "crc32": "cd32c733"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Pluck.wav",
+      "bytes": 32254,
+      "crc32": "0e3a1b9b"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Ride.wav",
+      "bytes": 49092,
+      "crc32": "ef1ca307"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Rim.wav",
+      "bytes": 10292,
+      "crc32": "d84d46e9"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Shaker.wav",
+      "bytes": 13222,
+      "crc32": "3deb5bc6"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Snare.wav",
+      "bytes": 24202,
+      "crc32": "1616bc38"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Sub Kick.wav",
+      "bytes": 45432,
+      "crc32": "974af81d"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Swell.wav",
+      "bytes": 49824,
+      "crc32": "7a431c32"
+    },
+    {
+      "name": "examples/factory/samples/Silt Radio Tom.wav",
+      "bytes": 27130,
+      "crc32": "34b57703"
+    },
+    {
+      "name": "examples/factory/sessions/Blue Finch/Bass.wav",
+      "bytes": 341378,
+      "crc32": "a607f28b"
+    },
+    {
+      "name": "examples/factory/sessions/Blue Finch/Blue Finch - Starter.rizz.json",
+      "bytes": 16261,
+      "crc32": "d994434f"
+    },
+    {
+      "name": "examples/factory/sessions/Blue Finch/Blue Finch Marbles 90 Eb.wav",
+      "bytes": 512044,
+      "crc32": "cb0c2918"
+    },
+    {
+      "name": "examples/factory/sessions/Blue Finch/Blue Finch Skins 90 Eb.wav",
+      "bytes": 256044,
+      "crc32": "8bc89b63"
+    },
+    {
+      "name": "examples/factory/sessions/Blue Finch/Chords.wav",
+      "bytes": 341378,
+      "crc32": "fe3fa7ff"
+    },
+    {
+      "name": "examples/factory/sessions/Blue Finch/Lead.wav",
+      "bytes": 341378,
+      "crc32": "82007527"
+    },
+    {
+      "name": "examples/factory/sessions/Blue Finch/Pocket.wav",
+      "bytes": 341378,
+      "crc32": "c69151bd"
+    },
+    {
+      "name": "examples/factory/sessions/Cinder/Bass.wav",
+      "bytes": 213378,
+      "crc32": "d48458e0"
+    },
+    {
+      "name": "examples/factory/sessions/Cinder/Chords.wav",
+      "bytes": 213378,
+      "crc32": "fc6d19ea"
+    },
+    {
+      "name": "examples/factory/sessions/Cinder/Cinder - Starter.rizz.json",
+      "bytes": 15047,
+      "crc32": "8ad23971"
+    },
+    {
+      "name": "examples/factory/sessions/Cinder/Cinder Marbles 144 Gm.wav",
+      "bytes": 320044,
+      "crc32": "0e00aba9"
+    },
+    {
+      "name": "examples/factory/sessions/Cinder/Cinder Skins 144 Gm.wav",
+      "bytes": 160044,
+      "crc32": "53be2d9b"
+    },
+    {
+      "name": "examples/factory/sessions/Cinder/Lead.wav",
+      "bytes": 213378,
+      "crc32": "0d019e54"
+    },
+    {
+      "name": "examples/factory/sessions/Cinder/Pocket.wav",
+      "bytes": 213378,
+      "crc32": "358ff064"
+    },
+    {
+      "name": "examples/factory/sessions/Gold Wire/Bass.wav",
+      "bytes": 274330,
+      "crc32": "e7b0db50"
+    },
+    {
+      "name": "examples/factory/sessions/Gold Wire/Chords.wav",
+      "bytes": 274330,
+      "crc32": "d6f91a13"
+    },
+    {
+      "name": "examples/factory/sessions/Gold Wire/Gold Wire - Starter.rizz.json",
+      "bytes": 17732,
+      "crc32": "4b29f5be"
+    },
+    {
+      "name": "examples/factory/sessions/Gold Wire/Gold Wire Marbles 112 Bb.wav",
+      "bytes": 411472,
+      "crc32": "9d17f354"
+    },
+    {
+      "name": "examples/factory/sessions/Gold Wire/Gold Wire Skins 112 Bb.wav",
+      "bytes": 205758,
+      "crc32": "dd4b18a9"
+    },
+    {
+      "name": "examples/factory/sessions/Gold Wire/Lead.wav",
+      "bytes": 274330,
+      "crc32": "860e19ab"
+    },
+    {
+      "name": "examples/factory/sessions/Gold Wire/Pocket.wav",
+      "bytes": 274330,
+      "crc32": "43da393c"
+    },
+    {
+      "name": "examples/factory/sessions/Hammock/Bass.wav",
+      "bytes": 320044,
+      "crc32": "53f9d4b2"
+    },
+    {
+      "name": "examples/factory/sessions/Hammock/Chords.wav",
+      "bytes": 320044,
+      "crc32": "6ab1012b"
+    },
+    {
+      "name": "examples/factory/sessions/Hammock/Hammock - Starter.rizz.json",
+      "bytes": 16996,
+      "crc32": "f05295aa"
+    },
+    {
+      "name": "examples/factory/sessions/Hammock/Hammock Marbles 96 F.wav",
+      "bytes": 480044,
+      "crc32": "836ed5c6"
+    },
+    {
+      "name": "examples/factory/sessions/Hammock/Hammock Skins 96 F.wav",
+      "bytes": 240044,
+      "crc32": "97263e37"
+    },
+    {
+      "name": "examples/factory/sessions/Hammock/Lead.wav",
+      "bytes": 320044,
+      "crc32": "44eedc00"
+    },
+    {
+      "name": "examples/factory/sessions/Hammock/Pocket.wav",
+      "bytes": 320044,
+      "crc32": "8c5e05b5"
+    },
+    {
+      "name": "examples/factory/sessions/Kite String/Bass.wav",
+      "bytes": 240044,
+      "crc32": "1cb598c0"
+    },
+    {
+      "name": "examples/factory/sessions/Kite String/Chords.wav",
+      "bytes": 240044,
+      "crc32": "95a67a50"
+    },
+    {
+      "name": "examples/factory/sessions/Kite String/Kite String - Starter.rizz.json",
+      "bytes": 17001,
+      "crc32": "4866d75b"
+    },
+    {
+      "name": "examples/factory/sessions/Kite String/Kite String Marbles 128 Bm.wav",
+      "bytes": 360044,
+      "crc32": "d7805a6c"
+    },
+    {
+      "name": "examples/factory/sessions/Kite String/Kite String Skins 128 Bm.wav",
+      "bytes": 180044,
+      "crc32": "7a3f40fd"
+    },
+    {
+      "name": "examples/factory/sessions/Kite String/Lead.wav",
+      "bytes": 240044,
+      "crc32": "51609a5e"
+    },
+    {
+      "name": "examples/factory/sessions/Kite String/Pocket.wav",
+      "bytes": 240044,
+      "crc32": "63b2d9e1"
+    },
+    {
+      "name": "examples/factory/sessions/Lift Shaft/Bass.wav",
+      "bytes": 227600,
+      "crc32": "6ad75efb"
+    },
+    {
+      "name": "examples/factory/sessions/Lift Shaft/Chords.wav",
+      "bytes": 227600,
+      "crc32": "f51e6ae2"
+    },
+    {
+      "name": "examples/factory/sessions/Lift Shaft/Lead.wav",
+      "bytes": 227600,
+      "crc32": "beb7129a"
+    },
+    {
+      "name": "examples/factory/sessions/Lift Shaft/Lift Shaft - Starter.rizz.json",
+      "bytes": 16749,
+      "crc32": "7a1cbd3e"
+    },
+    {
+      "name": "examples/factory/sessions/Lift Shaft/Lift Shaft Marbles 135 Cm.wav",
+      "bytes": 341378,
+      "crc32": "1e9ba056"
+    },
+    {
+      "name": "examples/factory/sessions/Lift Shaft/Lift Shaft Skins 135 Cm.wav",
+      "bytes": 170710,
+      "crc32": "47b69180"
+    },
+    {
+      "name": "examples/factory/sessions/Lift Shaft/Pocket.wav",
+      "bytes": 227600,
+      "crc32": "2e0cca17"
+    },
+    {
+      "name": "examples/factory/sessions/Polar Light/Bass.wav",
+      "bytes": 409644,
+      "crc32": "e0dd57a8"
+    },
+    {
+      "name": "examples/factory/sessions/Polar Light/Chords.wav",
+      "bytes": 409644,
+      "crc32": "da9d21cb"
+    },
+    {
+      "name": "examples/factory/sessions/Polar Light/Lead.wav",
+      "bytes": 409644,
+      "crc32": "835d194f"
+    },
+    {
+      "name": "examples/factory/sessions/Polar Light/Pocket.wav",
+      "bytes": 409644,
+      "crc32": "4372e1cb"
+    },
+    {
+      "name": "examples/factory/sessions/Polar Light/Polar Light - Starter.rizz.json",
+      "bytes": 13062,
+      "crc32": "459086a2"
+    },
+    {
+      "name": "examples/factory/sessions/Polar Light/Polar Light Marbles 75 Am.wav",
+      "bytes": 614444,
+      "crc32": "bf4f4107"
+    },
+    {
+      "name": "examples/factory/sessions/Polar Light/Polar Light Skins 75 Am.wav",
+      "bytes": 307244,
+      "crc32": "aea727a9"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Answer.wav",
+      "bytes": 256044,
+      "crc32": "c40b131e"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Bass.wav",
+      "bytes": 256044,
+      "crc32": "da1d7630"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Bridge Bass.wav",
+      "bytes": 256044,
+      "crc32": "1abc6231"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Bridge Chords.wav",
+      "bytes": 256044,
+      "crc32": "ffb8b332"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Bridge Lead.wav",
+      "bytes": 256044,
+      "crc32": "c3cce337"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Chords.wav",
+      "bytes": 256044,
+      "crc32": "eab9caf2"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Lead.wav",
+      "bytes": 256044,
+      "crc32": "0866c332"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Lift.wav",
+      "bytes": 256044,
+      "crc32": "4febd7a5"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Pocket.wav",
+      "bytes": 256044,
+      "crc32": "6cd40d2a"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Rose Quartz - Full Mix.rizz.json",
+      "bytes": 92551,
+      "crc32": "c3027010"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Rose Quartz - Starter.rizz.json",
+      "bytes": 17246,
+      "crc32": "e145fd4c"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Rose Quartz Marbles 120 Ab.wav",
+      "bytes": 384044,
+      "crc32": "1b451bd6"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Rose Quartz Skins 120 Ab.wav",
+      "bytes": 192044,
+      "crc32": "c5d22d13"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Tail Chords.wav",
+      "bytes": 256044,
+      "crc32": "14abb187"
+    },
+    {
+      "name": "examples/factory/sessions/Rose Quartz/Tail Lead.wav",
+      "bytes": 256044,
+      "crc32": "0004fd47"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Answer.wav",
+      "bytes": 182902,
+      "crc32": "ccbf7aa8"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Bass.wav",
+      "bytes": 182902,
+      "crc32": "88267cbc"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Bridge Bass.wav",
+      "bytes": 182902,
+      "crc32": "aff0daeb"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Bridge Chords.wav",
+      "bytes": 182902,
+      "crc32": "9ce5cf89"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Bridge Lead.wav",
+      "bytes": 182902,
+      "crc32": "62bdbdcf"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Chords.wav",
+      "bytes": 182902,
+      "crc32": "3f486109"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Lead.wav",
+      "bytes": 182902,
+      "crc32": "b8ee60d9"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Lift.wav",
+      "bytes": 182902,
+      "crc32": "4b6183e4"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Pocket.wav",
+      "bytes": 182902,
+      "crc32": "c8a0e2e1"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Signal Hill - Full Mix.rizz.json",
+      "bytes": 83884,
+      "crc32": "ff6cb3c0"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Signal Hill - Starter.rizz.json",
+      "bytes": 15989,
+      "crc32": "4a5b9832"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Signal Hill Marbles 168 Em.wav",
+      "bytes": 274330,
+      "crc32": "9f67c7ea"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Signal Hill Skins 168 Em.wav",
+      "bytes": 137186,
+      "crc32": "fa52c885"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Tail Chords.wav",
+      "bytes": 182902,
+      "crc32": "37ca8f6e"
+    },
+    {
+      "name": "examples/factory/sessions/Signal Hill/Tail Lead.wav",
+      "bytes": 182902,
+      "crc32": "721392ac"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Answer.wav",
+      "bytes": 365758,
+      "crc32": "ba2712ca"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Bass.wav",
+      "bytes": 365758,
+      "crc32": "9ea40afa"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Bridge Bass.wav",
+      "bytes": 365758,
+      "crc32": "85d74e8b"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Bridge Chords.wav",
+      "bytes": 365758,
+      "crc32": "8f21bdeb"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Bridge Lead.wav",
+      "bytes": 365758,
+      "crc32": "49779ad1"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Chords.wav",
+      "bytes": 365758,
+      "crc32": "2c250ae1"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Lead.wav",
+      "bytes": 365758,
+      "crc32": "e4ad97a3"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Lift.wav",
+      "bytes": 365760,
+      "crc32": "c5c41e7a"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Pocket.wav",
+      "bytes": 365760,
+      "crc32": "12646dd8"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Silt Radio - Full Mix.rizz.json",
+      "bytes": 77512,
+      "crc32": "1ad15d39"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Silt Radio - Starter.rizz.json",
+      "bytes": 14785,
+      "crc32": "6066bc51"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Silt Radio Marbles 84 Dm.wav",
+      "bytes": 548616,
+      "crc32": "00d88244"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Silt Radio Skins 84 Dm.wav",
+      "bytes": 274330,
+      "crc32": "ff9730d5"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Tail Chords.wav",
+      "bytes": 365758,
+      "crc32": "af84f1aa"
+    },
+    {
+      "name": "examples/factory/sessions/Silt Radio/Tail Lead.wav",
+      "bytes": 365758,
+      "crc32": "e12dc4e2"
+    },
+    {
+      "name": "examples/forge/prism-relay.recipe.json",
+      "bytes": 930,
+      "crc32": "921ac6d7"
+    },
+    {
+      "name": "examples/glass-ferry.json",
+      "bytes": 1947,
+      "crc32": "59be905f"
+    },
+    {
+      "name": "examples/night-market/Night Market.rizz.json",
+      "bytes": 215313,
+      "crc32": "adb44ae2"
+    },
+    {
+      "name": "examples/night-market/README.md",
+      "bytes": 4102,
+      "crc32": "3af62a94"
+    },
+    {
+      "name": "examples/night-market/amber-tide.wav",
+      "bytes": 1536044,
+      "crc32": "199161f0"
+    },
+    {
+      "name": "examples/night-market/arcade.wav",
+      "bytes": 192044,
+      "crc32": "5de3bc34"
+    },
+    {
+      "name": "examples/night-market/around-the-corner.wav",
+      "bytes": 384044,
+      "crc32": "81ac292c"
+    },
+    {
+      "name": "examples/night-market/closing-time.wav",
+      "bytes": 768044,
+      "crc32": "ea99fc01"
+    },
+    {
+      "name": "examples/night-market/cutaway.wav",
+      "bytes": 192044,
+      "crc32": "94880db5"
+    },
+    {
+      "name": "examples/night-market/daybreak.wav",
+      "bytes": 384044,
+      "crc32": "d260b048"
+    },
+    {
+      "name": "examples/night-market/double-time.wav",
+      "bytes": 192044,
+      "crc32": "9d25d2df"
+    },
+    {
+      "name": "examples/night-market/first-light.wav",
+      "bytes": 768044,
+      "crc32": "921b1544"
+    },
+    {
+      "name": "examples/night-market/footsteps.wav",
+      "bytes": 192044,
+      "crc32": "3d59568f"
+    },
+    {
+      "name": "examples/night-market/glass-tide.wav",
+      "bytes": 1536044,
+      "crc32": "7bb52f1f"
+    },
+    {
+      "name": "examples/night-market/goodnight.wav",
+      "bytes": 384044,
+      "crc32": "584fd76b"
+    },
+    {
+      "name": "examples/night-market/lantern-call.wav",
+      "bytes": 768044,
+      "crc32": "8bec4bc8"
+    },
+    {
+      "name": "examples/night-market/last-train.wav",
+      "bytes": 768044,
+      "crc32": "50a8704d"
+    },
+    {
+      "name": "examples/night-market/lights-out.wav",
+      "bytes": 576044,
+      "crc32": "328b0a25"
+    },
+    {
+      "name": "examples/night-market/neon-ninths.wav",
+      "bytes": 768044,
+      "crc32": "a9f3ea35"
+    },
+    {
+      "name": "examples/night-market/open-door.wav",
+      "bytes": 576044,
+      "crc32": "cac310eb"
+    },
+    {
+      "name": "examples/night-market/over-the-roofs.wav",
+      "bytes": 768044,
+      "crc32": "15257cad"
+    },
+    {
+      "name": "examples/night-market/paper-birds.wav",
+      "bytes": 576044,
+      "crc32": "2fd8c58f"
+    },
+    {
+      "name": "examples/night-market/paper-wind.wav",
+      "bytes": 384044,
+      "crc32": "7e03a4de"
+    },
+    {
+      "name": "examples/night-market/passing-by.wav",
+      "bytes": 576044,
+      "crc32": "055dcc3e"
+    },
+    {
+      "name": "examples/night-market/quiet-crossing.wav",
+      "bytes": 768044,
+      "crc32": "9c9541f6"
+    },
+    {
+      "name": "examples/night-market/raindrops.wav",
+      "bytes": 768044,
+      "crc32": "8d8c68a7"
+    },
+    {
+      "name": "examples/night-market/reflections.wav",
+      "bytes": 384044,
+      "crc32": "e4f0773c"
+    },
+    {
+      "name": "examples/night-market/roll-up.wav",
+      "bytes": 192044,
+      "crc32": "b152c642"
+    },
+    {
+      "name": "examples/night-market/shuffle.wav",
+      "bytes": 192044,
+      "crc32": "d9f2ca3d"
+    },
+    {
+      "name": "examples/night-market/shutters.wav",
+      "bytes": 768044,
+      "crc32": "ab78869d"
+    },
+    {
+      "name": "examples/night-market/side-step.wav",
+      "bytes": 192044,
+      "crc32": "b36d159d"
+    },
+    {
+      "name": "examples/night-market/sparks.wav",
+      "bytes": 192044,
+      "crc32": "94110e7d"
+    },
+    {
+      "name": "examples/night-market/still-water.wav",
+      "bytes": 1536044,
+      "crc32": "baa423e9"
+    },
+    {
+      "name": "examples/night-market/teahouse.wav",
+      "bytes": 576044,
+      "crc32": "bdf8d9e3"
+    },
+    {
+      "name": "examples/night-market/turnaround.wav",
+      "bytes": 768044,
+      "crc32": "d0b14fe6"
+    },
+    {
+      "name": "examples/night-market/two-voices.wav",
+      "bytes": 768044,
+      "crc32": "ef881bcc"
+    },
+    {
+      "name": "examples/night-market/underpass-1.wav",
+      "bytes": 576044,
+      "crc32": "654cb4eb"
+    },
+    {
+      "name": "examples/night-market/underpass-2.wav",
+      "bytes": 768044,
+      "crc32": "8a530e6f"
+    },
+    {
+      "name": "examples/night-market/underpass-3.wav",
+      "bytes": 768044,
+      "crc32": "abe14b5a"
+    },
+    {
+      "name": "examples/night-market/underpass-4.wav",
+      "bytes": 768044,
+      "crc32": "fd54a55d"
+    },
+    {
+      "name": "examples/night-market/underpass-7.wav",
+      "bytes": 576044,
+      "crc32": "bae7df3f"
+    },
+    {
+      "name": "examples/night-market/water-garden.wav",
+      "bytes": 1536044,
+      "crc32": "c8b289ea"
+    },
+    {
+      "name": "examples/styles/dubstep/README.md",
+      "bytes": 3604,
+      "crc32": "baaf9d67"
+    },
+    {
+      "name": "examples/styles/dubstep/style.json",
+      "bytes": 8364,
+      "crc32": "2ab78205"
+    },
+    {
+      "name": "examples/styles/minimal/style.json",
+      "bytes": 1428,
+      "crc32": "7cccbf00"
+    },
+    {
+      "name": "rizzdaw-cli.exe",
+      "bytes": 11551744,
+      "crc32": "692e55a3"
+    },
+    {
+      "name": "rizzdaw.exe",
+      "bytes": 37501952,
+      "crc32": "f9918c0d"
+    },
+    {
+      "name": "scripts/rizz-mcp.py",
+      "bytes": 34348,
+      "crc32": "9310f592"
+    },
+    {
+      "name": "studio.exe",
+      "bytes": 63125504,
+      "crc32": "b8e7bf79"
+    }
+  ]
+}

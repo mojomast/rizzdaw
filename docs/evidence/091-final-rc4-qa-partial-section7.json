@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-ingest-qa-partial-section7",
+  "generated_utc": "2026-12-19T03:23:55Z",
+  "source": {
+    "session": "https://app.devin.ai/sessions/8586c001a9014d108028e349ae196b57",
+    "progress_event": "event-01a28c4263007311be88b9aa5cde630f",
+    "blocker_event": "event-01a28c4dd4557400b80aae321ffd39fa",
+    "evidence_class": "Windows QA self-reported native execution output relayed to RE; raw logs not yet independently re-executed or fully returned"
+  },
+  "exact_source": {
+    "revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44"
+  },
+  "exact_packaged_studio": {
+    "bytes": 63125504,
+    "sha256": "448523f683a25603b833d4388d73e0be182ea7f2106910c164ffb57bb52532fa"
+  },
+  "toolchain_reported": {
+    "rustc": "1.100.1",
+    "msvc": "19.44.35230",
+    "cargo_deny": "0.22.3",
+    "python": "3.13.12"
+  },
+  "completed_reported_rows": [
+    {
+      "id": "persistence-fault-injection",
+      "status": "passed",
+      "detail": "cargo test --locked -p rizz-persist --features fault-injection exit 0; 88 passed, 0 failed"
+    },
+    {
+      "id": "scripts-check-fmt",
+      "status": "passed",
+      "detail": "scripts/check.ps1 fmt passed before disk exhaustion"
+    },
+    {
+      "id": "scripts-check-perf",
+      "status": "passed",
+      "detail": "scripts/check.ps1 perf passed before disk exhaustion"
+    },
+    {
+      "id": "scripts-check-journeys",
+      "status": "passed",
+      "detail": "scripts/check.ps1 journeys passed before disk exhaustion"
+    },
+    {
+      "id": "scripts-check-clippy",
+      "status": "passed",
+      "detail": "scripts/check.ps1 clippy passed before disk exhaustion"
+    },
+    {
+      "id": "scripts-check-cleanroom",
+      "status": "passed",
+      "detail": "cleanroom passed; 2545 files"
+    },
+    {
+      "id": "mtime-7190-accounting",
+      "status": "passed",
+      "detail": "checkpoint mtime now-7190s, observed 7194.05s strictly below 7200s; Autosaved 1 hr ago shown; Space restore succeeded with original byte-identical; this does not prove the >=7200s boundary"
+    },
+    {
+      "id": "scaled-150-keyboard-chooser",
+      "status": "passed",
+      "detail": "1024x640 at 150% (~682.7x426.7 logical) showed all four offers; Tab focused row1 AlphaStale91; Space restored with original byte-identical"
+    },
+    {
+      "id": "extracted-open-edit-save-reopen-wav-export",
+      "status": "passed",
+      "detail": "rizzdaw-cli validated OrigSong.rizz 9332 bytes sha256 prefix 28f14ffe, wrote EditedSong.rizz 9326 bytes sha256 prefix f41d32d4 with master.volume_db=-3.0, validated and rendered 4-bar 48kHz 24-bit stereo WAV 1562102 bytes sha256 prefix c21c7a8e / 260339 frames / -24.50 LUFS / 0 clips; studio.exe reopened EditedSong.rizz cleanly"
+    }
+  ],
+  "incomplete_or_missing_rows": [
+    {
+      "id": "scripts-check-test",
+      "status": "blocked_infrastructure",
+      "detail": "hit LNK1318/os error 112 after C: reached 0 bytes free; not a product failure"
+    },
+    {
+      "id": "scripts-check-test-fault",
+      "status": "blocked_infrastructure",
+      "detail": "hit disk exhaustion; standalone rizz-persist fault-injection separately passed 88/88"
+    },
+    {
+      "id": "scripts-check-deny",
+      "status": "blocked_infrastructure",
+      "detail": "not completed before disk exhaustion"
+    },
+    {
+      "id": "rune-studio-automated-tests",
+      "status": "missing",
+      "detail": "not completed before Windows VM disconnect"
+    },
+    {
+      "id": "worker-session-invalidation",
+      "status": "missing",
+      "detail": "not yet evidenced in the partial report"
+    },
+    {
+      "id": "rapid-close-menu-quit",
+      "status": "missing",
+      "detail": "not yet evidenced in the partial report"
+    },
+    {
+      "id": "consolidated-section7-closeout",
+      "status": "missing",
+      "detail": "QA intends to post after reboot/cleanup and completion"
+    }
+  ],
+  "infrastructure_blocker": {
+    "disk_free": "0 bytes during scripts/check.ps1 debug test linking",
+    "planned_cleanup": "about 15.5 GB stale target directories",
+    "vm_state": "Windows cloud VM disconnected; reboot requested through owner"
+  },
+  "scope_limits": [
+    "Reported evidence is incorporated as available but remains QA self-reported until the consolidated closeout and raw logs return.",
+    "No physical hardware row is closed by this evidence.",
+    "No publication authorization or artifact redelivery."
+  ],
+  "ok": true
+}
