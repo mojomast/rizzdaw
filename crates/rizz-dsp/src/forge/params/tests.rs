@@ -42,6 +42,14 @@ fn scalar_ids_and_tapers_are_total_and_unambiguous() {
 }
 
 #[test]
+fn decimal_envelope_minimums_normalize_to_the_wire_minimum() {
+    for key in ["env1.decay", "env1.release", "env3.decay"] {
+        let d = V1::get(key).unwrap();
+        assert_eq!(d.normalize(0.001), Some(0.), "{key}");
+    }
+}
+
+#[test]
 fn physical_units_and_discrete_defaults() {
     let cutoff = V1::get("filter1.cutoff").unwrap();
     assert_eq!((cutoff.unit, cutoff.default), ("Hz", 1000.));

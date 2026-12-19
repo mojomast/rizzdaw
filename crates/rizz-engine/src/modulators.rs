@@ -16,7 +16,7 @@ use rizz_core::{
     params::ParamDesc,
 };
 use rizz_dsp::motion::{
-    division::{Division, Feel},
+    division::Division,
     lfo::Shape,
     rate_pattern::{MAX_STEPS, PatternMode, PatternStep, RatePattern, StepRate},
     steps::Step,
@@ -100,19 +100,7 @@ fn id<T: std::str::FromStr + ToString>(v: &Value, p: &str, k: &str) -> Result<T,
         .ok_or_else(|| format!("{p}.{k}: expected lowercase UUID"))
 }
 pub(crate) fn division(s: &str) -> Option<Division> {
-    let n = s.strip_prefix("1/")?;
-    let (digits, feel) = if let Some(n) = n.strip_suffix('D') {
-        (n, Feel::Dotted)
-    } else if let Some(n) = n.strip_suffix('T') {
-        (n, Feel::Triplet)
-    } else {
-        (n, Feel::Straight)
-    };
-    let d = digits.parse::<u8>().ok()?;
-    if digits != d.to_string() {
-        return None;
-    }
-    Division::new(d, feel)
+    s.parse().ok()
 }
 /// Compile one structural rate pattern off the audio thread. Shared by the
 /// track LFO and the instrument patch editor. Paths point into the caller's wire object.
