@@ -30,6 +30,29 @@ const SLOTS: usize = 32;
 pub use crate::forge_score::CompiledNote;
 pub mod lanes;
 
+/// One bounded live event, offset in frames relative to the current render block.
+/// The adapter owns MIDI identity and sustain policy; this node consumes only
+/// deterministic lane gates through the same voice manager as compiled scores.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LiveEvent {
+    pub sample: u32,
+    pub gate: LiveGate,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LiveGate {
+    NoteOn {
+        lane: u8,
+        key: u8,
+        velocity: f32,
+    },
+    NoteOff {
+        lane: u8,
+    },
+    /// Immediately retire every sounding voice with the normal transition fade.
+    Panic,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     InvalidPatch,
@@ -60,8 +83,11 @@ impl Bank {
         })
     }
 
-    /// Content identity of the source frames, independent of the bank's name
-    /// or the address of its cached mip levels. Computed once on the worker.
+    /// Worker-local content identity of the generated source frames,
+    /// independent of the bank's name or the address of its cached mip levels.
+    /// This is a diagnostic/cache fingerprint only: FFT backend rounding can
+    /// make frame bits non-portable, so it must never be serialized or accepted
+    /// as recipe session identity.
     pub fn fingerprint(&self) -> blake3::Hash {
         self.content
     }
@@ -547,6 +573,10 @@ pub struct ForgeNode {
     lanes: [Vec<CompiledNote>; SLOTS],
     edges: Vec<Edge>,
     compatibility: u64,
+    transport_anchor_sample: i64,
+    transport_anchor_tick: f64,
+    transport_anchor_music: f64,
+    transport_anchor_valid: bool,
     state: Box<State>,
 }
 
@@ -676,6 +706,10 @@ impl ForgeNode {
             lanes,
             edges,
             compatibility: key.finish(),
+            transport_anchor_sample: 0,
+            transport_anchor_tick: 0.,
+            transport_anchor_music: 0.,
+            transport_anchor_valid: false,
             state,
         })
     }
@@ -693,6 +727,84 @@ impl ForgeNode {
     pub fn latency_frames(&self) -> u32 {
         0
     }
+
+    /// Update the tempo used by a live, empty-score streaming node. Compiled
+    /// score nodes keep their plan map because lanes and automation were
+    /// resolved from it off-thread.
+    pub fn set_live_tempo(&mut self, bpm: f64) {
+        if !self.live_transport_eligible() {
+            return;
+        }
+        if let Ok(tempo) = rizz_core::TempoBpm::new(bpm)
+            && tempo != self.map.tempo()
+            && let Ok(map) = ConstantTempoMap::new(tempo, self.map.sample_rate())
+        {
+            self.map = map;
+        }
+    }
+
+    /// Anchor live musical time to an authoritative host transport position.
+    /// `musical_position` is in quarter notes at `sample_position`. Reanchoring
+    /// each host block preserves the project grid across tempo changes without
+    /// accumulating floating-point transport drift.
+    pub fn set_live_transport(&mut self, bpm: f64, sample_position: i64, musical_position: f64) {
+        if !self.live_transport_eligible() || !musical_position.is_finite() {
+            return;
+        }
+        let continuous = self.transport_anchor_valid
+            && self.map.tempo().get() == bpm
+            && (self.live_tick(sample_position) / 960. - musical_position).abs() <= 1e-9;
+        self.set_live_tempo(bpm);
+        if !continuous {
+            self.transport_anchor_sample = sample_position;
+            self.transport_anchor_music = musical_position;
+            self.transport_anchor_tick = musical_position * 960.;
+            self.transport_anchor_valid = true;
+        }
+    }
+
+    fn live_transport_eligible(&self) -> bool {
+        self.edges.is_empty() && self.automation.is_empty()
+    }
+
+    fn live_tick(&self, sample: i64) -> f64 {
+        let rate = f64::from(self.map.sample_rate());
+        let scale = self.map.tempo().get() * 960. / (60. * rate);
+        if self.transport_anchor_valid {
+            self.transport_anchor_tick
+                + (sample as f64 - self.transport_anchor_sample as f64) * scale
+        } else {
+            sample as f64 * self.map.tempo().get() * 960. / (60. * rate)
+        }
+    }
+
+    fn exact_anchored_tick_round(&self, sample: i64) -> Option<i64> {
+        let (music_mant, music_exp) = decompose_finite(self.transport_anchor_music);
+        let (tempo_mant, tempo_exp) = decompose_finite(self.map.tempo().get());
+        let music_mant = music_mant.checked_mul(960)?;
+        let delta = i128::from(sample).checked_sub(i128::from(self.transport_anchor_sample))?;
+        let delta_mant = delta.checked_mul(tempo_mant)?.checked_mul(16)?;
+        let exp = music_exp.min(tempo_exp);
+        let music_coeff = checked_shl_signed(music_mant, music_exp - exp)?;
+        let delta_coeff = checked_shl_signed(delta_mant, tempo_exp - exp)?;
+        let rate = i128::from(self.map.sample_rate());
+        let num = music_coeff.checked_mul(rate)?.checked_add(delta_coeff)?;
+        let rounded = if exp >= 0 {
+            div_round_half_away_i128(checked_shl_signed(num, exp)?, rate)?
+        } else {
+            div_round_half_away_i128(num, checked_shl_signed(rate, -exp)?)?
+        };
+        Some(rounded)
+    }
+
+    fn live_seed_tick(&self, sample: i64) -> i64 {
+        if self.transport_anchor_valid {
+            self.exact_anchored_tick_round(sample)
+                .unwrap_or_else(|| self.live_tick(sample).round() as i64)
+        } else {
+            self.map.samples_to_ticks(rizz_core::Samples(sample)).get()
+        }
+    }
 }
 
 /// Preallocated host extensions. Methods run synchronously on the render thread.
@@ -700,6 +812,11 @@ impl ForgeNode {
 pub trait Hooks {
     fn seek(&mut self, _frame: i64) {}
     fn gate(&mut self, _event: Gate) {}
+    /// Current normalized performance controls: wheel [0,1], bend [-1,1],
+    /// pressure [0,1]. Host adapters may interpolate these per sample.
+    fn performance(&mut self) -> [f32; 3] {
+        [0.; 3]
+    }
     /// Supply exact plain automation bases and unclamped normalized offsets.
     fn controls(&mut self, _inputs: &mut [TrackInput; CONTROLS]) {}
     /// V6 may render oscillator two first, perform FM/ring and add sub/noise.
@@ -778,6 +895,9 @@ impl Slot {
     fn local_sources(&mut self, patch: &Patch, frame: &ControlFrame, used: &Dependencies) {
         self.sources.macros = patch.macros;
         self.sources.lfo = frame.shared;
+        self.sources.wheel = frame.performance[0];
+        self.sources.bend = frame.performance[1];
+        self.sources.pressure = frame.performance[2];
         for i in 0..4 {
             if used.lfo[i] && !patch.global[i] {
                 self.sources.lfo[i] = patch.lfo(
@@ -855,8 +975,58 @@ impl Slot {
 struct ControlFrame {
     clock: Clock,
     rate: u32,
+    performance: [f32; 3],
     inputs: [TrackInput; CONTROLS],
     shared: [f32; 4],
+}
+
+fn decompose_finite(value: f64) -> (i128, i32) {
+    if value == 0. {
+        return (0, 0);
+    }
+    let bits = value.to_bits();
+    let negative = bits >> 63 != 0;
+    let raw_exp = ((bits >> 52) & 0x7ff) as i32;
+    let frac = bits & ((1u64 << 52) - 1);
+    let (mut mant, mut exp) = if raw_exp == 0 {
+        (frac, -1074)
+    } else {
+        (frac | (1u64 << 52), raw_exp - 1075)
+    };
+    let tz = mant.trailing_zeros();
+    mant >>= tz;
+    exp += tz as i32;
+    let mant = i128::from(mant);
+    (if negative { -mant } else { mant }, exp)
+}
+
+fn checked_shl_signed(value: i128, shift: i32) -> Option<i128> {
+    let shift = u32::try_from(shift).ok()?;
+    if shift >= 127 {
+        return if value == 0 { Some(0) } else { None };
+    }
+    value.checked_mul(1i128 << shift)
+}
+
+fn div_round_half_away_i128(num: i128, den: i128) -> Option<i64> {
+    if den <= 0 {
+        return None;
+    }
+    let q = num / den;
+    let r = num % den;
+    let twice = r.unsigned_abs().checked_mul(2)?;
+    // Host musical positions are binary64 approximations of a musical time.
+    // Treat residues within a nanotick of an exact half-tick as the intended
+    // tie; otherwise equivalent block-split anchors can fall on either side of
+    // the rounding boundary and change the deterministic voice seed.
+    let tie_slack = (den as u128) / 500_000_000;
+    let near_tie = twice.abs_diff(den as u128) <= tie_slack;
+    let rounded = if twice > den as u128 || near_tie {
+        q.checked_add(num.signum())?
+    } else {
+        q
+    };
+    i64::try_from(rounded).ok()
 }
 
 impl ForgeNode {
@@ -874,6 +1044,10 @@ impl ForgeNode {
         } else {
             self.state.voices.off(n.lane)
         };
+        self.apply_gate(event, hooks);
+    }
+
+    fn apply_gate(&mut self, event: Gate, hooks: &mut impl Hooks) {
         let id = match event {
             Gate::Start { id, .. } | Gate::Retarget { id, .. } | Gate::Release(id) => id,
             Gate::None => return,
@@ -882,6 +1056,61 @@ impl ForgeNode {
         self.state.used = self.state.used.max(index + 1);
         self.state.slots[index].gate(event, &self.patch, self.map.sample_rate());
         hooks.gate(event);
+    }
+
+    fn live_gate(&mut self, gate: LiveGate, at: i64, hooks: &mut impl Hooks) {
+        let event = match gate {
+            LiveGate::NoteOn {
+                lane,
+                key,
+                velocity,
+            } => {
+                // Live MIDI has no score note identity. Use the canonical
+                // exact transport conversion rather than the floating-point
+                // anchored modulation clock; anchor splitting must not change
+                // deterministic per-note oscillator scatter across block sizes.
+                let note_tick = self.live_seed_tick(at);
+                self.state
+                    .voices
+                    .on(lane, Seed { note_tick, key }, velocity)
+            }
+            LiveGate::NoteOff { lane } => self.state.voices.off(lane),
+            LiveGate::Panic => {
+                self.panic();
+                return;
+            }
+        };
+        self.apply_gate(event, hooks);
+    }
+
+    /// Apply already converted live gates without advancing time. Hosts use
+    /// this only for zero-frame control flushes; normal rendering consumes
+    /// gates sample-accurately through `render_live`.
+    pub fn apply_live_events(&mut self, events: &[LiveEvent]) {
+        for event in events {
+            self.live_gate(event.gate, 0, &mut ());
+        }
+    }
+
+    /// Retire all live voices without reallocating or altering compiled-score
+    /// storage. Host adapters use this for deactivate/reset transitions.
+    pub fn reset_live(&mut self) {
+        self.panic();
+    }
+
+    /// Hard retirement for host all-sound-off/panic. Storage is reused in
+    /// place; the output transition uses the same bounded fade as a live seek.
+    fn panic(&mut self) {
+        let rate = self.map.sample_rate();
+        let state = &mut *self.state;
+        state.transition.replace(state.last, rate);
+        state.voices = Voices::prepare(rate, self.patch.voices);
+        state.used = 0;
+        for slot in &mut state.slots {
+            slot.id = None;
+            slot.fade = Fade::default();
+            slot.last = [0.; 2];
+        }
     }
 
     #[inline]
@@ -893,7 +1122,7 @@ impl ForgeNode {
                 absolute: sample,
                 sample_rate: rate,
             }),
-            tick: sample as f64 * bpm * 960. / (60. * f64::from(rate)),
+            tick: self.live_tick(sample),
             bpm,
             pattern: None,
             voice_start: 0,
@@ -943,6 +1172,7 @@ impl ForgeNode {
         ControlFrame {
             clock,
             rate,
+            performance: hooks.performance(),
             inputs,
             shared,
         }
@@ -956,6 +1186,9 @@ impl ForgeNode {
             self.state.cursor += 1;
         }
         let frame = self.controls(at, hooks);
+        // ±2 semitones is the adapter-independent live pitch-bend range. A
+        // zero default preserves every compiled-score bit exactly.
+        self.state.voices.pitch_bend(frame.performance[1] * 2.);
         // Only the instantaneous targets are shared. A newly gated voice
         // starts at the current value, while older voices continue ramping.
         let state = &mut *self.state;
@@ -1165,7 +1398,7 @@ impl ForgeNode {
         } else {
             ALL_TARGETS
         };
-        self.render_block(positions, left, right, &mut (), refresh);
+        self.render_block(positions, (left, right), &mut (), refresh, &[], true);
     }
 
     pub fn render_with(
@@ -1176,29 +1409,53 @@ impl ForgeNode {
         hooks: &mut impl Hooks,
     ) {
         // Host automation can change any input on any frame.
-        self.render_block(positions, left, right, hooks, ALL_TARGETS);
+        self.render_block(positions, (left, right), hooks, ALL_TARGETS, &[], true);
+    }
+
+    /// Render a streaming instrument block. `positions` are the host/project
+    /// clock used for transport-synced modulation, but discontinuities do not
+    /// chase or retire live voices. Events must be sorted by sample offset;
+    /// excess or out-of-block events are ignored by the caller-owned adapter.
+    pub fn render_live(
+        &mut self,
+        positions: &[i64],
+        events: &[LiveEvent],
+        left: &mut [f32],
+        right: &mut [f32],
+        hooks: &mut impl Hooks,
+    ) {
+        self.render_block(positions, (left, right), hooks, ALL_TARGETS, events, false);
     }
 
     fn render_block(
         &mut self,
         positions: &[i64],
-        left: &mut [f32],
-        right: &mut [f32],
+        output: (&mut [f32], &mut [f32]),
         hooks: &mut impl Hooks,
         subsequent: u32,
+        live_events: &[LiveEvent],
+        chase_jumps: bool,
     ) {
+        let (left, right) = output;
         left.fill(0.);
         right.fill(0.);
         // Always compare every base on the first running sample. A compatible
         // plan swap or a preceding host block may have left different targets.
         let mut refresh = ALL_TARGETS;
-        for ((&at, l), r) in positions.iter().zip(left).zip(right) {
-            if at < 0 {
+        let mut live = 0;
+        for (index, ((&at, l), r)) in positions.iter().zip(left).zip(right).enumerate() {
+            while let Some(event) = live_events.get(live)
+                && event.sample as usize <= index
+            {
+                self.live_gate(event.gate, at, hooks);
+                live += 1;
+            }
+            if at < 0 && chase_jumps {
                 self.state.next = Some(-1);
                 self.state.last = [0.; 2];
                 continue;
             }
-            if self.state.next.unwrap_or(0) != at {
+            if chase_jumps && self.state.next.unwrap_or(0) != at {
                 self.chase(at, hooks);
             }
             self.state.next = at.checked_add(1);
@@ -1290,6 +1547,335 @@ mod tests {
             }
             compare(&mut changed, 308);
         });
+    }
+
+    #[test]
+    fn live_stream_is_sample_accurate_block_independent_and_jump_safe() {
+        let map = ConstantTempoMap::new(TempoBpm::DEFAULT, 48000).unwrap();
+        let make = || ForgeNode::prepare(map, Patch::wobble(), &[]).unwrap();
+        let render = |block: usize| {
+            let mut node = make();
+            let mut left = vec![0.; 256];
+            let mut right = vec![0.; 256];
+            let on = [LiveEvent {
+                sample: 1,
+                gate: LiveGate::NoteOn {
+                    lane: 0,
+                    key: 60,
+                    velocity: 1.,
+                },
+            }];
+            let positions: Vec<_> = (0..256).collect();
+            crate::alloc_guard::assert_no_alloc(|| {
+                for start in (0..256).step_by(block) {
+                    let end = start + block;
+                    node.render_live(
+                        &positions[start..end],
+                        if start == 0 { &on } else { &[] },
+                        &mut left[start..end],
+                        &mut right[start..end],
+                        &mut (),
+                    );
+                }
+            });
+            assert!(left.iter().any(|x| x.abs() > 0.001));
+            (left, right)
+        };
+        let wide = render(256);
+        for block in [32, 64, 128] {
+            assert_eq!(render(block), wide, "block {block}");
+        }
+
+        let mut jumped = make();
+        let positions: Vec<_> = (0..128).chain(1000..1128).collect();
+        let on = [LiveEvent {
+            sample: 1,
+            gate: LiveGate::NoteOn {
+                lane: 0,
+                key: 60,
+                velocity: 1.,
+            },
+        }];
+        let mut left = vec![0.; 256];
+        let mut right = vec![0.; 256];
+        crate::alloc_guard::assert_no_alloc(|| {
+            jumped.render_live(
+                &positions[..128],
+                &on,
+                &mut left[..128],
+                &mut right[..128],
+                &mut (),
+            );
+            jumped.render_live(
+                &positions[128..],
+                &[],
+                &mut left[128..],
+                &mut right[128..],
+                &mut (),
+            );
+        });
+        assert!(jumped.state.slots[0].id.is_some());
+
+        let panic = [LiveEvent {
+            sample: 0,
+            gate: LiveGate::Panic,
+        }];
+        let positions: Vec<_> = (2000..2128).collect();
+        jumped.render_live(
+            &positions,
+            &panic,
+            &mut left[..128],
+            &mut right[..128],
+            &mut (),
+        );
+        assert!(jumped.state.slots.iter().all(|slot| slot.id.is_none()));
+    }
+
+    #[test]
+    fn negative_preroll_positions_still_deliver_live_gates() {
+        let map = ConstantTempoMap::new(TempoBpm::DEFAULT, 48000).unwrap();
+        let mut node = ForgeNode::prepare(map, Patch::wobble(), &[]).unwrap();
+        let positions: Vec<_> = (-128..0).collect();
+        let on = [LiveEvent {
+            sample: 1,
+            gate: LiveGate::NoteOn {
+                lane: 0,
+                key: 60,
+                velocity: 1.,
+            },
+        }];
+        let mut left = vec![0.; 128];
+        let mut right = vec![0.; 128];
+        node.render_live(&positions, &on, &mut left, &mut right, &mut ());
+        assert!(node.state.slots[0].id.is_some());
+        assert!(left.iter().chain(&right).any(|x| x.abs() > 0.001));
+
+        let positions: Vec<_> = (0..128).collect();
+        node.render_live(&positions, &[], &mut left, &mut right, &mut ());
+        assert!(left.iter().chain(&right).any(|x| x.abs() > 0.001));
+    }
+
+    #[test]
+    fn live_gates_crossing_project_zero_are_block_independent() {
+        let map = ConstantTempoMap::new(TempoBpm::DEFAULT, 48000).unwrap();
+        let positions: Vec<_> = (-64..64).collect();
+        let on = [LiveEvent {
+            sample: 1,
+            gate: LiveGate::NoteOn {
+                lane: 0,
+                key: 60,
+                velocity: 1.,
+            },
+        }];
+        let render = |split: bool| {
+            let mut node = ForgeNode::prepare(map, Patch::wobble(), &[]).unwrap();
+            let mut left = vec![0.; 128];
+            let mut right = vec![0.; 128];
+            if split {
+                node.render_live(
+                    &positions[..64],
+                    &on,
+                    &mut left[..64],
+                    &mut right[..64],
+                    &mut (),
+                );
+                node.render_live(
+                    &positions[64..],
+                    &[],
+                    &mut left[64..],
+                    &mut right[64..],
+                    &mut (),
+                );
+            } else {
+                node.render_live(&positions, &on, &mut left, &mut right, &mut ());
+            }
+            (left, right)
+        };
+        let wide = render(false);
+        assert!(wide.0.iter().chain(&wide.1).any(|x| x.abs() > 0.001));
+        assert_eq!(render(true), wide);
+    }
+
+    #[test]
+    fn live_transport_anchor_integrates_tempo_changes() {
+        let map = ConstantTempoMap::new(TempoBpm::DEFAULT, 48000).unwrap();
+        let mut node = ForgeNode::prepare(map, Patch::wobble(), &[]).unwrap();
+        node.set_live_transport(240., 48000, 1.0);
+        assert!((node.live_tick(48000) - 960.).abs() < 1e-9);
+        assert!((node.live_tick(49000) - 1040.).abs() < 1e-9);
+        node.set_live_transport(120., 49000, 1.0833333333333333);
+        assert!((node.live_tick(50000) - 1080.).abs() < 1e-6);
+    }
+
+    #[test]
+    fn live_note_seed_is_exact_and_independent_of_anchor_splitting() {
+        let map = ConstantTempoMap::new(TempoBpm::DEFAULT, 48000).unwrap();
+        let make = |sample, music| {
+            let mut node = ForgeNode::prepare(map, Patch::wobble(), &[]).unwrap();
+            node.set_live_transport(120., sample, music);
+            node
+        };
+        let mut wide = make(0, 0.);
+        let mut split = make(512, 512. * 120. / (60. * 48000.));
+        let gate = LiveGate::NoteOn {
+            lane: 0,
+            key: 60,
+            velocity: 1.,
+        };
+        wide.live_gate(gate, 768, &mut ());
+        split.live_gate(gate, 768, &mut ());
+        assert_eq!(
+            wide.state.slots[0].seed.note_tick,
+            split.state.slots[0].seed.note_tick
+        );
+        assert_eq!(wide.state.slots[0].seed.note_tick, 31);
+    }
+
+    #[test]
+    fn live_note_seed_integrates_anchored_tempo_changes() {
+        let map = ConstantTempoMap::new(TempoBpm::DEFAULT, 48000).unwrap();
+        let mut node = ForgeNode::prepare(map, Patch::wobble(), &[]).unwrap();
+        node.set_live_transport(240., 48000, 1.0);
+        node.live_gate(
+            LiveGate::NoteOn {
+                lane: 0,
+                key: 60,
+                velocity: 1.,
+            },
+            49000,
+            &mut (),
+        );
+        assert_eq!(node.state.slots[0].seed.note_tick, 1040);
+    }
+
+    #[test]
+    fn live_note_seed_half_tick_is_independent_of_anchor_splitting() {
+        let map = ConstantTempoMap::new(TempoBpm::new(108.).unwrap(), 48000).unwrap();
+        let mut first = ForgeNode::prepare(map, Patch::wobble(), &[]).unwrap();
+        first.set_live_transport(108., 0, 0.);
+        first.live_gate(
+            LiveGate::NoteOn {
+                lane: 0,
+                key: 60,
+                velocity: 1.,
+            },
+            125,
+            &mut (),
+        );
+
+        let mut split = ForgeNode::prepare(map, Patch::wobble(), &[]).unwrap();
+        split.set_live_transport(108., 100, 0.00375);
+        split.live_gate(
+            LiveGate::NoteOn {
+                lane: 0,
+                key: 60,
+                velocity: 1.,
+            },
+            125,
+            &mut (),
+        );
+
+        assert_eq!(first.state.slots[0].seed.note_tick, 5);
+        assert_eq!(
+            split.state.slots[0].seed.note_tick,
+            first.state.slots[0].seed.note_tick
+        );
+    }
+
+    #[test]
+    fn continuous_reanchors_retain_the_original_segment_anchor() {
+        let tempo = TempoBpm::new(140.).unwrap();
+        let map = ConstantTempoMap::new(tempo, 48000).unwrap();
+        let mut node = ForgeNode::prepare(map, Patch::wobble(), &[]).unwrap();
+        node.set_live_transport(140., 0, 0.);
+        node.set_live_transport(140., 64, 64. * 140. / (60. * 48000.));
+        assert_eq!(node.transport_anchor_sample, 0);
+        node.live_gate(
+            LiveGate::NoteOn {
+                lane: 0,
+                key: 60,
+                velocity: 1.,
+            },
+            75,
+            &mut (),
+        );
+        assert_eq!(node.state.slots[0].seed.note_tick, 4);
+    }
+
+    #[test]
+    fn tempo_change_reanchors_instead_of_extending_the_old_slope() {
+        let tempo = TempoBpm::new(120.).unwrap();
+        let map = ConstantTempoMap::new(tempo, 48000).unwrap();
+        let mut node = ForgeNode::prepare(map, Patch::wobble(), &[]).unwrap();
+        node.set_live_transport(120., 0, 0.);
+        node.set_live_transport(140., 64, 64. * 120. / (60. * 48000.));
+        assert_eq!(node.transport_anchor_sample, 64);
+        node.live_gate(
+            LiveGate::NoteOn {
+                lane: 0,
+                key: 60,
+                velocity: 1.,
+            },
+            75,
+            &mut (),
+        );
+        assert_eq!(node.state.slots[0].seed.note_tick, 3);
+    }
+
+    #[test]
+    fn unanchored_live_tick_preserves_native_rounding_order() {
+        let tempo = TempoBpm::new(108.).unwrap();
+        let map = ConstantTempoMap::new(tempo, 48000).unwrap();
+        let node = ForgeNode::prepare(map, Patch::wobble(), &[]).unwrap();
+        assert_eq!(node.live_tick(400000), 14400.);
+    }
+
+    #[test]
+    fn compiled_score_nodes_keep_their_plan_tempo_map() {
+        let map = ConstantTempoMap::new(TempoBpm::DEFAULT, 48000).unwrap();
+        let note = CompiledNote {
+            start: 0,
+            off: 100,
+            lane: 0,
+            key: 60,
+            velocity: 100,
+            note_tick: 0,
+        };
+        let mut node = ForgeNode::prepare(map, Patch::wobble(), &[note]).unwrap();
+        node.set_live_tempo(240.);
+        node.set_live_transport(240., 0, 0.);
+        assert_eq!(node.map.tempo(), TempoBpm::DEFAULT);
+        assert!(!node.transport_anchor_valid);
+    }
+
+    #[test]
+    fn live_pitch_bend_uses_shared_voice_path() {
+        struct Bend;
+        impl Hooks for Bend {
+            fn performance(&mut self) -> [f32; 3] {
+                [0., 0.5, 0.]
+            }
+        }
+        let map = ConstantTempoMap::new(TempoBpm::DEFAULT, 48000).unwrap();
+        let make = || ForgeNode::prepare(map, Patch::wobble(), &[]).unwrap();
+        let positions: Vec<_> = (0..256).collect();
+        let on = [LiveEvent {
+            sample: 0,
+            gate: LiveGate::NoteOn {
+                lane: 0,
+                key: 60,
+                velocity: 1.,
+            },
+        }];
+        let mut plain = make();
+        let mut bent = make();
+        let mut a = vec![0.; 256];
+        let mut b = vec![0.; 256];
+        let mut ar = vec![0.; 256];
+        let mut br = vec![0.; 256];
+        plain.render_live(&positions, &on, &mut a, &mut ar, &mut ());
+        bent.render_live(&positions, &on, &mut b, &mut br, &mut Bend);
+        assert_ne!(a, b);
     }
 
     #[test]

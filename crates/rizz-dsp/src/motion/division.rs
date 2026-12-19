@@ -48,6 +48,27 @@ impl Division {
     }
 }
 
+impl std::str::FromStr for Division {
+    type Err = ();
+
+    /// Canonical wire form: `1/N`, `1/ND` or `1/NT` with no leading zeroes.
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let n = text.strip_prefix("1/").ok_or(())?;
+        let (digits, feel) = if let Some(n) = n.strip_suffix('D') {
+            (n, Feel::Dotted)
+        } else if let Some(n) = n.strip_suffix('T') {
+            (n, Feel::Triplet)
+        } else {
+            (n, Feel::Straight)
+        };
+        let denominator = digits.parse::<u8>().map_err(|_| ())?;
+        if digits != denominator.to_string() {
+            return Err(());
+        }
+        Self::new(denominator, feel).ok_or(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,6 +85,25 @@ mod tests {
                 assert_eq!(d.ticks(), expected);
                 assert_eq!(d.frames(120., 48000), Some(expected * 25));
             }
+        }
+    }
+
+    #[test]
+    fn canonical_wire_parsing() {
+        assert_eq!(
+            "1/8T".parse::<Division>(),
+            Division::new(8, Feel::Triplet).ok_or(())
+        );
+        assert_eq!(
+            "1/4D".parse::<Division>(),
+            Division::new(4, Feel::Dotted).ok_or(())
+        );
+        assert_eq!(
+            "1/16".parse::<Division>(),
+            Division::new(16, Feel::Straight).ok_or(())
+        );
+        for invalid in ["1/04", "1/3", "1/0", "1/64x", "1/8t", "2/4", ""] {
+            assert!(invalid.parse::<Division>().is_err());
         }
     }
 

@@ -44,6 +44,31 @@ impl RecipeBanks {
     }
 }
 
+/// Return the exact oscillator table names referenced by a patch, including
+/// the implicit `Basic` default for omitted fields, without generating any
+/// recipe frames. Full control validation still belongs to `bind`; this helper
+/// exists so session envelopes can validate portable recipe identity before
+/// preparing or publishing a replacement.
+pub fn table_references(raw: &str) -> Result<[String; 2], String> {
+    if raw.len() > NativeInstrumentSlot::MAX_PATCH_BYTES {
+        return Err("patch: exceeds 128 KiB".into());
+    }
+    let saved: Saved = serde_json::from_str(raw).map_err(|e| format!("patch: {e}"))?;
+    if saved.version != 1 {
+        return Err("version: unsupported".into());
+    }
+    let table = |key: &str| {
+        saved
+            .set
+            .get(key)
+            .map_or(Some("Basic"), Value::as_str)
+            .filter(|s| token(s))
+            .map(str::to_owned)
+            .ok_or_else(|| format!("set.{key}: unknown table"))
+    };
+    Ok([table("osc1.table")?, table("osc2.table")?])
+}
+
 // Decode typed objects directly from the raw string: Value would discard
 // repeated keys (including equivalent JSON escapes) before validation.
 #[derive(Deserialize)]

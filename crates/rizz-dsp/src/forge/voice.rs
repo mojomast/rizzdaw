@@ -47,6 +47,8 @@ pub enum Gate {
 
 pub trait VoiceManager: Send + Sized {
     fn prepare(sample_rate: u32, params: VoiceParams) -> Self;
+    /// Global pitch offset in semitones. Implementations default to no offset.
+    fn pitch_bend(&mut self, _semitones: f32) {}
     fn on(&mut self, lane: u8, seed: Seed, velocity: f32) -> Gate;
     fn off(&mut self, lane: u8) -> Gate;
     /// Update before advance; seed a new slot from VoiceParams until then.
@@ -92,6 +94,7 @@ pub struct Voices {
     slots: [Option<Voice>; 32],
     held: [Option<(u64, Note)>; 32],
     previous: Option<f64>,
+    bend: f32,
 }
 
 impl Voices {
@@ -118,6 +121,7 @@ impl VoiceManager for Voices {
             slots: [None; 32],
             held: [None; 32],
             previous: None,
+            bend: 0.,
         }
     }
     fn on(&mut self, lane: u8, seed: Seed, velocity: f32) -> Gate {
@@ -237,7 +241,16 @@ impl VoiceManager for Voices {
             }
         }
     }
+    fn pitch_bend(&mut self, semitones: f32) {
+        self.bend = if semitones.is_finite() {
+            semitones.clamp(-24., 24.)
+        } else {
+            0.
+        };
+    }
+
     fn advance(&mut self, mut visit: impl FnMut(VoiceId, f32, f32)) {
+        let bend = self.bend;
         for v in self.slots[..self.occupied_end].iter_mut().flatten() {
             if v.progress < 1. {
                 let units = if self.params.constant_rate {
@@ -252,7 +265,7 @@ impl VoiceManager for Voices {
                     1.
                 };
             }
-            visit(v.id, v.pitch() as f32, v.note.velocity);
+            visit(v.id, (v.pitch() + f64::from(bend)) as f32, v.note.velocity);
         }
     }
 }
