@@ -44,6 +44,28 @@ impl RecipeBanks {
     }
 }
 
+/// Return the exact oscillator table names referenced by a patch, including
+/// the implicit `Basic` default for omitted fields, without generating any
+/// recipe frames. Full control validation still belongs to `bind`; this helper
+/// exists so session envelopes can validate portable recipe identity before
+/// preparing or publishing a replacement.
+pub fn table_references(raw: &str) -> Result<[String; 2], String> {
+    if raw.len() > NativeInstrumentSlot::MAX_PATCH_BYTES {
+        return Err("patch: exceeds 128 KiB".into());
+    }
+    let saved = read_patch(raw)?;
+    let table = |key: &str| {
+        saved
+            .set
+            .get(key)
+            .map_or(Some("Basic"), Value::as_str)
+            .filter(|s| token(s))
+            .map(str::to_owned)
+            .ok_or_else(|| format!("set.{key}: unknown table"))
+    };
+    Ok([table("osc1.table")?, table("osc2.table")?])
+}
+
 // Decode typed objects directly from the raw string: Value would discard
 // repeated keys (including equivalent JSON escapes) before validation.
 #[derive(Deserialize)]
@@ -56,6 +78,86 @@ struct Saved {
     set: BTreeMap<String, Value>,
     #[serde(default)]
     route: Vec<Assignment>,
+}
+
+pub(crate) const EMPTY_PRESET: &str = "Unknown Forge preset has no embedded settings";
+
+pub(crate) fn unresolved_preset(name: Option<&str>, empty: bool) -> bool {
+    empty && name.is_some_and(|id| rizz_dsp::forge::presets::find(id).is_none())
+}
+
+// Keep label-independent patches and the anonymous v1 default playable.
+// Check this before a portable envelope can apply its host overrides or a
+// worker can resolve a missing named sound to two implicit Basic tables.
+fn read_patch(raw: &str) -> Result<Saved, String> {
+    let saved: Saved = serde_json::from_str(raw).map_err(|e| format!("patch: {e}"))?;
+    if saved.version != 1 {
+        return Err("version: unsupported".into());
+    }
+    let id = saved.preset.as_deref();
+    if id.is_some_and(|id| !token(id)) {
+        return Err("preset: invalid ID".into());
+    }
+    if unresolved_preset(id, saved.set.is_empty()) {
+        return Err(EMPTY_PRESET.into());
+    }
+    Ok(saved)
+}
+
+#[test]
+fn unresolved_or_invalid_names_reject_before_exact_portable_encoding() {
+    use crate::forge_live::{
+        PARAM_COUNT, RecipeStateClass, decode_session_state, encode_session_state,
+    };
+    let missing = r#"{"version":1,"preset":"Missing Reed","set":{}}"#;
+    assert_eq!(table_references(missing).unwrap_err(), EMPTY_PRESET);
+    let mut resolved = false;
+    let outcome = bind(missing, |_| {
+        resolved = true;
+        None
+    });
+    assert_eq!(outcome.err().as_deref(), Some(EMPTY_PRESET));
+    assert!(!resolved);
+    assert!(encode_session_state(missing, [0.5; PARAM_COUNT], RecipeStateClass::Exact).is_err());
+
+    let long = format!(
+        r#"{{"version":1,"preset":"{}","set":{{}}}}"#,
+        "x".repeat(65)
+    );
+    for invalid in [
+        r#"{"version":1,"preset":"bad\nname","set":{}}"#,
+        long.as_str(),
+    ] {
+        assert_eq!(table_references(invalid).unwrap_err(), "preset: invalid ID");
+        assert!(
+            encode_session_state(invalid, [0.5; PARAM_COUNT], RecipeStateClass::Exact).is_err()
+        );
+    }
+
+    let default = r#"{"version":1,"set":{}}"#;
+    let embedded = r#"{"version":1,"preset":"Missing Reed","set":{"osc1.pos":0.1}}"#;
+    for class in [RecipeStateClass::Exact, RecipeStateClass::Legacy] {
+        let valid = encode_session_state(default, [0.5; PARAM_COUNT], class).unwrap();
+        assert_eq!(
+            decode_session_state(valid.as_bytes()).unwrap().recipe_state,
+            class
+        );
+        let mut envelope: Value = serde_json::from_str(&valid).unwrap();
+        assert_eq!(envelope["patch"], default);
+        envelope["patch"] = Value::String(missing.to_owned());
+        let changed = envelope.to_string();
+        assert_ne!(valid, changed);
+        assert!(decode_session_state(changed.as_bytes()).is_err());
+    }
+    for patch in [default, embedded] {
+        assert_eq!(table_references(patch).unwrap(), ["Basic", "Basic"]);
+        let exact =
+            encode_session_state(patch, [0.5; PARAM_COUNT], RecipeStateClass::Exact).unwrap();
+        assert_eq!(
+            decode_session_state(exact.as_bytes()).unwrap().recipe_state,
+            RecipeStateClass::Exact
+        );
+    }
 }
 
 #[derive(Deserialize)]
@@ -195,13 +297,7 @@ pub fn bind(raw: &str, mut bank: impl FnMut(&str) -> Option<Bank>) -> Result<Pat
     if raw.len() > NativeInstrumentSlot::MAX_PATCH_BYTES {
         return Err("patch: exceeds 128 KiB".into());
     }
-    let saved: Saved = serde_json::from_str(raw).map_err(|e| format!("patch: {e}"))?;
-    if saved.version != 1 {
-        return Err("version: unsupported".into());
-    }
-    if saved.preset.as_deref().is_some_and(|id| !token(id)) {
-        return Err("preset: invalid ID".into());
-    }
+    let saved = read_patch(raw)?;
     if saved.route.len() > 16 {
         return Err("route: more than 16 slots".into());
     }

@@ -1,0 +1,1 @@
+{"params":[0.534,0.5663233347786729,0.5,0.0,0.45,0.0,0.0,0.0,0.0,0.5,0.0,0.0,0.0,0.0],"patch":"{\"version\":1,\"set\":{\"osc1.table\":\"No Such Table\"}}","recipes":{"osc1":{"catalog_version":1,"name":"Basic","revision":1},"osc2":{"catalog_version":1,"name":"Basic","revision":1}},"version":1}

@@ -68,12 +68,18 @@ impl InstrumentEvents {
         self.0.capacity() - self.0.len()
     }
 
-    /// Queue a native note event (zero velocity means note-off).
+    /// Queue a native note event on channel zero (zero velocity means note-off).
     pub fn note(&mut self, at: u32, id: u32, key: u8, velocity: u8) {
-        if self.remaining() == 0 {
+        self.note_channel(at, id, 0, key, velocity);
+    }
+
+    /// Queue a native note event on one MIDI channel (zero velocity means note-off).
+    /// Channels outside the MIDI1 `0..16` range are invalid and are not queued.
+    pub fn note_channel(&mut self, at: u32, id: u32, channel: u8, key: u8, velocity: u8) {
+        if self.remaining() == 0 || channel >= 16 {
             return;
         }
-        let address = Pckn::new(0u16, 0u16, u16::from(key), id);
+        let address = Pckn::new(0u16, u16::from(channel), u16::from(key), id);
         self.0.push(if velocity == 0 {
             Message::Off(NoteOffEvent::new(at, address, 0.0))
         } else {

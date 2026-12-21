@@ -16,18 +16,51 @@ pub enum Family {
     Noise,
 }
 
+/// Version of the recipe identity schema itself. This is independent of the
+/// per-recipe semantic revision: changing this constant never implies that
+/// every recipe's mathematics changed.
+pub const CATALOG_VERSION: u32 = 1;
+
+/// Portable identity for one canonical recipe. Revision is semantic source
+/// identity, not a hash of generated frames; any change to recipe mathematics,
+/// harmonic count, phase behavior, seeds, normalization, mip generation or the
+/// meaning of the morph position must increment it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecipeIdentity {
+    pub name: &'static str,
+    pub family: Family,
+    pub revision: u32,
+    pub catalog_version: u32,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Recipe {
     pub name: &'static str,
     pub description: &'static str,
     pub family: Family,
+    pub revision: u32,
     color: u8,
+}
+
+impl Recipe {
+    pub const fn identity(&self) -> RecipeIdentity {
+        RecipeIdentity {
+            name: self.name,
+            family: self.family,
+            revision: self.revision,
+            catalog_version: CATALOG_VERSION,
+        }
+    }
 }
 
 macro_rules! catalog {
     ($($family:ident { $($color:literal => $id:literal, $help:literal;)+ })+) => {
         pub static ALL: &[Recipe] = &[$($(Recipe {
-            name: $id, description: $help, family: Family::$family, color: $color,
+            name: $id,
+            description: $help,
+            family: Family::$family,
+            revision: 1,
+            color: $color,
         },)+)+];
     };
 }
@@ -101,6 +134,10 @@ catalog! {
 
 pub fn find(name: &str) -> Option<&'static Recipe> {
     ALL.iter().find(|r| r.name == name)
+}
+
+pub fn identity(name: &str) -> Option<RecipeIdentity> {
+    find(name).map(Recipe::identity)
 }
 
 fn bell(x: f64, center: f64, width: f64) -> f64 {
@@ -214,6 +251,77 @@ mod tests {
     use super::*;
     use crate::forge::tables::{TableBank, Tables};
     use std::collections::HashSet;
+
+    #[test]
+    fn v1_recipe_identity_catalog_is_pinned_without_generating_frames() {
+        const V1: &[(&str, Family)] = &[
+            ("Basic", Family::Basic),
+            ("Felt Tooth", Family::Basic),
+            ("Side Lit", Family::Basic),
+            ("Glass Pennant", Family::Basic),
+            ("Square Sail", Family::Basic),
+            ("Needle Flag", Family::Basic),
+            ("Underpass Choir", Family::Vowel),
+            ("Velvet Mouth", Family::Vowel),
+            ("Paper Tenor", Family::Vowel),
+            ("Clay Whistle", Family::Vowel),
+            ("Skyline Alto", Family::Vowel),
+            ("Helium Arcade", Family::Vowel),
+            ("Rope Burn", Family::Growl),
+            ("Drain Grate", Family::Growl),
+            ("Coil Jaw", Family::Growl),
+            ("Quarry Call", Family::Growl),
+            ("Split Throat", Family::Growl),
+            ("Zip Line", Family::Growl),
+            ("Cold Rivet", Family::Metal),
+            ("Tin Harbor", Family::Metal),
+            ("Fork Lift", Family::Metal),
+            ("Plate Rain", Family::Metal),
+            ("Wire Chime", Family::Metal),
+            ("Nickel Frost", Family::Metal),
+            ("Two Rungs", Family::Digital),
+            ("Pixel Kite", Family::Digital),
+            ("Byte Pebble", Family::Digital),
+            ("Amber Cursor", Family::Digital),
+            ("Grid Runner", Family::Digital),
+            ("Raster Bloom", Family::Digital),
+            ("Quiet Nave", Family::Organ),
+            ("Portico", Family::Organ),
+            ("Blue Shutters", Family::Organ),
+            ("Sunlit Loft", Family::Organ),
+            ("Gold Keys", Family::Organ),
+            ("Floodlit Hall", Family::Organ),
+            ("Slow Braid", Family::Reese),
+            ("Rubber Rail", Family::Reese),
+            ("Southbound", Family::Reese),
+            ("Storm Cable", Family::Reese),
+            ("Harbor Freight", Family::Reese),
+            ("Low Voltage", Family::Reese),
+            ("Sand Tray", Family::Noise),
+            ("Library Air", Family::Noise),
+            ("Night Gravel", Family::Noise),
+            ("Steam Tunnel", Family::Noise),
+            ("Cloud Break", Family::Noise),
+            ("White Rapids", Family::Noise),
+        ];
+        assert_eq!(ALL.len(), V1.len());
+        for (recipe, &(name, family)) in ALL.iter().zip(V1) {
+            assert_eq!(recipe.name, name);
+            assert_eq!(recipe.family, family);
+            assert_eq!(
+                recipe.revision, 1,
+                "{} must pin its v1 semantic revision",
+                name
+            );
+            let identity = recipe.identity();
+            assert_eq!(identity.name, name);
+            assert_eq!(identity.family, family);
+            assert_eq!(identity.revision, 1);
+            assert_ne!(identity.revision, 0, "semantic revisions must be nonzero");
+            assert_eq!(identity.catalog_version, CATALOG_VERSION);
+            assert_eq!(super::identity(name), Some(identity));
+        }
+    }
 
     #[test]
     fn distinct_periodic_recipes_have_no_dc_and_build_all_mip_levels() {

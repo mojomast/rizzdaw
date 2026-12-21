@@ -150,12 +150,15 @@ impl Notes {
         })
     }
 
-    fn push(&self, offset: i32, id: i32, pitch: i16, velocity: f32, ppq: f64) {
+    fn push(&self, offset: i32, id: i32, channel: i16, pitch: i16, velocity: f32, ppq: f64) {
         let i = self.count.get();
         let Some(slot) = self.events.get(i) else {
             return;
         };
-        if !(0..=127).contains(&pitch) || !(0.0..=1.0).contains(&velocity) {
+        if !(0..16).contains(&channel)
+            || !(0..=127).contains(&pitch)
+            || !(0.0..=1.0).contains(&velocity)
+        {
             return;
         }
         let (kind, data) = if velocity == 0.0 {
@@ -163,7 +166,7 @@ impl Notes {
                 kNoteOffEvent,
                 Event__type0 {
                     noteOff: NoteOffEvent {
-                        channel: 0,
+                        channel,
                         pitch,
                         velocity,
                         noteId: id,
@@ -176,7 +179,7 @@ impl Notes {
                 kNoteOnEvent,
                 Event__type0 {
                     noteOn: NoteOnEvent {
-                        channel: 0,
+                        channel,
                         pitch,
                         tuning: 0.0,
                         velocity,
@@ -349,6 +352,7 @@ pub(crate) struct VstProcessor {
     input: [Vec<f32>; 2],
     output: [Vec<f32>; 2],
     automation: ComWrapper<Changes>,
+    input_values: Vec<(u32, f64)>,
     feedback: ComWrapper<Changes>,
     notes: ComWrapper<Notes>,
 }
@@ -362,11 +366,32 @@ unsafe impl Send for VstProcessor {}
 impl VstProcessor {
     /// The UI must retain the active component and plugin library, and not
     /// allow another checkout or deactivation, until this processor retires.
+    #[cfg(test)]
     pub(super) fn new(
         processor: *mut IAudioProcessor,
         controls: Arc<Controls>,
         tables: Tables,
     ) -> Self {
+        Self::with_parameter_values(processor, controls, tables, &[])
+    }
+
+    pub(super) fn with_parameter_values(
+        processor: *mut IAudioProcessor,
+        controls: Arc<Controls>,
+        tables: Tables,
+        values: &[(u32, f64)],
+    ) -> Self {
+        let input_values = controls
+            .ids
+            .iter()
+            .map(|&id| {
+                let value = values
+                    .iter()
+                    .find(|&&(value_id, _)| value_id == id)
+                    .map_or(f64::NAN, |&(_, value)| value);
+                (id, value)
+            })
+            .collect();
         let max_block = tables.block;
         let instrument = !tables.inputs.main;
         let queues = controls.ui().available.take();
@@ -388,6 +413,7 @@ impl VstProcessor {
             input: std::array::from_fn(|_| vec![0.0; if instrument { 0 } else { size }]),
             output: std::array::from_fn(|_| vec![0.0; size]),
             automation: Changes::new(&controls.ids, BLOCK_EVENTS + PARAM_QUEUE_CAPACITY, false),
+            input_values,
             feedback: Changes::new(&controls.ids, CHANGE_QUEUE_CAPACITY, true),
             notes: Notes::new(instrument),
             controls,
@@ -395,6 +421,30 @@ impl VstProcessor {
     }
 
     pub(crate) const PRINT_EVENT_LIMIT: usize = BLOCK_EVENTS;
+
+    // VST3 represents an automation jump as the old value followed by the new
+    // value at the next sample position. Native parameter events are already
+    // steps, so preserve their exact edge instead of turning them into a ramp.
+    fn push_step(
+        automation: &Changes,
+        input_values: &mut [(u32, f64)],
+        id: u32,
+        at: i32,
+        value: f64,
+    ) {
+        let index = input_values.binary_search_by_key(&id, |&(parameter, _)| parameter);
+        if at > 0
+            && let Ok(index) = index
+            && input_values[index].1.is_finite()
+            && input_values[index].1 != value
+        {
+            automation.push(id, at - 1, input_values[index].1);
+        }
+        automation.push(id, at, value);
+        if let Ok(index) = index {
+            input_values[index].1 = value;
+        }
+    }
 
     pub(crate) fn play(
         &mut self,
@@ -450,12 +500,13 @@ impl VstProcessor {
             self.feedback.reset(n as i32);
             self.notes.count.set(0);
             // A missing checkout has zero-length output and exits above.
-            let Some(queues) = self.queues.as_mut() else {
+            if self.queues.is_none() {
                 break;
-            };
+            }
             // Don't acknowledge queued edits to save_state until process has
             // actually succeeded. UI steps precede the timeline at offset 0.
             let edits = if offset == 0 {
+                let queues = self.queues.as_mut().unwrap();
                 let count = queues.edits.slots();
                 queues.edits.read_chunk(count).ok()
             } else {
@@ -464,12 +515,18 @@ impl VstProcessor {
             if let Some(batch) = &edits {
                 let (a, b) = batch.as_slices();
                 for &(id, value) in a.iter().chain(b) {
-                    self.automation.push(id, 0, value);
+                    Self::push_step(&self.automation, &mut self.input_values, id, 0, value);
                 }
             }
             while let Some(e) = params.next_if(|e| (e.sample_offset as usize) < end) {
                 if let Some(at) = (e.sample_offset as usize).checked_sub(offset) {
-                    self.automation.push(e.param_id, at as i32, e.value);
+                    Self::push_step(
+                        &self.automation,
+                        &mut self.input_values,
+                        e.param_id,
+                        at as i32,
+                        e.value,
+                    );
                 }
             }
             while let Some(e) = messages.next_if(|e| (e.header().time() as usize) < end) {
@@ -480,7 +537,13 @@ impl VstProcessor {
                 match e.as_core_event() {
                     Some(CoreEventSpace::ParamValue(p)) => {
                         if let Some(id) = p.param_id() {
-                            self.automation.push(id.get(), at as i32, p.value());
+                            Self::push_step(
+                                &self.automation,
+                                &mut self.input_values,
+                                id.get(),
+                                at as i32,
+                                p.value(),
+                            );
                         }
                     }
                     Some(CoreEventSpace::NoteOn(on)) => {
@@ -488,6 +551,7 @@ impl VstProcessor {
                         self.notes.push(
                             at as i32,
                             note.note_id,
+                            note.channel,
                             note.key,
                             note.velocity as f32,
                             ppq,
@@ -495,7 +559,8 @@ impl VstProcessor {
                     }
                     Some(CoreEventSpace::NoteOff(off)) => {
                         let note = off.as_raw();
-                        self.notes.push(at as i32, note.note_id, note.key, 0.0, ppq);
+                        self.notes
+                            .push(at as i32, note.note_id, note.channel, note.key, 0.0, ppq);
                     }
                     _ => {}
                 }
@@ -562,7 +627,9 @@ impl VstProcessor {
                 if let Some(batch) = edits {
                     batch.commit_all();
                 }
-                self.feedback.publish(&mut queues.changes);
+                if let Some(queues) = self.queues.as_mut() {
+                    self.feedback.publish(&mut queues.changes);
+                }
             } else {
                 self.controls.failed.store(true, Ordering::Release);
             }

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "preset": "Wobble 1/8T",
+  "set": {
+    "osc1.table": "Felt Tooth",
+    "osc1.pos": 0.62,
+    "osc1.level": 0.8,
+    "osc1.warp.mode": "bend",
+    "osc1.warp.amount": 0.24,
+    "osc1.detune": 0.31,
+    "osc1.unison": 3,
+    "osc2.table": "Side Lit",
+    "osc2.pos": 0.41,
+    "osc2.level": 0.66,
+    "osc2.warp.mode": "sync",
+    "osc2.warp.amount": 0.55,
+    "osc2.spread": 0.5,
+    "osc2.curve": 0.7
+  },
+  "route": []
+}

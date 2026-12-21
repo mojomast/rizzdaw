@@ -87,9 +87,15 @@ impl Descriptor {
 
     pub fn normalize(&self, plain: f64) -> Option<f64> {
         let (a, b) = (f64::from(self.min), f64::from(self.max));
-        if !(a..=b).contains(&plain) {
+        // Descriptor endpoints are f32. Accept decimal input within one f32
+        // epsilon of an endpoint, then snap to that exact endpoint so ms/Hz
+        // type-in round-trips instead of failing by a tiny representation error.
+        let a_tolerance = f64::from(f32::EPSILON) * a.abs();
+        let b_tolerance = f64::from(f32::EPSILON) * b.abs();
+        if !plain.is_finite() || plain < a - a_tolerance || plain > b + b_tolerance {
             return None;
         }
+        let plain = plain.clamp(a, b);
         match self.taper {
             Taper::Linear => Some((plain - a) / (b - a)),
             Taper::Log => Some((plain / a).ln() / (b / a).ln()),

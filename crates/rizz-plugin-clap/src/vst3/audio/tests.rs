@@ -13,6 +13,7 @@ struct Probe {
     result: Cell<tresult>,
     gain: Cell<f32>,
     voice: Cell<(i32, i16, f32)>,
+    channel: Cell<i16>,
     events: Cell<i32>,
     buses: Cell<(i32, i32)>,
     context: Cell<Option<vst3::Steinberg::Vst::ProcessContext>>,
@@ -267,8 +268,10 @@ impl IAudioProcessorTrait for Probe {
                     if event.r#type == kNoteOnEvent as u16 {
                         let note = event.__field0.noteOn;
                         self.voice.set((note.noteId, note.pitch, note.velocity));
+                        self.channel.set(note.channel);
                     } else if event.r#type == kNoteOffEvent as u16 {
                         let note = event.__field0.noteOff;
+                        self.channel.set(note.channel);
                         let (id, key, _) = self.voice.get();
                         if (note.noteId, note.pitch) == (id, key) {
                             self.voice.set((id, key, 0.0));
@@ -349,12 +352,16 @@ fn stereo_gain_chunk_offsets_normalized_feedback_and_lifetime() {
     assert_eq!(r, l.map(|x| x * -0.5));
     assert!(!controls.pending());
     use PluginParamChange::Value;
+    // The echoing probe also reports the no-change predecessor points required
+    // by the VST3 jump encoding.
     assert_eq!(
         controls.take_changes(),
         [
             Value(10, 0.5),
+            Value(10, 0.5),
             Value(10, 0.25),
             Value(20, 0.125),
+            Value(10, 1.),
             Value(10, 1.),
             Value(10, 0.)
         ]
@@ -427,10 +434,10 @@ fn instrument_offsets_velocity_and_note_identity_across_chunks() {
     let mut notes = InstrumentEvents::with_capacity(6);
     notes.parameter(0, 10, 1.0);
     notes.note(1, 73, 61, 64);
-    notes.note(3, 74, 61, 127);
+    notes.note_channel(3, 74, 5, 61, 127);
     notes.note(4, 73, 61, 0);
     notes.parameter(5, 10, 0.25);
-    notes.note(6, 74, 61, 0);
+    notes.note_channel(6, 74, 5, 61, 0);
     let (mut l, mut r) = ([0.; 7], [0.; 7]);
     let map =
         rizz_core::ConstantTempoMap::new(rizz_core::TempoBpm::new(120.).unwrap(), 48000).unwrap();
@@ -441,6 +448,7 @@ fn instrument_offsets_velocity_and_note_identity_across_chunks() {
     assert_eq!(l, [0., 64. / 127., 64. / 127., 1., 1., 0.25, 0.]);
     assert_eq!(l, r);
     assert_eq!(probe.voice.get(), (74, 61, 0.));
+    assert_eq!(probe.channel.get(), 5);
     assert!(!controls.failed());
 }
 

@@ -1,0 +1,31 @@
+[workspace]
+
+[package]
+name = "forge-vst3"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rizz-core = { path = "../../crates/rizz-core" }
+rizz-dsp = { path = "../../crates/rizz-dsp" }
+rizz-engine = { path = "../../crates/rizz-engine" }
+rizz-vm = { path = "../../crates/rizz-vm" }
+serde_json = "=1.0.157"
+vst3 = "=0.3.0"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+libloading = "=0.8.9"
+
+[dev-dependencies]
+libloading = "=0.8.9"
+rizz-plugin = { path = "../../crates/rizz-plugin" }
+rizz-plugin-clap = { path = "../../crates/rizz-plugin-clap" }
+sha2 = "=0.10.9"

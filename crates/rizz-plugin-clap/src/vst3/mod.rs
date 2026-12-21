@@ -266,6 +266,14 @@ impl VstInstance {
 
     pub(crate) fn take_processor(&mut self) -> Result<VstProcessor, PluginError> {
         self.controls.check_parameters()?;
+        let values: Vec<_> = self
+            .valid_params()
+            .iter()
+            .filter_map(|param| {
+                self.param_value(param.info.id)
+                    .map(|value| (param.info.id, value))
+            })
+            .collect();
         let active = self.active.as_mut().ok_or(PluginError::NotActivated)?;
         if self.controls.suspended() {
             return Err(PluginError::ActivateFailed(
@@ -273,10 +281,11 @@ impl VstInstance {
             ));
         }
         let tables = active.tables.take().ok_or(PluginError::ProcessorTaken)?;
-        Ok(VstProcessor::new(
+        Ok(VstProcessor::with_parameter_values(
             self.component.processor.as_ptr(),
             self.controls.clone(),
             tables,
+            &values,
         ))
     }
 

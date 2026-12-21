@@ -77,6 +77,44 @@ fn normalize(text: &str) -> String {
         .to_lowercase()
 }
 
+/// Match a Forge playable-note range against one scoped key term. A Forge
+/// range describes playable notes, not a scale: match a musical key
+/// (including the browser's minor keys) by tonic, while an explicit octave
+/// still pins one MIDI note.
+pub(crate) fn forge_key_matches(key_range: [u8; 2], query: &str) -> bool {
+    let query = normalize(query);
+    let [lo, hi] = key_range;
+    if let Some(root) = super::audition::tonic(&query) {
+        return (lo..=hi).any(|k| k % 12 == root as u8);
+    }
+    let mut chars = query.chars();
+    let base: i16 = match chars.next().map(|c| c.to_ascii_uppercase()) {
+        Some('C') => 0,
+        Some('D') => 2,
+        Some('E') => 4,
+        Some('F') => 5,
+        Some('G') => 7,
+        Some('A') => 9,
+        Some('B') => 11,
+        _ => return false,
+    };
+    let root = match chars.clone().next() {
+        Some('#') => {
+            chars.next();
+            base + 1
+        }
+        Some('b') => {
+            chars.next();
+            base - 1
+        }
+        _ => base,
+    };
+    chars.as_str().parse::<i8>().is_ok_and(|n| {
+        let key = (i16::from(n) + 1) * 12 + root;
+        (i16::from(lo)..=i16::from(hi)).contains(&key)
+    })
+}
+
 impl Sample {
     pub fn preset(&self) -> Option<&'static rizz_dsp::forge::presets::Preset> {
         self.forge
@@ -195,33 +233,7 @@ impl Sample {
                             .first()
                             .is_some_and(|s| s.eq_ignore_ascii_case(query));
                 }
-                "key" => {
-                    let [lo, hi] = p.key_range;
-                    // A Forge range describes playable notes, not a scale.
-                    // Match a musical key (including the browser's minor
-                    // keys) by tonic. An explicit octave still pins one note.
-                    if let Some(root) = super::audition::tonic(query) {
-                        return (lo..=hi).any(|k| k % 12 == root as u8);
-                    }
-                    let pitch_len = if query.as_bytes().get(1) == Some(&b'#') {
-                        2
-                    } else {
-                        1
-                    };
-                    let Some((pitch, octave)) = query.split_at_checked(pitch_len) else {
-                        return false;
-                    };
-                    let Some(i) = ROOTS
-                        .iter()
-                        .position(|root| root.eq_ignore_ascii_case(pitch))
-                    else {
-                        return false;
-                    };
-                    return octave.parse::<i8>().is_ok_and(|n| {
-                        let key = (i16::from(n) + 1) * 12 + i as i16;
-                        (i16::from(lo)..=i16::from(hi)).contains(&key)
-                    });
-                }
+                "key" => return forge_key_matches(p.key_range, query),
                 _ => {}
             }
         }
@@ -421,10 +433,12 @@ mod tests {
                 assert_eq!(rows, expected, "{query}");
             }
         }
-        filter.search(&items, "key:F♯3", &mut rows);
-        for (i, preset) in presets.iter().enumerate() {
-            let [lo, hi] = preset.key_range;
-            assert_eq!(rows.contains(&i), (lo..=hi).contains(&54));
+        for (query, midi) in [("key:F♯3", 54), ("key:G♭3", 54), ("key:G♭2", 42)] {
+            filter.search(&items, query, &mut rows);
+            for (i, preset) in presets.iter().enumerate() {
+                let [lo, hi] = preset.key_range;
+                assert_eq!(rows.contains(&i), (lo..=hi).contains(&midi), "{query}");
+            }
         }
         for query in ["key:F#m3", "key:coffee", "key:F#99"] {
             filter.search(&items, query, &mut rows);
