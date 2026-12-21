@@ -1,0 +1,53 @@
+{
+ "item": "RE-CHOOSER-82",
+ "input_pins": {
+  "G": "1a52c54982623e9aaa869ea64d530acfe2a3cd5d"
+ },
+ "rows": [
+  {
+   "preview": "/tmp/tmpfz3fwdvn/preview_song.rizz"
+  },
+  {
+   "repeat_identical": true
+  }
+ ],
+ "checks": [
+  {
+   "name": "preview-song-exact",
+   "pass": true,
+   "detail": "/tmp/tmpfz3fwdvn/preview_song.rizz"
+  },
+  {
+   "name": "repeat-saves-same-path",
+   "pass": true,
+   "detail": "repeats target the identical confirmed path \u2014 no silent dedup"
+  },
+  {
+   "name": "missing-extension-appended",
+   "pass": true,
+   "detail": "/tmp/tmpfz3fwdvn/mysong.rizz"
+  },
+  {
+   "name": "extension-not-doubled",
+   "pass": true,
+   "detail": "/tmp/tmpfz3fwdvn/song.rizz"
+  },
+  {
+   "name": "cancel-no-path",
+   "pass": true,
+   "detail": "cancel produces no path"
+  },
+  {
+   "name": "cancel-no-write",
+   "pass": true,
+   "detail": "nothing created on disk after cancel"
+  },
+  {
+   "name": "empty-input-cancel",
+   "pass": true,
+   "detail": "whitespace-only input cannot create a bare '.rizz' file"
+  }
+ ],
+ "passed": 7,
+ "total": 7
+}

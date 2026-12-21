@@ -1,0 +1,67 @@
+{
+  "acceptance": {
+    "comment": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7840071877",
+    "not_final_candidate_evidence": true,
+    "not_release_authorization": true,
+    "owner_instruction": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7840095655",
+    "receiver": "Windows Verification Agent session 8586c001a9014d108028e349ae196b57",
+    "verdict": "PASS isolated usability R4 scope only"
+  },
+  "artifact": {
+    "bytes": 88135434,
+    "entries": 516,
+    "filename": "rizzdaw-0.9.1-eval-usability-r4.zip",
+    "payload_sha256sums_passed": 515,
+    "payload_sha256sums_total": 515,
+    "raw_central_directory_backslashes": 0,
+    "sha256": "a66f8393026a053ab5e6ffc5fe051f61c05c8b1ee43a51737d2626ddc7bbc978"
+  },
+  "carried_combined_gate_gaps": [
+    "exact mtime gap accounting: owner noted reported -7200 versus -10 is 7190 seconds, not 7200",
+    "keyboard navigation/activation and scaled capture evidence beyond scale 1.0",
+    "worker/session invalidation evidence per the original acceptance matrix",
+    "rapid close/menu Quit coverage in the single combined gate"
+  ],
+  "final_composition_binding": {
+    "accepted_usability_revision": "f92979da49343cd9c739439d4b2fa7e89d178b4a",
+    "accepted_usability_tree": "f49b14386ff4fc475e501f243b290cb473018eef",
+    "combined_inputs_expected": {
+      "audio_default": "443e20fd214403cba4f31fed530755ca6edb4dae",
+      "rc3_base": "ade891149c697030cdfde09803f814e01df3aea9",
+      "rc4_notices": "5d9d135c8208e25f34d82620c402f4c2a929adff",
+      "template_location": "dbef78e2648715077db70e86d5e25525b2e9f67b",
+      "ui_zoom": "cd13478def4e20f13527809556d20b49c7e7984e"
+    },
+    "must_be_supplied_to_final_verifier": "--expected-usability-input f92979da49343cd9c739439d4b2fa7e89d178b4a"
+  },
+  "generated_utc": "2026-12-18T12:20:22Z",
+  "input": {
+    "branch": "task/091x-usability-r4",
+    "revision": "f92979da49343cd9c739439d4b2fa7e89d178b4a",
+    "tree": "f49b14386ff4fc475e501f243b290cb473018eef"
+  },
+  "ok": true,
+  "post_acceptance_physical_closure": {
+    "closed_rows": [
+      "packaged R4 physical recovery click-through",
+      "distinctive duplicated-clip unsaved content recovery",
+      "original project intact"
+    ],
+    "comment": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7840146838",
+    "note": "owner-directed physical correction closes the production distinctive-content/original-intact gap for packaged R4; this does not close final combined-candidate verification",
+    "owner_correction": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7840168859"
+  },
+  "publication_hold": true,
+  "schema_version": 1,
+  "subject": "exact usability R4 isolated acceptance binding",
+  "tool": "release-engineering-usability-r4-acceptance-ingest",
+  "verified_scope": {
+    "competing_restore": "two-pass competing checkpoint selection passed, including non-default older project row selection",
+    "guarded_save": "post-recovery Ctrl+S used Save As, checkpoint bytes remained untouched, saved sibling content verified and rapid-close recents persisted",
+    "in_place_save": "native project open/edit/Ctrl+S saved in place under long-path conditions",
+    "invalid_torn_stale": "torn newest fallback, torn-only no-offer, stale no-offer and dismissal behavior passed",
+    "layout": "six-project card was scroll-bounded and non-overlapping with middle-elided paths at the tested 1.0 scale",
+    "short_path_behavior": "Windows 8.3 short-TMP adoption failure closed safely to Save As; owner directed this protective fallback to be retained as negative evidence",
+    "source_tests": "cargo test --locked --bin studio passed 203/203 with 2 ignored under a clean long TMP; cargo test --locked --lib passed"
+  }
+}

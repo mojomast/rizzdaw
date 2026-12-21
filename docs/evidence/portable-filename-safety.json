@@ -1,0 +1,75 @@
+{
+ "item": "RE-PATH-18",
+ "input_pins": {
+  "Z": "5dde374f8c07a78a4105e239e4dd97ac9096633d"
+ },
+ "checks": [
+  {
+   "name": "reserved-names-escaped",
+   "pass": true,
+   "detail": "['_COM1', '_CON', '_aux', '_con (2)']"
+  },
+  {
+   "name": "reserved-distinct-inputs-distinct-outputs",
+   "pass": true,
+   "detail": "CON/con/case variants all resolve distinctly"
+  },
+  {
+   "name": "trailing-dots-stripped",
+   "pass": true,
+   "detail": "{'name ': 'name', 'name.': 'name (2)', 'name. ': 'name (3)', 'name..': 'name (4)'}"
+  },
+  {
+   "name": "trailing-aliases-deduplicated",
+   "pass": true,
+   "detail": "four aliasing inputs -> four distinct outputs ['name', 'name (2)', 'name (3)', 'name (4)']"
+  },
+  {
+   "name": "invalid-chars-replaced",
+   "pass": true,
+   "detail": "'a_b_c_d_e_f_g_h_i_j'"
+  },
+  {
+   "name": "case-collision-deterministic",
+   "pass": true,
+   "detail": "['PRESET', 'Preset (2)', 'preset (3)']"
+  },
+  {
+   "name": "order-independent",
+   "pass": true,
+   "detail": "sorted input enumeration"
+  },
+  {
+   "name": "unicode-nfc-nfd-deduplicated",
+   "pass": true,
+   "detail": "'caf\u00e9 (2)' vs 'caf\u00e9' \u2014 canonically equivalent inputs do not overwrite each other"
+  },
+  {
+   "name": "never-overwrite-existing",
+   "pass": true,
+   "detail": "'existing (2)' chosen instead"
+  },
+  {
+   "name": "never-overwrite-skips-taken-suffix",
+   "pass": true,
+   "detail": "'existing (3)'"
+  },
+  {
+   "name": "empty-names-fallback",
+   "pass": true,
+   "detail": "['preset', 'preset (2)', 'preset (3)']"
+  },
+  {
+   "name": "length-capped-with-suffix",
+   "pass": true,
+   "detail": "max len 64"
+  },
+  {
+   "name": "idempotent-on-clean-names",
+   "pass": true,
+   "detail": "clean resolution is a fixpoint"
+  }
+ ],
+ "passed": 13,
+ "total": 13
+}

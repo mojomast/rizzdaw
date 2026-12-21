@@ -1,0 +1,7 @@
+{
+  "pin": "b946435e5fce16cfe726fe897494dc1d87689157", "tree": "7f692c21f134c1ae608d0a4a4f58f8f1d88d9b26",
+  "checks_green": "2/2",
+  "sparse": {"ref_mean_us": 5795.22, "cached_mean_us": 5715.77, "ref_p99": 16300.53, "cached_p99": 16305.42},
+  "dense": {"ref_mean_us": 8437.04, "cached_mean_us": 8307.05, "ref_p99": 23853.00, "cached_p99": 22808.09},
+  "cached_never_worse": true
+}

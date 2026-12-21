@@ -1,0 +1,28 @@
+{
+  "wire": 0.75,
+  "correct_canonical": 0.5,
+  "chains": [
+    {
+      "name": "reconvert-canonical-as-wire",
+      "description": "consumer treats the already-canonical override result as a wire value and converts again",
+      "chain": "2*(2*wire-1)-1",
+      "result": 0.0,
+      "detection": "value differs from correct canonical depth"
+    },
+    {
+      "name": "route-depth-misconverted-as-wire",
+      "description": "consumer passes the already-canonical route-entry depth through the wire conversion",
+      "chain": "2*route_depth-1",
+      "result": -2.0,
+      "detection": "result -2.0 is outside canonical -1..1; binder range check rejects",
+      "out_of_range": true
+    },
+    {
+      "name": "inverse-misapplication",
+      "description": "consumer applies the export direction (d+1)/2 on import, collapsing signed depth into 0..1",
+      "chain": "(wire_canonical+1)/2 applied to canonical",
+      "result": 0.75,
+      "detection": "value differs from correct canonical depth and loses sign/scale"
+    }
+  ]
+}

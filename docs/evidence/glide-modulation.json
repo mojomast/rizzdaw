@@ -1,0 +1,131 @@
+{
+ "item": "RE-GLIDE-30",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "E": "0bd33652eb9f4c9449b6d8c09b479675eab87898"
+ },
+ "vectors": [
+  {
+   "case": "zero-base-active",
+   "base_s": 0.0,
+   "source": "constant",
+   "depth": 0.5,
+   "expected_plain_s": 1.0
+  },
+  {
+   "case": "zero-base-inverted",
+   "base_s": 0.0,
+   "source": "constant",
+   "depth": -0.5,
+   "expected_plain_s": 0.0,
+   "note": "clamp saturates: no negative glide"
+  },
+  {
+   "case": "zero-base-velocity",
+   "base_s": 0.0,
+   "source": "velocity=0.8",
+   "depth": 0.5,
+   "expected_plain_s": 0.8
+  },
+  {
+   "case": "no-double-normalization",
+   "wire_depth": 0.75,
+   "canonical_depth": 0.5,
+   "expected_plain_s": 1.0,
+   "wrong_double_convert_s": 0.0
+  },
+  {
+   "case": "trigger-always",
+   "set": {
+    "glide.trigger": "always"
+   },
+   "roundtrip": "always"
+  },
+  {
+   "case": "trigger-legato",
+   "set": {
+    "glide.trigger": "legato"
+   },
+   "roundtrip": "legato"
+  }
+ ],
+ "checks": [
+  {
+   "name": "sources-readable",
+   "pass": true,
+   "detail": "catalog + matrix at pin E"
+  },
+  {
+   "name": "pin-glide-descriptor",
+   "pass": true,
+   "detail": "glide.time unit s Linear 0..2 default 0"
+  },
+  {
+   "name": "pin-glide-trigger-choices",
+   "pass": true,
+   "detail": "trigger choice always/legato"
+  },
+  {
+   "name": "pin-single-taper-application",
+   "pass": true,
+   "detail": "taper applied once to ordered offset sum"
+  },
+  {
+   "name": "pin-clamp-normalized",
+   "pass": true,
+   "detail": "normalized clamp before scaling"
+  },
+  {
+   "name": "zero-base-active-rises",
+   "pass": true,
+   "detail": "base 0 + constant*0.5 -> normalized 0.5 -> plain 1.0s (1.0s expected)"
+  },
+  {
+   "name": "zero-base-inverted-clamps-at-zero",
+   "pass": true,
+   "detail": "inverted depth -0.5 -> sum -0.5 clamped -> plain 0.0s \u2014 inverted modulation at zero base is inaudible by design"
+  },
+  {
+   "name": "nonzero-base-inverted-reduces",
+   "pass": true,
+   "detail": "base 1.0s + inverted -0.5 -> 0.0s"
+  },
+  {
+   "name": "inverted-exact-arithmetic",
+   "pass": true,
+   "detail": "1.0s base exactly cancels to 0.0s"
+  },
+  {
+   "name": "velocity-scaled-zero-base",
+   "pass": true,
+   "detail": "vel 0.8 * depth 0.5 -> normalized 0.4 -> 0.8s (0.8s expected)"
+  },
+  {
+   "name": "plain-host-units",
+   "pass": true,
+   "detail": "evaluate returns plain seconds within [0,2] \u2014 never a normalized 0..1 leakage"
+  },
+  {
+   "name": "full-depth-hits-max",
+   "pass": true,
+   "detail": "2.0s == 2.0s ceiling"
+  },
+  {
+   "name": "double-normalization-distinguishable",
+   "pass": true,
+   "detail": "correct once: 1.0s; double-converted: 0.0s \u2014 double normalization detectably wrong"
+  },
+  {
+   "name": "trigger-labels-roundtrip",
+   "pass": true,
+   "detail": "always/legato labels survive JSON interchange byte-exactly"
+  },
+  {
+   "name": "trigger-not-matrix-destination",
+   "pass": true,
+   "detail": "glide.trigger is structural, never a modulation target \u2014 cannot be routed"
+  }
+ ],
+ "passed": 15,
+ "total": 15
+}

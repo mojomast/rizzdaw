@@ -1,0 +1,15 @@
+{
+  "item": "r7-research chain (PEAKHOLD-304 corrective, DSP service, BEATCUT-307)",
+  "pin": "03a233828e416df3cd862ba22468915a6b9d8a55",
+  "tree": "f3f720f3acfb75bda499c3bf6a34570302144b6c",
+  "branch": "task/rune-r7-research",
+  "engine": "6/6",
+  "dsp": "7/7",
+  "media": "8/8",
+  "peakhold_summary": "trial fewer coupled frames in all 5 variations (38/19/69/35/30 vs 40/20/74/37/34), retained nonzero, zero lost pitch/phase",
+  "receipts": [
+    7896933508,
+    7896993986
+  ],
+  "date": "2026-12-20T23:49:08Z"
+}

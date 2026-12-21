@@ -1,0 +1,18 @@
+{
+  "pin": "3a452530d5156897fd35fd58c1068b24e546de14",
+  "identity242": {
+    "mutations": 1,
+    "renamed_pcm_max_diff": 0.0,
+    "frames": 384000,
+    "corrupt_exit": 2,
+    "corrupt_wav_exists": false
+  },
+  "mem_probe": {
+    "cycles": 120,
+    "undo_depth": 131,
+    "rss_baseline_kib": 46692,
+    "rss_final_kib": 50256,
+    "rss_flat_since_round": 30,
+    "growth_after_warmup_kib": 0
+  }
+}

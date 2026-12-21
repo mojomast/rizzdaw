@@ -1,0 +1,74 @@
+{
+ "item": "RE-ORDER-68",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "paired": [
+    {
+     "channel": 0,
+     "key": 60,
+     "on": 0,
+     "off": 960,
+     "vel": 90
+    },
+    {
+     "channel": 1,
+     "key": 60,
+     "on": 480,
+     "off": 1440,
+     "vel": 85
+    }
+   ]
+  },
+  {
+   "same_channel": [
+    {
+     "channel": 0,
+     "key": 60,
+     "on": 0,
+     "off": 960,
+     "vel": 90
+    },
+    {
+     "channel": 0,
+     "key": 60,
+     "on": 240,
+     "off": 1440,
+     "vel": 85
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "per-channel-pairing",
+   "pass": true,
+   "detail": "offs pair per (channel,key) \u2014 cross-channel overlap never mispaired"
+  },
+  {
+   "name": "durations-exact",
+   "pass": true,
+   "detail": "both durations exactly 960"
+  },
+  {
+   "name": "same-channel-fifo",
+   "pass": true,
+   "detail": "FIFO pairing: first-on pairs first-off, durations 960/1200"
+  },
+  {
+   "name": "export-deterministic",
+   "pass": true,
+   "detail": "byte-identical export regardless of input order \u2014 canonical sort"
+  },
+  {
+   "name": "equal-time-off-before-on",
+   "pass": true,
+   "detail": "at the shared boundary the off precedes the on in the byte stream"
+  }
+ ],
+ "passed": 5,
+ "total": 5
+}

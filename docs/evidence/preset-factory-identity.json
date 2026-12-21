@@ -1,0 +1,71 @@
+{
+ "item": "RE-EDIT-62",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "P": "e9de5f80ccf21a6c4beb7ad55b7fd4114c5f0728"
+ },
+ "rows": [
+  {
+   "preset": {
+    "version": 1,
+    "factory": 1,
+    "factory_name": "Warm Pad",
+    "set": {
+     "filter1.cutoff": 0.65,
+     "filter1.reso": 0.4,
+     "env1.attack": 0.01
+    }
+   }
+  },
+  {
+   "contradictory": {
+    "claimed_factory": 2,
+    "diagnosed_mismatch": true
+   }
+  }
+ ],
+ "checks": [
+  {
+   "name": "factory-identity-retained",
+   "pass": true,
+   "detail": "provenance survives alongside edits"
+  },
+  {
+   "name": "edited-scalars-authoritative",
+   "pass": true,
+   "detail": "edits override factory values in the preset payload"
+  },
+  {
+   "name": "unedited-scalars-inherited",
+   "pass": true,
+   "detail": "untouched components inherit factory values"
+  },
+  {
+   "name": "portable-roundtrip-exact",
+   "pass": true,
+   "detail": "byte-exact through serialization"
+  },
+  {
+   "name": "restore-uses-payload-not-evolved-factory",
+   "pass": true,
+   "detail": "evolved factory definitions cannot silently rewrite stored presets"
+  },
+  {
+   "name": "contradictory-index-payload-wins",
+   "pass": true,
+   "detail": "contradictory factory index does not alter restored values \u2014 index is provenance only"
+  },
+  {
+   "name": "contradiction-detectable",
+   "pass": true,
+   "detail": "payload vs claimed-factory comparison exposes the contradiction for diagnostics"
+  },
+  {
+   "name": "invalid-index-flagged",
+   "pass": true,
+   "detail": "out-of-range factory index detectable at load"
+  }
+ ],
+ "passed": 8,
+ "total": 8
+}

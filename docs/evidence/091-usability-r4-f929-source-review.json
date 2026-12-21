@@ -1,0 +1,78 @@
+{
+  "ancestry": {
+    "note": "R3 ancestry is historical only; acceptance must evaluate the exact R4 tree. RC4 notices and other post-R2 inputs are not expected in this isolated usability branch and must be integrated in a final composition.",
+    "rc3_ade89114_ancestor": true,
+    "rc4_notice_5d9d135c_ancestor": false,
+    "rejected_r3_344b566b_ancestor": true
+  },
+  "branch": "task/091x-usability-r4",
+  "composition_source_unrelated_failures": [
+    {
+      "code": "readme-script-present",
+      "detail": "README generation script and template are present",
+      "status": "failed"
+    },
+    {
+      "code": "template-location-dialog-effect",
+      "detail": "template-location dialog directory correction is present",
+      "status": "failed"
+    },
+    {
+      "code": "audio-default-effects",
+      "detail": "silent-boot audio fallback and hermetic RIZZ_AUDIO guard effects are present in Studio and mixer entry points",
+      "status": "failed"
+    },
+    {
+      "code": "ui-zoom-effects",
+      "detail": "UI zoom layout persistence and application effects are present",
+      "status": "failed"
+    }
+  ],
+  "composition_source_usability_checks": [
+    {
+      "code": "usability-recovery-invalidation-effect",
+      "detail": "Usability recovery scan invalidates the memoized welcome screen",
+      "status": "passed"
+    },
+    {
+      "code": "usability-cross-project-recovery-scan",
+      "detail": "cross-project recovery discovery is present either through the integrated controller selector or a welcome-side scan",
+      "status": "passed"
+    },
+    {
+      "code": "usability-cross-project-recovery-selection",
+      "detail": "the recovery surface uses the integrated selected-path flow or consumes scanned cross-project checkpoints",
+      "status": "passed"
+    },
+    {
+      "code": "usability-checkpoint-recency-ordering-mechanism",
+      "detail": "checkpoint discovery uses verified parsing plus generation/mtime ordering in the integrated controller flow, or explicit recency ordering in a welcome-side implementation, rather than directory enumeration; runtime QA remains authoritative for newest/intended selection",
+      "status": "passed"
+    }
+  ],
+  "generated_utc": "2026-12-18T11:18:39Z",
+  "ok": true,
+  "runtime_acceptance": "pending Windows Verification Agent on exact artifact/source; Linux static review must not close the obligation",
+  "schema_version": 1,
+  "scope": "independent static/source review of exact usability R4 input only; not runtime, native Windows, interactive accessibility or final combined-candidate acceptance evidence",
+  "source_revision": "f92979da49343cd9c739439d4b2fa7e89d178b4a",
+  "source_tree": "f49b14386ff4fc475e501f243b290cb473018eef",
+  "static_controls": {
+    "controller_cross_project_ordering": true,
+    "controller_generation_ordering": true,
+    "controller_strict_checkpoint_parser": true,
+    "controller_validates_content_before_offer": true,
+    "controller_verified_offer_struct": true,
+    "generation_mtime_control_test": true,
+    "layout_overlap_control_test": true,
+    "rapid_close_recents_test": true,
+    "save_continuity_test": true,
+    "scroll_containment_test": true,
+    "stale_scan_control_test": true,
+    "welcome_keyboard_chooser_test": true,
+    "welcome_uses_checkpoint_not_source": true,
+    "worker_invalidates_welcome_memo": true
+  },
+  "static_controls_all_present": true,
+  "tool": "release-engineering-usability-r4-source-review"
+}

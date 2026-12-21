@@ -1,0 +1,225 @@
+{
+  "contract_acceptance": {
+    "automatable_program_contract_accepted": false,
+    "decision_owner": "Kyle Durepos",
+    "reason": "Option A withdrawal remains the active contract; exact REAPER evidence continues to show no new host lane and compatibility-tolerant legacy-lane behavior. IRemapParamID is host replacement compatibility for stable IDs, not renewed program automation exposure."
+  },
+  "editor_input_harness_review": {
+    "classification": "sender-produced exact-host evidence; independently reviewed for methodology but not re-executed because the pinned Carla host binaries are absent on this RE VM",
+    "exact_binary_bound": true,
+    "host_saved_state_restore": {
+      "artifact": "/home/ubuntu/repos/rizzdaw-wt/forge-plugin/plugins/forge-vst3/target/carla/carla-editor-input-1048293/after_two_wheel_up-icomponent-state.bin",
+      "artifact_len": 660,
+      "artifact_sha256": "3ebe6c42a9cfad872f9e730ff0aa19b23ed6247e37eae889f8181b876c5d9aeb",
+      "classification": "actual_host_saved_state_restored_through_compiled_vst3_abi",
+      "interpretation": "the exact IComponent bytes Carla/JUCE saved after host-mediated wheel input restore through a fresh compiled VST3 instance and resave byte-exactly; this validates host-container state portability, not cross-platform or legacy-version migration",
+      "osc1_pos_exact": true,
+      "osc1_pos_expected": 0.50390625,
+      "osc1_pos_observed": 0.50390625,
+      "reported_sha256": "3ebe6c42a9cfad872f9e730ff0aa19b23ed6247e37eae889f8181b876c5d9aeb",
+      "resaved_byte_exact": true,
+      "resaved_len": 660,
+      "resaved_sha256": "3ebe6c42a9cfad872f9e730ff0aa19b23ed6247e37eae889f8181b876c5d9aeb",
+      "restore_result": 0,
+      "save_result": 0,
+      "status": "passed",
+      "terminate_result": 0
+    },
+    "keyboard_status": "host_nondelivery_observed",
+    "methodology_source_audit": "carla-editor-input.py drives a visible real Carla/JUCE VST3 host with XTEST input and validates state through saved host IComponent/IEditController chunks; production native_view.rs has no XSelectInput/direct platform input capture, so wheel delivery is consistent with host-mediated IPlugView propagation rather than plugin-side X11 event consumption",
+    "non_target_parameters_unchanged": true,
+    "sender_report_status": "passed",
+    "validated_binary_sha256": "dcb0c96f2cb4b86a9d93c48b036e2dc276b5bdcddb6447f92700cddf37961bcf",
+    "wheel_reversal_net_delta_matches": true,
+    "wheel_up_delta_matches": true
+  },
+  "errors": [],
+  "evidence_files": {
+    "package_matrix": "docs/evidence/forge-package-check-ee739fe7-automated.json",
+    "preflight": "docs/evidence/forge-preflight-automation-ee739fe7.json"
+  },
+  "generated_utc": "2026-12-18T21:18:05Z",
+  "interface_vm_audit": {
+    "changed_files_over_5cb84e7c": [
+      "crates/rizz-vm/src/forge/control.rs",
+      "crates/rizz-vm/src/forge/tests.rs",
+      "docs/forge-parameter-id-mapping.md",
+      "docs/forge-plugin-integration.md",
+      "plugins/forge-vst3/scripts/carla-editor-input.py",
+      "plugins/forge-vst3/src/lib.rs",
+      "plugins/forge-vst3/src/tests.rs"
+    ],
+    "exact_tree_match": true,
+    "expected_vm_tree": "de6395dac76f09da20f02cb50f0b8da5d572e4e3",
+    "forge_vm_tree": "de6395dac76f09da20f02cb50f0b8da5d572e4e3",
+    "no_dsp_or_interface_duplication_observed": true,
+    "production_delta_scope": "rizz-vm scalar no-op representation correction plus optional VST3 IRemapParamID identity mapping; no DSP, vector-count, visual/focus/accessibility ownership or desktop dependency delta observed",
+    "production_runtime_rust_changed": true,
+    "tests_rs_cfg_test_only": true
+  },
+  "module": {
+    "absolute_home_tmp_path_strings": 0,
+    "bytes": 2951976,
+    "fnv1a64": "784d9e8d56a5d1c2",
+    "sha256": "dcb0c96f2cb4b86a9d93c48b036e2dc276b5bdcddb6447f92700cddf37961bcf",
+    "two_clean_worktrees_byte_identical": true
+  },
+  "negative_fixtures": {
+    "abi": {
+      "result": "1 passed; 0 failed"
+    },
+    "remap_foreign_unknown_null_rejection": {
+      "result": "covered inside factory_bus_mapping_and_parameter_contracts exact ABI test"
+    },
+    "wrong_package_source": {
+      "passed": true,
+      "result": "preflight wrong-source negative control passed"
+    }
+  },
+  "not_accepted": [
+    "publication approval",
+    "RizzDAW 0.9.1 inclusion",
+    "real-host interactive keyboard input",
+    "simultaneous multi-control visual gestures",
+    "editor-gesture-versus-host-automation supersession",
+    "commercial/full interactive DAW validation or commercial-host use of IRemapParamID",
+    "Windows physical high-DPI evidence",
+    "signing/notarization",
+    "realtime hardware performance",
+    "legacy-version migration beyond host-container state portability",
+    "note expression/MPE/per-note controllers",
+    "CLAP implementation"
+  ],
+  "ok": true,
+  "package_artifacts": {
+    "manifest_json": {
+      "bytes": 1590,
+      "repeat_byte_identical": true,
+      "sha256": "f07b0475fd853bc3d8466238156acc231e34c8abb5a9f926e357c122455de5b7"
+    },
+    "moduleinfo_json": {
+      "bytes": 665,
+      "repeat_byte_identical": true,
+      "sha256": "35be6b83a1ab44d08a72144f98fa924540425dfa44a7a5100829ec617b18d2fe"
+    },
+    "package_input_provenance": {
+      "module_source": "<caller-supplied>",
+      "report_path": "target/forge-parity-report.json"
+    },
+    "packaged_module": {
+      "bytes": 2951976,
+      "sha256": "dcb0c96f2cb4b86a9d93c48b036e2dc276b5bdcddb6447f92700cddf37961bcf"
+    },
+    "tar_gz": {
+      "bytes": 1041155,
+      "repeat_byte_identical": true,
+      "sha256": "130c5567104fcc9395251c5da674ecb132a1f87e87c635142a8b3378376cab3b"
+    },
+    "validation_evidence_json": {
+      "bytes": 515,
+      "repeat_byte_identical": true,
+      "sha256": "db6c3206fbc74010e263ff23e3b8ecf00cb4e298b20459c18a174a292445c6e5"
+    },
+    "zip": {
+      "bytes": 1051720,
+      "repeat_byte_identical": true,
+      "sha256": "faada0114e62f090087cc9a37027862838c6a2b85786b8943f8bc669f153fe3b"
+    }
+  },
+  "package_matrix": {
+    "failed_count": 0,
+    "ok": true,
+    "passed_count": 19,
+    "path": "docs/evidence/forge-package-check-ee739fe7-automated.json",
+    "require_moduleinfo": true
+  },
+  "packaged_reaper_report": {
+    "bytes": 44592,
+    "checks_passed": 107,
+    "checks_total": 107,
+    "classification": "sender-produced exact-package evidence independently hash-matched and methodology-reviewed, not re-executed on this RE VM",
+    "factory_program_automation_contract": {
+      "exposure": "factory program kCanAutomate withdrawn; stable parameter ID, manual selection, program list, preset exchange and state recall retained",
+      "fallback_input_semantics": "if a host nevertheless emits the stable program ID in processor input, the adapter treats it as a queue-only eventual structural request; this is compatibility tolerance, not a deterministic sample-accurate or offline-render timing promise",
+      "reaper_legacy_lane_observation": "an archived real pre-upgrade project lane offline-rendered PCM-identically to the unautomated project; reopening did not expose the lane to ReaScript and save-copy dropped it; direct manual program selection recovered Rain Chain exactly",
+      "reaper_new_lane_observation": "REAPER did not create a new factory-program automation envelope for the nonautomatable parameter"
+    },
+    "failed_rows": [],
+    "sha256": "e948f2caf6c9438afcfd457c2aca09d038818d0f339ebad995b888e03c52612e",
+    "status": "passed"
+  },
+  "parity_report": {
+    "audio_comparison_count": 196,
+    "audio_comparisons_all_passed": true,
+    "bytes": 261637,
+    "carla_editor_exact_binary_bound": true,
+    "host_rows_with_exact_binary_length": [
+      "carla_discovery",
+      "carla_editor_input",
+      "carla_single_smoke",
+      "independent_external_host",
+      "pluginval",
+      "steinberg_vst3_validator"
+    ],
+    "linux_host_module_input": {
+      "override_configured": true,
+      "override_environment_variable": "FORGE_VST3_LINUX_MODULE",
+      "source": "caller_supplied"
+    },
+    "runtime_fingerprint": "d896ced727856220",
+    "runtime_revision": "ee739fe71b174b53009fb593733eff8c43e712a7",
+    "sha256": "903e7b5fd166b2bb339cd1d9785bcfb1d07fb0fd3592ecdf83b9a28d3a8c1230",
+    "source_commit": "ee739fe71b174b53009fb593733eff8c43e712a7",
+    "working_tree_dirty": false
+  },
+  "positive_fixtures": {
+    "continuous_scalar_noop_preserves_integer_bound_representation": {
+      "result": "1 passed; 0 failed"
+    },
+    "factory_bus_mapping_and_parameter_contracts": {
+      "includes": "stable IDs plus IRemapParamID same-class identity mapping and foreign/unknown/null rejection",
+      "result": "1 passed; 0 failed"
+    },
+    "full_plugin_test_suite": {
+      "clippy_all_targets": "passed",
+      "fmt": "passed",
+      "result": "102 passed; 0 failed"
+    },
+    "override_source": {
+      "result": "1 passed; 0 failed"
+    },
+    "package_repeatability_moduleinfo": {
+      "result": "1 passed; 0 failed"
+    },
+    "portable_state_fixture_matrix": {
+      "result": "1 passed; 0 failed"
+    },
+    "profile_report_paths": {
+      "result": "1 passed; 0 failed"
+    },
+    "rizz_vm_test_suite": {
+      "result": "81 library passed plus 14 adapter passed; 0 failed"
+    }
+  },
+  "readelf": {
+    "banned_gui_audio_dependencies_present": [],
+    "dependencies": [
+      "ld-linux-x86-64.so.2",
+      "libc.so.6",
+      "libgcc_s.so.1",
+      "libm.so.6"
+    ],
+    "dependencies_exact": true,
+    "exports": [
+      "GetPluginFactory",
+      "ModuleEntry",
+      "ModuleExit"
+    ],
+    "exports_exact": true
+  },
+  "schema_version": 1,
+  "scope": "independent Linux reproducibility/package/provenance/moduleinfo/ELF ABI/IRemapParamID negative-fixture/exact-host-row-binding/editor-harness-methodology/Interface-tree-consumption validation only; not acceptance of interactive keyboard input, simultaneous visual gestures, Windows physical runtime/display-scale evidence, commercial-host replacement behavior, signing, realtime hardware or RizzDAW release-gate evidence",
+  "source_revision": "ee739fe71b174b53009fb593733eff8c43e712a7",
+  "source_tree": "4c01726b9e06e479aaacb30655de575575d3b745",
+  "tool": "release-engineering-forge-abi-interface-validation"
+}

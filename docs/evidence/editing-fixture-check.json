@@ -1,0 +1,83 @@
+{
+ "item": "RE-ROLL-75",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "fixture_sha256": "614e051af7c8fb6c47b6e784b401a03975fcea8dce66877a3c30cb2d41c9bdd2"
+  },
+  {
+   "cross_bar": {
+    "bass": 4,
+    "chords": 48
+   }
+  },
+  {
+   "edits": "lead +12 semitones, automation value 0.99, first drum bar deleted"
+  },
+  {
+   "verification_scope": "model-level document mirror; no runtime consumer execution claimed"
+  }
+ ],
+ "checks": [
+  {
+   "name": "four-parts",
+   "pass": true,
+   "detail": "['Drums', 'Bass', 'Chords', 'Lead']"
+  },
+  {
+   "name": "tempo-meter",
+   "pass": true,
+   "detail": "120 BPM 16 bars"
+  },
+  {
+   "name": "dm-chord-first",
+   "pass": true,
+   "detail": "bar 1 Dm: [62, 65, 69]"
+  },
+  {
+   "name": "cross-bar-overlaps-present",
+   "pass": true,
+   "detail": "bass 4 phrase-end overlaps, chords 48 sustained overlaps"
+  },
+  {
+   "name": "velocity-variation",
+   "pass": true,
+   "detail": "12 distinct velocities"
+  },
+  {
+   "name": "fx-present",
+   "pass": true,
+   "detail": "3 fx blocks"
+  },
+  {
+   "name": "automation-present",
+   "pass": true,
+   "detail": "lead cutoff lane enters with the lead at bar 9"
+  },
+  {
+   "name": "lead-late-entry",
+   "pass": true,
+   "detail": "first lead note at tick 30720"
+  },
+  {
+   "name": "edited-copy-reopens",
+   "pass": true,
+   "detail": "edited copy round trips byte-exact"
+  },
+  {
+   "name": "original-copy-independent",
+   "pass": true,
+   "detail": "original untouched by the edit lineage \u2014 independent documents"
+  },
+  {
+   "name": "edit-divergence-detectable",
+   "pass": true,
+   "detail": "the two lineages are distinguishable after reopen"
+  }
+ ],
+ "passed": 11,
+ "total": 11
+}

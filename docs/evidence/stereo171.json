@@ -1,0 +1,5 @@
+{
+ "item": "RE-STEREO-171",
+ "pin": "51549a773dc5c5e4a73e20fa0bdb8c9f44dd6d6b",
+ "result": "pass \u2014 bitwise identical irregular vs reference at both rates (0/8192 samples differ)"
+}

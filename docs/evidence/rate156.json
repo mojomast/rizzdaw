@@ -1,0 +1,6 @@
+{
+ "item": "RE-RATE-156",
+ "pin": "e14d8409b0120b88ada696e9ec5b97d485eac4b4",
+ "result": "pass \u2014 duration exact 4.000s both rates; peak 0.2230/0.2227; envelope max 0.33s both",
+ "caveat": "10ms envelope resolution; studio 44.1k not rerun (48k parity proven in AMBER-153)"
+}

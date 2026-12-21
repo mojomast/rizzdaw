@@ -1,0 +1,9 @@
+{
+ "item": "RE-ABORT-158",
+ "pin": "e14d8409b0120b88ada696e9ec5b97d485eac4b4",
+ "result": "pass \u2014 exit 64 invalid_action index 2; zero side effects; original unchanged; sentinel intact",
+ "verbatim": [
+  "set.no.such.control: unsupported control",
+  "use the same directory to preserve relative media paths"
+ ]
+}

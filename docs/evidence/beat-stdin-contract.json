@@ -1,0 +1,39 @@
+{
+ "item": "RE-BEAT-114",
+ "pin": "0b91a25b01ec93a4d83bce4cce0e9ddd8d27798f",
+ "consumer": "real rizzdaw-cli beat stdin",
+ "checks": [
+  {
+   "name": "stdin-32-accepted",
+   "pass": true,
+   "detail": "32-step v2 rack on stdin accepted: ok=True"
+  },
+  {
+   "name": "echo-preserves-wire-exactly",
+   "pass": true,
+   "detail": "steps+extra echoed byte-exact"
+  },
+  {
+   "name": "duration-contract",
+   "pass": true,
+   "detail": "duration 4.0s frames 192000 at 48k"
+  },
+  {
+   "name": "wav-shape",
+   "pass": true,
+   "detail": "riff=True ch=2 rate=48000 bits=32"
+  },
+  {
+   "name": "non-silent-output",
+   "pass": true,
+   "detail": "output carries rendered audio, not silence"
+  },
+  {
+   "name": "contract-floor-enforced",
+   "pass": true,
+   "detail": "3-pad rack rejected with the documented 4\u201316 contract"
+  }
+ ],
+ "passed": 6,
+ "total": 6
+}

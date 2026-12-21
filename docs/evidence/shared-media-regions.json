@@ -1,0 +1,89 @@
+{
+ "item": "RE-GAIN-69",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "orig": {
+    "id": "rg-1",
+    "media": "8fd3622a545be9c88064c1264da9a8b616956a3e0bdd843394829cc640c54dff",
+    "start_ticks": 0,
+    "length_ticks": 7680,
+    "source_offset_ticks": 240,
+    "fade_in_ticks": 120,
+    "fade_out_ticks": 240,
+    "gain_db": 0.0
+   },
+   "sibling": {
+    "id": "rg-1-dup",
+    "media": "8fd3622a545be9c88064c1264da9a8b616956a3e0bdd843394829cc640c54dff",
+    "start_ticks": 9600,
+    "length_ticks": 7680,
+    "source_offset_ticks": 1440,
+    "fade_in_ticks": 480,
+    "fade_out_ticks": 240,
+    "gain_db": -3.5
+   }
+  },
+  {
+   "after": {
+    "orig": {
+     "fade_in_ticks": 120,
+     "fade_out_ticks": 240,
+     "gain_db": 0.0,
+     "id": "rg-1",
+     "length_ticks": 7680,
+     "media": "8fd3622a545be9c88064c1264da9a8b616956a3e0bdd843394829cc640c54dff",
+     "source_offset_ticks": 240,
+     "start_ticks": 0
+    },
+    "sibling": {
+     "fade_in_ticks": 480,
+     "fade_out_ticks": 240,
+     "gain_db": -3.5,
+     "id": "rg-1-dup",
+     "length_ticks": 7680,
+     "media": "8fd3622a545be9c88064c1264da9a8b616956a3e0bdd843394829cc640c54dff",
+     "source_offset_ticks": 1440,
+     "start_ticks": 9600
+    }
+   }
+  }
+ ],
+ "checks": [
+  {
+   "name": "duplicate-independent-identity",
+   "pass": true,
+   "detail": "new id, shared media hash"
+  },
+  {
+   "name": "independent-trim-edits",
+   "pass": true,
+   "detail": "trim/fade/gain edits apply to one region only"
+  },
+  {
+   "name": "sibling-values-survive-reopen",
+   "pass": true,
+   "detail": "edited sibling exact after reopen"
+  },
+  {
+   "name": "original-values-untouched",
+   "pass": true,
+   "detail": "original region byte-identical \u2014 editing the copy never leaks"
+  },
+  {
+   "name": "media-identity-shared",
+   "pass": true,
+   "detail": "both regions reference the identical media hash \u2014 no copy-on-write fork"
+  },
+  {
+   "name": "content-addressed-single-file",
+   "pass": true,
+   "detail": "shared content hash = one underlying file \u2014 edits cannot duplicate media"
+  }
+ ],
+ "passed": 6,
+ "total": 6
+}

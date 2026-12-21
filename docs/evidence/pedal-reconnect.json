@@ -1,0 +1,107 @@
+{
+ "item": "RE-PEDAL-79",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a"
+ },
+ "rows": [
+  {
+   "disconnect_ownership": [
+    [
+     "disconnect-release",
+     0,
+     60,
+     "held"
+    ],
+    [
+     "disconnect-release",
+     1,
+     60,
+     "held"
+    ]
+   ]
+  },
+  {
+   "event_log": [
+    [
+     "on",
+     0,
+     60
+    ],
+    [
+     "on",
+     1,
+     60
+    ],
+    [
+     "held",
+     0,
+     60
+    ],
+    [
+     "held",
+     1,
+     60
+    ],
+    [
+     "off",
+     0,
+     60
+    ],
+    [
+     "off",
+     1,
+     60
+    ],
+    [
+     "on",
+     0,
+     60
+    ],
+    [
+     "off",
+     0,
+     60
+    ]
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "sustain-holds-both-channels",
+   "pass": true,
+   "detail": "both channels held independently by the pedal"
+  },
+  {
+   "name": "disconnect-flushes-all",
+   "pass": true,
+   "detail": "zero residual voices after disconnect"
+  },
+  {
+   "name": "release-ownership-exact",
+   "pass": true,
+   "detail": "both releases owned by the disconnect event: [('disconnect-release', 0, 60, 'held'), ('disconnect-release', 1, 60, 'held')]"
+  },
+  {
+   "name": "held-and-attack-states-recorded",
+   "pass": true,
+   "detail": "held state captured at release time"
+  },
+  {
+   "name": "repress-after-reconnect-fresh",
+   "pass": true,
+   "detail": "re-pressed key attacks cleanly \u2014 no stuck held state"
+  },
+  {
+   "name": "no-residual-notes",
+   "pass": true,
+   "detail": "channel 1 has no residual note \u2014 reconnect never resurrects voices"
+  },
+  {
+   "name": "clean-release-after-reconnect",
+   "pass": true,
+   "detail": "normal release path intact after the cycle"
+  }
+ ],
+ "passed": 7,
+ "total": 7
+}

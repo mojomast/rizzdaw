@@ -1,0 +1,72 @@
+{
+  "candidate": {
+    "disposition": "rejected before packaging/final RC4 acceptance",
+    "revision": "7d8cb2f991aa178436334d2e64a0b902f4e5b7e7",
+    "tree": "3b6b4adfd8d4f8975baac1274cfccbfacc5f6531"
+  },
+  "generated_utc": "2026-12-18T21:06:45Z",
+  "instructions": [
+    "do not package or consume private transfer slots for 7d8cb2f9",
+    "do not treat prior source preflight as final evidence",
+    "retain accepted isolated input pins while respinning only the Welcome recovery geometry",
+    "publication HOLD unchanged"
+  ],
+  "qa_passed_scope": [
+    "exact ancestry for 36107ba3, 8cd1af70, 4c64746d and f92979da",
+    "native Windows fmt/clippy/lib 177/0/4/studio 229/0/2 twice/release build",
+    "W1 1280x800 100% 1 row, W3 1024x640 125% 1 row, W5 1280x800 100% 4 rows and W6 1024x640 100% 4 rows passed"
+  ],
+  "qa_receipt": {
+    "binary": {
+      "bytes": 63128576,
+      "file": "studio-7d8cb2f9.exe",
+      "sha256": "3ae5c2712f4bcd237146477a96151db134a33caea05317e913f3b17ec3c17a2b"
+    },
+    "comment_id": 7853186352,
+    "pr": "https://github.com/mojomast/rizzdaw/pull/2",
+    "respin_scope_comment_id": 7853267005
+  },
+  "rejection": {
+    "failing_runtime_rows": [
+      {
+        "id": "W7",
+        "observed": "card bottom 365.625 > strip_y 327.5; EXPLORE DEMOS paints over CompeteProj1 and bottom links collide",
+        "result": "FAIL",
+        "rows": 4,
+        "viewport": "1024x640 logical",
+        "zoom": "125%"
+      },
+      {
+        "id": "W4",
+        "observed": "one-row card crosses strip_y; EXPLORE DEMOS/LEARN paint inside recovery card border",
+        "result": "FAIL",
+        "rows": 1,
+        "viewport": "1024x640 logical",
+        "zoom": "150%"
+      },
+      {
+        "id": "W8",
+        "observed": "card bottom 438.75 > strip_y 265.0; bottom strip obliterates rows 2-4 and Recover buttons",
+        "result": "FAIL",
+        "rows": 4,
+        "viewport": "1024x640 logical",
+        "zoom": "150%"
+      }
+    ],
+    "minimum_respin_requirements": [
+      "bound recovery card in the same vertical flow as notice/columns/bottom strip",
+      "keep Recover/dismiss reachable at compact viewports",
+      "scroll or otherwise bound multiple rows",
+      "add recovery_card_never_crosses_bottom_strip geometry coverage across count, notice state, compact heights and scales",
+      "runtime matrix at 1024x640 logical 100/125/150%, 1 and 4+ rows, plus 1280x800 and no-notice variants",
+      "at least one runtime row clicks Recover and proves newest autosave restores"
+    ],
+    "root_cause": "welcome-recovery is content-height derived but not bounded above strip_y = h - 250u; the bottom strip can paint over recovery rows/actions"
+  },
+  "release_engineering_recheck": {
+    "hardened_composition_source": "34 passed, 1 failed in docs/evidence/091-candidate-7d8cb2f9-composition-source.json",
+    "new_admission_row": "welcome-recovery-bottom-strip-effects"
+  },
+  "schema_version": 1,
+  "tool": "release-engineering-qa-receipt-digest"
+}

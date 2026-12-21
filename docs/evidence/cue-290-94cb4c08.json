@@ -1,0 +1,16 @@
+{
+  "item": "RE-CUE-290 + EDITOR-284 retest",
+  "pin": "94cb4c08c9ba8d2058a7b8fb32130c8fb7b31752",
+  "tree": "7d5cf31d0b23e569a5083586b4ac955a1ba430ae",
+  "lib_result": "9/9 pass",
+  "studio_result": "9/11 pass",
+  "resolved": "chord_stamp ghost failure \u2014 harness artifact, rewritten test green",
+  "failures": [
+    "trimmed_ruler_uses_source_coordinates: unwrap None at notes.rs:4358 \u2014 roll-trim-rail/roll-played-span/notes-grid element absent after trim+slip",
+    "toolbar_model_matches_rendered_tree_at_every_tier: 1280x620 rendered tree has roll-right-margin, model does not"
+  ],
+  "engine": "5/5 pass tailcut + tonal_warp::motion incl. ownership (receipt 7890835602)",
+  "log_sha256": "77565ef1a485afd54796262162f1c51176abb2f3420b0b9817e188ae5f97fa5b",
+  "receipt_comment": 7891364894,
+  "date": "2026-12-20T17:37:52Z"
+}

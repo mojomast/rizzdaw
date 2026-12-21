@@ -1,0 +1,64 @@
+{
+  "artifact_identities": {
+    "final-rc4-combined-zip": {
+      "reason": "usability R3 and owner-directed post-R2 branches are not yet accepted/combined",
+      "status": "missing"
+    },
+    "rc4-notices-invalid-zip": {
+      "bytes": 88084723,
+      "filename": "rizzdaw-0.9.1-rc4-candidate.zip",
+      "reason": "510/519 raw central-directory member names contain backslash separators; do not rerun the old artifact",
+      "sha256": "d3cbae9a7d0d9a3ccd8a201d7f95958d068f05f2937c3e3fd75d5a0394e94524",
+      "status": "rejected-container"
+    },
+    "rc4-notices-posix-replacement-zip": {
+      "bytes": 88084487,
+      "filename": "rizzdaw-0.9.1-rc4-candidate-posix.zip",
+      "independent_requirement": "exact received hash, raw central-directory scan, and content-manifest equality must be independently verified before carrying forward the 13 applicable payload passes",
+      "independent_verification": "Windows QA exact transfer, raw central-directory audit, 517/517 payload equality, deterministic repack byte match and consolidated verifier 14/14 pass; still not final combined RC4",
+      "integrator_claims": "517 payload files byte-for-byte identical to the rejected extracted payload; zero raw backslash member names; redundant directory-marker difference only",
+      "sha256": "b958c2c7e125d96326f258a568d27aea2aa480d8d8a4f2afe63dab83642a3aa2",
+      "status": "verified-notices-only-input",
+      "verification_comment": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7829018477"
+    }
+  },
+  "generated_utc": "2026-12-18T03:19:04Z",
+  "producer": {
+    "boundary": "producer self-check uses zipfile.namelist(); independent raw central-directory verification remains mandatory",
+    "current_branch_revision": "344b566b6339cfd0cbb62a1b6538f52cf0aca3e4",
+    "current_tree": "99de671513a7d4d93299a62de36d7b8ee3124867",
+    "initial_declared_pin": "be33de90580dbe0611a657af80d76e17fe1ef9a2",
+    "path": "scripts/zip_package.py",
+    "properties": "POSIX arcnames, sorted entries, fixed timestamps, streaming writes, empty-directory entries, self-counts normalized zipfile names for backslashes"
+  },
+  "references": {
+    "linux_producer_control": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7828908665",
+    "linux_release_review": "https://github.com/mojomast/rizzdaw/blob/0c05892e/docs/handoff/091-release-review.md",
+    "r3_source_review": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7828878023",
+    "replacement_declaration": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7828889956"
+  },
+  "schema_version": 1,
+  "subject": "RC4 replacement ZIP provenance and usability R3 input reconciliation",
+  "tool": "release-engineering-independent-reconciliation",
+  "usability_r3": {
+    "acceptance_scope": "exact pin artifact must demonstrate bare relaunch recovery selection/restoration with competing checkpoints, ordinary and dirty-close Save As recents persisted on disk after immediate close/quit/relaunch, cancellation/failure negative controls, and the previously partial interactive scopes",
+    "base_revision": "2b926ee5f8699d7d42e6daf141820161f1634162",
+    "changed_paths": [
+      "experimental/rune/src/bin/studio.rs",
+      "experimental/rune/src/studio/journey.rs",
+      "experimental/rune/src/studio/session.rs",
+      "experimental/rune/src/studio/welcome.rs",
+      "scripts/zip_package.py"
+    ],
+    "current_branch_revision": "344b566b6339cfd0cbb62a1b6538f52cf0aca3e4",
+    "current_tree": "99de671513a7d4d93299a62de36d7b8ee3124867",
+    "initial_review_revision": "be33de90580dbe0611a657af80d76e17fe1ef9a2",
+    "static_review": "current branch adds recovery-card memo invalidation, cross-project checkpoint scan selection, Save As recents recording, and tests proving checkpoint restore carries edited tempo; immediate teardown persistence of layout.json remains a runtime acceptance question because recents are marked dirty while layout.save is debounced in poll"
+  },
+  "verifier": {
+    "current_stable_pin": "16b9649f1e2b584d8915988a0dfb3449d8ead8df",
+    "current_tree": "287f09b6fa728cd1c21a897bd8d227074ca83d49",
+    "note": "16b9649f only corrects ZIP64/preamble local-header offset resolution; e71eb051 evidence remains valid for the ordinary non-ZIP64 replacement ZIP, while new artifact verification should use 16b9649f or later",
+    "qa_run_pin": "e71eb05173492a1a57cc17585674a4b627631148"
+  }
+}

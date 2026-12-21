@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-candidate-staging-review",
+  "generated_utc": "2026-12-18T19:34:13Z",
+  "candidate": {
+    "revision": "8acc39c5b30aedb247f7c077610bc3b63123347e",
+    "tree": "189a9124e654c52757c27e80cc8892e75e9b9cf4",
+    "branch": "task/091-rc4-candidate"
+  },
+  "scope": "combined-source staging/probe review only; final-candidate admission is rejected because owner-required device-memory correction is excluded without owner deferral, QA found simultaneous Welcome notice/recovery and compact-column layout defects in the manual union, no successor-aware overlay witness exists, and no artifact/private-transfer/final physical verification has been accepted",
+  "ok": true,
+  "final_candidate_accepted": false,
+  "composition_source": {
+    "passed_count": 31,
+    "failed_count": 0,
+    "ok": true,
+    "report": "/tmp/8acc-composition-source.json"
+  },
+  "independent_checks": [
+    {
+      "command": "git archive 8acc39c5... && cargo metadata --locked --no-deps --format-version 1",
+      "result": "passed"
+    },
+    {
+      "command": "cargo check --locked --bin studio",
+      "result": "passed",
+      "duration_scope": "exact full-revision extraction"
+    },
+    {
+      "command": "cargo fmt --check",
+      "result": "passed"
+    },
+    {
+      "command": "cargo clippy --locked --all-targets -- -D warnings",
+      "result": "passed"
+    },
+    {
+      "command": "cargo test --locked --bin studio open_adopts_save_target_and_saves_in_place",
+      "result": "1 passed"
+    },
+    {
+      "command": "cargo test --locked --bin studio missing_project_home_is_created_and_selected_for_new",
+      "result": "1 passed"
+    },
+    {
+      "command": "cargo test --locked --bin studio uncreateable_project_home_surfaces_a_visible_refusal",
+      "result": "1 passed"
+    },
+    {
+      "command": "cargo test --locked --bin studio every_menu_label_fits_before_its_shortcut_column",
+      "result": "1 passed"
+    }
+  ],
+  "manual_conflict_probes": {
+    "welcome_rs": {
+      "recovery_rows_byte_identical_to_r4": true,
+      "elide_middle_byte_identical_to_r4": true,
+      "age_label_byte_identical_to_r4": true,
+      "recovery_layout_byte_identical_to_r4": true,
+      "wrap_notice_byte_identical_to_template_successor": true,
+      "recovery_row_struct_byte_identical_to_r4": true
+    },
+    "dependency_delta": {
+      "root_cargo_toml_lock_unchanged": true,
+      "rune_manifest_adds_directories_6_0_0_only": true,
+      "rune_lock_adds_rizzdaw_rune_directories_edge_only": true,
+      "root_deny_adds_owner_approved_bsl_1_0": true
+    }
+  },
+  "input_set_blockers": [
+    "device-memory correction excluded while 8c81d2f6 and c598ce86 are both rejected and no owner deferral exists",
+    "manual Welcome union in exact 8acc39c5 unconditionally overlaps simultaneous notice and recovery card by construction",
+    "compact-viewport forced minimum columns region can paint through EXPLORE DEMOS / LEARN after recovery/notice shifts",
+    "successor-aware overlay witness not published",
+    "composition manifest/artifact/provenance/private transfer not independently received or accepted",
+    "final physical matrix on exact artifact not complete"
+  ],
+  "evidence_references": {
+    "integrator_declaration": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7850973957",
+    "re_disposition": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7851158591"
+  },
+  "final_candidate_rejected": true,
+  "post_review_defects": {
+    "windows_qa_staging_receipt": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7851424743",
+    "windows_qa_manual_union_addendum": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7851625957",
+    "re_independent_geometry_confirmation": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7851655617",
+    "updated_composition_source_result": "31 passed, 1 failed: welcome-manual-union-layout-effects"
+  }
+}

@@ -1,0 +1,60 @@
+{
+ "item": "RE-MULTI-77",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "scaled": [
+    127,
+    120,
+    105
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "transpose-uniform",
+   "pass": true,
+   "detail": "every selected note +5 semitones"
+  },
+  {
+   "name": "transpose-intervals-preserved",
+   "pass": true,
+   "detail": "intervals [4, 3] unchanged"
+  },
+  {
+   "name": "transpose-timing-untouched",
+   "pass": true,
+   "detail": "timing fields byte-identical under transpose"
+  },
+  {
+   "name": "shift-durations-preserved",
+   "pass": true,
+   "detail": "durations exact under uniform shift"
+  },
+  {
+   "name": "shift-relative-positions",
+   "pass": true,
+   "detail": "inter-note spacing invariant"
+  },
+  {
+   "name": "velocity-scale-clamped",
+   "pass": true,
+   "detail": "scaled velocities within 1..127: [127, 120, 105]"
+  },
+  {
+   "name": "velocity-clamp-at-max",
+   "pass": true,
+   "detail": "over-range scaling clamps at 127, never wraps or overflows"
+  },
+  {
+   "name": "deselected-note-untouched",
+   "pass": true,
+   "detail": "notes outside the selection are never modified"
+  }
+ ],
+ "passed": 8,
+ "total": 8
+}

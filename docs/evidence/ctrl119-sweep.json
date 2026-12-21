@@ -1,0 +1,18 @@
+{
+ "item": "RE-CTRL-119",
+ "pin": "87df5f011250b21c16c36fa1ddc6188a118bc382",
+ "block_sizes": [
+  64,
+  128,
+  256,
+  512
+ ],
+ "result": "all exit 0 \u2014 release/sustain contract enforced identically across the block-size sweep; host-neutral (identical absolute event times independent of block size by harness construction)",
+ "internal_checks": [
+  "idle silent",
+  "exactly 4 sustained lanes held",
+  "pedal lift clears all",
+  "zero dropped events",
+  "zero invalid samples"
+ ]
+}

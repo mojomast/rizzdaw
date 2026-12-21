@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-forge-package-checker-fixtures",
+  "generated_utc": "2026-12-19T03:50:04Z",
+  "scope": "isolated Forge packaging verification tooling only; no package production, distribution, C1 change or new infrastructure",
+  "positive_control": {
+    "source_revision": "47aba429ed180f82f3030733587653fc954582dd",
+    "bundle_manifest_sha256": "0b7daa699d9d8cea61a39b0353e5ca8b5cdea26b92d03c470471d613365bb0bd",
+    "zip_sha256": "e4e8e1632f807d6e5c3c9e9aa83d0d04b98b0c71d2918907b2bfe5f228ef696e",
+    "tar_gz_sha256": "9d4264bf5afb55d2960c6d9ad129c434516fe98fcd67ab86528ac514ee355245",
+    "module_linux_sha256": "f3156d79be6850e73f450453600adbd619faf71d30cfb031d22d099a62da0853",
+    "cargo_lock_sha256": "f2057313fcf5e2055a0cbc4a1b0625991dd5f60afe5b35388bd7468f7566bba7",
+    "inventory_sha256": "413960de9dcc8ee266cb3552967116b26a444eb50221d480ac4956167c9dddf8",
+    "exit_code": 0,
+    "passed_count": 27,
+    "failed_count": 0
+  },
+  "negative_controls": [
+    {
+      "case": "wrong-module",
+      "exit_code": 1,
+      "passed_count": 25,
+      "failed_count": 1,
+      "failed_codes": [
+        "forge-module-payloads-match"
+      ]
+    },
+    {
+      "case": "wrong-version",
+      "exit_code": 1,
+      "passed_count": 25,
+      "failed_count": 1,
+      "failed_codes": [
+        "forge-moduleinfo-inventory-version-match"
+      ]
+    },
+    {
+      "case": "missing-notice",
+      "exit_code": 1,
+      "passed_count": 24,
+      "failed_count": 2,
+      "failed_codes": [
+        "forge-required-notices",
+        "forge-notice-inventory-version-match"
+      ]
+    },
+    {
+      "case": "stale-inventory",
+      "exit_code": 1,
+      "passed_count": 25,
+      "failed_count": 1,
+      "failed_codes": [
+        "forge-inventory-lockfile-current"
+      ]
+    }
+  ],
+  "negative_fixture_zip_sha256": {
+    "wrong-module": "7c1b8fef14c71e6327f496cf44a2b8de9efb6ba5315f65ae22ad5cb579bc22a0",
+    "wrong-version": "7e054d21b3d51f7e4875efc9df54d46f5d39a0d04bf3339a37244ae38ec1ea07",
+    "missing-notice": "05dfc0d24bd2c60f6937d9e4922d625014621715de0bf6250b6a87c3ca8ee8bd",
+    "stale-lock-input": "2522ac4628e9681ce4e4cf21e2b0115e5023c319af83ebe73e01369566ccdd1e"
+  },
+  "observed_negative_expectations": {
+    "wrong-module": [
+      "forge-module-payloads-match"
+    ],
+    "wrong-version": [
+      "forge-moduleinfo-inventory-version-match"
+    ],
+    "missing-notice": [
+      "forge-required-notices",
+      "forge-notice-inventory-version-match"
+    ],
+    "stale-inventory": [
+      "forge-inventory-lockfile-current"
+    ]
+  },
+  "ok": true,
+  "current_checker_revalidation_utc": "2026-12-19T04:30:04Z",
+  "current_checker_revalidation_note": "Counts reflect the RE-XPLAT-02 checker; failure codes are unchanged and cross-platform fixtures are recorded in forge-package-cross-platform-checker-fixtures.json."
+}

@@ -1,0 +1,61 @@
+{
+ "item": "RE-RAMP-63",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "malformed_rejections": [
+    "negative tick -5",
+    "value 1.5 out of range",
+    "unknown shape 'spline'",
+    "non-increasing tick 100"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "valid-lane-accepted",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "name": "tick-value-shape-exact",
+   "pass": true,
+   "detail": "all three fields byte-exact through serialization"
+  },
+  {
+   "name": "step-holds-before-join",
+   "pass": true,
+   "detail": "stepped value holds across clip A interior right up to the join"
+  },
+  {
+   "name": "step-engages-at-join",
+   "pass": true,
+   "detail": "join-tick point engages exactly at the boundary \u2014 no one-tick lag"
+  },
+  {
+   "name": "step-spanning-preserves-tail",
+   "pass": true,
+   "detail": "last point holds to the end of clip B"
+  },
+  {
+   "name": "malformed-endpoints-rejected",
+   "pass": true,
+   "detail": "negative tick -5; value 1.5 out of range; unknown shape 'spline'; non-increasing tick 100"
+  },
+  {
+   "name": "endpoint-zero-valid",
+   "pass": true,
+   "detail": "tick 0 is a valid endpoint"
+  },
+  {
+   "name": "validation-nonmutating",
+   "pass": true,
+   "detail": "rejected inputs never mutate the lane"
+  }
+ ],
+ "passed": 8,
+ "total": 8
+}

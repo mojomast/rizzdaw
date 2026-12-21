@@ -1,0 +1,66 @@
+{
+ "item": "sparse-slot-followup (owner-directed, comment 7869976609)",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "Plugin": "22bf75838e2dc08783460e7187386d930b88085a"
+ },
+ "rows": [
+  {
+   "sparse": "PATCH /tmp/lift/sparse16.patch.json OK\nosc1 base pos=0.28 level=0.5 unison=1 detune=10 spread=0.5 blend=0.5\nosc2 base pos=0 level=0 unison=1 detune=10 spread=0.5 blend=0.5\nroute slot=0 source=env1 via=velocity dest=ParamId(0) depth=0.75\nroute slot=15 source=macro3 via=lfo2 dest=ParamId(4) depth=-0.5\n"
+  },
+  {
+   "dense": "PATCH /tmp/lift/dense2.patch.json OK\nosc1 base pos=0.28 level=0.5 unison=1 detune=10 spread=0.5 blend=0.5\nosc2 base pos=0 level=0 unison=1 detune=10 spread=0.5 blend=0.5\nroute slot=0 source=env1 via=velocity dest=ParamId(0) depth=0.75\nroute slot=1 source=macro3 via=lfo2 dest=ParamId(4) depth=-0.5\n"
+  },
+  {
+   "rejections": {
+    "dup": "PATCH /tmp/lift/dupslot1.patch.json ERROR route[1].slot: duplicate",
+    "oor": "PATCH /tmp/lift/slot17.patch.json ERROR route[0].slot",
+    "zero": "PATCH /tmp/lift/sparse.patch.json ERROR route[0].slot"
+   }
+  }
+ ],
+ "checks": [
+  {
+   "name": "sparse-slots-bind",
+   "pass": true,
+   "detail": "slots 1+16 accepted"
+  },
+  {
+   "name": "sparse-position-preserved",
+   "pass": true,
+   "detail": "wire slots are 1-based: file slot 1\u2192engine 0, file slot 16\u2192engine 15 \u2014 positions NOT compacted"
+  },
+  {
+   "name": "sparse-via-survives",
+   "pass": true,
+   "detail": "both vias survive at sparse positions"
+  },
+  {
+   "name": "sparse-depth-override-exact",
+   "pass": true,
+   "detail": "negative and positive depth overrides exact at sparse slots"
+  },
+  {
+   "name": "dense-equivalent-positions",
+   "pass": true,
+   "detail": "dense file slots 1+2 land in engine slots 0+1 \u2014 consistent 1-based conversion"
+  },
+  {
+   "name": "duplicate-slot-rejected",
+   "pass": true,
+   "detail": "PATCH /tmp/lift/dupslot1.patch.json ERROR route[1].slot: duplicate"
+  },
+  {
+   "name": "out-of-range-slot-rejected",
+   "pass": true,
+   "detail": "slot 17 beyond the 16-slot matrix rejected"
+  },
+  {
+   "name": "slot-zero-invalid",
+   "pass": true,
+   "detail": "slot 0 invalid \u2014 wire format is 1-based"
+  }
+ ],
+ "passed": 8,
+ "total": 8
+}

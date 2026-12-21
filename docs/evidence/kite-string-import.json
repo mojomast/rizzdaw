@@ -1,0 +1,164 @@
+{
+ "item": "RE-KITE-74",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "A": "790a4be3f1523a3abbb592c3f2eba4d774eb5b34"
+ },
+ "source": "examples/factory/midi/Kite String *.mid extracted byte-exactly from pin A",
+ "rows": [
+  {
+   "file": "answer",
+   "bytes": 101,
+   "division": 960,
+   "notes": 7,
+   "first": {
+    "on": 6077,
+    "off": 6400,
+    "key": 67,
+    "vel": 89,
+    "channel": 0
+   }
+  },
+  {
+   "file": "arp",
+   "bytes": 311,
+   "division": 960,
+   "notes": 28,
+   "first": {
+    "on": 0,
+    "off": 250,
+    "key": 71,
+    "vel": 87,
+    "channel": 0
+   }
+  },
+  {
+   "file": "bass",
+   "bytes": 189,
+   "division": 960,
+   "notes": 16,
+   "first": {
+    "on": 0,
+    "off": 888,
+    "key": 35,
+    "vel": 113,
+    "channel": 0
+   }
+  },
+  {
+   "file": "chords",
+   "bytes": 578,
+   "division": 960,
+   "notes": 64,
+   "first": {
+    "on": 480,
+    "off": 898,
+    "key": 54,
+    "vel": 77,
+    "channel": 0
+   }
+  },
+  {
+   "file": "lead",
+   "bytes": 190,
+   "division": 960,
+   "notes": 16,
+   "first": {
+    "on": 480,
+    "off": 1190,
+    "key": 83,
+    "vel": 103,
+    "channel": 0
+   }
+  },
+  {
+   "tempos": {
+    "answer": 128.0,
+    "arp": 128.0,
+    "bass": 128.0,
+    "chords": 128.0,
+    "lead": 128.0
+   }
+  },
+  {
+   "registers": {
+    "bass_max": 55,
+    "lead_min": 71
+   }
+  }
+ ],
+ "checks": [
+  {
+   "name": "answer-parses",
+   "pass": true,
+   "detail": "format 0 division 960"
+  },
+  {
+   "name": "arp-parses",
+   "pass": true,
+   "detail": "format 0 division 960"
+  },
+  {
+   "name": "bass-parses",
+   "pass": true,
+   "detail": "format 0 division 960"
+  },
+  {
+   "name": "chords-parses",
+   "pass": true,
+   "detail": "format 0 division 960"
+  },
+  {
+   "name": "lead-parses",
+   "pass": true,
+   "detail": "format 0 division 960"
+  },
+  {
+   "name": "division-consistent",
+   "pass": true,
+   "detail": "all files share division: {960}"
+  },
+  {
+   "name": "answer-durations-positive",
+   "pass": true,
+   "detail": "7 notes, all positive durations"
+  },
+  {
+   "name": "arp-durations-positive",
+   "pass": true,
+   "detail": "28 notes, all positive durations"
+  },
+  {
+   "name": "bass-durations-positive",
+   "pass": true,
+   "detail": "16 notes, all positive durations"
+  },
+  {
+   "name": "chords-durations-positive",
+   "pass": true,
+   "detail": "64 notes, all positive durations"
+  },
+  {
+   "name": "lead-durations-positive",
+   "pass": true,
+   "detail": "16 notes, all positive durations"
+  },
+  {
+   "name": "tempo-consistent",
+   "pass": true,
+   "detail": "shared tempo: {128.0}"
+  },
+  {
+   "name": "register-separation",
+   "pass": true,
+   "detail": "bass ceiling 55 below lead floor 71"
+  },
+  {
+   "name": "parts-distinct",
+   "pass": true,
+   "detail": "no duplicated part content"
+  }
+ ],
+ "passed": 14,
+ "total": 14
+}

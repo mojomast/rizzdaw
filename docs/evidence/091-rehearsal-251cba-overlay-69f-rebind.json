@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "generated_utc": "2026-12-19T00:41:50Z",
+  "scope": "source-only successor-aware overlay witness for development rehearsal; not runtime/final artifact evidence",
+  "checker": {
+    "revision": "69f2387435b2b0c764256d812196d655132ec087",
+    "tree": "32480559592ff84c92ef9e467b5648cffcf70f4d",
+    "path": "docs/handoff/check_091_overlay.py",
+    "copied_file_sha256": "a316ee122b9ce95a5ff38848d2b148ca13a152bcc34a39c2eb003e5bda6da2f1",
+    "source": "git show 69f2387435b2b0c764256d812196d655132ec087:docs/handoff/check_091_overlay.py byte-compared by digest"
+  },
+  "candidate": {
+    "revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44"
+  },
+  "welcome_successor_pins": {
+    "revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+    "welcome_blob": "a0ab6b3b1ecb77cdc818f4c6d2e0a299f0ef58ef"
+  },
+  "recovery_capture_exception": {
+    "path": "experimental/rune/src/bin/studio.rs",
+    "before": "6be89bb23f6ffe66b69d5728f6874e2ec80bf61f",
+    "after": "cea568419f8a4470cc833ae913b558ad2909cefb"
+  },
+  "command": "python3 -B /tmp/overlay-69f/docs/handoff/check_091_overlay.py 251cba2fcef174b59c52d2cba01e2ea59245409e 1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44 --r4-inputs --location-successor 8cd1af7040e671a802582be50a733aaf2be85d4e 8cd9f861c55ae9e2667fac20f4e3eba49dfaa607 --device-memory 36107ba33b7e951001ed7ed9beaadc98f4b5d6d3 b2fc5196e8254eb93bf22278658a84febe1ee598 --menu-hints 4c64746d148d4c53938509aa19226f5394ba756c e442fe27362400b12a24d6fe49dea1a48f9453a9 --welcome-successor 251cba2fcef174b59c52d2cba01e2ea59245409e 1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44 a0ab6b3b1ecb77cdc818f4c6d2e0a299f0ef58ef",
+  "exit_code": 0,
+  "result": "all 10 ancestors true; 2545 reference entries; zero mismatches; passed true",
+  "raw_output": {
+    "path": "docs/evidence/091-rehearsal-251cba-overlay-69f-pass.json",
+    "sha256": "f0f644c95aa8f792da7738dc4d674ab7118a771955939a3f4d1b817565e381eb",
+    "bytes": 4450
+  },
+  "limitations": [
+    "does not prove runtime interaction quality or native Windows behavior",
+    "does not prove artifact/package integrity or final candidacy",
+    "binding is exact to current reviewed pins; any other path/blob change requires new delta review and witness update"
+  ]
+}

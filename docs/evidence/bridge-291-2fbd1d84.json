@@ -1,0 +1,14 @@
+{
+  "item": "RE-BRIDGE-291",
+  "pin": "2fbd1d844ece2c3ad4166429adc66690f8c05262",
+  "tree": "132db8915a0105246e5d235186e66e070ecf7483",
+  "lib_result": "7/7 pass (incl. freeze_probe ignored release rows)",
+  "studio_result": "18/18 pass",
+  "confirmed_fixes": [
+    "trimmed_ruler green via 4c00aeab Runtime::update routing",
+    "toolbar_model_matches green via b164b69c margin click-handler removal"
+  ],
+  "log_sha256": "12f35fb88f14d7fda696f761ba7f928b50c7f7b4d89163c1316d39610af42558",
+  "receipt_comment": 7891964185,
+  "date": "2026-12-20T18:16:30Z"
+}

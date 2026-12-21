@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-final-rc4-static-preflight-ingest",
+  "generated_utc": "2026-12-19T02:43:25Z",
+  "artifact": {
+    "filename": "rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+    "bytes": 88154251,
+    "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+    "source_revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "source_tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44"
+  },
+  "report": "docs/evidence/091-final-rc4-static-preflight/release-verification.json",
+  "report_sha256": "b020bfb57abd7c0ca02bdf37b7f21e331ae48bdf343a0742fd1d95639b719c11",
+  "result": {
+    "passed_count": 12,
+    "failed_count": 1,
+    "skipped_count": 3,
+    "passed_steps": [
+      "archive-integrity",
+      "audit-archive",
+      "manifest-archive",
+      "audit-tree",
+      "manifest-tree",
+      "manifest-compare",
+      "assets",
+      "rune-notices",
+      "package-readme",
+      "inventories",
+      "composition-manifest",
+      "composition-source"
+    ],
+    "skipped_steps": {
+      "compat": "requires --old-cli because it executes packaged binaries",
+      "smoke-cli": "requires --run-smoke because it executes packaged binaries",
+      "upgrade-rollback": "requires --upgrade-project and --old-cli because it executes packaged binaries"
+    }
+  },
+  "host_limited_failure": {
+    "step": "version",
+    "reason": "Linux Release Engineering VM cannot execute the packaged Windows rizzdaw-cli.exe; the step failed with Permission denied before any product version output could be produced. This is a host-execution limitation, not negative product evidence.",
+    "stderr_excerpt": "PASSED: workspace-version: expected 0.9.1, actual 0.9.1 (Cargo.toml [workspace.package] version)\nPASSED: desktop-manifest-version: expected 0.9.1, actual 0.9.1 (inherited from workspace.package)\nPASSED: cli-manifest-version: expected 0.9.1, actual 0.9.1 (inherited from workspace.package)\nPASSED: package-manifest-version:rizzdaw-rune: expected 0.9.1, actual 0.9.1 (explicit package version at /tmp/rehearsal-251cba/experimental/rune/Cargo.toml)\nFAILED: cli-binary-version: expected 0.9.1, actual None (CLI --version could not execute: [Errno 13] Permission denied: '/home/ubuntu/artifacts/rc4-final-251cba/extracted/rizzdaw-cli.exe')\n"
+  },
+  "positive_static_results": {
+    "archive_integrity": "passed",
+    "strict_archive_and_extracted_tree_audits": "passed",
+    "archive_extracted_manifest_compare": "passed",
+    "assets": "passed: 19 guides, 6 schemas, Prism Relay, 2 styles, 303 factory paths",
+    "rune_notices": "passed: root licenses, complete BSL-1.0 text, BSL crate attributions and Rune MIT attributions present",
+    "package_readme": "passed 10/10 including exact source revision/tree/date, release variant, LF endings and reproducible arrangement claim",
+    "inventories": "passed 22/22 with exact root and Rune lockfile matches plus complete 22-package technical git-source review; owner/integrator pinned-git approval remains separate",
+    "composition_manifest": "passed",
+    "composition_source": "passed"
+  },
+  "not_closed": [
+    "Windows CLI executable version/runtime smoke",
+    "cross-version compatibility execution",
+    "upgrade/rollback execution",
+    "native interactive/runtime C1 rows",
+    "physical primary-desktop/GPU/DPI/audio-endpoint evidence",
+    "owner pinned-git-source approval",
+    "QA independent rehash/final verification and ACCEPTED/REJECTED receipt",
+    "publication authorization"
+  ],
+  "boundary": "Linux static preflight evidence only. It strengthens package readiness but is not final artifact acceptance, native Windows verification or publication authorization."
+}

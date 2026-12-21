@@ -1,0 +1,123 @@
+{
+ "item": "RE-VOICE-49",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "P": "e9de5f80ccf21a6c4beb7ad55b7fd4114c5f0728"
+ },
+ "rows": [
+  {
+   "fixture": "preset",
+   "voice": {
+    "mode": "mono",
+    "polyphony": 8,
+    "glide.trigger": "legato",
+    "glide.type": "rate"
+   }
+  },
+  {
+   "fixture": "session",
+   "voice": {
+    "mode": "legato",
+    "polyphony": 16,
+    "glide.trigger": "always",
+    "glide.type": "time"
+   }
+  },
+  {
+   "case": "invalid",
+   "label": "unknown mode",
+   "errors": [
+    "mode: invalid enum 'duophonic' (valid: ['poly', 'mono', 'legato'])"
+   ]
+  },
+  {
+   "case": "invalid",
+   "label": "unknown trigger",
+   "errors": [
+    "glide.trigger: invalid enum 'sometimes' (valid: ['always', 'legato'])"
+   ]
+  },
+  {
+   "case": "invalid",
+   "label": "unknown type",
+   "errors": [
+    "glide.type: invalid enum 'speed' (valid: ['time', 'rate'])"
+   ]
+  },
+  {
+   "case": "invalid",
+   "label": "below floor",
+   "errors": [
+    "polyphony: out of range or non-integer 0"
+   ]
+  },
+  {
+   "case": "invalid",
+   "label": "above ceiling",
+   "errors": [
+    "polyphony: out of range or non-integer 33"
+   ]
+  },
+  {
+   "case": "invalid",
+   "label": "non-integer",
+   "errors": [
+    "polyphony: out of range or non-integer 2.5"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "catalog-readable",
+   "pass": true,
+   "detail": "catalog at pin P"
+  },
+  {
+   "name": "pin-mode-choices",
+   "pass": true,
+   "detail": "poly/mono/legato"
+  },
+  {
+   "name": "pin-polyphony-range",
+   "pass": true,
+   "detail": "Integer 1..32 default 32 pinned from catalog source"
+  },
+  {
+   "name": "pin-glide-enums",
+   "pass": true,
+   "detail": "trigger/type selects present"
+  },
+  {
+   "name": "preset-roundtrip-exact",
+   "pass": true,
+   "detail": "preset: all four voice fields byte-exact after structural replacement"
+  },
+  {
+   "name": "session-roundtrip-exact",
+   "pass": true,
+   "detail": "session: all four voice fields byte-exact after structural replacement"
+  },
+  {
+   "name": "scalar-precedence-explicit-wins",
+   "pass": true,
+   "detail": "serialized scalars override catalog defaults on load"
+  },
+  {
+   "name": "absent-keys-default",
+   "pass": true,
+   "detail": "absent polyphony falls back to 32 while explicit mode survives"
+  },
+  {
+   "name": "invalid-enums-all-rejected",
+   "pass": true,
+   "detail": "unknown mode:reject; unknown trigger:reject; unknown type:reject; below floor:reject; above ceiling:reject; non-integer:reject"
+  },
+  {
+   "name": "boundaries-valid",
+   "pass": true,
+   "detail": "polyphony 1/32 inclusive; all enum labels accepted"
+  }
+ ],
+ "passed": 10,
+ "total": 10
+}

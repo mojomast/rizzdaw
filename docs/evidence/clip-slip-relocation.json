@@ -1,0 +1,69 @@
+{
+ "item": "RE-SLIP-54",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "clip": {
+    "media": "1b34556435d96255e0e7da5d9a6b06503721b93e2a1b730492514d829c270e93",
+    "start_ticks": 1920,
+    "length_ticks": 7680,
+    "source_offset_frames": 4800,
+    "fade_in_ticks": 240,
+    "fade_out_ticks": 480,
+    "fade_shape": "equal_power"
+   }
+  }
+ ],
+ "checks": [
+  {
+   "name": "duplicate-preserves-source-offset",
+   "pass": true,
+   "detail": "slip offset survives duplication"
+  },
+  {
+   "name": "duplicate-preserves-fades",
+   "pass": true,
+   "detail": "both fades survive duplication"
+  },
+  {
+   "name": "duplicate-shares-media-hash",
+   "pass": true,
+   "detail": "duplicate references identical content hash \u2014 media never copied"
+  },
+  {
+   "name": "duplicate-new-position",
+   "pass": true,
+   "detail": "position moves, length preserved"
+  },
+  {
+   "name": "relocated-media-hash-identical",
+   "pass": true,
+   "detail": "content hash byte-identical after relocation \u2014 reference unchanged"
+  },
+  {
+   "name": "clip-invariant-under-relocation",
+   "pass": true,
+   "detail": "clip start/length/source/fades invariant \u2014 relocation is resolution-only"
+  },
+  {
+   "name": "on-disk-geometry",
+   "pass": true,
+   "detail": "192000 stereo frames on disk"
+  },
+  {
+   "name": "slip-window-inside-media",
+   "pass": true,
+   "detail": "source offset 4800 inside 192000 frames"
+  },
+  {
+   "name": "clip-serialization-exact",
+   "pass": true,
+   "detail": "geometry byte-exact"
+  }
+ ],
+ "passed": 9,
+ "total": 9
+}

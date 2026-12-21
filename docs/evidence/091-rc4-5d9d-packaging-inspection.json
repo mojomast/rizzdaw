@@ -1,0 +1,63 @@
+{
+  "canonical_readme_render": {
+    "checker_result": "check_package_readme.py passed 11/11 on the generated evaluation notices-only output using exact revision/tree/commit-date/variant",
+    "evaluation_variant": {
+      "bytes": 4674,
+      "sha256": "51c3c03fa0b7b5566bdb5bbaa1d4632a7ddc8a5e7e62c5b0bc8ef923b10bbfa6"
+    },
+    "integrator_hash_discrepancy": "integrator-reported 725019e4... does not match the canonical render and is treated as reporting/provenance discrepancy unless contrary evidence appears",
+    "release_variant": {
+      "bytes": 4668,
+      "sha256": "c270438332d8426630539e1bf6f64a753a31bbf59ce66fb820c88cf60fc272dc"
+    }
+  },
+  "composition": "RC3 ade89114 plus Rune notice packaging and reproducible READ-ME-FIRST.md arrangement only; no usability-sprint content; not the final combined candidate",
+  "generated_utc": "2026-12-18T02:53:47Z",
+  "independent_static_inspection": {
+    "notice_generation": "scripts/package.ps1 generates root and Rune notices with cargo-about --locked --fail, then runs docs/handoff/check_rune_notices.py before packaging; it does not use docs/handoff/generate_rune_notices.py and therefore does not append the Release Engineering deterministic pinned-git-source appendix",
+    "readme_correction": "5d9d135c removes checkout-local branch substitution from scripts/package.ps1 and scripts/package-readme.md, leaving revision/tree/commit-date/variant provenance; .gitattributes enforces text=auto eol=lf for scripts/package-readme.md",
+    "requirement_assessment": "the 25/25 extracted-package attribution checker remains the mandatory package notice gate; the deterministic appendix remains additional provenance tooling, not a newly invented mandatory package gate"
+  },
+  "linux_notices_only_execution": {
+    "cargo_about": "0.9.3",
+    "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Destination /tmp/rc4-5d9d-notices-package -NoticesOnly",
+    "cwd": "/home/ubuntu/work/rizzdaw-rc4-5d9d",
+    "host": "x86_64-unknown-linux-gnu",
+    "outputs": {
+      "READ-ME-FIRST.md evaluation": {
+        "bytes": 4674,
+        "sha256": "51c3c03fa0b7b5566bdb5bbaa1d4632a7ddc8a5e7e62c5b0bc8ef923b10bbfa6"
+      },
+      "THIRD_PARTY_LICENSES.md": {
+        "bytes": 303338,
+        "sha256": "d3aec60062471808a8238c5f009b6e9ce750e8ce756cdfb71e45a0ece91cb076"
+      },
+      "THIRD_PARTY_LICENSES_RUNE.md": {
+        "bytes": 213431,
+        "sha256": "4e5cf169aecebea2be111472af01ad5bf9942c5cfb1f4cbfadfcd738bc47f749"
+      }
+    },
+    "powershell": "7.4.6",
+    "python": "3.10.12",
+    "result": "exit 0; independent check_rune_notices reported 25/25 pass",
+    "rust": "1.100.1",
+    "scope_limit": "Linux notices-only packaging execution; not a Windows artifact, not a full package build, and not final candidate evidence"
+  },
+  "schema_version": 1,
+  "source": {
+    "branch": "task/091-rc4",
+    "parent": "14bd0849e756183c48ee9ff440d6354c15ef4d60",
+    "revision": "5d9d135c8208e25f34d82620c402f4c2a929adff",
+    "tree": "089fcb7ad8bb5225a3ac34dfc68b35344a802374"
+  },
+  "subject": "RC4 notice/README packaging input at task/091-rc4 5d9d135c",
+  "tool": "release-engineering-independent-inspection",
+  "transferred_candidate": {
+    "bytes": 88084723,
+    "declaration": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7828439300",
+    "filename": "rizzdaw-0.9.1-rc4-candidate.zip",
+    "scope": "RC4 notice/README candidate only; consolidated pass cannot close final combined-candidate gate",
+    "sha256": "d3cbae9a7d0d9a3ccd8a201d7f95958d068f05f2937c3e3fd75d5a0394e94524",
+    "variant": "release"
+  }
+}

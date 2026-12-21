@@ -1,0 +1,20 @@
+{
+  "sweep": "rune-lib-full",
+  "pin": "d926fcc9",
+  "branch": "task/rune-r7-research",
+  "scope": "experimental/rune --lib --include-ignored --test-threads=1",
+  "passed": 323,
+  "failed": 3,
+  "failures": [
+    {"test": "controller::plugins::tests::approved_effect_survives_reopen_and_reactivation", "cause": "RIZZ_TEST_PLUGIN env fixture absent", "environmental": true},
+    {"test": "controller::plugins::tests::approved_instrument_plays_midi_and_requires_fresh_consent", "cause": "RIZZ_TEST_INSTRUMENT env fixture absent", "environmental": true},
+    {"test": "controller::plugins::tests::commercial_vst3_effect_activates_and_reopens", "cause": "RIZZ_TEST_VST3_EFFECT env fixture absent", "environmental": true}
+  ],
+  "behavioral_failures": 0,
+  "duration_s": 58.92,
+  "scratch_probe": true,
+  "scratch_fix": "delivery.rs:467 array typed [f32; 122]; wiped after run, worktree clean",
+  "corrective_precision": "line-470 ambiguity requires typing the array, not the closure; line-572 closure form works only because its container is concretely typed",
+  "receipt_comment": 7904471279,
+  "timestamp": "2026-12-21T07:05:17Z"
+}

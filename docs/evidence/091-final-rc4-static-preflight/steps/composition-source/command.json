@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "/home/ubuntu/repos/rizzdaw/docs/handoff/check_composition_source.py",
+    "--repo-root",
+    "/tmp/rehearsal-251cba",
+    "--candidate-revision",
+    "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "--expected-usability-input",
+    "f92979da49343cd9c739439d4b2fa7e89d178b4a",
+    "--json",
+    "/home/ubuntu/artifacts/rc4-final-251cba/verify-out/composition-source.json",
+    "--expected-template-location-input",
+    "8cd1af7040e671a802582be50a733aaf2be85d4e",
+    "--expected-device-memory-input",
+    "36107ba33b7e951001ed7ed9beaadc98f4b5d6d3",
+    "--expected-menu-hint-input",
+    "4c64746d148d4c53938509aa19226f5394ba756c"
+  ],
+  "cwd": "/home/ubuntu/repos/rizzdaw"
+}

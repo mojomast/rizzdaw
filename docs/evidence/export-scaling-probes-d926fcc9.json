@@ -1,0 +1,48 @@
+{
+  "probes": [
+    "render-determinism",
+    "tempo-mixed-behavior",
+    "export-length-scaling",
+    "track-count-scaling"
+  ],
+  "pin": "d926fcc9",
+  "determinism": "3 renders byte-identical sha256",
+  "tempo": {
+    "note_scaling_ratio": 1.1,
+    "measured": [
+      1.0992,
+      1.1006,
+      1.1,
+      1.0997,
+      1.1002,
+      1.1,
+      1.1002
+    ],
+    "audio": "absolute-time fixed, documented no-stretch",
+    "project_end": "frame-exact tick-bound"
+  },
+  "length_scaling": {
+    "marginal_ms_per_bar": 9.5,
+    "rtf_asymptote": 200,
+    "rate_penalty": "non-native rate 4.7-9.6x sinc resample dominated",
+    "block_sensitivity": {
+      "128": 1103,
+      "default": 629,
+      "1024": 789
+    }
+  },
+  "track_count": {
+    "8": 228,
+    "13": 96,
+    "23": 71,
+    "33": 66,
+    "unit": "RTF x realtime",
+    "caveat": "dense identical-content worst case, noisy"
+  },
+  "receipt_comments": [
+    7905011357,
+    7905063823,
+    7905083206
+  ],
+  "timestamp": "2026-12-21T07:39:19.937414Z"
+}

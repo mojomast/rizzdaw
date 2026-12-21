@@ -1,0 +1,133 @@
+{
+ "item": "RE-EVENTS-47",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "P": "e9de5f80ccf21a6c4beb7ad55b7fd4114c5f0728"
+ },
+ "vectors": [
+  {
+   "case": "at-limit",
+   "notes": 128,
+   "events": 256,
+   "queued": 256,
+   "dropped": 0
+  },
+  {
+   "case": "over-limit",
+   "notes": 129,
+   "events": 258,
+   "queued": 256,
+   "dropped": 2
+  },
+  {
+   "case": "same-frame-order",
+   "input": [
+    {
+     "frame": 480,
+     "kind": "on",
+     "key": 60,
+     "vel": 88
+    },
+    {
+     "frame": 480,
+     "kind": "off",
+     "key": 60,
+     "vel": 0
+    }
+   ],
+   "ordered": [
+    {
+     "frame": 480,
+     "kind": "off",
+     "key": 60,
+     "vel": 0
+    },
+    {
+     "frame": 480,
+     "kind": "on",
+     "key": 60,
+     "vel": 88
+    }
+   ]
+  },
+  {
+   "case": "pedal",
+   "points": 128,
+   "queue": "independent"
+  },
+  {
+   "case": "panic-budget",
+   "queued": 256,
+   "dropped": 1
+  }
+ ],
+ "checks": [
+  {
+   "name": "source-readable",
+   "pass": true,
+   "detail": "forge_live.rs at pin P"
+  },
+  {
+   "name": "pin-max-host-events",
+   "pass": true,
+   "detail": "256"
+  },
+  {
+   "name": "pin-max-points",
+   "pass": true,
+   "detail": "128"
+  },
+  {
+   "name": "pin-control-queues",
+   "pass": true,
+   "detail": "independent sustain/bend/panic queues"
+  },
+  {
+   "name": "pin-host-panic-consumes",
+   "pass": true,
+   "detail": "automation panic does not"
+  },
+  {
+   "name": "at-limit-all-queued",
+   "pass": true,
+   "detail": "128-note chord = 256 events exactly fills the block budget, zero dropped"
+  },
+  {
+   "name": "over-limit-drops-excess",
+   "pass": true,
+   "detail": "129-note chord: 2 events dropped, counter exact"
+  },
+  {
+   "name": "dropped-are-tail-events",
+   "pass": true,
+   "detail": "final queued event is release of note 126; notes 127/128 releases never queued \u2014 ringing keys risk exposed"
+  },
+  {
+   "name": "same-frame-release-first",
+   "pass": true,
+   "detail": "release precedes attack at equal frames regardless of input order"
+  },
+  {
+   "name": "last-release-ordering",
+   "pass": true,
+   "detail": "repeated key: attacks have independent host identity; the last release is at its own frame"
+  },
+  {
+   "name": "pedal-queue-independent",
+   "pass": true,
+   "detail": "128 sustain points fit the independent control queue without touching the 256 host-event budget"
+  },
+  {
+   "name": "panic-consumes-host-event",
+   "pass": true,
+   "detail": "254 note events + 1 panic = 255, inside budget"
+  },
+  {
+   "name": "panic-budget-overflow-exact",
+   "pass": true,
+   "detail": "filling past 256 after panic drops exactly the overflow"
+  }
+ ],
+ "passed": 13,
+ "total": 13
+}

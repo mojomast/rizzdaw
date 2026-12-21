@@ -1,0 +1,6 @@
+{
+ "item": "RE-FAIL-155",
+ "pin": "e14d8409b0120b88ada696e9ec5b97d485eac4b4",
+ "result": "pass \u2014 write failure leaves no partial set/tmp/overwrite; resident snapshots immune to media-file deletion",
+ "verbatim": "creating temporary stem folder: Permission denied (os error 13)"
+}

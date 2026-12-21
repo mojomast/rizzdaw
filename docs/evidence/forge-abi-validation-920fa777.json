@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-forge-abi-validation",
+  "generated_utc": "2026-12-18T10:34:04Z",
+  "source_revision": "920fa777cf01451566afe8d11c9e391d80a5bbde",
+  "source_tree": "c0b1a9c538335e4dd98ec8355a35b651575cfeb6",
+  "scope": "independent Linux ELF ABI, ABI negative-fixture, Unicode factory metadata regression and transferred-report semantic validation only; not acceptance of the automatable-program contract, Windows runtime, interactive host, display-scale, signing or RizzDAW release-gate evidence",
+  "module": {
+    "bytes": 2928016,
+    "sha256": "60970c57cae64a8deb1e382d4612d4b8984c43fe21b4b4a3b13be2bb74174e31"
+  },
+  "readelf": {
+    "exports": [
+      "GetPluginFactory",
+      "ModuleEntry",
+      "ModuleExit"
+    ],
+    "dependencies": [
+      "ld-linux-x86-64.so.2",
+      "libc.so.6",
+      "libgcc_s.so.1",
+      "libm.so.6"
+    ],
+    "exports_exact": true,
+    "dependencies_exact": true,
+    "banned_gui_audio_dependencies_present": []
+  },
+  "negative_fixture": {
+    "command": "cargo test --locked package_rejects_inexact_linux_dynamic_abi -- --nocapture",
+    "exit_code": 0,
+    "result": "1 passed; 0 failed; 90 filtered out"
+  },
+  "unicode_factory_fixture": {
+    "command": "cargo test --locked factory_bus_mapping_and_parameter_contracts -- --nocapture",
+    "exit_code": 0,
+    "result": "1 passed; 0 failed; 90 filtered out",
+    "covers": "IPluginFactory2 compatibility, IPluginFactory3 Unicode metadata, kUnicode flag, invalid-index negative, ignored host context"
+  },
+  "delta_over_fcefba49": {
+    "files": [
+      "docs/forge-clap-adapter-plan.md",
+      "docs/forge-plugin-integration.md",
+      "docs/forge-plugin-release.md",
+      "plugins/forge-vst3/src/lib.rs",
+      "plugins/forge-vst3/src/tests.rs"
+    ],
+    "production_change_summary": "IPluginFactory3/getClassInfoUnicode, PFactoryInfo.kUnicode and explicit ignored module host context; IPluginFactory2 metadata retained"
+  },
+  "parity_report": {
+    "bytes": 231266,
+    "sha256": "062b2dbe94a1fdded822ea58720b3ad9f7c9da9e1cf1bd43a0c69e8eddfef699",
+    "source_commit": "920fa777cf01451566afe8d11c9e391d80a5bbde",
+    "working_tree_dirty": false,
+    "audio_comparison_count": 196,
+    "performance_measurement_count": 33,
+    "runtime_fingerprint": "b1bfa1d52d031d2e",
+    "compatibility_results": {
+      "actual_dynamic_shared_object": {
+        "status": "compiled_coverage_present",
+        "classification": "compiled_coverage"
+      },
+      "carla_discovery": {
+        "status": "passed",
+        "classification": "independently_observed_pass",
+        "validated_binary_len": 2929528,
+        "validated_binary_fnv1a64": "373d9f29bbab7437"
+      },
+      "carla_single_smoke": {
+        "status": "passed",
+        "classification": "independently_observed_pass",
+        "validated_binary_len": 2929528,
+        "validated_binary_fnv1a64": "373d9f29bbab7437"
+      },
+      "embedded_vst3_host_harness": {
+        "status": "compiled_coverage_present",
+        "classification": "compiled_coverage"
+      },
+      "independent_external_host": {
+        "status": "passed",
+        "classification": "independently_observed_pass",
+        "validated_binary_len": 2929528,
+        "validated_binary_fnv1a64": "373d9f29bbab7437"
+      },
+      "pluginval": {
+        "status": "passed",
+        "classification": "independently_observed_pass",
+        "validated_binary_len": 2929528,
+        "validated_binary_fnv1a64": "373d9f29bbab7437"
+      },
+      "reaper_daw_smoke": {
+        "status": "passed",
+        "classification": "independently_observed_pass",
+        "validated_binary_len": 2929528,
+        "validated_binary_fnv1a64": "373d9f29bbab7437"
+      },
+      "rizzdaw_native_vst3_host": {
+        "status": "compiled_coverage_present",
+        "classification": "compiled_coverage"
+      },
+      "steinberg_vst3_validator": {
+        "status": "passed",
+        "classification": "independently_observed_pass",
+        "validated_binary_len": 2929528,
+        "validated_binary_fnv1a64": "373d9f29bbab7437"
+      }
+    },
+    "independently_observed_host_rows": [
+      "carla_discovery",
+      "carla_single_smoke",
+      "independent_external_host",
+      "pluginval",
+      "reaper_daw_smoke",
+      "steinberg_vst3_validator"
+    ],
+    "host_row_binary_lengths": [
+      2929528
+    ],
+    "host_row_binary_fnv1a64": [
+      "373d9f29bbab7437"
+    ],
+    "host_rows_match_reproducible_module_bytes": false
+  },
+  "reaper_evidence": {
+    "status": "passed",
+    "exact_vs_legacy_pcm_byte_differences": 0,
+    "host_program_vs_exact_rain_pcm_byte_differences": 0,
+    "program_automation_vs_exact_rain_pcm_byte_differences": 0,
+    "program_automation_vs_default_pcm_byte_differences": 187458,
+    "checks": {
+      "altered_nonzero": true,
+      "altered_state_param": true,
+      "default_nonzero": true,
+      "default_state_param": true,
+      "exact_legacy_pcm_identical": true,
+      "exact_rain_program_value": true,
+      "exact_rain_state_nonzero": true,
+      "exact_rain_state_scalars": true,
+      "exact_state_has_recipe_identity": true,
+      "exact_state_nonzero": true,
+      "exact_state_scalars": true,
+      "host_program_differs_from_default": true,
+      "host_program_matches_exact_rain_render": true,
+      "host_program_nonzero": true,
+      "host_program_scalars": true,
+      "host_program_value": true,
+      "legacy_restore_differs_from_default": true,
+      "legacy_state_nonzero": true,
+      "legacy_state_omits_recipe_identity": true,
+      "legacy_state_scalars": true,
+      "program_automation_differs_from_default": true,
+      "program_automation_envelope_persisted": true,
+      "program_automation_matches_exact_rain_render": true,
+      "program_automation_nonzero": true,
+      "recipe_identity_serialized": true,
+      "repeat_pcm_identical": true,
+      "restored_states_differ_in_render": true,
+      "stable_scalar_recall": true
+    }
+  },
+  "contract_acceptance": {
+    "automatable_program_contract_accepted": false,
+    "decision_owner": "Kyle Durepos",
+    "reason": "kCanAutomate exposure while program replacement is eventual/block-boundary ordered remains unresolved; REAPER automation rows are evidence only, not acceptance."
+  },
+  "ok": true,
+  "errors": []
+}

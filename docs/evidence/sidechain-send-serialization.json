@@ -1,0 +1,119 @@
+{
+ "item": "RE-MUTE-52",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "fixture": {
+    "schema_version": 2,
+    "tracks": [
+     {
+      "id": "track-drums",
+      "name": "Drums",
+      "mute": false,
+      "patch": {
+       "output": "master",
+       "sends": [],
+       "device_keys": [],
+       "duck_from": null
+      }
+     },
+     {
+      "id": "track-bass",
+      "name": "Bass",
+      "mute": false,
+      "patch": {
+       "output": "master",
+       "sends": [],
+       "device_keys": [],
+       "duck_from": "track-drums"
+      }
+     },
+     {
+      "id": "track-pad",
+      "name": "Pad",
+      "mute": true,
+      "patch": {
+       "output": "master",
+       "sends": [
+        {
+         "target": "track-ghost",
+         "db": -6.0,
+         "mute": true
+        }
+       ],
+       "device_keys": [
+        {
+         "source": "track-drums",
+         "bypass": true
+        }
+       ],
+       "duck_from": null
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "checks": [
+  {
+   "name": "graph-readable",
+   "pass": true,
+   "detail": "mix/graph.rs at pin N"
+  },
+  {
+   "name": "pin-warning-degradation",
+   "pass": true,
+   "detail": "unresolved routes degrade with named warnings, never errors"
+  },
+  {
+   "name": "pin-topological-order",
+   "pass": true,
+   "detail": "edge ordering topological, document-order ties preserve flat sum order"
+  },
+  {
+   "name": "fixture-roundtrip-exact",
+   "pass": true,
+   "detail": "muted send + bypassed key byte-exact through serialization"
+  },
+  {
+   "name": "upgrade-preserves-receiver-ids",
+   "pass": true,
+   "detail": "ids identical through schema bump: ['track-drums', 'track-bass', 'track-pad']"
+  },
+  {
+   "name": "upgrade-preserves-references",
+   "pass": true,
+   "detail": "duck_from/send target references verbatim after upgrade"
+  },
+  {
+   "name": "unresolved-send-warned-disabled",
+   "pass": true,
+   "detail": "['Drums: missing output master; using Final Mix', 'Bass: missing output master; using Final Mix', 'Pad: missing output master; using Final Mix', 'Pad: missing send target track-ghost; send disabled']"
+  },
+  {
+   "name": "resolved-sidechain-intact",
+   "pass": true,
+   "detail": "valid sidechain reference resolves to the correct receiver index"
+  },
+  {
+   "name": "bypassed-key-resolves",
+   "pass": true,
+   "detail": "bypassed device key still resolves \u2014 bypass is state, not absence"
+  },
+  {
+   "name": "send-mute-preserved",
+   "pass": true,
+   "detail": "muted send either dropped-as-unresolved or carries mute flag \u2014 never silently unmuted"
+  },
+  {
+   "name": "unresolved-output-final-mix",
+   "pass": true,
+   "detail": "['Broken: missing output nonexistent-bus; using Final Mix']"
+  }
+ ],
+ "passed": 11,
+ "total": 11
+}

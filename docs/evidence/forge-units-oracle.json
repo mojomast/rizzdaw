@@ -1,0 +1,180 @@
+{
+ "item": "RE-UNITS-23",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "H": "3581ba0926ecc1287d49d732d005d1894cfc5c4a"
+ },
+ "vectors": [
+  {
+   "key": "filter1.cutoff",
+   "plain": 20.0,
+   "normalized": 0.0,
+   "roundtrip_rel_err": 0.0
+  },
+  {
+   "key": "filter1.cutoff",
+   "plain": 40.0,
+   "normalized": 0.10034333188799373,
+   "roundtrip_rel_err": 0.0
+  },
+  {
+   "key": "filter1.cutoff",
+   "plain": 80.0,
+   "normalized": 0.20068666377598746,
+   "roundtrip_rel_err": 0.0
+  },
+  {
+   "key": "filter1.cutoff",
+   "plain": 160.0,
+   "normalized": 0.3010299956639812,
+   "roundtrip_rel_err": 0.0
+  },
+  {
+   "key": "filter1.cutoff",
+   "plain": 320.0,
+   "normalized": 0.4013733275519749,
+   "roundtrip_rel_err": 1.7763568394002506e-16
+  },
+  {
+   "key": "filter1.cutoff",
+   "plain": 640.0,
+   "normalized": 0.5017166594399687,
+   "roundtrip_rel_err": 1.7763568394002506e-16
+  },
+  {
+   "key": "filter1.cutoff",
+   "plain": 1280.0,
+   "normalized": 0.6020599913279624,
+   "roundtrip_rel_err": 0.0
+  },
+  {
+   "key": "filter1.cutoff",
+   "plain": 2560.0,
+   "normalized": 0.7024033232159561,
+   "roundtrip_rel_err": 1.7763568394002506e-16
+  },
+  {
+   "key": "filter1.cutoff",
+   "plain": 5120.0,
+   "normalized": 0.8027466551039498,
+   "roundtrip_rel_err": 1.7763568394002506e-16
+  },
+  {
+   "key": "filter1.cutoff",
+   "plain": 10240.0,
+   "normalized": 0.9030899869919436,
+   "roundtrip_rel_err": 3.552713678800501e-16
+  },
+  {
+   "key": "env1.attack",
+   "plain": 0.5,
+   "display": "500.0 ms",
+   "reparsed_ok": true
+  },
+  {
+   "key": "env1.attack",
+   "plain": 1.5,
+   "display": "1.50 s",
+   "reparsed_ok": true
+  }
+ ],
+ "checks": [
+  {
+   "name": "control-source-readable",
+   "pass": true,
+   "detail": "control.rs at pin H"
+  },
+  {
+   "name": "pin-comma-ambiguity",
+   "pass": true,
+   "detail": "ambiguous grouping rejected"
+  },
+  {
+   "name": "pin-scaled-units",
+   "pass": true,
+   "detail": "kHz/ms suffix scaling"
+  },
+  {
+   "name": "pin-endpoint-tolerance",
+   "pass": true,
+   "detail": "endpoint epsilon snap for ms/Hz type-in"
+  },
+  {
+   "name": "octave-edges-lossless",
+   "pass": true,
+   "detail": "10 octave doublings 20Hz..10.24kHz round-trip within 1e-9 relative"
+  },
+  {
+   "name": "rounding-cutover-lossy-identified",
+   "pass": true,
+   "detail": "plain 0.0005 displays '0.001'; reparse loses value \u2014 display round trip lossy by construction"
+  },
+  {
+   "name": "display-exact-survives",
+   "pass": true,
+   "detail": "0.5 -> '0.500' -> exact"
+  },
+  {
+   "name": "ms-cutover-vectors",
+   "pass": true,
+   "detail": "0.5s displays ms, 1.5s displays s; precision-limited reparse tolerance 50ms documented"
+  },
+  {
+   "name": "khz-cutover-display",
+   "pass": true,
+   "detail": "'1.000 kHz'"
+  },
+  {
+   "name": "khz-reparse-lossless",
+   "pass": true,
+   "detail": "'1.000 kHz' reparses within display precision"
+  },
+  {
+   "name": "comma-decimal-accepted",
+   "pass": true,
+   "detail": "'0,625' -> 0.625"
+  },
+  {
+   "name": "ambiguous-comma-rejected",
+   "pass": true,
+   "detail": "'Ambiguous comma grouping for filter1.cutoff; use a decimal point or remove grouping'"
+  },
+  {
+   "name": "one-sided-comma-grouped",
+   "pass": true,
+   "detail": "'1,024' -> 1024 Hz (decimal-comma 1.024Hz out of range removes ambiguity)"
+  },
+  {
+   "name": "scaled-unit-disambiguates",
+   "pass": true,
+   "detail": "'1,024k' parses as 1024 Hz without ambiguity error"
+  },
+  {
+   "name": "leading-zero-not-grouping",
+   "pass": true,
+   "detail": "decimal comma preserved"
+  },
+  {
+   "name": "wrong-unit-ms-on-hz-rejected",
+   "pass": true,
+   "detail": "'Enter a number for filter1.cutoff'"
+  },
+  {
+   "name": "wrong-unit-hz-on-s-rejected",
+   "pass": true,
+   "detail": "'Enter a number for env1.attack'"
+  },
+  {
+   "name": "out-of-range-rejected",
+   "pass": true,
+   "detail": "'Outside control range: filter1.cutoff'"
+  },
+  {
+   "name": "endpoint-typein-survives",
+   "pass": true,
+   "detail": "20000 type-in within epsilon snaps to endpoint"
+  }
+ ],
+ "passed": 19,
+ "total": 19
+}

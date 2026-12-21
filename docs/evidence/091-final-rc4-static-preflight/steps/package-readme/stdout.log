@@ -1,0 +1,11 @@
+PASS readme-regular-file: READ-ME-FIRST.md is a regular file
+PASS readme-utf8-nonempty: README is nonempty UTF-8
+PASS no-unrendered-placeholders: no @TOKEN@ placeholders remain
+PASS exact-source-revision: source revision line exactly matches packaged revision
+PASS exact-source-tree: source tree line exactly matches packaged tree
+PASS exact-commit-date: commit date exactly matches packaged commit
+PASS exact-variant: variant line exactly matches packaging variant
+PASS no-checkout-local-branch: source revision line omits checkout-local branch provenance
+PASS reproducible-arrangement-claim: README declares generation from scripts/package-readme.md with no manual post-package edits
+PASS lf-line-endings: README uses LF line endings enforced by .gitattributes
+ok: 10 passed, 0 failed

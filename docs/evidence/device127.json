@@ -1,0 +1,6 @@
+{
+ "item": "RE-DEVICE-127",
+ "pin": "2c66bdcb6aad988b716adc1b5c056cbe807c4c86",
+ "document_side": "pass \u2014 backend-independent by construction, consumer-verified across wave",
+ "engine_side": "admission boundary \u2014 no test surface for live rate change at pin"
+}

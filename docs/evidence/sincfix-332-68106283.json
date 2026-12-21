@@ -1,0 +1,13 @@
+{
+  "item": "SINCFIX-332 consolidated corrective (partial)",
+  "pin": "68106283f7e8ec98fc814aa0f68bf2aa1d12366b",
+  "engine": "8/8 green",
+  "media": "17/17 lib + 1/1 integration green",
+  "rune": "BLOCKED test-only compile defect delivery.rs:470 abs-on-reference (same class as fixed delivery.rs:92)",
+  "receipts": [
+    7899737104,
+    7899804095,
+    7900207207
+  ],
+  "date": "2026-12-21T03:05:08Z"
+}

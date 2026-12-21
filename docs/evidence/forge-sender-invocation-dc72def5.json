@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-forge-sender-invocation-validation",
+  "generated_utc": "2026-12-18T08:10:57Z",
+  "source_revision": "dc72def5f540312e71dad1f00a6d1a154479755d",
+  "source_tree": "48837075c50533caaef9c7a7ac46629f46d24665",
+  "scope": "independent Linux reproducible-package/provenance validation only; not Windows runtime, host compatibility, signing, or RizzDAW 0.9.1 release-gate evidence",
+  "parity_report": {
+    "bytes": 223807,
+    "sha256": "1c861c239ba1865cc8e11287fa6ab37022ff2c34055780703805365edfced674",
+    "source_commit": "dc72def5f540312e71dad1f00a6d1a154479755d",
+    "runtime_fingerprint": "7ec0cc34c3bf784f",
+    "audio_comparison_count": 196
+  },
+  "canonical_re_automation": {
+    "evidence": "docs/evidence/forge-preflight-automation-dc72def5.json",
+    "ok": true,
+    "module_sha256": "6c6aa1b2bd74a4334ae61f5ac48d371bcb41556ba6e77fe0e718e69ab95c2e5f",
+    "module_bytes": 2920176,
+    "cross_checkout_module_byte_identity": true,
+    "absolute_home_tmp_path_strings": 0,
+    "artifacts": {
+      "manifest_json": {
+        "bytes": 1438,
+        "repeat_byte_identical": true,
+        "sha256": "a9acedcbd825a4eeeb02a409181c8491ae2ea021aef6f2ba1a4aa554901674cc"
+      },
+      "packaged_module": {
+        "bytes": 2920176,
+        "sha256": "6c6aa1b2bd74a4334ae61f5ac48d371bcb41556ba6e77fe0e718e69ab95c2e5f"
+      },
+      "tar_gz": {
+        "bytes": 1029780,
+        "repeat_byte_identical": true,
+        "sha256": "6bfa08ce16a93e6538cf9d51dc5f8077bb14f04d3a463a0d7ea1929884fc48f6"
+      },
+      "validation_evidence_json": {
+        "bytes": 501,
+        "repeat_byte_identical": true,
+        "sha256": "0b021e32ded24d23e22ca4958c1e1f238f96497fc6d4b36f062d49e2885c0a80"
+      },
+      "zip": {
+        "bytes": 1041837,
+        "repeat_byte_identical": true,
+        "sha256": "c122ba1046cca5fbbedaacab9f8c202c0f7773e8c98c5e77833585854e239878"
+      }
+    },
+    "note": "canonical RE invocation used in-root module provenance target/release/libforge_vst3.so and caller-supplied parity-report provenance; its distributable hashes differ from the sender because package provenance records logical input locations"
+  },
+  "sender_invocation_reproduction": {
+    "module_input": "/tmp/forge-module-dc72def5.so copied byte-for-byte from the reproducible build output",
+    "module_logical_provenance": "<caller-supplied>",
+    "parity_report_input": "plugins/forge-vst3/target/forge-parity-report.json",
+    "parity_report_logical_provenance": "target/forge-parity-report.json",
+    "package_command": "python3 package.py --linux /tmp/forge-module-dc72def5.so --output /tmp/dc-plugin-repro/pkg --parity-report target/forge-parity-report.json",
+    "artifacts": {
+      "zip": {
+        "bytes": 1041832,
+        "sha256": "b98c65582a8319ce3d010963b7617cd2cc83b8ed231def11ce601abc454a5423"
+      },
+      "tar_gz": {
+        "bytes": 1029772,
+        "sha256": "2be2d5e206db7c367d1b88413cbe0041ba2ee5894a5368f4e4f3be3ac2ec3127"
+      },
+      "manifest_json": {
+        "bytes": 1424,
+        "sha256": "aa7bcd1f30341a6b819d084c126dd964a01bbbd0455906faab0251d0baa286ca"
+      },
+      "validation_evidence_json": {
+        "bytes": 515,
+        "sha256": "7c0ccb8c4a2634e07e49d461df088f1c0918ce82739284d5daccfee49a64b93b"
+      }
+    },
+    "sender_expected": {
+      "zip": "b98c65582a8319ce3d010963b7617cd2cc83b8ed231def11ce601abc454a5423",
+      "tar_gz": "2be2d5e206db7c367d1b88413cbe0041ba2ee5894a5368f4e4f3be3ac2ec3127",
+      "manifest_json": "aa7bcd1f30341a6b819d084c126dd964a01bbbd0455906faab0251d0baa286ca",
+      "validation_evidence_json": "7c0ccb8c4a2634e07e49d461df088f1c0918ce82739284d5daccfee49a64b93b"
+    },
+    "matches_sender_exactly": {
+      "zip": true,
+      "tar_gz": true,
+      "manifest_json": true,
+      "validation_evidence_json": true
+    }
+  },
+  "provenance_reconciliation": {
+    "manifest_difference_root_cause": "the sender invocation packaged a module outside the plugin root, so package.py recorded modules.linux.source as <caller-supplied>; the canonical RE automation packaged the same bytes in-root and recorded target/release/libforge_vst3.so",
+    "validation_evidence_difference_root_cause": "the sender parity report was target/forge-parity-report.json inside the plugin root; the RE attached copy outside the plugin root is recorded as <caller-supplied>",
+    "assessment": "distributable artifact bytes are reproducible cross-machine only for an exact logical input-provenance invocation; this is a coordination/contract requirement, not a module byte difference or product defect",
+    "future_coordination_requirement": "exact package hash claims must state logical module and parity-report input provenance, or use a shared canonical packaging invocation"
+  },
+  "abi_validation": {
+    "independent_readelf_exports": [
+      "GetPluginFactory",
+      "ModuleEntry",
+      "ModuleExit"
+    ],
+    "independent_readelf_dependencies": [
+      "ld-linux-x86-64.so.2",
+      "libc.so.6",
+      "libgcc_s.so.1",
+      "libm.so.6"
+    ],
+    "banned_gui_audio_dependencies_present": [],
+    "exports_exact": true,
+    "dependencies_exact": true,
+    "negative_fixture_command": "cargo test --locked package_rejects_inexact_linux_dynamic_abi -- --nocapture",
+    "negative_fixture_exit_code": 0,
+    "negative_fixture_result": "1 passed; 0 failed; 87 filtered out"
+  },
+  "package_validation": {
+    "archive_integrity_exit_code": 0,
+    "package_matrix_exit_code": 0,
+    "package_matrix_passed": 18,
+    "package_matrix_failed": 0,
+    "wrong_source_negative_control_exit_code": 1,
+    "wrong_source_negative_control_expected_failure": true,
+    "persistent_package_report": "docs/evidence/forge-package-check-dc72def5-sender.json"
+  },
+  "automation_tool_provenance": {
+    "revision": "675dc4581a6ccf9ed18247e5b89a96066302ca93",
+    "script_dirty": false,
+    "tree": "45b912e5240c2c820d7696c32042477d91d219d0"
+  },
+  "ok": true,
+  "errors": []
+}

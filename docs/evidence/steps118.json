@@ -1,0 +1,7 @@
+{
+ "item": "RE-STEPS-118",
+ "pin": "c493fe2195b007b18a86783dff5132a278fa5748",
+ "test": "re_steps_118_bar9_saved_half_full_snap",
+ "result": "pass",
+ "consumer": "real controller at integration pin"
+}

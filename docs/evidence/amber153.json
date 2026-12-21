@@ -1,0 +1,8 @@
+{
+ "item": "RE-AMBER-153",
+ "pin": "e14d8409b0120b88ada696e9ec5b97d485eac4b4",
+ "result": "PARITY \u2014 byte-identical, divergence corrected",
+ "non_silent_frames": 49196,
+ "differing": 0,
+ "peaks_equal": 0.0863
+}

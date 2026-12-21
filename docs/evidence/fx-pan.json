@@ -1,0 +1,11 @@
+{
+ "items": [
+  "RE-FX-174",
+  "RE-PAN-175"
+ ],
+ "pin": "51549a773dc5c5e4a73e20fa0bdb8c9f44dd6d6b",
+ "results": {
+  "fx174": "bitwise identical 0/10240 \u2014 inserts excluded, monitor dry",
+  "pan175": "bitwise identical \u2014 pan excluded, center symmetric"
+ }
+}

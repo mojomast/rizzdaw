@@ -1,0 +1,11 @@
+{
+ "items": [
+  "RE-RAMP-181",
+  "RE-LOOP-182",
+  "RE-BYPASS-183",
+  "RE-RECALL-184",
+  "RE-FADE-185"
+ ],
+ "pin": "bcd2735a8be6e099c9806426ade4c4349539e7a5",
+ "result": "all pass \u2014 jump sample-exact, bypass ratio exact 0.2/0.8, recall exact, fade bounded no-overshoot silent after 1ms"
+}

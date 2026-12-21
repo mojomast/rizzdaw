@@ -1,0 +1,104 @@
+{
+ "item": "RE-METER-64",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "session": {
+    "schema": 1,
+    "tracks": [
+     {
+      "id": "vox",
+      "name": "Vox",
+      "mute": false,
+      "pan": 0.0,
+      "sends": [
+       {
+        "target": "verb",
+        "db": -6.0,
+        "position": "post-fader"
+       },
+       {
+        "target": "delay",
+        "db": -12.0,
+        "position": "pre-fader"
+       }
+      ]
+     },
+     {
+      "id": "verb",
+      "name": "Reverb",
+      "pan": 0.0,
+      "sends": []
+     },
+     {
+      "id": "delay",
+      "name": "Delay",
+      "pan": 0.0,
+      "sends": []
+     }
+    ]
+   }
+  },
+  {
+   "after_reassignment": {
+    "('vox', 0)": [
+     "verb",
+     "post-fader",
+     -6.0
+    ],
+    "('vox', 1)": [
+     "verb",
+     "pre-fader",
+     -12.0
+    ]
+   }
+  }
+ ],
+ "checks": [
+  {
+   "name": "pre-post-distinct",
+   "pass": true,
+   "detail": "positions serialize distinctly"
+  },
+  {
+   "name": "pan-independent",
+   "pass": true,
+   "detail": "pan field coexists with sends \u2014 independent domain"
+  },
+  {
+   "name": "pre-fader-survives-mute-semantics",
+   "pass": true,
+   "detail": "pre-fader tap position survives mute \u2014 mute state doesn't rewrite routing"
+  },
+  {
+   "name": "reassignment-target-moves",
+   "pass": true,
+   "detail": "target updated"
+  },
+  {
+   "name": "reassignment-preserves-position-db",
+   "pass": true,
+   "detail": "position and db survive reassignment exactly"
+  },
+  {
+   "name": "other-routes-untouched",
+   "pass": true,
+   "detail": "unrelated sends byte-identical"
+  },
+  {
+   "name": "reopen-identities-exact",
+   "pass": true,
+   "detail": "all routing identities byte-exact after reopen"
+  },
+  {
+   "name": "invalid-target-detectable",
+   "pass": true,
+   "detail": "dangling target resolvable at load: [('vox', 'nonexistent')]"
+  }
+ ],
+ "passed": 8,
+ "total": 8
+}

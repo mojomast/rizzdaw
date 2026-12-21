@@ -1,0 +1,27 @@
+{
+ "version": 1,
+ "set": {
+  "osc1.table": "Felt Tooth",
+  "env1.attack": 0.0008
+ },
+ "route": [
+  {
+   "slot": 1,
+   "source": "lfo1",
+   "dest": "filter1.cutoff",
+   "depth": 0.25
+  },
+  {
+   "slot": 5,
+   "source": "env2",
+   "dest": "osc1.level",
+   "depth": -0.5
+  },
+  {
+   "slot": 16,
+   "source": "velocity",
+   "dest": "filter1.cutoff",
+   "depth": 1.0
+  }
+ ]
+}

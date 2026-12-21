@@ -1,0 +1,14 @@
+{
+ "items": [
+  "RE-WET-186",
+  "RE-WET-187"
+ ],
+ "pins": {
+  "186": "85fa31093f969527c2f7ca227a4e4b14c3e2ac57",
+  "187": "3210bc9fa2d7a5397094f4ace04557317a161b7d"
+ },
+ "results": {
+  "186": "monitor_tests fixture-compile failures reported as first diagnostic; all other groups green",
+  "187": "all groups green 5+4+18+29+3+10+1+7 \u2014 fixture authoring confirmed, no product defect"
+ }
+}

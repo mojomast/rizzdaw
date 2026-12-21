@@ -1,0 +1,8 @@
+{
+ "items": [
+  "RE-BANK-211",
+  "RE-COLLIDE-212"
+ ],
+ "pin": "d83220eafb619522062daeedef839695f74e1866",
+ "result": "211 all green 4+1+1+5; 212 collision admits neither, portable decode exact, one-undo bitwise, conflict scan-guarded"
+}

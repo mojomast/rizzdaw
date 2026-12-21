@@ -1,0 +1,104 @@
+{
+  "generated_utc": "2026-12-18T20:37:45Z",
+  "independent_release_engineering_validation": [
+    {
+      "check": "exact identity/ancestry/delta audit",
+      "evidence": "revision resolves to declared tree; parent c598ce86 and retained base 443e20fd confirmed; delta limited to session.rs/settings.rs",
+      "status": "passed"
+    },
+    {
+      "check": "static device-memory source admission",
+      "evidence": "docs/evidence/091-device-memory-36107ba3-composition-source.json device-memory-source-effects passed; isolated-candidate rows outside the audio scope expectedly fail because this is not the combined candidate",
+      "status": "passed"
+    },
+    {
+      "check": "cargo metadata --locked --no-deps",
+      "evidence": "exact full worktree metadata resolution passed on Linux",
+      "status": "passed"
+    },
+    {
+      "check": "cargo check --locked --bin studio",
+      "evidence": "exact full worktree Linux compile passed",
+      "status": "passed"
+    },
+    {
+      "check": "cargo fmt --all -- --check",
+      "evidence": "exact worktree Linux fmt check passed",
+      "status": "passed"
+    },
+    {
+      "check": "cargo clippy --locked --all-targets -- -D warnings",
+      "evidence": "exact worktree Linux all-target clippy passed; prior c598ce86 all-target failure is closed",
+      "status": "passed"
+    },
+    {
+      "check": "focused settings regression tests",
+      "evidence": "11/11 settings::tests passed on Linux, including retry_without_memory_probes_hardware_never_the_silent_driver and both name-only memory tests",
+      "status": "passed"
+    },
+    {
+      "check": "project-transition memory regression tests",
+      "evidence": "remembered_output_survives_project_open_and_new and explicit_silence_survives_project_open_untouched each passed 1/1 on Linux",
+      "status": "passed"
+    },
+    {
+      "check": "full Linux studio suite",
+      "evidence": "198 passed, 8 failed, 2 ignored in both parallel and serial Linux runs; failures are recents/relocation/template rows dependent on Windows path semantics in files outside the audio delta or pre-existing Linux behavior. Native Windows QA reports 207/0/2 twice, so this does not negate scoped input acceptance.",
+      "status": "platform-limited"
+    }
+  ],
+  "owner_requirement_coverage": {
+    "avoid_transient_hardware_open_when_explicitly_silent": "passed at source/test/QA override scope",
+    "distinguish_automatic_null_from_intentional_null": "passed at source/test scope",
+    "explicit_successful_default_apply_may_clear": "passed at source scope; final UI matrix carries forward",
+    "failure_and_override_non_destructive": "passed at source/test/QA scope",
+    "missing_choice_visible": "passed at source/test/QA scope",
+    "physical_windows_hardware_rows": "delegated/producer-reported only; independent cloud QA could not exercise endpoints",
+    "preserve_live_memory_and_explicit_silence_across_new_open": "passed at source/test scope",
+    "refresh_by_stable_id_then_valid_name": "passed at source/test/QA scope",
+    "regression_tests": "present and passed",
+    "retry_reattempts_saved_intent_without_erasing": "passed at source/test/QA scope",
+    "separate_remembered_request_from_fallback_and_pending_edits": "passed at source/test scope"
+  },
+  "publication_hold": true,
+  "rejected_predecessors": {
+    "8c81d2f61dd578a7e347b38b52664d3bb24aef40": "rejected; superseded",
+    "c598ce86f9adbb37b211a4e8975e649f689f72a3": "rejected for no-memory silent Retry, name-only memory defects, and all-target clippy failure; defects are corrected in 36107ba3"
+  },
+  "remaining_limitations": [
+    "physical WASAPI endpoint rows remain delegated: working default, unplug during playback, replug plus Retry restore, and audible output verification",
+    "integrator physical-hardware claims in PR #2 comment 7852073263 are producer evidence and were not independently reproduced by cloud QA or Linux RE",
+    "this is isolated input acceptance only; final composition, Welcome union correction, successor-aware overlay witness, exact artifact/transfer/provenance and final matrix remain required"
+  ],
+  "schema_version": 1,
+  "successor": {
+    "branch": "task/091x-audio-device-memory",
+    "delta_from_rejected_predecessor": {
+      "files": [
+        "experimental/rune/src/studio/session.rs",
+        "experimental/rune/src/studio/settings.rs"
+      ],
+      "stat": "2 files changed, 205 insertions(+), 44 deletions(-)"
+    },
+    "exact_windows_binary": {
+      "bytes": 63016448,
+      "evidence": "Windows QA PR #2 comment 7852325480",
+      "name": "studio-36107ba3.exe",
+      "sha256": "33aab42fa6ad3108f7503ffc7f0afb69c0b0a1cb0dcb71a3b8944558e307850c"
+    },
+    "parent": "c598ce86f9adbb37b211a4e8975e649f689f72a3",
+    "retained_base_revision": "443e20fd214403cba4f31fed530755ca6edb4dae",
+    "retained_base_tree": "5a85b7e813952aab7c45c6b9e011b80bb1857eef",
+    "revision": "36107ba33b7e951001ed7ed9beaadc98f4b5d6d3",
+    "tree": "b2fc5196e8254eb93bf22278658a84febe1ee598"
+  },
+  "tool": "release-engineering-device-memory-acceptance",
+  "verdict": "PASS \u2014 scoped isolated device-memory input acceptance; not final composition or publication authorization",
+  "windows_qa_receipt": {
+    "comment": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7852325480",
+    "coordination_comment": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7852361521",
+    "native_gates": "fmt clean; all-target clippy clean; lib tests 175/0/4; bin studio tests 207/0/2 in two full runs; focused no-memory retry 1/1; release build passed",
+    "runtime_rows": "fresh no-memory retry honest unavailable; bogus remembered device visible at both sizes with byte-identical layout after failed retry; bounded two-line offline help; name-only missing memory visible; RIZZ_AUDIO=0 precedence; explicit silence/unflushed memory transition tests pass",
+    "verdict": "PASS scoped cloud Windows QA isolated input verification"
+  }
+}

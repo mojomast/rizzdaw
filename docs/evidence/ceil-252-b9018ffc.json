@@ -1,0 +1,18 @@
+{
+  "item": "RE-CEIL-252 post-limiter gain sweep",
+  "pin": "b9018ffccf2aa89d55b383c15dc20957fa082c8f",
+  "tree": "727af55769d15f401a98ea5b974c489573610f27",
+  "method": "scratch engine probe: 997Hz sine amp 4.0, master chain [Limiter default -1dB ceiling], volume_db sweep, offline render 9600f @48k, steady-state peak frames 4800+",
+  "sweep": [
+    {"db": -12, "peak": 0.2238721, "post_prediction": 0.2238721, "exact": true},
+    {"db": -6, "peak": 0.44668356, "post_prediction": 0.44668356, "exact": true},
+    {"db": 0, "peak": 0.8912509, "post_prediction": 0.8912509, "exact": true, "note": "equals -1dB ceiling to 7 digits"},
+    {"db": 6, "peak": 1.0, "post_prediction": 1.7782794, "exact": false, "note": "hard full-scale clip at exactly 1.0"}
+  ],
+  "findings": [
+    "master volume applied after limiter with exact dB scaling",
+    "steady-state limited peak equals nominal ceiling exactly",
+    "hard clip at exactly +/-1.0 downstream of post-limiter gain"
+  ],
+  "receipt_comment": 7892333679
+}

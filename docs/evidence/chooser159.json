@@ -1,0 +1,5 @@
+{
+ "item": "RE-CHOOSER-159",
+ "pin": "e14d8409b0120b88ada696e9ec5b97d485eac4b4",
+ "result": "pass \u2014 stale reply after transition refused: no job, no writes; in-product control test green"
+}

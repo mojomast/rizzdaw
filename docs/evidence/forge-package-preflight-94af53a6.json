@@ -1,0 +1,119 @@
+{
+  "artifacts": {
+    "manifest": {
+      "bytes": 1128,
+      "sha256": "e0fee48b72a0a97e7664916d499b84e4487840ab9d4f87e4573ea7c9dc00a756",
+      "source_commit_matches": true
+    },
+    "tar_gz": {
+      "bytes": 1030284,
+      "sha256": "d687acd9c9f58f52e59c3650efaa5c9ccf7b4a568029ab35bfd4a1d904db4b1d"
+    },
+    "zip": {
+      "bytes": 1042222,
+      "raw_member_names": "portable-forward-slash; archive checker 9/9 pass",
+      "sha256": "d9145bd23ff020f51f1e717eb486ec86eccbb59be57b4b3340eb513ed182ef71"
+    }
+  },
+  "commands": [
+    {
+      "command": "git fetch origin task/forge-plugin:refs/remotes/origin/task/forge-plugin",
+      "result": "pass"
+    },
+    {
+      "command": "git checkout --detach 94af53a6cac07f2c36850a3c21631841b2fc6d31 in existing isolated Forge preflight worktree",
+      "result": "pass"
+    },
+    {
+      "command": "CARGO_TARGET_DIR=target-release-94a cargo build --locked --release (plugins/forge-vst3)",
+      "duration_seconds": 21.83,
+      "result": "pass"
+    },
+    {
+      "command": "python3 package.py --linux target-release-94a/release/libforge_vst3.so --output /tmp/forge-dist-preflight-94a",
+      "result": "pass"
+    },
+    {
+      "command": "python3 -B docs/handoff/check_archive_integrity.py /tmp/forge-dist-preflight-94a/Forge-vst3.zip",
+      "result": "9 passed, 0 failed"
+    },
+    {
+      "command": "python3 -B docs/handoff/check_forge_package.py --zip /tmp/forge-dist-preflight-94a/Forge-vst3.zip --matrix fixtures/portable-state/matrix.json --fixture-root fixtures/portable-state --expected-source-revision 94af53a6cac07f2c36850a3c21631841b2fc6d31 --json docs/evidence/forge-package-check-94af53a6.json",
+      "result": "18 passed, 0 failed"
+    },
+    {
+      "command": "python3 -B docs/handoff/check_forge_package.py --zip /tmp/forge-dist-preflight-94a/Forge-vst3.zip --expected-source-revision 0000000000000000000000000000000000000000",
+      "result": "negative control exit 1; forge-source-commit-binding failed as expected"
+    }
+  ],
+  "environment": {
+    "cargo": "1.100.1 (3acc79c0c 2026-11-05)",
+    "os": "Linux x86_64 Ubuntu 22.04/glibc 2.35 cloud VM",
+    "rustc": "1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "external_native_evidence": {
+    "label": "plugin Linux review-corrected queue-program evidence for the same source pin",
+    "scope": "86/86 Linux plugin tests, clippy/fmt, Windows GNU compile-only, 196/196 parity with pluginval/Steinberg/Carla/REAPER and exact-head packaging reported by Plugin; native Windows execution of this exact pin remains missing",
+    "url": "https://github.com/mojomast/rizzdaw/pull/6#issuecomment-7832480585"
+  },
+  "gaps": [
+    "package assembly is not host compatibility evidence",
+    "no Windows module in this Linux preflight",
+    "native Windows execution/visible HWND evidence for this exact pin is pending externally",
+    "the shell is not the shared visual editor; final layout/drawing/focus/accessibility/DPI behavior remain open",
+    "Wayland and macOS embedding remain open",
+    "no signing/notarization decision",
+    "no caller-supplied fresh parity report in this preflight",
+    "package output is not byte-reproducible across immediate repeated runs or independent build contexts",
+    "commercial/full DAW workflow and target-machine real-time evidence remain external gaps"
+  ],
+  "generated_utc": "2026-12-18T06:40:00Z",
+  "layout": [
+    "Forge.vst3/Contents/x86_64-linux/Forge.so",
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "README.txt",
+    "THIRD_PARTY_LICENSES.md",
+    "manifest.json"
+  ],
+  "module": {
+    "architecture": "x86_64",
+    "bytes": 2921144,
+    "path": "Contents/x86_64-linux/Forge.so",
+    "sha256": "88d0f21383432a1f4fbc6676d7762977f5b766f2f5d31b2d3431c4118487c40f"
+  },
+  "notices": {
+    "required_names_present": [
+      "blake3 1.8.9",
+      "rustfft 6.4.1",
+      "serde_json 1.0.157",
+      "vst3 package entry"
+    ],
+    "sha256": "7db3032cd60f4a254f3c4f1dbe5f0245f258d3aa57efff7e504bc77ea26b3eb8",
+    "source": "cargo_about_generate"
+  },
+  "package_fixture_validation": {
+    "checker_fixtures": "synthetic forge-package fixtures: 11 passed",
+    "cross_version_pairs": 176,
+    "negative_cases": 15,
+    "positive_cases": 352,
+    "report": "docs/evidence/forge-package-check-94af53a6.json",
+    "report_sha256": "d2f6bd3c5ac0433035cc9e418de96afd3553293ef190f3eaed8affe982d7002e",
+    "result": "18 passed, 0 failed",
+    "scope": "standalone package manifest/module/notices/archive plus portable-state matrix counts, fixture file hashes, cross-version pair consistency, recipe identities and preset references"
+  },
+  "recommendation": "Plugin agent/integrator should decide whether deterministic distribution output is required; if so normalize/exclude generated timestamps and archive metadata, replace manifest absolute build paths with source-controlled provenance, and use path remapping or reproducible-build settings before distribution acceptance.",
+  "reproducibility": {
+    "byte_reproducible": false,
+    "checkout_path_leak": "the module contains at least 16 absolute /home/ubuntu/repos/rizzdawforge-preflight-b9d source paths and manifest.modules.linux.source records an absolute local build path, so cross-context byte equality is not expected currently",
+    "cross_context_artifact_comparison": "plugin-reported exact-head package hashes were zip 7ed495ffea2dd5f14986df6022ee0976277e0cb74701f56370302f5ef30ede32, tar.gz 3aba18f5ed532a15c50fe5b72bfc128f5b0b020420ee73e718f1336b56685d0a, manifest b3091cfd527efdde8c12ec149948d3a24c038e6721aaa53688f44285cb5ddfc0; this independent package produced different zip/tar.gz/manifest hashes",
+    "cross_context_module_comparison": "plugin-reported Linux module was 2,921,680 bytes SHA-256 160bb6f5e2818c3343742b049e4003dcb057b263e5f3af7f6a2ff570cfab425c; this independent clean build is 2,921,144 bytes SHA-256 88d0f21383432a1f4fbc6676d7762977f5b766f2f5d31b2d3431c4118487c40f",
+    "first_difference": "manifest generated_utc changes; archive bytes also differ because generated content and archive timestamps are not normalized",
+    "same_checkout_rebuild": "not rerun for this delta-scoped pin; repeated-package non-determinism was already established at 23fcf078 and remains open"
+  },
+  "schema_version": 1,
+  "scope": "independent Linux Forge package preflight only; not a RizzDAW 0.9.1 release gate and not host compatibility evidence",
+  "source_revision": "94af53a6cac07f2c36850a3c21631841b2fc6d31",
+  "source_tree": "8e9bc0c2c0c12ac6ad426d843011d9721b4e0ef6",
+  "tool": "release-engineering-forge-package-preflight"
+}

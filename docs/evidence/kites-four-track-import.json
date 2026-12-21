@@ -1,0 +1,19 @@
+{
+ "item": "RE-KITES-100",
+ "pin": "e1c172843cf9f1de3d60c276acb5e88dcb917cf3",
+ "result": "pass 1/1 actual controller",
+ "bars": "16x4",
+ "note_counts": [
+  53,
+  97,
+  33,
+  19
+ ],
+ "bar9_roll_offsets": [
+  0,
+  32,
+  70,
+  112
+ ],
+ "reopen": "bitwise exact"
+}

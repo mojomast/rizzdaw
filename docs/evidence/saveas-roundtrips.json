@@ -1,0 +1,53 @@
+{
+ "item": "RE-NAME-76",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "chain_names": [
+    "Original",
+    "Session v1",
+    "Session v2",
+    "Session v3",
+    "Session v4",
+    "Session v5"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "saveas-content-invariant",
+   "pass": true,
+   "detail": "digest identical after rename"
+  },
+  {
+   "name": "saveas-name-updated",
+   "pass": true,
+   "detail": "new name present"
+  },
+  {
+   "name": "saveas-content-byte-exact",
+   "pass": true,
+   "detail": "every content field byte-identical"
+  },
+  {
+   "name": "chain-no-drift",
+   "pass": true,
+   "detail": "5-deep save-as chain: single content digest across all generations"
+  },
+  {
+   "name": "reopen-stable-all-generations",
+   "pass": true,
+   "detail": "every generation round trips byte-exact"
+  },
+  {
+   "name": "same-name-content-invariant",
+   "pass": true,
+   "detail": "save-as with unchanged name is a no-op on the document"
+  }
+ ],
+ "passed": 6,
+ "total": 6
+}

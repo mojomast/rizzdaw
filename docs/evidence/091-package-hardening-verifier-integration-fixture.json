@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "tool": "verify-release-candidate-package-hardening-integration-fixture",
+  "generated_utc": "2026-12-19T03:20:03Z",
+  "ok": true,
+  "result": "synthetic temporary source/package/MSI fixture passed verify_release_candidate package-hardening integration: 1 passed, 0 failed, 16 skipped; package-hardening step passed",
+  "negative_control": "checker fixture with mismatched second rebuild exits 1 on deterministic-rebuild-evidence (see 091-package-hardening-checker-fixtures.json)"
+}

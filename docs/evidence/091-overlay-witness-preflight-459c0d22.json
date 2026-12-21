@@ -1,0 +1,71 @@
+{
+  "checker": {
+    "path": "docs/handoff/check_091_overlay.py",
+    "profile": "--r4-inputs --location-successor PIN TREE",
+    "revision": "459c0d22cc60a8197f99c2b5efbe66991731b4a8",
+    "tree": "5574a6aea9ad41dd4cf7b84a2388fe81e1385aa9"
+  },
+  "generated_utc": "2026-12-18T12:58:05Z",
+  "negative_controls": {
+    "abbreviated_location_pin": {
+      "error": "check-091-overlay-459.py: error: full location commit and tree required",
+      "exit_code": 2
+    },
+    "missing_location_argument": {
+      "exit_code": 1,
+      "mismatch_count": 1,
+      "mismatches": [
+        "experimental/rune/src/studio/session.rs"
+      ],
+      "passed": false
+    },
+    "missing_usability_parent": {
+      "commit": "f282122146dd6bd3c1d96d9a85dd2570bc09c486",
+      "construction": "same exact tree but synthetic commit omits the usability-r4 parent",
+      "exit_code": 1,
+      "mismatch_count": 0,
+      "passed": false,
+      "tree": "87f6af216010085fd9ede11943b9aa52bb1b00ef",
+      "usability_r4_ancestor": false
+    },
+    "non_descendant_location": {
+      "error": "check-091-overlay-459.py: error: location successor must include dbef78e2",
+      "exit_code": 2
+    },
+    "unchanged_location_pin": {
+      "error": "check-091-overlay-459.py: error: distinct location successor required",
+      "exit_code": 2
+    },
+    "wrong_location_tree": {
+      "error": "check-091-overlay-459.py: error: location successor tree mismatch",
+      "exit_code": 2
+    }
+  },
+  "ok": true,
+  "positive_control": {
+    "ancestors": {
+      "audio-default": true,
+      "notices": true,
+      "rc3": true,
+      "template-location": true,
+      "ui-zoom": true,
+      "usability-r4": true
+    },
+    "commit": "024d0a58424d91732aec4554de14607262b7eae6",
+    "construction": "synthetic local commit whose index exactly matches the location-successor overlay reference and whose parents are the six substituted inputs; validates checker execution/reference determinism only, not real integration quality",
+    "exit_code": 0,
+    "mismatch_count": 0,
+    "passed": true,
+    "reference_entries": 2545,
+    "tree": "87f6af216010085fd9ede11943b9aa52bb1b00ef"
+  },
+  "schema_version": 1,
+  "scope": "source-only witness preflight; synthetic commits are local unreachable objects, not release candidates and not pushed",
+  "subject": "459c0d22 overlay witness executable preflight with location-successor controls",
+  "synthetic_location_successor": {
+    "commit": "77ec47ec041dcaeaa1c049d92c8999fc8ec257d2",
+    "construction": "synthetic local successor over dbef78e2 with New-only project-home precreation in session.rs; fixture only, not a candidate and not pushed",
+    "tree": "937cf4d3218c7af58a26c0a26597511f51dacfae"
+  },
+  "tool": "release-engineering-overlay-witness-preflight"
+}

@@ -1,0 +1,48 @@
+{
+ "item": "RE-OVERLAP-83",
+ "input_pins": {
+  "G": "1a52c54982623e9aaa869ea64d530acfe2a3cd5d"
+ },
+ "rows": [
+  {
+   "double_attack_lanes": {
+    "0": 0,
+    "1": 1
+   }
+  }
+ ],
+ "checks": [
+  {
+   "name": "double-attack-separate-lanes",
+   "pass": true,
+   "detail": "simultaneous same-key attacks can never share a lane \u2014 both sound"
+  },
+  {
+   "name": "allocation-order-independent",
+   "pass": true,
+   "detail": "stable sort makes lane assignment independent of input order"
+  },
+  {
+   "name": "both-attacks-in-stream",
+   "pass": true,
+   "detail": "both attacks serialized: 2"
+  },
+  {
+   "name": "last-tick-exact-accepted",
+   "pass": true,
+   "detail": "off == final tick lands exactly, nothing clamped"
+  },
+  {
+   "name": "one-past-rejected",
+   "pass": true,
+   "detail": "boundary strictness verified separately in RE-SPAN-67"
+  },
+  {
+   "name": "zero-length-at-bound-rescued",
+   "pass": true,
+   "detail": "degenerate placement rescued to 1 tick minimum"
+  }
+ ],
+ "passed": 6,
+ "total": 6
+}

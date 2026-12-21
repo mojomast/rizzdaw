@@ -1,0 +1,121 @@
+{
+ "item": "RE-PORTNAME-29",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "I": "2bfc53a2c666cf5bb0768a00480adf13762c2a68"
+ },
+ "checks": [
+  {
+   "name": "preset-schema-source-readable",
+   "pass": true,
+   "detail": "preset.rs at pin I"
+  },
+  {
+   "name": "pin-name-is-payload-field",
+   "pass": true,
+   "detail": "display name is a payload field, independent of file identity"
+  },
+  {
+   "name": "preserve-ascii-safe unicode",
+   "pass": true,
+   "detail": "'caf\u00e9' -> file 'caf\u00e9.rizzpreset', restored 'caf\u00e9' byte-exact: True"
+  },
+  {
+   "name": "preserve-combining marks (NFD input)",
+   "pass": true,
+   "detail": "'cafe\u0301' -> file 'caf\u00e9.rizzpreset', restored 'cafe\u0301' byte-exact: True"
+  },
+  {
+   "name": "preserve-reserved root",
+   "pass": true,
+   "detail": "'CON' -> file '_CON.rizzpreset', restored 'CON' byte-exact: True"
+  },
+  {
+   "name": "preserve-reserved root with extension",
+   "pass": true,
+   "detail": "'aux.txt' -> file '_aux.txt.rizzpreset', restored 'aux.txt' byte-exact: True"
+  },
+  {
+   "name": "preserve-plain",
+   "pass": true,
+   "detail": "'My Preset' -> file 'My Preset.rizzpreset', restored 'My Preset' byte-exact: True"
+  },
+  {
+   "name": "preserve-uppercase",
+   "pass": true,
+   "detail": "'PRESET' -> file 'PRESET.rizzpreset', restored 'PRESET' byte-exact: True"
+  },
+  {
+   "name": "preserve-trailing dot",
+   "pass": true,
+   "detail": "'trailing.' -> file 'trailing.rizzpreset', restored 'trailing.' byte-exact: True"
+  },
+  {
+   "name": "preserve-overlong",
+   "pass": true,
+   "detail": "'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' -> file 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.rizzpreset', restored 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' byte-exact: True"
+  },
+  {
+   "name": "preserve-path separators",
+   "pass": true,
+   "detail": "'a/b\\\\c:d' -> file 'a_b_c_d.rizzpreset', restored 'a/b\\\\c:d' byte-exact: True"
+  },
+  {
+   "name": "preserve-non-BMP",
+   "pass": true,
+   "detail": "'\ud83d\udcbf riff' -> file '\ud83d\udcbf riff.rizzpreset', restored '\ud83d\udcbf riff' byte-exact: True"
+  },
+  {
+   "name": "stable-repeated-export-unicode",
+   "pass": true,
+   "detail": "'caf\u00e9.rizzpreset' == 'caf\u00e9.rizzpreset'"
+  },
+  {
+   "name": "stable-repeated-export-reserved",
+   "pass": true,
+   "detail": "'_CON.rizzpreset' == '_CON.rizzpreset'"
+  },
+  {
+   "name": "stable-repeated-export-plain",
+   "pass": true,
+   "detail": "'My Preset.rizzpreset' == 'My Preset.rizzpreset'"
+  },
+  {
+   "name": "combining-mark-filename-canonical",
+   "pass": true,
+   "detail": "NFC 'caf\u00e9.rizzpreset' vs NFD-input 'caf\u00e9.rizzpreset' \u2014 filenames canonical regardless of input normalization"
+  },
+  {
+   "name": "combining-mark-payloads-byte-distinct",
+   "pass": true,
+   "detail": "payloads preserve each input's exact bytes \u2014 no silent normalization of metadata"
+  },
+  {
+   "name": "case-alias-no-overwrite",
+   "pass": true,
+   "detail": "'PRESET.rizzpreset' vs 'preset (2).rizzpreset' \u2014 casefold-colliding names resolve distinctly"
+  },
+  {
+   "name": "suffix-progression-deterministic",
+   "pass": true,
+   "detail": "'preset.rizzpreset' 'preset (2).rizzpreset' 'preset (3).rizzpreset'"
+  },
+  {
+   "name": "reexport-decision-stable",
+   "pass": true,
+   "detail": "'preset (2).rizzpreset' == 'preset (2).rizzpreset'"
+  },
+  {
+   "name": "reserved-root-escaped-export",
+   "pass": true,
+   "detail": "'_CON.rizzpreset'"
+  },
+  {
+   "name": "reserved-root-name-survives",
+   "pass": true,
+   "detail": "display name 'CON' survives even though filename escaped"
+  }
+ ],
+ "passed": 22,
+ "total": 22
+}

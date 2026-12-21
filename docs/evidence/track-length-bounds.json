@@ -1,0 +1,51 @@
+{
+ "item": "RE-DELETE-78",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "overlap_after_delete": 7200
+  }
+ ],
+ "checks": [
+  {
+   "name": "initial-length",
+   "pass": true,
+   "detail": "length 7680"
+  },
+  {
+   "name": "trailing-delete-shrinks",
+   "pass": true,
+   "detail": "length follows new last note"
+  },
+  {
+   "name": "interior-delete-stable",
+   "pass": true,
+   "detail": "interior deletion never changes bounds"
+  },
+  {
+   "name": "full-delete-zeroes",
+   "pass": true,
+   "detail": "empty track length 0"
+  },
+  {
+   "name": "overlap-delete-recomputes",
+   "pass": true,
+   "detail": "length recomputes to remaining maximum, not stale cache"
+  },
+  {
+   "name": "no-negative-bounds",
+   "pass": true,
+   "detail": "length derived from max off \u2014 inverted input cannot produce negative length"
+  },
+  {
+   "name": "identity-deletion-exact",
+   "pass": true,
+   "detail": "identity-based deletion precise, original list unmodified"
+  }
+ ],
+ "passed": 7,
+ "total": 7
+}

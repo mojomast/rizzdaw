@@ -1,0 +1,22 @@
+{
+ "item": "RE-BUILD-81 + LX-NOTES-90",
+ "pins": {
+  "G": "1a52c54982623e9aaa869ea64d530acfe2a3cd5d",
+  "LX-NOTES-90": "2368251f756b22133c2b6441fbee7ac6c2c72c11"
+ },
+ "results": {
+  "G": {
+   "text_focus_keeps": "1/1",
+   "forge_empty": "2/2",
+   "add_track_closes_clean": "1/1"
+  },
+  "LX-NOTES-90": {
+   "lib controller::notes::tests": "6/6",
+   "bin studio notes::tests": "15/15"
+  }
+ },
+ "compile_failures": 0,
+ "test_failures": 0,
+ "lib_log_tail": "   Compiling rizzdaw-rune v0.9.1 (/tmp/pinG/experimental/rune)\n    Finished `test` profile [unoptimized] target(s) in 6.29s\n     Running unittests src/lib.rs (target/debug/build/rizzdaw-rune/8fef4384211493c7/out/rizzdaw_rune-8fef4384211493c7)\n\nrunning 6 tests\ntest controller::notes::tests::unknown_fields_are_preserved_or_refused ... ok\ntest controller::notes::tests::paste_and_group_removal_preserve_order_and_undo_as_batches ... ok\ntest controller::notes::tests::rejected_note_batches_leave_snapshot_and_redo_intact ... ok\ntest controller::notes::tests::smf_import_is_atomic_and_export_never_clobbers ... ok\ntest controller::notes::tests::grid_and_note_edits_are_bounded_atomic_and_persistent ... ok\ntest controller::notes::tests::native_notes_survive_history_and_reopen ... ok\n\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 177 filtered out; finished in 0.05s\n\n",
+ "bin_log_tail": "   Compiling rizzdaw-rune v0.9.1 (/tmp/pinG/experimental/rune)\n    Finished `test` profile [unoptimized] target(s) in 14.31s\n     Running unittests src/bin/studio.rs (target/debug/build/rizzdaw-rune/92286c52302d88f5/out/studio-92286c52302d88f5)\n\nrunning 15 tests\ntest notes::tests::fast_reverse_strokes_interpolate_and_allow_vertical_correction ... ok\ntest notes::tests::note_choice_cycles_by_time_then_pitch_including_identical_attacks ... ok\ntest notes::tests::note_grid_is_one_keyboard_stop_and_arrows_move_between_notes ... ok\ntest notes::tests::note_batch_reverse_marquee_selects_attacks_without_drawing ... ok\ntest notes::tests::click_without_a_sweep_adds_a_single_step_note ... ok\ntest notes::tests::drag_create_sizes_one_note_as_one_undo_step ... ok\ntest notes::tests::click_then_arrows_and_enter_stay_in_sync ... ok\ntest notes::tests::delete_key_removes_the_selected_note ... ok\ntest notes::tests::note_batch_shift_copy_anchor_duplicate_and_undo ... ok\ntest notes::tests::right_click_erases_only_the_note_under_the_pointer ... ok\ntest notes::tests::compact_heights_keep_positive_rows_and_on_panel_controls ... ok\ntest notes::tests::the_whole_editor_costs_exactly_two_keyboard_stops ... ok\ntest notes::tests::toolbar_arrows_rove_and_enter_activates ... ok\ntest notes::tests::toolbar_is_one_keyboard_stop_and_items_stay_named ... ok\ntest notes::tests::toolbar_cursor_follows_pointer_presses ... ok\n\ntest result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 232 filtered out; finished in 2.97s\n\n"
+}

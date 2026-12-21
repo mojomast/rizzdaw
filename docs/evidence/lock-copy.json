@@ -1,0 +1,11 @@
+{
+ "items": [
+  "RE-LOCK-133",
+  "RE-COPY-134"
+ ],
+ "pin": "22c93038f259896e3110189e815e0c7b64fa8b74",
+ "results": {
+  "lock133": "locked refusal verbatim: Unlock the track first; document untouched; unlocked accepted",
+  "copy134": "pass \u2014 collect+move+reopen+edit exact"
+ }
+}

@@ -1,0 +1,245 @@
+{
+  "delta_audit": {
+    "commits_since_d081e07e": [
+      {
+        "production_adapter_or_packaging_delta": false,
+        "revision": "9165c0c2f7033db399bdd75e86c07087941c9258",
+        "subject": "Validate REAPER vstpreset ingestion"
+      },
+      {
+        "production_adapter_or_packaging_delta": false,
+        "revision": "afa7dc32158418c449f5c2e79109738260c3bc2e",
+        "shared_vm_delta": true,
+        "subject": "Consume Interface preset metadata VM"
+      }
+    ],
+    "harness_docs_delta_paths": [
+      "docs/forge-plugin-integration.md",
+      "plugins/forge-vst3/README.md",
+      "plugins/forge-vst3/scripts/reaper-build-project.lua",
+      "plugins/forge-vst3/scripts/reaper-smoke.sh"
+    ],
+    "plugin_src_package_producer_diff_paths": [],
+    "shared_vm_delta_paths_since_d081e07e": [
+      "crates/rizz-vm/src/forge.rs",
+      "crates/rizz-vm/src/forge/tests.rs",
+      "crates/rizz-vm/src/forge/vectors/topology.rs"
+    ]
+  },
+  "generated_utc": "2026-12-18T23:01:10Z",
+  "interface_vm_audit": {
+    "afa_vm_tree": "1b9e0d9355d456dcc07ff2427d5a82226391296c",
+    "crates_rizz_vm_diff_against_interface": [],
+    "duplication_observation": "plugin adapter continues to use canonical rizz-core/rizz-dsp/rizz-engine/rizz-vm path dependencies; no additional DSP/interface implementation duplication was observed in the adapter delta",
+    "exact_tree_match": true,
+    "interface_later_ui_only_revision": "be8e01a90c04a4d3edc86a9abb79672764e2a841",
+    "interface_revision": "29fe14809ef6b082807eb41898e8c1464f2721d6",
+    "interface_vm_tree": "1b9e0d9355d456dcc07ff2427d5a82226391296c",
+    "vector_artifact": {
+      "bytes": 151886,
+      "independent_reproduction": "cargo run --locked -p rizz-vm --example forge_interaction_vectors",
+      "matches_sender": true,
+      "sha256": "792d43d9373dbc797628f1ea36e7d29b8ceef37f9b4412bb9b409ceafb1c091b"
+    }
+  },
+  "module": {
+    "absolute_home_tmp_path_strings": 0,
+    "bytes": 2952744,
+    "cross_checkout_byte_identity": true,
+    "fnv1a64": "72dcb419703219b4",
+    "sender_declared_match": true,
+    "sha256": "15ddd6a6b8228116919c6aff5dc5cb6046856dd13362106a406ef2cf515412af"
+  },
+  "not_accepted": [
+    "real-host interactive keyboard input beyond observed host-nondelivery limitations",
+    "simultaneous visual multi-control gestures/editor-gesture-versus-host-automation supersession",
+    "manual preset-browser UI behavior",
+    "commercial DAW breadth beyond REAPER Linux",
+    "physical Windows/MSVC/high-DPI validation",
+    "macOS/Wayland embedding",
+    "signing/notarization",
+    "target-machine realtime performance guarantees",
+    "RizzDAW 0.9.1 RC4 release evidence or publication authorization"
+  ],
+  "ok": true,
+  "package_artifacts": {
+    "manifest_json": {
+      "bytes": 1590,
+      "repeat_byte_identical": true,
+      "sender_declared_match": true,
+      "sha256": "21817eea3930e7ac5563bcab328805e10f6188f171c92ce8b87abc6281921eab"
+    },
+    "moduleinfo_json": {
+      "bytes": 665,
+      "repeat_byte_identical": true,
+      "sender_declared_match": true,
+      "sha256": "35be6b83a1ab44d08a72144f98fa924540425dfa44a7a5100829ec617b18d2fe"
+    },
+    "package_input_provenance": {
+      "module_source": "<caller-supplied>",
+      "report_path": "target/forge-parity-report.json"
+    },
+    "package_input_provenance_preserved": true,
+    "packaged_module": {
+      "bytes": 2952744,
+      "matches_canonical_module": true,
+      "sha256": "15ddd6a6b8228116919c6aff5dc5cb6046856dd13362106a406ef2cf515412af"
+    },
+    "tar_gz": {
+      "bytes": 1041375,
+      "repeat_byte_identical": true,
+      "sender_declared_match": true,
+      "sha256": "faf145d2f7d0f123fd02784784cd813627801fe585b70aefb938a54e08084665"
+    },
+    "third_party_licenses_md": {
+      "bytes": 69877,
+      "sender_declared_match": true,
+      "sha256": "7db3032cd60f4a254f3c4f1dbe5f0245f258d3aa57efff7e504bc77ea26b3eb8"
+    },
+    "zip": {
+      "bytes": 1052331,
+      "repeat_byte_identical": true,
+      "sender_declared_match": true,
+      "sha256": "638d1fc036d0a5e0ec9e5201be4b1417ced5a0ba052f8e76e4ef6ce557998df6"
+    }
+  },
+  "package_matrix": {
+    "failed_count": 0,
+    "independent_report": "docs/evidence/forge-package-check-afa7dc32-independent.json",
+    "passed_count": 19,
+    "require_moduleinfo": true,
+    "wrong_source_negative_control": {
+      "actual_failures": [
+        "forge-source-commit-binding",
+        "forge-validation-evidence-binding"
+      ],
+      "expected_failures": [
+        "forge-source-commit-binding",
+        "forge-validation-evidence-binding"
+      ],
+      "failed_count": 2,
+      "passed_count": 10,
+      "report": "docs/evidence/forge-package-check-afa7dc32-wrong-source-negative.json"
+    }
+  },
+  "packaged_reaper_report": {
+    "binary_identity_limitation": "the exact-package REAPER JSON does not embed package/module binary identity; exact binding is inferred from the declared invocation plus independently reproduced package bytes, so this remains a hardening limitation rather than a blocker",
+    "bytes": 47666,
+    "checks_passed": "114/114",
+    "evidence_role": "sender-produced exact-package REAPER Linux evidence through the documented TrackFX_SetPreset ReaScript API; not manual preset-browser UI validation, commercial-DAW breadth or user interaction evidence",
+    "fnv1a64": "5f2ebb4fb0ccfb8b",
+    "sha256": "8a6967bb6a9fa4f9c950e30519ec8c2e41200bdc504307271c1dd6a82f9e70c3",
+    "vstpreset_rows": {
+      "vstpreset_differs_from_default": true,
+      "vstpreset_embeds_exact_rain_state": true,
+      "vstpreset_fixture_exact": true,
+      "vstpreset_host_api_load_reported": true,
+      "vstpreset_host_returned_state": true,
+      "vstpreset_matches_exact_rain_render": true,
+      "vstpreset_nonzero": true
+    }
+  },
+  "parent_revision": "9165c0c2f7033db399bdd75e86c07087941c9258",
+  "parity_report": {
+    "audio_comparisons_passed": "196/196",
+    "bytes": 321997,
+    "fnv1a64": "067e3de65c49735a",
+    "host_rows": {
+      "carla_discovery": {
+        "exact_len_fnv_binding": true,
+        "exact_sha_binding": null,
+        "status": "passed",
+        "validated_binary_fnv1a64": "72dcb419703219b4",
+        "validated_binary_len": 2952744,
+        "validated_binary_sha256": null
+      },
+      "carla_editor_input": {
+        "exact_len_fnv_binding": false,
+        "exact_sha_binding": true,
+        "status": "passed",
+        "validated_binary_fnv1a64": null,
+        "validated_binary_len": 2952744,
+        "validated_binary_sha256": "15ddd6a6b8228116919c6aff5dc5cb6046856dd13362106a406ef2cf515412af"
+      },
+      "carla_single_smoke": {
+        "exact_len_fnv_binding": true,
+        "exact_sha_binding": null,
+        "status": "passed",
+        "validated_binary_fnv1a64": "72dcb419703219b4",
+        "validated_binary_len": 2952744,
+        "validated_binary_sha256": null
+      },
+      "independent_external_host": {
+        "exact_len_fnv_binding": true,
+        "exact_sha_binding": null,
+        "status": "passed",
+        "validated_binary_fnv1a64": "72dcb419703219b4",
+        "validated_binary_len": 2952744,
+        "validated_binary_sha256": null
+      },
+      "pluginval": {
+        "exact_len_fnv_binding": true,
+        "exact_sha_binding": null,
+        "status": "passed",
+        "validated_binary_fnv1a64": "72dcb419703219b4",
+        "validated_binary_len": 2952744,
+        "validated_binary_sha256": null
+      },
+      "reaper_daw_smoke": {
+        "exact_len_fnv_binding": true,
+        "exact_sha_binding": null,
+        "status": "passed",
+        "validated_binary_fnv1a64": "72dcb419703219b4",
+        "validated_binary_len": 2952744,
+        "validated_binary_sha256": null
+      },
+      "steinberg_vst3_validator": {
+        "exact_len_fnv_binding": true,
+        "exact_sha_binding": null,
+        "status": "passed",
+        "validated_binary_fnv1a64": "72dcb419703219b4",
+        "validated_binary_len": 2952744,
+        "validated_binary_sha256": null
+      }
+    },
+    "linux_host_module_input": {
+      "override_configured": true,
+      "override_environment_variable": "FORGE_VST3_LINUX_MODULE",
+      "source": "caller_supplied"
+    },
+    "sender_produced_semantic_evidence": true,
+    "sha256": "807e4a1ff60164f0951d8ff31493a0e83b0a8c3e23685951fc9f4891de49646f",
+    "source_commit_match": true,
+    "working_tree_dirty": false
+  },
+  "publication_hold": true,
+  "readelf": {
+    "banned_gui_audio_dependencies_present": [],
+    "dependencies": [
+      "ld-linux-x86-64.so.2",
+      "libc.so.6",
+      "libgcc_s.so.1",
+      "libm.so.6"
+    ],
+    "dependencies_exact": true,
+    "exports": [
+      "GetPluginFactory",
+      "ModuleEntry",
+      "ModuleExit"
+    ],
+    "exports_exact": true
+  },
+  "schema_version": 1,
+  "source_checks": {
+    "clippy": "passed: cargo clippy --locked --all-targets -- -D warnings in plugins/forge-vst3 workspace",
+    "external_host_execution_scope": "local VM lacked configured external host executables, so these cargo rows exercise harness/unit behavior; external host evidence below is sender-produced and hash/methodology reviewed, not independently rerun here",
+    "fmt": "passed: cargo fmt --check in plugins/forge-vst3 workspace",
+    "forge_debug_lib": "105 passed / 0 failed",
+    "forge_release_lib": "105 passed / 0 failed",
+    "rizz_vm": "84 unit passed / 0 failed plus 14 scalar-adapter integration passed / 0 failed; doc-tests zero"
+  },
+  "source_revision": "afa7dc32158418c449f5c2e79109738260c3bc2e",
+  "source_tree": "93862c689238f03fb34a7bdd99beeb8a5d168aa3",
+  "tool": "release-engineering-forge-validation",
+  "verdict": "PASS scoped Linux Release Engineering validation: exact canonical reproducible module, deterministic package/provenance/moduleinfo, ELF ABI shape, test-harness delta, exact Interface VM tree consumption, negative controls and sender host-row canonical-module binding all match independent evidence"
+}

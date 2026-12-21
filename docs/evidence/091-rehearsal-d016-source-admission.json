@@ -1,0 +1,90 @@
+{
+  "candidate_revision": "d016680dbc27507b2fc535183ab2cf9ff8db0713",
+  "candidate_tree": "f8185c58f6948ff3aef24e41eb8c87b5b772fd94",
+  "commands": [
+    {
+      "command": "python3 -B /tmp/overlay-a2ff/docs/handoff/check_091_overlay.py d016680dbc27507b2fc535183ab2cf9ff8db0713 f8185c58f6948ff3aef24e41eb8c87b5b772fd94 --r4-inputs --location-successor 8cd1af7040e671a802582be50a733aaf2be85d4e 8cd9f861c55ae9e2667fac20f4e3eba49dfaa607 --device-memory 36107ba33b7e951001ed7ed9beaadc98f4b5d6d3 b2fc5196e8254eb93bf22278658a84febe1ee598 --menu-hints 4c64746d148d4c53938509aa19226f5394ba756c e442fe27362400b12a24d6fe49dea1a48f9453a9 --welcome-successor d016680dbc27507b2fc535183ab2cf9ff8db0713 f8185c58f6948ff3aef24e41eb8c87b5b772fd94 a0ab6b3b1ecb77cdc818f4c6d2e0a299f0ef58ef",
+      "exit_code": 0,
+      "name": "exact successor-aware overlay witness",
+      "result": "passed=true; 2,545 reference entries; all 10 ancestors true; zero mismatches"
+    },
+    {
+      "command": "python3 -B docs/handoff/check_composition_source.py --repo-root /tmp/rehearsal-d016 --candidate-revision d016680dbc27507b2fc535183ab2cf9ff8db0713 --expected-usability-input f92979da49343cd9c739439d4b2fa7e89d178b4a --expected-template-location-input 8cd1af7040e671a802582be50a733aaf2be85d4e --expected-device-memory-input 36107ba33b7e951001ed7ed9beaadc98f4b5d6d3 --expected-menu-hint-input 4c64746d148d4c53938509aa19226f5394ba756c --json /tmp/composition-source-d016.json",
+      "exit_code": 0,
+      "name": "composition source admission",
+      "result": "37 passed, 0 failed"
+    },
+    {
+      "command": "cd /tmp/rehearsal-d016/experimental/rune && cargo check --locked --bin studio",
+      "exit_code": 0,
+      "name": "locked full-source Studio compile",
+      "result": "Finished dev profile in 1m 28s; no errors"
+    }
+  ],
+  "current_disposition": "superseded/not acceptable: subsequent live input-path diagnosis found studio_key_capture consumes plain Space before focused recovery controls; hardened composition-source admission now rejects d016680d 37/1 on exactly welcome-recovery-space-capture-effect. The original 37/37 pass records the pre-hardening checker scope and must not be used as current acceptance evidence.",
+  "delta_over_0b602fac": {
+    "base_revision": "0b602facfc7cc86e0bc7fb0724dc89d666761d3b",
+    "changed_paths": [
+      "experimental/rune/src/studio/welcome.rs"
+    ],
+    "diffstat": "808 insertions, 371 deletions in experimental/rune/src/studio/welcome.rs",
+    "exactly_one_product_path": true,
+    "regular_welcome_blob_mode": "100644"
+  },
+  "evidence_files": {
+    "compile_log": {
+      "bytes": 13415,
+      "path": "docs/evidence/091-rehearsal-d016-cargo-check.log",
+      "sha256": "ce391265653e9cd5a006b3467785d5f58ae555bb9fc61e3a353a8e5f5badac82"
+    },
+    "composition_source": {
+      "bytes": 8003,
+      "path": "docs/evidence/091-rehearsal-d016-composition-source.json",
+      "sha256": "24d58b6a090a436c3ed919790d5c6f80768b3c2c3070753d4e856ecce83057af"
+    },
+    "overlay": {
+      "bytes": 4171,
+      "path": "docs/evidence/091-rehearsal-d016-overlay.json",
+      "sha256": "0d6618c7cb3f40d6a04eae0b31fb572e1734f51c0623c3d77f856aa90b65b089"
+    }
+  },
+  "generated_utc": "2026-12-19T00:30:41Z",
+  "linux_independent_pin_receipt": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7857192569",
+  "negative_control_evidence": "docs/evidence/091-rehearsal-d016-space-guard-negative.json",
+  "not_verified": [
+    "Windows physical P1/P2/C/K/E interaction matrix",
+    "producer binary digest",
+    "newest-autosave restore and original/checkpoint integrity at runtime",
+    "focus return/no background activation at runtime",
+    "final composition manifest",
+    "formal ZIP/artifact transfer/repack",
+    "native final gates",
+    "physical hardware/OS-DPI rows",
+    "publication authorization"
+  ],
+  "ok": false,
+  "overlay_checker": {
+    "checker_sha256": "badd54ca93af9f4dcf87915df1dde0da9898c19c994d816bd31c4715752a2c0f",
+    "checker_source": "git show a2ff112f7c7046b1724127734b4ec2ac06cb5518:docs/handoff/check_091_overlay.py byte-matched to executed copy",
+    "revision": "a2ff112f7c7046b1724127734b4ec2ac06cb5518",
+    "tree": "d82f2f405281bfd86d349be7a034ceb6bd344b83"
+  },
+  "owner_amended_c1_revision": "9db46c4e8ff8f114d5ae59c777f6bf029ffa3360",
+  "publication_hold": true,
+  "schema_version": 1,
+  "scope": "development rehearsal source admission and one locked Linux full-source Studio compile only; no formal ZIP, final candidate acceptance, physical runtime evidence or publication authorization",
+  "static_source_observations": {
+    "bounded_modal_overlay": "painted after ordinary Welcome content as welcome-recovery-overlay with centered bounded dialog",
+    "fixed_header": "title is truncated/bounded short of the 22u dismiss slot; dismiss remains outside the scrolling body",
+    "focus_and_background": ".modal_tx(false, dismiss_recovery) uses Rune modal semantics with outside-click dismissal disabled; Rune documents modal focus trapping and inert background, and the product source explicitly restores focus to welcome-enter on dismissal; runtime evidence remains mandatory",
+    "keyboard_activation": "plain Enter or single unmodified Space activate focused Recover/dismiss; key repeat and modified keys rejected",
+    "legacy_helper_shape": "fn recovery_layout retained for modal geometry and pub fn view retained; helper naming is compatible with the admission prefilter",
+    "negative_prefilter": "no exact 7d8cb2f9 unbounded bottom-strip shape, no exact 0419f27b/0b602fac zero-cap fixed-dismiss shape, no zz_zoom_probe_throwaway",
+    "scroll_body": "notice/single offer/multi-row list live in welcome-recovery-body with ScrollSpec; rows shrink/scroll rather than moving chrome",
+    "session_only_dismissal": "dismiss path sets recovery_dismissed/session recovery dismissal and does not write checkpoints in inspected source"
+  },
+  "superseded_by": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+  "tool": "release-engineering-rehearsal-source-admission",
+  "verdict": "PASS scoped Release Engineering source admission and locked compile for exact development rehearsal d016680dbc27507b2fc535183ab2cf9ff8db0713; this is not final candidate acceptance",
+  "welcome_blob": "a0ab6b3b1ecb77cdc818f4c6d2e0a299f0ef58ef"
+}

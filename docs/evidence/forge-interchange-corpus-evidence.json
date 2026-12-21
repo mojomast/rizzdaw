@@ -1,0 +1,152 @@
+{
+  "item": "RE-INTEROP-13",
+  "generated_by": "docs/handoff/check_forge_interchange_corpus.py",
+  "checker_sha256": "cd88d94fa0243d4eea4e2bee6d866c1c761577ed029d0ad7c97ee187055e92a5",
+  "pins": {
+    "studio": "1422144e4304af85f890e97ca8edafc51b34de18",
+    "studio_tree": "a3cfc6881c676b95e568cb98e4ec6e4caf078897",
+    "plugin": "876a0d09c7c2278dffa0e8f53c49e2d13cc4ce82",
+    "plugin_tree": "94b255812c448b52cd08ebd3117a43415d28ecc1",
+    "re_source": "5dde374f8c07a78a4105e239e4dd97ac9096633d"
+  },
+  "result": "24/24 passed",
+  "checks": [
+    {
+      "code": "pin-load",
+      "status": "passed",
+      "detail": "loaded 8 pinned files from studio 1422144e and plugin 876a0d09"
+    },
+    {
+      "code": "schema-byte-identical",
+      "status": "passed",
+      "detail": "studio edb3c390002d1d0e plugin edb3c390002d1d0e"
+    },
+    {
+      "code": "binder-apply-identical",
+      "status": "passed",
+      "detail": "fn apply body byte-identical across both consumer pins"
+    },
+    {
+      "code": "consumer-contract-pins",
+      "status": "passed",
+      "detail": "12 patterns x 2 hosts"
+    },
+    {
+      "code": "catalog-depth-descriptor",
+      "status": "passed",
+      "detail": "param(concat!(\"matrix.\",$n,\".depth\"),\"r\",-1.,1.,0.,Linear"
+    },
+    {
+      "code": "expand-edited-two-osc",
+      "status": "passed",
+      "detail": "canonical expansion succeeds"
+    },
+    {
+      "code": "schema-edited-two-osc",
+      "status": "passed",
+      "detail": "valid against forge-patch schema"
+    },
+    {
+      "code": "expand-env1",
+      "status": "passed",
+      "detail": "canonical expansion succeeds"
+    },
+    {
+      "code": "schema-env1",
+      "status": "passed",
+      "detail": "valid against forge-patch schema"
+    },
+    {
+      "code": "expand-sync-lfo",
+      "status": "passed",
+      "detail": "canonical expansion succeeds"
+    },
+    {
+      "code": "schema-sync-lfo",
+      "status": "passed",
+      "detail": "valid against forge-patch schema"
+    },
+    {
+      "code": "expand-via-depth",
+      "status": "passed",
+      "detail": "canonical expansion succeeds"
+    },
+    {
+      "code": "schema-via-depth",
+      "status": "passed",
+      "detail": "valid against forge-patch schema"
+    },
+    {
+      "code": "expand-non-factory-identity",
+      "status": "passed",
+      "detail": "canonical expansion succeeds"
+    },
+    {
+      "code": "schema-non-factory-identity",
+      "status": "passed",
+      "detail": "valid against forge-patch schema"
+    },
+    {
+      "code": "route-loss-inactive-override-rejects",
+      "status": "passed",
+      "detail": "stripped routes + surviving matrix.2.depth -> 'set.matrix.2.depth: unsupported parameter or value'"
+    },
+    {
+      "code": "route-loss-silent-shrink-detectable",
+      "status": "passed",
+      "detail": "stripped vector loads with empty matrix; intact vector has slot-2 route \u2014 canonical field comparison rejects route loss"
+    },
+    {
+      "code": "double-expansion-detectable",
+      "status": "passed",
+      "detail": "reconvert-canonical-as-wire=0.0!=0.5; route-depth-misconverted-as-wire=-2.0!=0.5; inverse-misapplication=0.75!=0.5; out-of-range proof True"
+    },
+    {
+      "code": "via-depth-canonical-exact",
+      "status": "passed",
+      "detail": "slot2 depth 0.5 via {'kind': 'macro', 'index': 8} \u2014 override 2*0.75-1=0.5 replaces route entry -0.5 exactly once"
+    },
+    {
+      "code": "sync-lfo-canonical",
+      "status": "passed",
+      "detail": "lfo1 sync 1/8T triplet, two-step pattern, width affine"
+    },
+    {
+      "code": "env1-canonical",
+      "status": "passed",
+      "detail": "env1 attack linear x10, decay/release exponential, curves 200x-100"
+    },
+    {
+      "code": "edited-two-osc-canonical",
+      "status": "passed",
+      "detail": "both oscillators edited, factory preset identity retained"
+    },
+    {
+      "code": "non-factory-canonical",
+      "status": "passed",
+      "detail": "no preset key; non-default recipe identity both oscillators"
+    },
+    {
+      "code": "corpus-bytes-stable",
+      "status": "passed",
+      "detail": "13 files byte-identical"
+    }
+  ],
+  "corpus_file_sha256": {
+    "docs/handoff/forge-interchange-corpus/README.md": "845f2512d126dbb2dbd25c5765c096719271e0441ba3e11b95215181ef91de4b",
+    "docs/handoff/forge-interchange-corpus/expected/edited-two-osc.expected.json": "70c846ceabd466056670994c3526299a5bf9875e055019cea0c1eed37332f808",
+    "docs/handoff/forge-interchange-corpus/expected/env1.expected.json": "087cfa5f6c4ae886fb7e34455787f02971aafd425d7d7cdf1edab21b401dffc9",
+    "docs/handoff/forge-interchange-corpus/expected/non-factory-identity.expected.json": "3190c17d2f0ad53fa6342a42c5c2e58b31dbec105b2be8fce6c309f0b2bc7a1a",
+    "docs/handoff/forge-interchange-corpus/expected/sync-lfo.expected.json": "d9f4e239b5003d557a60104b91199ea343af3db5a3d43196e991b9270a71c51b",
+    "docs/handoff/forge-interchange-corpus/expected/via-depth.expected.json": "962b458da551364cab35560932f46402963fc98e22dab49dca5009df15db6f1f",
+    "docs/handoff/forge-interchange-corpus/negative/double-expansion-chains.json": "4a27b19d67b6949307a17a1a1413696d8f42bbcc11999bfd76258fdfe7c35c54",
+    "docs/handoff/forge-interchange-corpus/negative/route-loss-inactive-override.patch.json": "784cd02c6ed227679099ff7f22bd79b0e16994dec99e8b79ab6cce4efb5cb41a",
+    "docs/handoff/forge-interchange-corpus/negative/route-loss-silent-shrink.patch.json": "f080cf895ae399b0614ff9e16aa9e6f72fb5f67a331355481874651af1706ddf",
+    "docs/handoff/forge-interchange-corpus/positive/edited-two-osc.patch.json": "9bd5e98ec92d3f4ea0833895dbb007b690087002debf1f2a7bd7922a4d3416c0",
+    "docs/handoff/forge-interchange-corpus/positive/env1.patch.json": "2ef60106863f7c893c37ee28b280cea037fb00c58b29666c17a37f01a8579816",
+    "docs/handoff/forge-interchange-corpus/positive/non-factory-identity.patch.json": "5145b7dca513854dc08bd9a3d70c39f27bd9cde39377f08c1bce3dc0ffc14a34",
+    "docs/handoff/forge-interchange-corpus/positive/sync-lfo.patch.json": "054d503547155a5461fc0700abc14d606224174cdff1b892927cde8135315979",
+    "docs/handoff/forge-interchange-corpus/positive/via-depth.patch.json": "225577b4629c5ad6a1afbca9e5cc841558704032966c918700331a51d32e5795"
+  },
+  "scope": "offline fixtures only; no host reruns; vectors are directly runnable by both consumers through the canonical binder"
+}

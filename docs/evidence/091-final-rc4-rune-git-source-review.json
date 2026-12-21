@@ -1,0 +1,681 @@
+{
+  "error_count": 0,
+  "first_party_count": 17,
+  "generated_utc": "2026-12-19T02:40:24Z",
+  "git_source": {
+    "checkout": "/home/ubuntu/.cargo/git/checkouts/rune-c9b805e9ed8a3730/be41145",
+    "checkout_head": "be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+    "checkout_tracked_clean": true,
+    "revision": "be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+    "url": "https://github.com/anomalyco/rune.git"
+  },
+  "inventory": {
+    "cargo_lock_sha256": "d7dd0fc3573af17e4849b20279dd2786f7a89be40d95a12ac27d20f7432d19e4",
+    "generated_utc": "2026-12-19T02:40:23Z",
+    "package_count": 252,
+    "path": "/home/ubuntu/repos/rizzdaw/docs/evidence/091-final-rc4-rune-dependency-inventory.json",
+    "sha256": "840f5a2b031a86d2e3355be4b8b7850d293f148a7b81f652c23d26785a6ae21c"
+  },
+  "ok": true,
+  "package_count": 22,
+  "packages": [
+    {
+      "license": "MIT OR Apache-2.0",
+      "license_files": [
+        {
+          "bytes": 10173,
+          "path": "vendor/naga/LICENSE.APACHE",
+          "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+        },
+        {
+          "bytes": 1078,
+          "path": "vendor/naga/LICENSE.MIT",
+          "sha256": "dc0d97139e8205818c703741c7be7cb3b96888bd5917b8d6fc6133731e403c21"
+        },
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "vendor/naga/Cargo.toml",
+      "manifest_sha256": "00f66d135eba8611772149f2d2eb2714c7df275d97eeded495db1793d7ebe1a4",
+      "name": "naga",
+      "package_bytes": 4746030,
+      "package_content_sha256": "31bc16b4861a6a415db92a443e6d54a7d232ed158fe9611da7dbdca383e09f81",
+      "package_dir": "vendor/naga",
+      "package_file_count": 162,
+      "release_role": "vendored-upstream-with-rune-patch-or-path-vendoring",
+      "repository": "https://github.com/gfx-rs/wgpu",
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": {
+        "bytes": 5913,
+        "path": "vendor/naga.patch",
+        "sha256": "f20b7bb9ea40a958028e161ea6a314133e3dbe94faec6b9bcf35c4cb3a617149"
+      },
+      "version": "30.0.1"
+    },
+    {
+      "license": "Apache-2.0 OR MIT",
+      "license_files": [
+        {
+          "bytes": 9723,
+          "path": "vendor/parley_engine/LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+        },
+        {
+          "bytes": 1058,
+          "path": "vendor/parley_engine/LICENSE-MIT",
+          "sha256": "90add54c7f70850e6b573b0e74bf6f03bc0f19b3e8d6e1ddc4b5483d26d6133a"
+        },
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "vendor/parley_engine/Cargo.toml",
+      "manifest_sha256": "2f2bc5829ee1befc9fc183064420a5af211d7ab725828fabe9d7db061e0356fd",
+      "name": "parley_engine",
+      "package_bytes": 306983,
+      "package_content_sha256": "80cf598f9da02b8a779a5c3e1bff8a83e7c877ab153860475646c927120d610e",
+      "package_dir": "vendor/parley_engine",
+      "package_file_count": 24,
+      "release_role": "vendored-upstream-with-rune-patch-or-path-vendoring",
+      "repository": "https://github.com/linebender/parley",
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": {
+        "bytes": 68930,
+        "path": "vendor/parley_engine.patch",
+        "sha256": "8755ef88fe7e045b65b086d8e0323071f12ccac680eb51a0fbf8b214cd25d650"
+      },
+      "version": "0.12.0"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/procwatch/Cargo.toml",
+      "manifest_sha256": "4255919964857f98f15d563efb8030681bd030e5eaa81c77fdaea51834235bc9",
+      "name": "procwatch",
+      "package_bytes": 188087,
+      "package_content_sha256": "df65d0886243d4fae0d619a092a5544f10456bd5ae2303fd138baec62db9d426",
+      "package_dir": "crates/procwatch",
+      "package_file_count": 15,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.1.0"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune/Cargo.toml",
+      "manifest_sha256": "4e42c7327df272ce9313eef55401f701ce1c88254bdb29820c7695d7bee6016d",
+      "name": "rune",
+      "package_bytes": 72452897,
+      "package_content_sha256": "4fa1fe5e3af295d7aebaa6db34f92df34d137a29303403fd8cdbf766c2ac269e",
+      "package_dir": "crates/rune",
+      "package_file_count": 3982,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.0.1"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-core/Cargo.toml",
+      "manifest_sha256": "09dd24f348759359145f0a83885217becf049476cf1cf182b7c1114065b2993b",
+      "name": "rune-core",
+      "package_bytes": 2004725,
+      "package_content_sha256": "0ad657899a8b01cf1d10feea7949020f14f733184147ff3d0fd0de2873167053",
+      "package_dir": "crates/rune-core",
+      "package_file_count": 146,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.0.1"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-edit/Cargo.toml",
+      "manifest_sha256": "8044a4899252af9b6a495b8ce672d38423c83dcc506f4c1aa5a1d00013b7adb6",
+      "name": "rune-edit",
+      "package_bytes": 990010,
+      "package_content_sha256": "0b716dfca3a918a686a93cb184dc20e5125725cfe02033edd612408d88000c7b",
+      "package_dir": "crates/rune-edit",
+      "package_file_count": 72,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.0.1"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-gpu/Cargo.toml",
+      "manifest_sha256": "bd1f99ac376782d92e8f0e4ebf1de7753b88434db6cd9f68b5e0a328dd1721b2",
+      "name": "rune-gpu",
+      "package_bytes": 4245826,
+      "package_content_sha256": "fd02de90c1d86a27bae33101e3a196ffeb2b1d15b614332b1cb831221468b1b3",
+      "package_dir": "crates/rune-gpu",
+      "package_file_count": 134,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.0.1"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-image/Cargo.toml",
+      "manifest_sha256": "974caf0bae3debb8fe1409297842943537042069e3d5e78c59c56e1dd82e8e9b",
+      "name": "rune-image",
+      "package_bytes": 3049143,
+      "package_content_sha256": "ace0835b74dc3f47cccad409910d831b2c1317641f7a04a5a4af8b2eb214c32a",
+      "package_dir": "crates/rune-image",
+      "package_file_count": 161,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.0.1"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-justify/Cargo.toml",
+      "manifest_sha256": "7a584e443d36f7bd6fe534a8d5cf9f6ae95a4bce4220ac5b6abe327b20351395",
+      "name": "rune-justify",
+      "package_bytes": 40786,
+      "package_content_sha256": "60fc155ab228424a83495f46662ea9cd1536ebd1ac286dc4e6a4cfccc8ec9b9e",
+      "package_dir": "crates/rune-justify",
+      "package_file_count": 4,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.1.0"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-motion/Cargo.toml",
+      "manifest_sha256": "b1e6c4a429cd75afcd736c14cfedf03f02865f6aa7d19eed7c975d096e6c3abe",
+      "name": "rune-motion",
+      "package_bytes": 1065024,
+      "package_content_sha256": "f7f5d6427e06b492a14df4dda3e959b2226977a2995f9b96915259d874a1ca12",
+      "package_dir": "crates/rune-motion",
+      "package_file_count": 77,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.1.0"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-paint/Cargo.toml",
+      "manifest_sha256": "006128ba7ac581d85825767d60bdc40b374f9f24e36cfbc6ce9c0fe85b21a782",
+      "name": "rune-paint",
+      "package_bytes": 248859,
+      "package_content_sha256": "4ef1ecc3dcf6fbba4450aeaf4352ee3c98b8fb61a936e97c49761816c95a81dd",
+      "package_dir": "crates/rune-paint",
+      "package_file_count": 21,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.0.1"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-present/Cargo.toml",
+      "manifest_sha256": "871a5f2c37efd172c727d6af0a5a57438996c7edcbb82ded690ec4753be6b724",
+      "name": "rune-present",
+      "package_bytes": 1183456,
+      "package_content_sha256": "7a477e482558fbf027a7eae6b6d0f3eb330a4a291cb70d879055f3367fa039d4",
+      "package_dir": "crates/rune-present",
+      "package_file_count": 88,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.0.1"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-preview/Cargo.toml",
+      "manifest_sha256": "4470d19360056d837f843872b70affea0a31bca0184b45e13d436269c88a47fb",
+      "name": "rune-preview",
+      "package_bytes": 239289,
+      "package_content_sha256": "736fdb295baf11d83f390375b233625b3bb1fd16eaf4f0d7bbb42833a96eba5b",
+      "package_dir": "crates/rune-preview",
+      "package_file_count": 21,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.0.1"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-render/Cargo.toml",
+      "manifest_sha256": "7d264a0c8fa0c519a1ef0cd4f3ba78642737422f22e96794133afd41cfefb18d",
+      "name": "rune-render",
+      "package_bytes": 5295089,
+      "package_content_sha256": "3bcb4fcfee84a247177623d4250b41fa7f7b6969eed9c23ea2deaf77adf8fa8d",
+      "package_dir": "crates/rune-render",
+      "package_file_count": 314,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.0.1"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-spell/Cargo.toml",
+      "manifest_sha256": "050b38f47a015a7b0ca9d9023f70b0072d264b84c75ca89faf1f953140a02dc4",
+      "name": "rune-spell",
+      "package_bytes": 363749,
+      "package_content_sha256": "9afaf799bee4161410a669e20efb6f21a80b96feec4de8ea5dbbea111f0b5671",
+      "package_dir": "crates/rune-spell",
+      "package_file_count": 22,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.0.1"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-staging/Cargo.toml",
+      "manifest_sha256": "758c31b8e1cdd085b9c486680d0ac53e19c29645a3c1f156b2a947d26628dff8",
+      "name": "rune-staging",
+      "package_bytes": 240642,
+      "package_content_sha256": "b7533cc5cbb7bd80ec6786b282279af967974963ff5b2acea6c23efd3842e5ec",
+      "package_dir": "crates/rune-staging",
+      "package_file_count": 16,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.0.1"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-taffy/Cargo.toml",
+      "manifest_sha256": "ea5ce9b1ea08bf077f1b2b0955f18343439b0c42a550e8bea1c8d7e3c26fe1dc",
+      "name": "rune-taffy",
+      "package_bytes": 463334,
+      "package_content_sha256": "2b8eaccd378f14654528fc4f74bb7627196cd53b10060f829200e3269b96bc9a",
+      "package_dir": "crates/rune-taffy",
+      "package_file_count": 29,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.0.1"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-text/Cargo.toml",
+      "manifest_sha256": "ee3b23c343d7038831499bf58ae018ad700848f7e04ed5ac770ef3e1c66c6ce0",
+      "name": "rune-text",
+      "package_bytes": 6035965,
+      "package_content_sha256": "14f04977a982515f5e073dd33412cf4f1852fdd776bd60186f78f3894db4a0dc",
+      "package_dir": "crates/rune-text",
+      "package_file_count": 341,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.0.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "license_files": [
+        {
+          "bytes": 1564,
+          "path": "vendor/tiny-skia-path/LICENSE",
+          "sha256": "6d41e05f1d54fe726997cb0334ec539f1dff50600b1d5d90462ec2b392770ced"
+        },
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "vendor/tiny-skia-path/Cargo.toml",
+      "manifest_sha256": "5a3310fffd7a2ca5578653fc284f99f1f3468cd49661692bc0ab3803a1786c2b",
+      "name": "rune-tiny-skia-path",
+      "package_bytes": 228249,
+      "package_content_sha256": "39d5706b24b183f8d3d25ae27ac718846ee3596f5c81e9eea632f933fffdf6f7",
+      "package_dir": "vendor/tiny-skia-path",
+      "package_file_count": 18,
+      "release_role": "vendored-upstream-with-rune-patch-or-path-vendoring",
+      "repository": "https://github.com/RazrFalcon/tiny-skia/tree/master/path",
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": {
+        "bytes": 27576,
+        "path": "vendor/tiny-skia-path.patch",
+        "sha256": "b4e3c99fc665404ad2f0a26ad8724f65864bbf71fb35e69c13230b1d769aeada"
+      },
+      "version": "0.11.4"
+    },
+    {
+      "license": "MIT",
+      "license_files": [
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "crates/rune-transfer/Cargo.toml",
+      "manifest_sha256": "898eae72ef51c0b055ba3584874b3fe3ede62ea3666d4724108d569c876622bb",
+      "name": "rune-transfer",
+      "package_bytes": 1039899,
+      "package_content_sha256": "613c32bdaf9f4ab6e856c7ac5b533bac7cd551bdc70d38e3d275d456a96d00d1",
+      "package_dir": "crates/rune-transfer",
+      "package_file_count": 77,
+      "release_role": "rune-first-party",
+      "repository": null,
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": null,
+      "version": "0.0.1"
+    },
+    {
+      "license": "MIT OR Apache-2.0",
+      "license_files": [
+        {
+          "bytes": 10173,
+          "path": "vendor/wgpu-hal/LICENSE.APACHE",
+          "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+        },
+        {
+          "bytes": 1078,
+          "path": "vendor/wgpu-hal/LICENSE.MIT",
+          "sha256": "dc0d97139e8205818c703741c7be7cb3b96888bd5917b8d6fc6133731e403c21"
+        },
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "vendor/wgpu-hal/Cargo.toml",
+      "manifest_sha256": "d31a0d4da70d9011897483e87a1eebc43fbc112c491756fa0d271d946a42b59c",
+      "name": "wgpu-hal",
+      "package_bytes": 2513289,
+      "package_content_sha256": "a08e0d788beee4a28c6854b6040071a526846c0ff622e700b138a232f6158557",
+      "package_dir": "vendor/wgpu-hal",
+      "package_file_count": 86,
+      "release_role": "vendored-upstream-with-rune-patch-or-path-vendoring",
+      "repository": "https://github.com/gfx-rs/wgpu",
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": {
+        "bytes": 417950,
+        "path": "vendor/wgpu-hal.patch",
+        "sha256": "e5db8f3d4752796d81a446ff44973199606611651e6202589024658a19190ae8"
+      },
+      "version": "30.0.1"
+    },
+    {
+      "license": "Apache-2.0",
+      "license_files": [
+        {
+          "bytes": 11323,
+          "path": "vendor/winit/LICENSE",
+          "sha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a"
+        },
+        {
+          "bytes": 1064,
+          "path": "LICENSE",
+          "sha256": "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+        },
+        {
+          "bytes": 5420,
+          "path": "THIRD_PARTY_NOTICES.md",
+          "sha256": "86c80e7cad1272cc8321c3ca00db56590b816859b83e193095935416200075e8"
+        }
+      ],
+      "manifest_path": "vendor/winit/Cargo.toml",
+      "manifest_sha256": "d6d5539fea1f1533762502783ee12f3d4832e740dbb3a0f562c9b083574346c6",
+      "name": "winit",
+      "package_bytes": 3009526,
+      "package_content_sha256": "81d8014f1d691d8f687efb9c3b5f2868f5f20d4e2b60de83ebbff298db3fc684",
+      "package_dir": "vendor/winit",
+      "package_file_count": 225,
+      "release_role": "vendored-upstream-with-rune-patch-or-path-vendoring",
+      "repository": "https://github.com/rust-windowing/winit",
+      "source": "git+https://github.com/anomalyco/rune.git?rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3#be411453add75cc6c9fae62d627a54d7a4e9a8a3",
+      "vendor_patch": {
+        "bytes": 533972,
+        "path": "vendor/winit.patch",
+        "sha256": "2a480ef2e737500d2ec4850d3afb838e5c1a8b3034705aef5d7910a10606c2b0"
+      },
+      "version": "0.30.13"
+    }
+  ],
+  "review_boundary": "technical provenance/license evidence only; owner/integrator approval is still required before closing the release-review blocker",
+  "schema_version": 1,
+  "tool": "review_git_sources",
+  "vendored_count": 5
+}

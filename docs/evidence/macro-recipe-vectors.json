@@ -1,0 +1,140 @@
+{
+ "item": "RE-MACRO-41",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "E": "0bd33652eb9f4c9449b6d8c09b479675eab87898"
+ },
+ "vectors": [
+  {
+   "case": "eight-macros",
+   "values": {
+    "macro1": 0.0,
+    "macro2": 0.142857,
+    "macro3": 0.285714,
+    "macro4": 0.428571,
+    "macro5": 0.571429,
+    "macro6": 0.714286,
+    "macro7": 0.857143,
+    "macro8": 1.0
+   }
+  },
+  {
+   "case": "via-route",
+   "route": {
+    "source": "macro1",
+    "dest": "filter1.cutoff",
+    "depth": 0.5,
+    "via": {
+     "source": "macro2",
+     "depth": -0.75
+    }
+   }
+  },
+  {
+   "case": "disabled-route",
+   "route": {
+    "source": "macro1",
+    "dest": "filter1.cutoff",
+    "depth": 0.5,
+    "via": {
+     "source": "macro2",
+     "depth": -0.75
+    },
+    "disabled": true
+   }
+  },
+  {
+   "case": "malformed",
+   "label": "prefixed dest",
+   "errors": [
+    "unknown destination: forge.filter1.cutoff"
+   ]
+  },
+  {
+   "case": "malformed",
+   "label": "nonexistent filter",
+   "errors": [
+    "unknown destination: filter3.cutoff"
+   ]
+  },
+  {
+   "case": "malformed",
+   "label": "nonexistent macro",
+   "errors": [
+    "unknown source: macro9"
+   ]
+  },
+  {
+   "case": "malformed",
+   "label": "depth above range",
+   "errors": [
+    "depth out of canonical signed range: 1.5"
+   ]
+  },
+  {
+   "case": "malformed",
+   "label": "depth below range",
+   "errors": [
+    "depth out of canonical signed range: -1.01"
+   ]
+  },
+  {
+   "case": "malformed",
+   "label": "via depth out of range",
+   "errors": [
+    "via depth out of range: 2.0"
+   ]
+  },
+  {
+   "case": "malformed",
+   "label": "via source unknown",
+   "errors": [
+    "malformed via: {'source': 'macro9', 'depth': 0.5}"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "catalog-readable",
+   "pass": true,
+   "detail": "catalog at pin E"
+  },
+  {
+   "name": "eight-macros-roundtrip",
+   "pass": true,
+   "detail": "all eight distinct macro positions survive expansion exactly"
+  },
+  {
+   "name": "default-equals-explicit-zero-value",
+   "pass": true,
+   "detail": "absent and explicit-zero macros expand to identical values \u2014 macro default is 0"
+  },
+  {
+   "name": "explicit-zero-survives-serialization",
+   "pass": true,
+   "detail": "explicit zeros remain present in serialized form even when value-equal to default"
+  },
+  {
+   "name": "via-route-valid",
+   "pass": true,
+   "detail": "canonical via route accepted ([])"
+  },
+  {
+   "name": "disabled-route-valid-and-preserved",
+   "pass": true,
+   "detail": "disabled flag orthogonal to validation; slot preserved in serialization"
+  },
+  {
+   "name": "malformed-slots-all-fail",
+   "pass": true,
+   "detail": "prefixed dest:fail; nonexistent filter:fail; nonexistent macro:fail; depth above range:fail; depth below range:fail; via depth out of range:fail; via source unknown:fail"
+  },
+  {
+   "name": "depth-boundary-inclusive",
+   "pass": true,
+   "detail": "\u00b11.0 depths accepted \u2014 inclusive signed range"
+  }
+ ],
+ "passed": 8,
+ "total": 8
+}

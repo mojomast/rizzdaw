@@ -1,0 +1,56 @@
+{
+ "item": "RE-DURABLE-51",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "checks": [
+  {
+   "name": "save-as-destination-independent",
+   "pass": true,
+   "detail": "destination carries exact source bytes"
+  },
+  {
+   "name": "save-as-source-survives",
+   "pass": true,
+   "detail": "source hash unchanged"
+  },
+  {
+   "name": "mid-save-modification-snapshot",
+   "pass": true,
+   "detail": "destination carries pre-modification snapshot, not torn bytes"
+  },
+  {
+   "name": "post-modification-independence",
+   "pass": true,
+   "detail": "source and destination now independent lineages"
+  },
+  {
+   "name": "interrupted-save-no-destination",
+   "pass": true,
+   "detail": "crash before rename: destination never exists partially"
+  },
+  {
+   "name": "interrupted-save-temp-cleaned",
+   "pass": true,
+   "detail": "temporary files cleaned: none"
+  },
+  {
+   "name": "interrupted-save-original-survives",
+   "pass": true,
+   "detail": "original intact after interrupted Save As"
+  },
+  {
+   "name": "reopen-destinations-exact",
+   "pass": true,
+   "detail": "both destinations reopen byte-exactly"
+  },
+  {
+   "name": "same-stem-never-overwrites",
+   "pass": true,
+   "detail": "second Save As probes fresh name Copy (1).rizz"
+  }
+ ],
+ "passed": 9,
+ "total": 9
+}

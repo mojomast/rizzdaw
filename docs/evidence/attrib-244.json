@@ -1,0 +1,14 @@
+{
+  "pin": "38b9ab1cb67d54e9a486539a469d265e3a3eadd3",
+  "tree": "410340bfc1c01c11e0a03ce7fc6f5ce432889c91",
+  "flat_equals_tails_exactly": true,
+  "forward_reverse_deterministic": true,
+  "fingerprints": {
+    "tails": "47e7f8b686d53c74c05e7587f575c4f635e39ea586569868f9dc8c20357bdc63",
+    "flat": "47e7f8b686d53c74c05e7587f575c4f635e39ea586569868f9dc8c20357bdc63",
+    "timbre": "9e8ada813c7a06c79d3a71be8b030d1b7692f0911658f71c92113a20d9a40f2a",
+    "expression": "4813e92f409395c67b1b0d01149a93f1208f2a253acc44cea4fecc7697d21989",
+    "dense": "a8b73a46165813dada7b40f3f453c4528b2d992a696771e76a85e68244b0c7e6"
+  },
+  "wall_s": 105.8, "max_rss_kib": 91428
+}

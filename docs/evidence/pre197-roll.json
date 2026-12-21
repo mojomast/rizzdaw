@@ -1,0 +1,8 @@
+{
+ "item": "RE-PRE-197",
+ "result": "all three blockers matched red/green with independent regressions",
+ "roll": {
+  "red": "ee161cdf: 3 bars per notch into clamp",
+  "green": "5a128ddf: exactly 1 bar per notch"
+ }
+}

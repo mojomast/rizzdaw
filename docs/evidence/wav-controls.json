@@ -1,0 +1,60 @@
+{
+ "item": "RE-WAV-38",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a"
+ },
+ "checks": [
+  {
+   "name": "float-parses",
+   "pass": true,
+   "detail": "2ch 480 frames"
+  },
+  {
+   "name": "float-duration-exact",
+   "pass": true,
+   "detail": "10.000 ms"
+  },
+  {
+   "name": "float-channel-order-preserved",
+   "pass": true,
+   "detail": "L/R distinct content returns in original order"
+  },
+  {
+   "name": "pcm24-parses",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "name": "pcm24-quantization-bounded",
+   "pass": true,
+   "detail": "max error 1.767e-07 within 2 lsb"
+  },
+  {
+   "name": "pcm24-channel-order-preserved",
+   "pass": true,
+   "detail": "channel order intact through 24-bit quantization"
+  },
+  {
+   "name": "short-data-rejected",
+   "pass": true,
+   "detail": "short data"
+  },
+  {
+   "name": "frame-alignment-rejected",
+   "pass": true,
+   "detail": "frame alignment error"
+  },
+  {
+   "name": "nonfinite-rejected",
+   "pass": true,
+   "detail": "nonfinite audio"
+  },
+  {
+   "name": "infinite-rejected",
+   "pass": true,
+   "detail": "nonfinite audio"
+  }
+ ],
+ "passed": 10,
+ "total": 10
+}

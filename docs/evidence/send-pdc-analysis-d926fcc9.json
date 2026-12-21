@@ -1,0 +1,19 @@
+{
+  "analysis": "send_pdc root cause",
+  "pin": "d926fcc9",
+  "verdict": "fixture expectation error; engine consistent with KEYRAMP-approved post-fader-includes-pan semantics",
+  "measured_db": 9.0103,
+  "expected_db": 6.0,
+  "excess_db": 3.0103,
+  "excess_identity": "constant-power pan law center attenuation cos(pi/4) per channel",
+  "evidence_chain": [
+    "render.rs: pre copy written before mix_track; post plane mutated in place",
+    "mix_track order: volume x audible x pan_gains (constant-power)",
+    "read_input: post readers take post-pan plane; comment 'same post-fader planes as sends and keys'",
+    "fixture source track center-panned (no with_pan in session/parallel/score chain)",
+    "KEYRAMP-316 corrective established identical 3.0103 semantics as intended for keys"
+  ],
+  "corrective": "test expectations should be +/-9.0103 or volume-design + pan-law term",
+  "receipt_comment": 7904973930,
+  "timestamp": "2026-12-21T07:30:06.071029Z"
+}

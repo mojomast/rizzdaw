@@ -1,0 +1,46 @@
+{
+ "item": "RE-PROJECT-46",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "A": "790a4be3f1523a3abbb592c3f2eba4d774eb5b34"
+ },
+ "checks": [
+  {
+   "name": "cli-built",
+   "pass": true,
+   "detail": "rizzdaw-cli built at pin A 790a4be3"
+  },
+  {
+   "name": "synthetic-project-created",
+   "pass": true,
+   "detail": "{\"bars\":4,\"bpm\":100.0,\"ok\":true,\"project\":\"/tmp/re46-dsi48mkt/song/Song.rizz\",\"r"
+  },
+  {
+   "name": "relocated-render-succeeds",
+   "pass": true,
+   "detail": "rendered 115200 frames at 48000 Hz to out.wav"
+  },
+  {
+   "name": "existing-output-refused-intact",
+   "pass": true,
+   "detail": "Cannot render out.wav: Destination already exists. Choose a new WAV filename."
+  },
+  {
+   "name": "plain-media-actually-rendered",
+   "pass": true,
+   "detail": "216952 samples differ when chords silenced"
+  },
+  {
+   "name": "truncated-frame-hash-rejected",
+   "pass": true,
+   "detail": "Cannot render out-trunc.wav: Render worker stopped (exit status: 4)\n./Chords.wav content hash differ"
+  },
+  {
+   "name": "nonfinite-sanitized-zero",
+   "pass": true,
+   "detail": "render succeeds; 0 nonfinite output samples; injected region exactly zeroed"
+  }
+ ],
+ "passed": 7,
+ "total": 7
+}

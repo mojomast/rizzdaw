@@ -1,0 +1,168 @@
+{
+ "item": "RE-TAIL-37",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "Q": "a5048ffe32d82e83d9149a7f08ed623b6dac8d06"
+ },
+ "rows": [
+  {
+   "patch": "breath",
+   "release_seconds": 1.2495153533893082,
+   "envelope_tail_frames": 59976.736962686795,
+   "pcm_extent_bound_frames": 60216.736962686795,
+   "distinct": {
+    "envelope_end_frames": 59976.736962686795,
+    "voice_retirement_frames": 59976.736962686795,
+    "pcm_extent_bound_frames": 60216.736962686795
+   }
+  },
+  {
+   "patch": "crosswind",
+   "release_seconds": 0.23204194526839145,
+   "envelope_tail_frames": 11138.01337288279,
+   "pcm_extent_bound_frames": 11378.01337288279,
+   "distinct": {
+    "envelope_end_frames": 11138.01337288279,
+    "voice_retirement_frames": 11138.01337288279,
+    "pcm_extent_bound_frames": 11378.01337288279
+   }
+  },
+  {
+   "patch": "estuary-center",
+   "release_seconds": 1.681792830507429,
+   "envelope_tail_frames": 80726.05586435659,
+   "pcm_extent_bound_frames": 80966.05586435659,
+   "distinct": {
+    "envelope_end_frames": 80726.05586435659,
+    "voice_retirement_frames": 80726.05586435659,
+    "pcm_extent_bound_frames": 80966.05586435659
+   }
+  },
+  {
+   "bpm": 60,
+   "patch": "breath",
+   "off_seconds": 23.75,
+   "natural_end_seconds": 24.99951535338931
+  },
+  {
+   "bpm": 60,
+   "patch": "crosswind",
+   "off_seconds": 23.75,
+   "natural_end_seconds": 23.982041945268392
+  },
+  {
+   "bpm": 60,
+   "patch": "estuary-center",
+   "off_seconds": 23.75,
+   "natural_end_seconds": 25.43179283050743
+  },
+  {
+   "bpm": 100,
+   "patch": "breath",
+   "off_seconds": 14.25,
+   "natural_end_seconds": 15.499515353389308
+  },
+  {
+   "bpm": 100,
+   "patch": "crosswind",
+   "off_seconds": 14.25,
+   "natural_end_seconds": 14.482041945268392
+  },
+  {
+   "bpm": 100,
+   "patch": "estuary-center",
+   "off_seconds": 14.25,
+   "natural_end_seconds": 15.93179283050743
+  },
+  {
+   "bpm": 120,
+   "patch": "breath",
+   "off_seconds": 11.875,
+   "natural_end_seconds": 13.124515353389308
+  },
+  {
+   "bpm": 120,
+   "patch": "crosswind",
+   "off_seconds": 11.875,
+   "natural_end_seconds": 12.107041945268392
+  },
+  {
+   "bpm": 120,
+   "patch": "estuary-center",
+   "off_seconds": 11.875,
+   "natural_end_seconds": 13.55679283050743
+  },
+  {
+   "bpm": 180,
+   "patch": "breath",
+   "off_seconds": 7.916666666666667,
+   "natural_end_seconds": 9.166182020055976
+  },
+  {
+   "bpm": 180,
+   "patch": "crosswind",
+   "off_seconds": 7.916666666666667,
+   "natural_end_seconds": 8.148708611935058
+  },
+  {
+   "bpm": 180,
+   "patch": "estuary-center",
+   "off_seconds": 7.916666666666667,
+   "natural_end_seconds": 9.598459497174096
+  }
+ ],
+ "checks": [
+  {
+   "name": "worker-readable",
+   "pass": true,
+   "detail": "forge_lab_tide.py at pin Q"
+  },
+  {
+   "name": "worker-bpm-ppq-pinned",
+   "pass": true,
+   "detail": "100 BPM / 960 PPQ"
+  },
+  {
+   "name": "schedule-end-pinned",
+   "pass": true,
+   "detail": "score end 28800 ticks (120 sixteenths)"
+  },
+  {
+   "name": "patches-parsed",
+   "pass": true,
+   "detail": "{'breath': 1.2495, 'crosswind': 0.232, 'estuary-center': 1.6818}"
+  },
+  {
+   "name": "release-expansion-in-range",
+   "pass": true,
+   "detail": "denormalized release seconds inside canonical 1ms..20s"
+  },
+  {
+   "name": "note-off-scales-with-tempo",
+   "pass": true,
+   "detail": "off frame at 60bpm 1140000 exactly 2x 120bpm 570000"
+  },
+  {
+   "name": "tail-tempo-invariant",
+   "pass": true,
+   "detail": "release tail frames depend only on seconds \u2014 invariant across 60/100/120/180 bpm by construction of seconds-based envelope"
+  },
+  {
+   "name": "envelope-equals-retirement",
+   "pass": true,
+   "detail": "canonical retirement coincides with release completion"
+  },
+  {
+   "name": "pcm-bound-exceeds-envelope",
+   "pass": true,
+   "detail": "smoother adds at most 5.0ms beyond envelope end"
+  },
+  {
+   "name": "natural-tail-constant-across-tempos",
+   "pass": true,
+   "detail": "natural end minus note-off constant per patch at every tempo \u2014 release is tempo-invariant"
+  }
+ ],
+ "passed": 10,
+ "total": 10
+}

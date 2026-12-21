@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "generated_utc": "2026-12-19T00:45:26Z",
+  "scope": "negative source-only control for owner exact-target arbitration; not a duplicate runtime matrix and not final candidate evidence",
+  "arbitration": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7857631093",
+  "reviewed_target": {
+    "revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44"
+  },
+  "out_of_scope_branch_tip": {
+    "revision": "9f9324762e6829f1980351984f2113e10406210c",
+    "tree": "7bbc68318901416a1581893fe31e404a68598443"
+  },
+  "independent_results": {
+    "overlay_69f23874": "exit 1; all ancestors true; exactly two mismatches: experimental/rune/src/bin/studio.rs and experimental/rune/src/studio/welcome.rs",
+    "composition_source": "exit 1; 37 passed, 1 failed; exact failure welcome-recovery-space-capture-effect because the widened all-Welcome capture exemption is not the approved active-recovery-modal guard"
+  },
+  "evidence_files": {
+    "overlay_negative": {
+      "path": "docs/evidence/091-branch-tip-9f932-overlay-69f-negative.json",
+      "sha256": "704973d4c6215746a1475989ae88589b690841f0996f4481863bd41d1eab6432",
+      "bytes": 4543
+    },
+    "composition_source_negative": {
+      "path": "docs/evidence/091-branch-tip-9f932-composition-source-negative.json",
+      "sha256": "e265b7fd75d26f1928f296673c8e14238ceee8fef8934ca760a9958ada0c41d4",
+      "bytes": 8317
+    }
+  },
+  "disposition": "9f932476 preserves useful supplementary capture-route/padding/directory-order test work on branch but is not the admitted rehearsal/final source target; use detached exact 251cba2f unless a future explicit successor is reviewed and pinned"
+}

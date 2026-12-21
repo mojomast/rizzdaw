@@ -1,0 +1,15 @@
+{
+  "item": "independent scratch probes at d926fcc9/68106283",
+  "results": {
+    "cue_lib_compile": "8/8 pass once abs compile fixed \u2014 nothing hidden",
+    "crop_compile": "3/3 pass once borrow restructured \u2014 nothing hidden",
+    "send_pdc_behavioral": "echo ratio exactly +/-9.0103dB all six combos vs expected +/-6dB; excess exactly 3.0103dB center-pan factor \u2014 either fixture expectation error or double-applied attenuation"
+  },
+  "scratch": "all wiped, never committed",
+  "receipts": [
+    7902026735,
+    7902128791,
+    7902249595
+  ],
+  "date": "2026-12-21T05:09:07Z"
+}

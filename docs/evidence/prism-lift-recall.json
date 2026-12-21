@@ -1,0 +1,93 @@
+{
+ "item": "RE-LIFT-66",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "Plugin": "22bf75838e2dc08783460e7187386d930b88085a",
+  "patches_from": "8dfa64becb4b65a5ab81d770f275d03ff6f7ae93"
+ },
+ "harness": "crates/rizz-engine/examples/lift_load.rs built at pin 22bf75838 (worktree /tmp/pinP)",
+ "rows": [
+  {
+   "harness_output": "PATCH /tmp/lift/prism.patch.json OK\nosc1 base pos=0.28 level=0.39 unison=1 detune=10 spread=0.5 blend=0.5\nosc2 base pos=0.13 level=0.025 unison=3 detune=6.5 spread=0.67 blend=0.43\nroute slot=0 source=lfo1 via=velocity dest=ParamId(5) depth=0.24\nroute slot=1 source=lfo1 via=velocity dest=ParamId(3) depth=0.68\nroute slot=2 source=lfo1 via=velocity dest=ParamId(0) depth=0.23\nPATCH /tmp/lift/prism-lift.patch.json OK\nosc1 base pos=0.28 level=0.515 unison=1 detune=10 spread=0.5 blend=0.5\nosc2 base pos=0.13 level=0.025 unison=3 detune=6.5 spread=0.67 blend=0.43\nroute slot=0 source=lfo1 via=velocity dest=ParamId(5) depth=0.24\nroute slot=1 source=lfo1 via=velocity dest=ParamId(3) depth=0.68\nroute slot=2 source=lfo1 via=velocity dest=ParamId(0) depth=0.23\nroute slot=3 source=velocity via=- dest=ParamId(4) depth=-0.25\nroute slot=4 source=velocity via=velocity dest=ParamId(4) depth=0.125\n"
+  }
+ ],
+ "checks": [
+  {
+   "name": "harness-exit-clean",
+   "pass": true,
+   "detail": "rc=0"
+  },
+  {
+   "name": "both-patches-bind",
+   "pass": true,
+   "detail": "both patch files accepted by the real loader"
+  },
+  {
+   "name": "prism-osc1-level-exact",
+   "pass": true,
+   "detail": "level=0.39 in recall output"
+  },
+  {
+   "name": "prism-osc1-pos-exact",
+   "pass": true,
+   "detail": "pos=0.28 exact"
+  },
+  {
+   "name": "prism-lift-osc1-level-exact",
+   "pass": true,
+   "detail": "level=0.515 in recall output"
+  },
+  {
+   "name": "prism-lift-osc1-pos-exact",
+   "pass": true,
+   "detail": "pos=0.28 exact"
+  },
+  {
+   "name": "detune-expansion-canonical",
+   "pass": true,
+   "detail": "osc2.detune 0.065 normalized -> 6.5 cents (x100 expansion)"
+  },
+  {
+   "name": "via-velocity-survives",
+   "pass": true,
+   "detail": "all seven via=velocity routes retain via through recall"
+  },
+  {
+   "name": "depth-depth=0.24-exact",
+   "pass": true,
+   "detail": "depth=0.24"
+  },
+  {
+   "name": "depth-depth=0.68-exact",
+   "pass": true,
+   "detail": "depth=0.68"
+  },
+  {
+   "name": "depth-depth=0.23-exact",
+   "pass": true,
+   "detail": "depth=0.23"
+  },
+  {
+   "name": "depth-depth=-0.25-exact",
+   "pass": true,
+   "detail": "depth=-0.25"
+  },
+  {
+   "name": "depth-depth=0.125-exact",
+   "pass": true,
+   "detail": "depth=0.125"
+  },
+  {
+   "name": "lift-negative-depth",
+   "pass": true,
+   "detail": "negative depth recall in prism-lift"
+  },
+  {
+   "name": "lift-self-via",
+   "pass": true,
+   "detail": "velocity-via-velocity self modulation survives"
+  }
+ ],
+ "passed": 15,
+ "total": 15
+}

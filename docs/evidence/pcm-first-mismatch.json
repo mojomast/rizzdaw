@@ -1,0 +1,56 @@
+{
+ "item": "RE-HISTORY-27",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "F": "876a0d09c7c2278dffa0e8f53c49e2d13cc4ce82"
+ },
+ "checks": [
+  {
+   "name": "harness-source-readable",
+   "pass": true,
+   "detail": "forge harness at pin F"
+  },
+  {
+   "name": "control-match",
+   "pass": true,
+   "detail": "['match']"
+  },
+  {
+   "name": "missing-first-samples-detected",
+   "pass": true,
+   "detail": "['missing-first-samples', 'bounded-smoother'] at frame 0"
+  },
+  {
+   "name": "signed-zero-detected",
+   "pass": true,
+   "detail": "['signed-zero'] \u2014 bitwise distinct, numerically zero"
+  },
+  {
+   "name": "channel-swap-detected",
+   "pass": true,
+   "detail": "['channel-swap']"
+  },
+  {
+   "name": "bounded-smoother-detected",
+   "pass": true,
+   "detail": "['bounded-smoother'] span 40 reconverge 140"
+  },
+  {
+   "name": "persistent-divergence-detected",
+   "pass": true,
+   "detail": "['persistent-divergence']"
+  },
+  {
+   "name": "first-mismatch-frame-exact",
+   "pass": true,
+   "detail": "frame 500"
+  },
+  {
+   "name": "length-mismatch-flagged",
+   "pass": true,
+   "detail": "['length-mismatch', 'persistent-divergence']"
+  }
+ ],
+ "passed": 9,
+ "total": 9
+}

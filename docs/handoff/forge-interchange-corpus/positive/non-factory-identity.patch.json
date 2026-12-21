@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "set": {
+    "osc1.table": "Underpass Choir",
+    "osc2.table": "Rope Burn",
+    "osc1.pos": 0.33,
+    "osc2.pos": 0.77,
+    "mode": "poly",
+    "polyphony": 8
+  },
+  "route": []
+}

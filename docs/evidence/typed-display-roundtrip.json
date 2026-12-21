@@ -1,0 +1,120 @@
+{
+ "item": "RE-KEYS-35",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "H": "21e6bbcc2468f09e5c55914d6c53e2a0c56e676f"
+ },
+ "vectors": [
+  {
+   "key": "cutoff",
+   "plain": 999.9,
+   "display": "999.90 Hz"
+  },
+  {
+   "key": "cutoff",
+   "plain": 1000.0,
+   "display": "1.000 kHz"
+  },
+  {
+   "key": "cutoff",
+   "plain": 1000.1,
+   "display": "1.000 kHz"
+  },
+  {
+   "key": "cutoff",
+   "typed": "1.0004khz",
+   "plain": 1000.4000000000001,
+   "redisplay": "1.000 kHz",
+   "precision_note": "normalized wire exact; display lossy"
+  },
+  {
+   "key": "attack",
+   "plain": 0.9999,
+   "display": "999.9 ms"
+  },
+  {
+   "key": "attack",
+   "plain": 1.0,
+   "display": "1.00 s"
+  },
+  {
+   "key": "attack",
+   "plain": 1.0001,
+   "display": "1.00 s"
+  }
+ ],
+ "checks": [
+  {
+   "name": "control-readable",
+   "pass": true,
+   "detail": "control.rs at pin H (accepted unit matrix pin)"
+  },
+  {
+   "name": "pin-step-percent-span",
+   "pass": true,
+   "detail": "coarse step = 1% normalized span"
+  },
+  {
+   "name": "pin-fine-ratio",
+   "pass": true,
+   "detail": "fine modifier x0.1"
+  },
+  {
+   "name": "pin-detune-cents",
+   "pass": true,
+   "detail": "detune cents Linear 0..100 (catalog pin)"
+  },
+  {
+   "name": "hz-khz-boundary-display-split",
+   "pass": true,
+   "detail": "999.9 -> '999.90 Hz'; 1000 -> '1.000 kHz'; 1000.1 -> '1.000 kHz'"
+  },
+  {
+   "name": "display-string-deterministic",
+   "pass": true,
+   "detail": "display is a pure function of the normalized position"
+  },
+  {
+   "name": "normalized-precision-exceeds-display",
+   "pass": true,
+   "detail": "typed 1000.4Hz holds plain 1000.40 but displays '1.000 kHz' \u2014 wire precision survives display rounding"
+  },
+  {
+   "name": "ms-s-boundary-display-split",
+   "pass": true,
+   "detail": "0.9999s -> '999.9 ms'; 1.0s -> '1.00 s'"
+  },
+  {
+   "name": "typed-boundary-crossing-exact",
+   "pass": true,
+   "detail": "'1000 ms' and '1 s' normalize identically (0.1 vs 0.1) \u2014 boundary is unit-cosmetic only"
+  },
+  {
+   "name": "halfstep-ceiling-exact",
+   "pass": true,
+   "detail": "100 cents (one half step) is normalized 1.0 exactly"
+  },
+  {
+   "name": "half-cent-typed-precision",
+   "pass": true,
+   "detail": "typed 50.5 cents exact (display '50.50 cents' shows 2 decimals \u2014 stable here)"
+  },
+  {
+   "name": "coarse-step-one-cent",
+   "pass": true,
+   "detail": "one coarse step = 1.000 cents; one half step = 100 coarse steps"
+  },
+  {
+   "name": "fine-step-tenth-cent",
+   "pass": true,
+   "detail": "fine step = 0.10 cents"
+  },
+  {
+   "name": "stepped-displays-distinct",
+   "pass": true,
+   "detail": "'10.00 cents' vs '11.00 cents' \u2014 display tracks coarse steps exactly"
+  }
+ ],
+ "passed": 14,
+ "total": 14
+}

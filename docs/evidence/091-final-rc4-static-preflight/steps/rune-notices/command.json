@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "/home/ubuntu/repos/rizzdaw/docs/handoff/check_rune_notices.py",
+    "/home/ubuntu/artifacts/rc4-final-251cba/extracted",
+    "--json",
+    "/home/ubuntu/artifacts/rc4-final-251cba/verify-out/rune-notices.json"
+  ],
+  "cwd": "/home/ubuntu/repos/rizzdaw"
+}

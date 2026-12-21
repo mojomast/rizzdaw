@@ -1,0 +1,9 @@
+frames=256 tracks=4 attack misses=0/24 worst_us=1967.179
+frames=256 tracks=4 release misses=0/24 worst_us=876.525
+frames=256 tracks=4 between misses=10/1077 worst_us=19341.000
+frames=256 tracks=8 attack misses=0/24 worst_us=2651.153
+frames=256 tracks=8 release misses=0/24 worst_us=1590.874
+frames=256 tracks=8 between misses=11/1077 worst_us=19070.774
+frames=256 tracks=16 attack misses=1/24 worst_us=5448.074
+frames=256 tracks=16 release misses=0/24 worst_us=4618.959
+frames=256 tracks=16 between misses=178/1077 worst_us=25306.144

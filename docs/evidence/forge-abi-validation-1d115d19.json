@@ -1,0 +1,255 @@
+{
+  "contract_acceptance": {
+    "automatable_program_contract_accepted": false,
+    "decision_owner": "Kyle Durepos",
+    "reason": "Option A withdrawal remains the active contract; this docs/test-harness pin does not reopen factory-program automation exposure."
+  },
+  "errors": [
+    "independently reproduced canonical module bytes/SHA-256/FNV do not match the sender-declared exact module or the parity-report host-row binding",
+    "independently reproduced package zip/tar/manifest hashes do not match sender-declared exact package hashes because the module input differs",
+    "the sender module bytes are unchanged from the prior cargo-build-artifact shape even though the pin delta is docs/tests only; if the sender believes they are canonical reproducible-build output, the cross-machine reproducibility delta itself is unresolved",
+    "exact-package REAPER report does not embed validated binary bytes/SHA-256/FNV, so it cannot independently establish exact binary binding even though its sender hash matches"
+  ],
+  "evidence_files": {
+    "package_matrix": "docs/evidence/forge-package-check-1d115d19-automated.json",
+    "preflight": "docs/evidence/forge-preflight-automation-1d115d19.json"
+  },
+  "generated_utc": "2026-12-18T22:02:54Z",
+  "interface_vm_audit": {
+    "changed_files_over_55fdc141": [
+      "docs/forge-editor-adapter-contract.md",
+      "docs/forge-plugin-integration.md",
+      "docs/forge-plugin-release.md",
+      "plugins/forge-vst3/README.md",
+      "plugins/forge-vst3/src/tests.rs"
+    ],
+    "exact_tree_match": true,
+    "expected_vm_tree": "85c1bc7584d94a3d63c7b387fab82dc59a52b7d0",
+    "forge_vm_tree": "85c1bc7584d94a3d63c7b387fab82dc59a52b7d0",
+    "interface_revision": "c29a2f430bb9b2f5e827cee5c15c8b4b80dd862b",
+    "no_dsp_or_interface_duplication_observed": true,
+    "no_plugin_production_adapter_delta_observed": true,
+    "production_delta_scope": "no production adapter, DSP, shared VM, script or desktop-dependency delta; docs plus #[cfg(test)] Linux Carla harness isolation only",
+    "vector_counts": {
+      "accessibility_witnesses": true,
+      "direct": 9,
+      "scalar": 18,
+      "topology": 6
+    }
+  },
+  "module": {
+    "absolute_home_tmp_path_strings": 0,
+    "bytes": 2952688,
+    "fnv1a64": "8702f25283b64f38",
+    "sender_declared": {
+      "bytes": 2954128,
+      "fnv1a64": "32d80b63cc2a8494",
+      "sha256": "6426465da060011c206b18728a803d812f89f2d6febc6b13799bcef19b3c3395"
+    },
+    "sender_exact_match": false,
+    "sha256": "ce581b9e90fa5d64ecf70452f32a8a8b985ad81ba9d7dd865551b6d40d3b2a37",
+    "two_clean_worktrees_byte_identical": true
+  },
+  "not_accepted": [
+    "publication approval",
+    "RizzDAW 0.9.1 inclusion",
+    "real-host interactive keyboard input",
+    "simultaneous multi-control visual gestures",
+    "commercial/full interactive DAW validation",
+    "Windows physical high-DPI evidence",
+    "signing/notarization",
+    "realtime hardware performance",
+    "note expression/MPE/per-note controllers",
+    "CLAP implementation"
+  ],
+  "ok": false,
+  "package_artifacts": {
+    "manifest_json": {
+      "bytes": 1590,
+      "repeat_byte_identical": true,
+      "sha256": "4c1ba5fbc521f803c79795ce9657102f22c08983fd872c94b8746f9a55d3fbb4"
+    },
+    "moduleinfo_json": {
+      "bytes": 665,
+      "repeat_byte_identical": true,
+      "sha256": "35be6b83a1ab44d08a72144f98fa924540425dfa44a7a5100829ec617b18d2fe"
+    },
+    "package_input_provenance": {
+      "module_source": "<caller-supplied>",
+      "report_path": "target/forge-parity-report.json"
+    },
+    "packaged_module": {
+      "bytes": 2952688,
+      "sha256": "ce581b9e90fa5d64ecf70452f32a8a8b985ad81ba9d7dd865551b6d40d3b2a37"
+    },
+    "tar_gz": {
+      "bytes": 1041326,
+      "repeat_byte_identical": true,
+      "sha256": "d4380741c8fee0bcc496b51ca0546e096189dd4109be7335338f74603087f0ee"
+    },
+    "validation_evidence_json": {
+      "bytes": 515,
+      "repeat_byte_identical": true,
+      "sha256": "b112ac004d30bee43ad89f4c9bc915eaa50e6fa8a9dfbf5a1a8b298ee2c76640"
+    },
+    "zip": {
+      "bytes": 1052138,
+      "repeat_byte_identical": true,
+      "sha256": "afdec375640feef0a1a5e589ffbdce3a4c003d3609a6f2bd712a871c3d07a9cf"
+    }
+  },
+  "package_matrix": {
+    "failed_count": 0,
+    "ok": true,
+    "passed_count": 19,
+    "path": "docs/evidence/forge-package-check-1d115d19-automated.json",
+    "require_moduleinfo": true
+  },
+  "packaged_reaper_report": {
+    "bytes": 44592,
+    "checks_passed": 107,
+    "checks_total": 107,
+    "classification": "sender-produced semantic host evidence independently hash-matched and methodology-reviewed, but not exact-binary-bound and not re-executed on this RE VM",
+    "embeds_binary_identity": false,
+    "sender_hash_match": true,
+    "sha256": "b73b21187563f15e7ea44565fb2f7c4496d6ab9596cefe143c870f35b49d2294",
+    "status": "passed"
+  },
+  "parent_revision": "d944f59c5c6434e515c99a839d88002b2de993b0",
+  "parity_report": {
+    "audio_comparison_count": 196,
+    "audio_comparisons_all_passed": true,
+    "bytes": 318413,
+    "host_rows": [
+      {
+        "bytes": 2954128,
+        "fnv1a64": "32d80b63cc2a8494",
+        "row": "carla_discovery",
+        "sha256": null
+      },
+      {
+        "bytes": 2954128,
+        "fnv1a64": null,
+        "row": "carla_editor_input",
+        "sha256": "6426465da060011c206b18728a803d812f89f2d6febc6b13799bcef19b3c3395"
+      },
+      {
+        "bytes": 2954128,
+        "fnv1a64": "32d80b63cc2a8494",
+        "row": "carla_single_smoke",
+        "sha256": null
+      },
+      {
+        "bytes": 2954128,
+        "fnv1a64": "32d80b63cc2a8494",
+        "row": "independent_external_host",
+        "sha256": null
+      },
+      {
+        "bytes": 2954128,
+        "fnv1a64": "32d80b63cc2a8494",
+        "row": "pluginval",
+        "sha256": null
+      },
+      {
+        "bytes": 2954128,
+        "fnv1a64": "32d80b63cc2a8494",
+        "row": "reaper_daw_smoke",
+        "sha256": null
+      },
+      {
+        "bytes": 2954128,
+        "fnv1a64": "32d80b63cc2a8494",
+        "row": "steinberg_vst3_validator",
+        "sha256": null
+      }
+    ],
+    "host_rows_bind_independent_reproducible_module": false,
+    "host_rows_bind_sender_declared_module": true,
+    "linux_host_module_input": {
+      "override_configured": true,
+      "override_environment_variable": "FORGE_VST3_LINUX_MODULE",
+      "source": "caller_supplied"
+    },
+    "sender_hash_match": true,
+    "sha256": "e1d10b75ba563c6f582d9f3ae2c8aaff1d46f178019d256846dccd38bcd8ca68",
+    "source_commit": "1d115d198f7b2aa4afa03b6bfe4130aaec867bbb",
+    "working_tree_dirty": false
+  },
+  "positive_fixtures": {
+    "clippy_all_targets": {
+      "result": "passed"
+    },
+    "fmt": {
+      "result": "passed"
+    },
+    "full_plugin_test_suite_debug": {
+      "result": "104 passed; 0 failed"
+    },
+    "full_plugin_test_suite_release": {
+      "result": "104 passed; 0 failed"
+    },
+    "package_matrix_moduleinfo": {
+      "result": "19 passed; 0 failed"
+    },
+    "rizz_vm_forge_tests": {
+      "result": "69 passed; 0 failed"
+    },
+    "wrong_package_source_negative_control": {
+      "result": "passed"
+    }
+  },
+  "readelf": {
+    "banned_gui_audio_dependencies_present": [],
+    "dependencies": [
+      "ld-linux-x86-64.so.2",
+      "libc.so.6",
+      "libgcc_s.so.1",
+      "libm.so.6"
+    ],
+    "dependencies_exact": true,
+    "exports": [
+      "GetPluginFactory",
+      "ModuleEntry",
+      "ModuleExit"
+    ],
+    "exports_exact": true
+  },
+  "required_correction": "Produce host/package evidence against the actual output of plugins/forge-vst3/scripts/reproducible-build.sh; setting FORGE_VST3_LINUX_MODULE is necessary but not sufficient unless that caller-supplied file is the canonical reproducible module. If the sender module truly is canonical script output, then first explain and eliminate or explicitly disposition the cross-machine reproducibility delta: RE independently produces 2,952,688 bytes SHA-256 ce581b9e90fa5d64ecf70452f32a8a8b985ad81ba9d7dd865551b6d40d3b2a37/FNV 8702f25283b64f38 while sender evidence binds 2,954,128 bytes SHA-256 6426465da060011c206b18728a803d812f89f2d6febc6b13799bcef19b3c3395/FNV 32d80b63cc2a8494. The regenerated exact package and host evidence must bind the canonical module bytes/FNV/SHA-256, and exact-package host evidence should embed binary identity.",
+  "schema_version": 1,
+  "sender_declared_package_artifacts": {
+    "licenses": {
+      "bytes": 69877,
+      "sha256": "7db3032cd60f4a254f3c4f1dbe5f0245f258d3aa57efff7e504bc77ea26b3eb8"
+    },
+    "manifest_json": {
+      "bytes": 1590,
+      "sha256": "dc817eac654650699e75a99271493788017cbc3049ac71d1735a56163befabbe"
+    },
+    "moduleinfo_json": {
+      "bytes": 665,
+      "sha256": "35be6b83a1ab44d08a72144f98fa924540425dfa44a7a5100829ec617b18d2fe"
+    },
+    "tar_gz": {
+      "bytes": 1041466,
+      "sha256": "8eb2b2972be3e576d88656ae192d8e3131175413a45a56253c65f05fc6e24f11"
+    },
+    "zip": {
+      "bytes": 1052426,
+      "sha256": "fcee52e4d30b89e31be63470a1e349cc9c9cf3c324260d5b665b36aa7fa07995"
+    }
+  },
+  "sender_evidence_comparison": {
+    "manifest_sha256_match": false,
+    "module_bytes_match": false,
+    "module_fnv1a64_match": false,
+    "module_sha256_match": false,
+    "moduleinfo_sha256_match": true,
+    "tar_gz_sha256_match": false,
+    "zip_sha256_match": false
+  },
+  "source_revision": "1d115d198f7b2aa4afa03b6bfe4130aaec867bbb",
+  "source_tree": "1e044e344d181d967c115effeee5e6449a94c57d",
+  "tool": "release-engineering-forge-validation",
+  "verdict": "FAIL exact release evidence; source/interface/test scope and internal package determinism pass, and the sender report now declares caller-supplied evidence shape, but sender host/package bytes still do not match the independently reproduced canonical distributable module"
+}

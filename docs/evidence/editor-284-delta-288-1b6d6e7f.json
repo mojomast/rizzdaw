@@ -1,0 +1,13 @@
+{
+  "item": "RE-EDITOR-284+RE-DELTA-288",
+  "pin": "1b6d6e7fba0d66a21fd19285da5e94392df86f6f",
+  "tree": "79411df41a91a29541d2cdf48d3399949bdcd971",
+  "command": "cargo test --locked --release --lib --bin studio -- across_clips_paste exact_length paste_preview step_carry step_back step_pick fanout_pdc chord_stamp legato_ placement_rejects select_placement explicit_paste trimmed_pair --include-ignored --test-threads=1",
+  "lib_result": "6/6 pass",
+  "studio_result": "12/13 pass",
+  "failure": "studio chord_stamp_checks_upper_tones_on_carry_and_inserts_exactly_once: notes-step-ghost node absent after carry (navigation_tests.rs:247); harness later found to mutate rt.state untracked \u2014 rewritten at 94cb4c08 per owner disposition 7890740630",
+  "disposition": "retain 6/6 lib + 12 green studio rows; retest at 94cb4c08",
+  "log_sha256": "f9794bc361cca4d68ad2b97a9631cd495a375610b85f020c8462aa6de768bf04",
+  "receipt_comment": 7890611958,
+  "date": "2026-12-20T16:58:20Z"
+}

@@ -1,0 +1,6 @@
+{
+ "item": "RE-PHRASE-99",
+ "pin": "e1c172843cf9f1de3d60c276acb5e88dcb917cf3",
+ "result": "15/15 pass after TMPDIR correction",
+ "relocation_test": "red under /tmp checkout, green with dedicated TMPDIR \u2014 environmental, not a defect"
+}

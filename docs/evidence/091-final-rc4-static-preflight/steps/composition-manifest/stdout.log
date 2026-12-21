@@ -1,0 +1,41 @@
+PASS manifest-json-readable: manifest JSON is readable
+PASS release-version: manifest declares release version 0.9.1
+PASS candidate-revision-shape: final candidate revision is an exact lowercase commit hash
+PASS candidate-tree-shape: final candidate tree is an exact lowercase tree hash
+PASS candidate-revision-match: manifest candidate revision matches externally verified build input
+PASS candidate-tree-match: manifest candidate tree matches externally verified build input
+PASS publication-hold-preserved: manifest preserves publication HOLD pending owner authorization
+PASS candidate-tree-matches-git: candidate revision/tree match git object evidence
+PASS input-row-shape: input rows are unique and carry role, exact revision/tree, and inclusion evidence distinct from tree identity
+PASS expected-inputs-accounted: all expected RC4 inputs are included or explicitly excluded
+PASS input-decisions-valid: RC3/notices/usability successor and all declared post-R2 inputs are included in the current final scope
+PASS input-pins-match-verified-evidence: fixed input rows match the verified RC3/RC4/post-R2 pins and any externally accepted usability successor pin
+PASS template-in-place-save-test-gate: combined gate explicitly requires the restored template-location in-place-save regression test
+PASS rc4-notices-path-effects: RC4 notices inclusion accounts for the actual README reproducibility path effects, not only the input tree
+PASS input-trees-match-git: included input revisions/trees match git object evidence
+PASS ancestor-input-inclusion: inputs declared as ancestor inclusions are ancestors of the final candidate; non-ancestor inputs must use exact path/delta evidence
+PASS integration-order: composition integration order exactly covers each included input once and no excluded input
+PASS integration-events-ancestry-distinct: integration events record exact merge/cherry-pick/restoration revisions separately from declared input order and include template-location correction integration evidence
+PASS lockfiles-changed: composition declares lockfiles_changed as boolean
+PASS dependency-manifests-changed: composition declares dependency_manifests_changed as boolean
+PASS product-code-changed: composition declares product_code_changed as boolean
+PASS conflict-resolutions: every conflicting path has resolution and review evidence
+PASS welcome-manual-conflict-resolution: composition explicitly records the independent manual welcome.rs resolution retaining both R4 recovery helpers and template wrap_notice
+PASS audio-manual-conflict-resolutions: composition explicitly records manual audio/zoom/template test-merge resolutions
+PASS extra-files-accounted: every extra file has source and reason
+PASS overlay-witness: composition records a passing externally reviewed successor-aware check_091_overlay.py --r4-inputs --location-successor witness (plus --device-memory/--menu-hints and structured exact --welcome-successor pins when externally pinned) for the exact candidate commit/tree; stale 23ca8cd4/c7baa239/459c0d22/6e0dcf74 witnesses are not admissible
+PASS artifact-identity: artifact carries filename, positive byte count and exact lowercase SHA-256
+PASS artifact-payload-source-match: artifact payload source revision matches the final candidate revision
+PASS artifact-sha256-match: manifest artifact hash matches externally measured ZIP hash
+PASS artifact-bytes-match: manifest artifact byte count matches externally measured ZIP size
+PASS producer-provenance: artifact producer script, exact revision, command and POSIX raw-name policy are recorded
+PASS deterministic-repack: independent deterministic repack matches the exact artifact hash
+PASS evidence-reuse-row-shape: evidence rows are unique, reasoned and use controlled reuse dispositions
+PASS required-evidence-reuse-accounted: required prior-evidence classes are explicitly reused or invalidated
+PASS payload-producer-reuse-comparison: notices/producer evidence is reused only with bit-identical comparison or explicitly regenerated/invalidated
+PASS dependency-evidence-consistency: dependency evidence disposition is consistent with lockfile/manifest changes
+PASS git-review-evidence-consistency: Rune git-source review is regenerated or invalidated when dependency inputs change
+PASS rollback-compatibility-accounted: manifest references compatibility, upgrade/rollback evidence and scope boundary
+PASS missing-evidence-actions: every missing evidence item names owner and acceptance criteria
+ok: 39 passed, 0 failed
+NOTE: this validates composition/provenance accounting only; exact artifact verification remains separate

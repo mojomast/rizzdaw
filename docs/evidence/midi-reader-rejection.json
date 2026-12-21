@@ -1,0 +1,51 @@
+{
+ "item": "RE-CRC-56",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "A": "790a4be3f1523a3abbb592c3f2eba4d774eb5b34"
+ },
+ "checks": [
+  {
+   "name": "valid-running-status-control",
+   "pass": true,
+   "detail": "5 events recovered"
+  },
+  {
+   "name": "running-status-values-exact",
+   "pass": true,
+   "detail": "compressed events decode to exact key/velocity pairs"
+  },
+  {
+   "name": "truncated-chunk-rejected",
+   "pass": true,
+   "detail": "truncated chunk: track 0 data short"
+  },
+  {
+   "name": "truncated-header-rejected",
+   "pass": true,
+   "detail": "truncated header"
+  },
+  {
+   "name": "invalid-delta-rejected",
+   "pass": true,
+   "detail": "invalid delta: VLQ too long"
+  },
+  {
+   "name": "orphan-running-status-rejected",
+   "pass": true,
+   "detail": "running status without prior status byte"
+  },
+  {
+   "name": "inconsistent-tempo-rejected",
+   "pass": true,
+   "detail": "inconsistent tempo: tempo events in 2 tracks"
+  },
+  {
+   "name": "single-tempo-track-accepted",
+   "pass": true,
+   "detail": "ok"
+  }
+ ],
+ "passed": 8,
+ "total": 8
+}

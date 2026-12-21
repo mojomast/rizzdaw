@@ -1,0 +1,72 @@
+{
+  "item": "RE-BUNDLE-15",
+  "generated_by": "docs/handoff/check_bundle_variance.py",
+  "checker_sha256": "66cb174743877f30f61bf1eb2ac726ca9fee85d2e819c188033dc1465a84bf27",
+  "pins": {
+    "re": "5dde374f8c07a78a4105e239e4dd97ac9096633d"
+  },
+  "result": "12/12 passed",
+  "checks": [
+    {
+      "code": "classify-timestamp-only",
+      "status": "passed",
+      "detail": "verdict timestamp-only (expected timestamp-only); classes ['timestamp']; read-only yes"
+    },
+    {
+      "code": "classify-order-only",
+      "status": "passed",
+      "detail": "verdict order-only (expected order-only); classes ['order']; read-only yes"
+    },
+    {
+      "code": "classify-permissions-only",
+      "status": "passed",
+      "detail": "verdict permissions-only (expected permissions-only); classes ['permissions']; read-only yes"
+    },
+    {
+      "code": "classify-payload-drift",
+      "status": "passed",
+      "detail": "verdict payload-drift (expected payload-drift); classes ['payload']; read-only yes"
+    },
+    {
+      "code": "classify-pe-timestamp-only",
+      "status": "passed",
+      "detail": "verdict timestamp-only (expected timestamp-only); classes ['timestamp']; read-only yes"
+    },
+    {
+      "code": "classify-pe-payload-drift",
+      "status": "passed",
+      "detail": "verdict payload-drift (expected payload-drift); classes ['payload']; read-only yes"
+    },
+    {
+      "code": "classify-nested-payload-drift",
+      "status": "passed",
+      "detail": "verdict payload-drift (expected payload-drift); classes ['payload']; read-only yes"
+    },
+    {
+      "code": "classify-nested-timestamp-only",
+      "status": "passed",
+      "detail": "verdict timestamp-only (expected timestamp-only); classes ['timestamp']; read-only yes"
+    },
+    {
+      "code": "classify-compound-not-timestamp-only",
+      "status": "passed",
+      "detail": "verdict payload-drift (expected payload-drift); classes ['payload', 'timestamp']; read-only yes"
+    },
+    {
+      "code": "classify-identical",
+      "status": "passed",
+      "detail": "verdict identical (expected identical); classes []; read-only yes"
+    },
+    {
+      "code": "pe-timestamp-not-payload",
+      "status": "passed",
+      "detail": "PE timestamp-only variance classified without payload class: timestamp-only"
+    },
+    {
+      "code": "corpus-bytes-stable",
+      "status": "passed",
+      "detail": "30 files byte-identical"
+    }
+  ],
+  "scope": "synthetic PE/ZIP fixtures only; classifier read-only, never normalizes shipping bytes"
+}

@@ -1,0 +1,5 @@
+{
+ "item": "RE-BACKUP-132",
+ "pin": "22c93038f259896e3110189e815e0c7b64fa8b74",
+ "result": "pass \u2014 recovery copy carries slot+pattern+dirty edit; original bytes untouched"
+}

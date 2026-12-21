@@ -1,0 +1,74 @@
+{
+  "artifact": {
+    "bytes": 61235876,
+    "github_asset_digest": "sha256:657779a9fe83549ad8e3fd63e00fe8828c82ebb4d1a13cd854d485f7c54d7592",
+    "hash_matches_release_checksum": true,
+    "name": "rizzdaw-0.9.0-windows-x64.zip",
+    "release_tag": "v0.9.0",
+    "sha256": "657779a9fe83549ad8e3fd63e00fe8828c82ebb4d1a13cd854d485f7c54d7592",
+    "sha256sums_txt_sha256": "93b7f8d18c9e781dc1e59caeae571a2d9310ecc486483697fd5d016ba2e94587"
+  },
+  "checks": {
+    "current_rune_notice_checker": {
+      "classification": "not applicable as a v0.9.0 defect because the exact 0.9.0 source has no experimental/rune tree or root Cargo Rune references; retained as evidence that the current checker is 0.9.1-specific",
+      "result": "3 passed, 22 failed"
+    },
+    "current_strict_tree_audit": {
+      "classification": "retrospective packaging divergence: v0.9.0 shipped examples/factory/*.py generators that the 0.9.1 strict audit now rejects; not a new 0.9.1 blocker",
+      "errors": [
+        {
+          "code": "source-generator-or-test",
+          "detail": "Python source outside the shipped MCP bridge; generators and test tools stay in the repository",
+          "path": "examples/factory/generate.py",
+          "severity": "error"
+        },
+        {
+          "code": "source-generator-or-test",
+          "detail": "Python source outside the shipped MCP bridge; generators and test tools stay in the repository",
+          "path": "examples/factory/score.py",
+          "severity": "error"
+        },
+        {
+          "code": "source-generator-or-test",
+          "detail": "Python source outside the shipped MCP bridge; generators and test tools stay in the repository",
+          "path": "examples/factory/sound.py",
+          "severity": "error"
+        }
+      ],
+      "result": "3 errors, 0 warnings, 491 files"
+    },
+    "factory_project_schema_inventory": {
+      "project_json_count": 15,
+      "schema_version_counts": {
+        "1": 15
+      }
+    },
+    "payload_manifest_rebuild": {
+      "artifact_count": 491,
+      "comparison_to_recorded_manifest": "passed",
+      "payload_sha256": "880a644a2979a73724248ad687f48f024e2712d8b07b03d05b6e88447c61ae96",
+      "total_bytes": 107551844
+    },
+    "raw_archive_integrity": {
+      "ok": true,
+      "report_sha256": "8a92af5a31179cfc3b72b7fd4d4d05fccf82c8aef1e0e4b8efbd8a607933b5db",
+      "result": "9 passed, 0 failed"
+    }
+  },
+  "generated_utc": "2026-12-18T04:59:36Z",
+  "limitations": [
+    "Windows executables were not run on Linux",
+    "0.9.0 to 0.9.1 upgrade/rollback and compatibility execution remain Windows Verification Agent evidence requirements",
+    "historical archive evidence does not close final combined RC4 artifact verification"
+  ],
+  "schema_version": 1,
+  "scope": "offline Linux inspection of the exact published v0.9.0 Windows archive; no Windows executable/runtime compatibility claim",
+  "source": {
+    "commit_date": "2026-12-14T02:26:25-05:00",
+    "experimental_rune_present": false,
+    "revision": "745e4ab7b9a8dacdb54354b0b149d28aeaf4f8f8",
+    "root_cargo_rune_reference_count": 0,
+    "tree": "f5b83137c3f8cdb7fc100a921483d6e74b196781"
+  },
+  "tool": "release-engineering-historical-archive-offline-review"
+}

@@ -1,0 +1,10 @@
+{
+ "item": "RE-AMBER-143",
+ "pin": "d2ce06531798b76ad4073acaea8b71b521c854a1",
+ "result": "DIVERGENCE",
+ "non_silent_frames": 49196,
+ "differing_frames": 49196,
+ "peak_cli": 0.21427,
+ "peak_studio": 0.0863,
+ "first_diff_frame": 6001
+}

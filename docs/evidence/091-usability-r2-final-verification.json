@@ -1,0 +1,64 @@
+{
+  "artifact": {
+    "bytes": 88107839,
+    "filename": "rizzdaw-0.9.1-eval-usability-r2.zip",
+    "sha256": "9a4b79c72de93cd6808b96499664b1964755a53576a4ddaa150062218c755e85",
+    "transfer": "byte-for-byte exact before/after copy per Windows QA"
+  },
+  "artifact_identity": "usability-r2-reported-zip",
+  "finality": "non-final RC4 input; rejected for folding into RC4",
+  "generated_utc": "2026-12-18T02:53:47Z",
+  "release_engineering_assessment": {
+    "acceptable_for_rc4_fold": false,
+    "identity_guard": "r2 evidence must not be treated as final combined-candidate evidence even where individual checks passed",
+    "minimum_r3_scope": [
+      "autosave sidecar + hard kill + bare relaunch shows welcome-recovery and restores edited content",
+      "ordinary Save As and dirty-close Save As record and flush the new .rizz in recents",
+      "rerun affected Journey C/E scenarios plus dirty-close/relocation/positional recents regression cluster on exact new pin/artifact",
+      "close the three partial/unexecuted interactive scopes on the exact r3 artifact"
+    ]
+  },
+  "schema_version": 1,
+  "source": {
+    "branch": "task/091x-usability-sprint",
+    "parent": "f86f7ba6fe04c0d621cf54e98bb498b3e77136b4",
+    "revision": "2b926ee5f8699d7d42e6daf141820161f1634162",
+    "tree": "6f490349b5dd660dc7f20fa39d4366cf40ec9eb5"
+  },
+  "tool": "release-engineering-ingest",
+  "verification": {
+    "acceptance_assessment": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7828415614",
+    "checkpoint1": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7827917043",
+    "evidence_hygiene_addendum": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7828441513",
+    "failed_acceptance_defects": [
+      {
+        "evidence_comment": "7828361778",
+        "id": "journey-e6-recovery-card-absent",
+        "severity": "medium/high",
+        "summary": "real autosave sidecar plus hard kill plus bare relaunch does not render welcome-recovery"
+      },
+      {
+        "evidence_comment": "7828361778",
+        "id": "save-as-recents-missing",
+        "severity": "low/medium",
+        "summary": "ordinary Save As and dirty-close Save As do not record the newly saved .rizz in recents/layout.json"
+      }
+    ],
+    "final_interactive_report": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7828361778",
+    "fixed_original_defects": [
+      "blank/template startup crash",
+      "quick tour semantic overflow",
+      "Rune packaged notices",
+      "dirty-close Save/Save As data loss/modal behavior",
+      "missing-recent relocation",
+      "positional-open recents"
+    ],
+    "package_static_result": "bb347864 verifier 9/9 pass including strict audit, assets, version, smoke, compatibility, and rune-notices 25/25; studio bin 189/189, Rune lib 172/172, clippy/fmt pass, tool tests 29/29, capture 47/47 with zero semantic overflows",
+    "partial_or_unexecuted_scope": [
+      "Studio interactive File -> Export WAV was not exercised; CLI render was used instead",
+      "Journey E2 Back to session continued playback was not exercised",
+      "collect-save File-menu wiring was static/source-test evidence only, not packaged interactive end-to-end evidence",
+      "physical audio input/output, MIDI and hardware GPU remain delegated/unavailable in cloud QA"
+    ]
+  }
+}

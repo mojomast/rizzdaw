@@ -1,0 +1,15 @@
+{
+ "items": [
+  "RE-DUET-138",
+  "RE-FREEZE-139",
+  "RE-OVERLAP-140",
+  "RE-RELOCATE-141"
+ ],
+ "pin": "d2ce06531798b76ad4073acaea8b71b521c854a1",
+ "results": {
+  "duet": "pass",
+  "freeze": "verbatim rejection: Bypass the track rack first \u2014 protection holds, bypassed path unexercised",
+  "overlap": "pass",
+  "relocate": "pass"
+ }
+}

@@ -1,0 +1,190 @@
+{
+  "fixture_construction": {
+    "linux-case-collision": "lowercase forge.so added beside Forge.so",
+    "missing-linux-module": "canonical Linux member removed while manifest row retained",
+    "missing-windows-module": "synthetic Windows manifest row added without the member",
+    "swapped-linux-platform": "minimal synthetic PE-shaped Windows payload in canonical Linux module path with manifest hash/size updated",
+    "swapped-windows-platform": "real Linux ELF payload in canonical Windows module path with manifest hash/size updated",
+    "windows-case-collision": "lowercase forge.vst3 added beside Forge.vst3",
+    "wrong-linux-identity": "Linux payload moved to Forge.vst3 filename with manifest row updated",
+    "wrong-windows-identity": "synthetic Windows payload placed at Forge.so filename with manifest row updated"
+  },
+  "generated_utc": "2026-12-19T04:28:58Z",
+  "inputs": {
+    "R": "017daefe2cb3ae5d492d01c65a5298ca53ac68ce",
+    "W": "6196e56ed10f8f8e0c94943e51b98c876b12ab3f",
+    "positive_source_revision": "47aba429ed180f82f3030733587653fc954582dd",
+    "positive_zip_sha256": "e4e8e1632f807d6e5c3c9e9aa83d0d04b98b0c71d2918907b2bfe5f228ef696e"
+  },
+  "negative_controls": [
+    {
+      "case": "linux-case-collision",
+      "exit_code": 1,
+      "failed_codes": [
+        "forge-package-case-collisions"
+      ],
+      "failed_count": 1,
+      "failed_details": [
+        "case-colliding paths: [('Forge.vst3/Contents/x86_64-linux/Forge.so', 'Forge.vst3/Contents/x86_64-linux/forge.so')]"
+      ],
+      "passed_count": 15,
+      "zip_bytes": 2071183,
+      "zip_sha256": "ace613d4df79999706c59e9e5d0946ea64068052bf25c788af7da492fb1a4d5c"
+    },
+    {
+      "case": "missing-linux-module",
+      "exit_code": 1,
+      "failed_codes": [
+        "forge-module-payloads-present"
+      ],
+      "failed_count": 1,
+      "failed_details": [
+        "every declared module payload is present in the archive"
+      ],
+      "passed_count": 15,
+      "zip_bytes": 19667,
+      "zip_sha256": "df56878660b9e542f3c5065af5ca20ca8d3cb7ed802031b74036415638554ec8"
+    },
+    {
+      "case": "missing-windows-module",
+      "exit_code": 1,
+      "failed_codes": [
+        "forge-module-payloads-present"
+      ],
+      "failed_count": 1,
+      "failed_details": [
+        "every declared module payload is present in the archive"
+      ],
+      "passed_count": 15,
+      "zip_bytes": 1045501,
+      "zip_sha256": "e90d1f419386881fe95ccb6238247b2530d5b367722e4f65d8db5dd6f133d96e"
+    },
+    {
+      "case": "swapped-linux-platform",
+      "exit_code": 1,
+      "failed_codes": [
+        "forge-module-platform-format"
+      ],
+      "failed_count": 1,
+      "failed_details": [
+        "linux: linux module has the wrong binary format"
+      ],
+      "passed_count": 15,
+      "zip_bytes": 19862,
+      "zip_sha256": "b76dbb6126dbce3729c439e793460ab34a0d327c856bbe699c3f9de44a221e94"
+    },
+    {
+      "case": "swapped-windows-platform",
+      "exit_code": 1,
+      "failed_codes": [
+        "forge-module-platform-format"
+      ],
+      "failed_count": 1,
+      "failed_details": [
+        "windows: windows module has the wrong binary format"
+      ],
+      "passed_count": 15,
+      "zip_bytes": 2071211,
+      "zip_sha256": "66ca2aeb2165197088e100b560af0ff0dac78185041fdd43afbb5c5ac7d4501e"
+    },
+    {
+      "case": "windows-case-collision",
+      "exit_code": 1,
+      "failed_codes": [
+        "forge-package-case-collisions"
+      ],
+      "failed_count": 1,
+      "failed_details": [
+        "case-colliding paths: [('Forge.vst3/Contents/x86_64-win/Forge.vst3', 'Forge.vst3/Contents/x86_64-win/forge.vst3')]"
+      ],
+      "passed_count": 15,
+      "zip_bytes": 1045899,
+      "zip_sha256": "4d8c8a448dab39659948f0f250210d7c7a09c97cf36547aa6a49bbc5240fca15"
+    },
+    {
+      "case": "wrong-linux-identity",
+      "exit_code": 1,
+      "failed_codes": [
+        "forge-module-identity"
+      ],
+      "failed_count": 1,
+      "failed_details": [
+        "module rows declare supported platforms, architectures and exact canonical bundle paths"
+      ],
+      "passed_count": 15,
+      "zip_bytes": 1045427,
+      "zip_sha256": "feb435e858e24cd99cd5dffd1b96977ebaaca7cc677ae399ac57f87aece55a42"
+    },
+    {
+      "case": "wrong-windows-identity",
+      "exit_code": 1,
+      "failed_codes": [
+        "forge-module-identity"
+      ],
+      "failed_count": 1,
+      "failed_details": [
+        "module rows declare supported platforms, architectures and exact canonical bundle paths"
+      ],
+      "passed_count": 15,
+      "zip_bytes": 1045694,
+      "zip_sha256": "5e6f25e615909e5858ce0173f2a9cd712f66f2173fd12a23b0cba3dc099280f5"
+    }
+  ],
+  "observed_negative_expectations": {
+    "linux-case-collision": [
+      "forge-package-case-collisions"
+    ],
+    "missing-linux-module": [
+      "forge-module-payloads-present"
+    ],
+    "missing-windows-module": [
+      "forge-module-payloads-present"
+    ],
+    "swapped-linux-platform": [
+      "forge-module-platform-format"
+    ],
+    "swapped-windows-platform": [
+      "forge-module-platform-format"
+    ],
+    "windows-case-collision": [
+      "forge-package-case-collisions"
+    ],
+    "wrong-linux-identity": [
+      "forge-module-identity"
+    ],
+    "wrong-windows-identity": [
+      "forge-module-identity"
+    ]
+  },
+  "ok": true,
+  "positive_control": {
+    "exit_code": 0,
+    "failed_count": 0,
+    "new_or_updated_checks": [
+      "forge-package-case-collisions",
+      "forge-module-identity",
+      "forge-module-manifest-metadata",
+      "forge-module-payloads-present",
+      "forge-module-platform-format"
+    ],
+    "passed_count": 27
+  },
+  "regression_controls": {
+    "missing-notice": [
+      "forge-required-notices",
+      "forge-notice-inventory-version-match"
+    ],
+    "stale-inventory": [
+      "forge-inventory-lockfile-current"
+    ],
+    "wrong-module": [
+      "forge-module-payloads-match"
+    ],
+    "wrong-version": [
+      "forge-moduleinfo-inventory-version-match"
+    ]
+  },
+  "schema_version": 1,
+  "scope": "RE-XPLAT-02 checker fixtures only; synthetic Windows PE-shaped fixture bytes, no package production, distribution or host compatibility claim",
+  "tool": "release-engineering-forge-cross-platform-checker-fixtures"
+}

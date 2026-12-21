@@ -1,0 +1,114 @@
+{
+ "item": "RE-PICKUP-59",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "ppq480": [
+    {
+     "on": 480,
+     "off": 960,
+     "key": 60
+    },
+    {
+     "on": 960,
+     "off": 1440,
+     "key": 60
+    }
+   ]
+  },
+  {
+   "ppq1000": [
+    {
+     "on": 10,
+     "off": 480,
+     "key": 60
+    },
+    {
+     "on": 480,
+     "off": 950,
+     "key": 60
+    }
+   ]
+  },
+  {
+   "ppq1000_tricky": [
+    {
+     "on": 0,
+     "off": 5,
+     "key": 60
+    },
+    {
+     "on": 5,
+     "off": 10,
+     "key": 60
+    }
+   ]
+  },
+  {
+   "tiny_1000": [
+    {
+     "on": 0,
+     "off": 1,
+     "key": 60
+    }
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "ppq480-exact-doubling",
+   "pass": true,
+   "detail": "480 PPQ halves exactly: {'on': 480, 'off': 960, 'key': 60}"
+  },
+  {
+   "name": "ppq480-adjacency-preserved",
+   "pass": true,
+   "detail": "adjacent off/on boundary survives conversion exactly"
+  },
+  {
+   "name": "ppq1000-nonexact-start-rounded",
+   "pass": true,
+   "detail": "tick 10 -> 9.6 rounds to nearest: 10"
+  },
+  {
+   "name": "ppq1000-exact-boundary",
+   "pass": true,
+   "detail": "tick 500 at 1000 PPQ is exactly 480 internal \u2014 adjacency preserved at divisible points"
+  },
+  {
+   "name": "rounding-policy-consistent",
+   "pass": true,
+   "detail": "same input tick rounds identically in both notes \u2014 adjacency never torn by rounding: [{'on': 0, 'off': 5, 'key': 60}, {'on': 5, 'off': 10, 'key': 60}]"
+  },
+  {
+   "name": "minimum-duration-enforced",
+   "pass": true,
+   "detail": "zero-length input becomes exactly 1 internal tick"
+  },
+  {
+   "name": "rounding-collapse-rescued",
+   "pass": true,
+   "detail": "1-tick 1000PPQ note rounds to 1 internal ticks \u2014 never zero"
+  },
+  {
+   "name": "terminal-bar-partial-flagged",
+   "pass": true,
+   "detail": "3 full bars + 500 dangling ticks flagged incomplete: {'bar_ticks': 3840, 'full_bars': 3, 'partial_ticks': 500, 'terminal_complete': False}"
+  },
+  {
+   "name": "terminal-bar-exact-complete",
+   "pass": true,
+   "detail": "exact bar-aligned end counts complete"
+  },
+  {
+   "name": "ppq1000-end-exact",
+   "pass": true,
+   "detail": "exact quarter boundary survives"
+  }
+ ],
+ "passed": 10,
+ "total": 10
+}

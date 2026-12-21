@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "actual": "0.9.1",
+      "detail": "Cargo.toml [workspace.package] version",
+      "expected": "0.9.1",
+      "name": "workspace-version",
+      "status": "passed"
+    },
+    {
+      "actual": "0.9.1",
+      "detail": "inherited from workspace.package",
+      "expected": "0.9.1",
+      "name": "desktop-manifest-version",
+      "status": "passed"
+    },
+    {
+      "actual": "0.9.1",
+      "detail": "inherited from workspace.package",
+      "expected": "0.9.1",
+      "name": "cli-manifest-version",
+      "status": "passed"
+    },
+    {
+      "actual": "0.9.1",
+      "detail": "explicit package version at /home/ubuntu/work/rizzdaw-candidate-ade891/experimental/rune/Cargo.toml",
+      "expected": "0.9.1",
+      "name": "package-manifest-version:rizzdaw-rune",
+      "status": "passed"
+    },
+    {
+      "actual": null,
+      "detail": "no CLI binary or package root supplied",
+      "expected": "0.9.1",
+      "name": "cli-binary-version",
+      "status": "skipped"
+    }
+  ],
+  "expected_version": "0.9.1",
+  "generated_utc": "2026-12-17T21:36:15Z",
+  "ok": true,
+  "schema_version": 1,
+  "source_root": "/home/ubuntu/work/rizzdaw-candidate-ade891",
+  "tool": "check_release_version"
+}

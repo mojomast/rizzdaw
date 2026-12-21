@@ -1,0 +1,59 @@
+{
+  "checker": "docs/handoff/check_private_receipt.py",
+  "cross_log_acceptance": {
+    "controls": [
+      "artifact profile substitution",
+      "artifact platform substitution",
+      "delivery-owner substitution",
+      "sender-event substitution",
+      "scope substitution",
+      "REJECTED verdict",
+      "wrong approved route",
+      "wrong local digest",
+      "correct mixed receiver/revision/tree/bytes/SHA pins accepted",
+      "wrong mixed tree pin rejected",
+      "wrong mixed receiver pin rejected",
+      "all five expected pins mandatory in cross-log acceptance",
+      "all-mixed-pins omission rejected",
+      "tree-pin omission rejected"
+    ],
+    "mode": "--sender-log plus --expected-scope and --expected-mechanism",
+    "real_r4_positive_control": {
+      "receiver_source": "459c0d22cc60a8197f99c2b5efbe66991731b4a8:docs/handoff/091-r4-receiver.json",
+      "result": "ACCEPTED, local_match true, event_count 8",
+      "sender_source": "459c0d22cc60a8197f99c2b5efbe66991731b4a8:docs/handoff/091-r4-sender.json"
+    }
+  },
+  "fixture_result": "23/23 passed",
+  "generated_utc": "2026-12-18T12:59:51Z",
+  "negative_controls": [
+    "incomplete receipt",
+    "wrong witness",
+    "changed artifact hash",
+    "wrong expected tree",
+    "non-independent receiver",
+    "expected receiver mismatch",
+    "REJECTED verdict in complete mode",
+    "changed verification scope"
+  ],
+  "ok": true,
+  "real_r4_positive_control": {
+    "artifact": "rizzdaw-0.9.1-eval-usability-r4.zip",
+    "bytes": 88135434,
+    "receipt_source": "459c0d22cc60a8197f99c2b5efbe66991731b4a8:docs/handoff/091-r4-receiver.json",
+    "result": {
+      "event_count": 8,
+      "independently_delivered": true,
+      "local_match": true,
+      "stage": "ACCEPTED",
+      "verdict": "ACCEPTED"
+    },
+    "revision": "f92979da49343cd9c739439d4b2fa7e89d178b4a",
+    "sha256": "a66f8393026a053ab5e6ffc5fe051f61c05c8b1ee43a51737d2626ddc7bbc978",
+    "tree": "f49b14386ff4fc475e501f243b290cb473018eef"
+  },
+  "schema_version": 1,
+  "scope": "validates receipt checker execution and exact R4 delivery-chain consistency only; evaluation evidence is not final-candidate evidence",
+  "subject": "private receipt checker executable preflight",
+  "tool": "release-engineering-private-receipt-preflight"
+}

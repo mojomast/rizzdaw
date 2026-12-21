@@ -1,0 +1,84 @@
+{
+ "item": "RE-UNISON-58",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "unison15_channels": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+   ],
+   "nested_durations": [
+    960,
+    1080,
+    1200,
+    1320,
+    1440,
+    1560,
+    1680,
+    1800,
+    1920,
+    2040,
+    2160,
+    2280,
+    2400,
+    2520,
+    2640
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "unison-15-exports",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "name": "channel10-excluded",
+   "pass": true,
+   "detail": "channel index 9 (GM ch 10) absent; used [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15]"
+  },
+  {
+   "name": "unison-15-all-15-channels",
+   "pass": true,
+   "detail": "15 distinct channels \u2014 exact capacity"
+  },
+  {
+   "name": "durations-exact-after-import",
+   "pass": true,
+   "detail": "all durations 960 ticks after independent reparse: [960]"
+  },
+  {
+   "name": "unison-16-overflow-error",
+   "pass": true,
+   "detail": "overflow: voice 15 needs channel beyond 15"
+  },
+  {
+   "name": "error-before-writing",
+   "pass": true,
+   "detail": "no bytes produced \u2014 error precedes any write, no partial file"
+  },
+  {
+   "name": "nested-durations-preserved",
+   "pass": true,
+   "detail": "nested same-key durations survive export/import exactly"
+  }
+ ],
+ "passed": 7,
+ "total": 7
+}

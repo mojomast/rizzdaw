@@ -1,6 +1,6 @@
 # Forge · make a held note move
 
-**NL1 development preview.** Start with a saved, editable project. Put a
+Start with a saved, editable project. Put a
 long synth note on a dedicated track in MIDI Studio. Leave space after it
 so you can hear the release. Save again before opening Forge.
 
@@ -45,7 +45,10 @@ the rhythm. Add [bass effects](sound-bass.md) after checking the dry sound.
 Start with a fresh four-bar song. [Prism Relay](../examples/forge/prism-relay.recipe.json)
 gives the Lead a three-voice sync sound over a quieter mirrored wave. One
 triangle LFO moves their table positions in opposite directions. Stronger
-notes open the filter. From the repository root with the preview CLI on PATH:
+notes open the filter. Start in a writable copy of the extracted folder or
+the repository root, where `examples/` is visible. Choose a fresh folder
+name if `Prism` already exists. In PowerShell, replace `rizzdaw-cli` with
+`.\rizzdaw-cli.exe` to use the bundled CLI.
 
 ```sh
 rizzdaw-cli new-song Prism --bars 4 --bpm 120
@@ -54,7 +57,8 @@ rizzdaw-cli apply Prism/Song.rizz examples/forge/prism-relay.recipe.json Prism/L
 rizzdaw-cli render Prism/Lead.rizz Prism/Prism.wav --range 4 --pcm24
 ```
 
-Open the new project with **Open trusted Forge project…**. On **Oscillators**,
+Open `Prism/Lead.rizz` with **Project → Open trusted Forge project…**.
+Choose **Project → Forge instrument… → Edit Forge** for Lead. On **Oscillators**,
 try `sync-aa` against `sync` at Warp 0.25 or `mirror-aa` against `mirror` at
 0.75. For a clearer comparison, solo the lead, turn down the other oscillator
 and play a high held note. Listen for stray tones moving against the melody

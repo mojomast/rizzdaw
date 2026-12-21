@@ -1,0 +1,5 @@
+{
+ "item": "RE-HELP-178",
+ "pin": "bcd2735a8be6e099c9806426ade4c4349539e7a5",
+ "result": "pass \u2014 no stale help; all commands dispatch, exit codes accurate, undocumented commands are intentional private protocols"
+}

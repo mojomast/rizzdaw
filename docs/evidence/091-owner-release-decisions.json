@@ -1,0 +1,41 @@
+{
+  "decisions": [
+    {
+      "id": "rc3-zip-transfer-approved",
+      "summary": "Desktop ZIP A26624F1\u2026 may be transferred to Windows Verification for exact verification"
+    },
+    {
+      "id": "rc4-notice-only-respin",
+      "summary": "Windows Integrator applies only the Rune notice fix to scripts/package.ps1 on top of RC3, cuts RC4, and re-verifies"
+    },
+    {
+      "id": "usability-sprint-in-rc4",
+      "summary": "task/091x-usability-sprint is folded into 0.9.1 as RC4 once Windows Verification passes it"
+    },
+    {
+      "id": "warp-diffs-accepted",
+      "summary": "WARP screenshot diffs are accepted as software-renderer artifacts; one real-GPU visual review remains required before publishing"
+    },
+    {
+      "id": "desktop-hardware-gui-authorized",
+      "summary": "Windows Integrator may use the owner desktop solely for remaining real audio, MIDI, GPU, and dialog checks"
+    },
+    {
+      "id": "bsl-1-approved-direct",
+      "summary": "BSL-1.0 for clipboard-win 5.5.0 and error-code 3.4.0 is directly owner-approved for 0.9.1"
+    }
+  ],
+  "direct_owner_decision": true,
+  "ingested_utc": "2026-12-17T23:35:00Z",
+  "owner": "Kyle Durepos",
+  "release_engineering_accounting": {
+    "final_rc4_pin": "pending Windows integrator declaration",
+    "rc3_commit": "ade891149c697030cdfde09803f814e01df3aea9",
+    "rc3_role": "verified input/baseline for RC4; not the final release pin after the owner-directed RC4 decision",
+    "rc3_tree": "0791f229611c7080d7b42bb38e301d26bf5cb711"
+  },
+  "schema_version": 1,
+  "source": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7824258441",
+  "summary_source": "https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7824264140",
+  "tool": "owner_release_decisions_ingest"
+}

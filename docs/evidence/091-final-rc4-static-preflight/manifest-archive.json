@@ -1,0 +1,4685 @@
+{
+  "artifact_count": 517,
+  "files": [
+    {
+      "executable": false,
+      "kind": "license",
+      "link": false,
+      "link_target": null,
+      "path": "LICENSE-APACHE",
+      "sha256": "86438627d7e56d04eb2e959e8ca0ba7142dfe56c6a77eca26dd73f4ffdc76939",
+      "size": 11351
+    },
+    {
+      "executable": false,
+      "kind": "license",
+      "link": false,
+      "link_target": null,
+      "path": "LICENSE-MIT",
+      "sha256": "9650b934709913201ecc5ce764ee1e7306acb2987dd9078c4b588f0622d7c04a",
+      "size": 1077
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "READ-ME-FIRST.md",
+      "sha256": "a37edfe15456cabddadfdc62f86c7776e619c86d58937da8d847654ec5e5f820",
+      "size": 4668
+    },
+    {
+      "executable": false,
+      "kind": "other",
+      "link": false,
+      "link_target": null,
+      "path": "SHA256SUMS.txt",
+      "sha256": "d900b9da170663b665064ca030c88a78c9ec4f873c62d816598609d60f0e26f6",
+      "size": 56509
+    },
+    {
+      "executable": false,
+      "kind": "license",
+      "link": false,
+      "link_target": null,
+      "path": "THIRD_PARTY_LICENSES.md",
+      "sha256": "569c5de563d251d8f3231b8f8b582e4d66174f441db325a4e53d069ff5e01547",
+      "size": 266663
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "THIRD_PARTY_LICENSES_RUNE.md",
+      "sha256": "4e5cf169aecebea2be111472af01ad5bf9942c5cfb1f4cbfadfcd738bc47f749",
+      "size": 213431
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/agent-guide.md",
+      "sha256": "bffb59aa7354b0593b0a66a56583eba48486cb864011665eb4736d51c2634514",
+      "size": 24887
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/agent-modulation.md",
+      "sha256": "3ecc7021f95a15890d5921c8cc65cfa32c50f120369dfdb4076757d39479356b",
+      "size": 9673
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/agent-sound-design.md",
+      "sha256": "f045e747bf44c32e2b4ceba9cf0ee8ee76bd9dc4f635521f2af5f7dc90726ea4",
+      "size": 3695
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/compose.md",
+      "sha256": "18a2a682450d4443969d802b2bd5ad78e3009ed3ce1ca45ee72493d0504e08eb",
+      "size": 4929
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/first-run.md",
+      "sha256": "8a5fb9e93f24bb627097cf20fbd6acf7a84c6f3d63c08a098472ddcaa096cc8c",
+      "size": 2462
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/flow-automation.md",
+      "sha256": "1f3c10eecbffcc9741f4f969f6f621e8977e4270754d35b8be7c9ff7cbbaf98e",
+      "size": 7025
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/flow.md",
+      "sha256": "a5c6ed18138a464de0d9d860a82075ea3cf4cfc49c3a59b4eb894e02c534adef",
+      "size": 3171
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/forge-design.md",
+      "sha256": "df70682b90b1ab31592f0f6ba15961f3bde417cd9aacb6a82ef3efa67ce9ffbd",
+      "size": 20228
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/forge-playback.md",
+      "sha256": "20e0056eec7dc79f0344db587203031bbb6ade102e8ca1fd22578886458f3099",
+      "size": 2618
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/forge-warp-quality.md",
+      "sha256": "a576c4080ef0e00e664781137ad25c7493e2f1103ba693f88a515786bb0ae389",
+      "size": 4752
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/forge.md",
+      "sha256": "d76542fbae164a56293f3da54bf8f58a23604b06512b75764cefb92f176076fc",
+      "size": 4576
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/inspire-browser.md",
+      "sha256": "ca7109a204879fcf11e89b5de135f92167197e45213a2dcf2ef650befefcb6fc",
+      "size": 10635
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/inspire-mixer.md",
+      "sha256": "44377bf4f277e7d33c91af4b0d1f1f431acb8c65f2dd316f3591f87866e73fc9",
+      "size": 3861
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/inspire-sampler.md",
+      "sha256": "1146744640c3e6361a6af890b46616cc9d931000f24859bff00295f0f61e6dec",
+      "size": 5277
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/inspire-synth.md",
+      "sha256": "ef76bf9a2028816a9596d01c74c870f6e3eb69ca39604428c08d54b5e64993d8",
+      "size": 4861
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/inspire.md",
+      "sha256": "22a824e600efe45446db627b9068c00b4933ec9e9e0de66af32693cabca12110",
+      "size": 2362
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/link-design.md",
+      "sha256": "5850167987c400297901e4ae8ec1583de68635405d71be5faeadeea03b1f49c9",
+      "size": 3054
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/link.md",
+      "sha256": "b164f7e435d228260c5ffdcb491110cf4f2f72de85ab476d4873ab1889f9cccd",
+      "size": 6397
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/listen-design.md",
+      "sha256": "57f53ac4391215344204cd2daebf51bd1631ad30597da1c629d41024f500fc9a",
+      "size": 19643
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/listen.md",
+      "sha256": "bfccf3c6e4cc47fc74b4fe6bff33cf6af3db1df1c8fb6f4af3d11c3ffe440072",
+      "size": 6420
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/mastering.md",
+      "sha256": "d93259bb95e58fe5d10eca014f5d4e22a24590a903f1b2e058d69be7f5a646e8",
+      "size": 3678
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/mcp.md",
+      "sha256": "533ec4fad3b77a0467f133fd318f50e6141a8ec14baad428c411571d306f1be5",
+      "size": 14887
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/modulation-design.md",
+      "sha256": "bad9b605029f332c4a7626756555c6ac21988382cbd07eba2d85911eb8535932",
+      "size": 23717
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/modulation.md",
+      "sha256": "6a36ab50c4bc3c0c1b7d3da07859bca97641fdc00fe6366a01417c5bdfb3c4c6",
+      "size": 3290
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/performance.md",
+      "sha256": "fc37b24c433833367be9451fea2c52cf626d2860dca8aa19bc3b313007250e6d",
+      "size": 6378
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/pulse-design.md",
+      "sha256": "030b64e5eeb5afe150942d7a1d2fba9caf6699f05b41f8332a39f5340ff91fa0",
+      "size": 3053
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/pulse.md",
+      "sha256": "85fbe02a2a2173470bde786a04fe2c784b9aaccc8d8184eed31a038e28f44a92",
+      "size": 6365
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/routing.md",
+      "sha256": "9025c2359947350cbf74a135c727943b8f3247e6f69fa72f036b219e73bbd4df",
+      "size": 4016
+    },
+    {
+      "executable": false,
+      "kind": "schema",
+      "link": false,
+      "link_target": null,
+      "path": "docs/schema/forge-patch.schema.json",
+      "sha256": "edb3c390002d1d0e4ae47cf1a41fe254f5bca99028df43ea7068845fd0969ba4",
+      "size": 4740
+    },
+    {
+      "executable": false,
+      "kind": "schema",
+      "link": false,
+      "link_target": null,
+      "path": "docs/schema/listen.schema.json",
+      "sha256": "be54227322952a3109cfdbf9259cf457a26dee9ed30fe45b3b1baf90d50dfcf2",
+      "size": 7165
+    },
+    {
+      "executable": false,
+      "kind": "schema",
+      "link": false,
+      "link_target": null,
+      "path": "docs/schema/modulators.schema.json",
+      "sha256": "9d15bb014c77ea06e75ffc689b99e0268731f697cd9f423f3b5e133cda2880b5",
+      "size": 4748
+    },
+    {
+      "executable": false,
+      "kind": "schema",
+      "link": false,
+      "link_target": null,
+      "path": "docs/schema/rizz-preset-v1.schema.json",
+      "sha256": "ddb5e71528cd948088a6b72b7463a10db19fe4cc9a84f47d0c0c7acab50368c8",
+      "size": 1393
+    },
+    {
+      "executable": false,
+      "kind": "schema",
+      "link": false,
+      "link_target": null,
+      "path": "docs/schema/rizz-project-v1.schema.json",
+      "sha256": "d8bf66b8f822dd024f3fb8c3e0f0955ee5b65e0a5f5f4c8bc9d29fdf97023f3c",
+      "size": 7855
+    },
+    {
+      "executable": false,
+      "kind": "schema",
+      "link": false,
+      "link_target": null,
+      "path": "docs/schema/style.schema.json",
+      "sha256": "a1daf58742e795d10aace6eea0b373c9ad4f6e263c5ad33d72903510a1163008",
+      "size": 7746
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/clip-detail.png",
+      "sha256": "1e79d02043c6b82f5917628cee4a24c6d6cb444f42f575c8b7301ccfef58688e",
+      "size": 195792
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/clip-waveforms.png",
+      "sha256": "d057a3c07f28e36301cfbe6486040cac2ebc2f591d6aa61135ead9a0b9702cfe",
+      "size": 219290
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/compose-inspector.png",
+      "sha256": "3d0e1c81ca01b73403680fa18550297f7e2f8e79e5fc3f12d3ef5ab1f662e777",
+      "size": 185394
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/compose-roll.png",
+      "sha256": "1c1df60b4244e0b82070592da7b58eaae455d3b570e43eaa8a77b195ed095680",
+      "size": 210960
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/create-filter.png",
+      "sha256": "e4e8988767c7deef07b285768c654837e318634677f809433273bd9e8941b30c",
+      "size": 223335
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/create-generator.png",
+      "sha256": "035a283561382e7be4f27aae82a5f5d3cf2306a6388b8748d7780c504af56c9d",
+      "size": 97668
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/create-roll.png",
+      "sha256": "7b1a251c0c95321c16a3793675a27ce430499d03fab36cc2130ca7feb19b28e7",
+      "size": 102021
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/flow-clip.png",
+      "sha256": "a92d25c7ffb50c8dd86a7b8bc9d4a7099193d7b4fb67d89ce32090da9eacbe3d",
+      "size": 173106
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/flow-drop.png",
+      "sha256": "d4762dd46249cb299c7fb325795c242f33209ac0448fed3467e538b7a3635256",
+      "size": 205753
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/flow-note.png",
+      "sha256": "b9592a51042999987d46b531f908b8201d8b2c4341f898e244f6948ed351c267",
+      "size": 222131
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/flow-shortcuts.png",
+      "sha256": "1220b21b5bd16df09da067dd8dbedcfba85399346e45bab022a0ca2af31c7b87",
+      "size": 281372
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/flow-step.png",
+      "sha256": "090de7cce0409b040186b99ad8ebd1c9e46a6a3f6ccb73e0d3959227a12b18a6",
+      "size": 248254
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/inspire-eq.png",
+      "sha256": "92e7c1aaaa1a2f4e983a0a7ec723c50a3c5c3d2773bf106f2b46f178c17b32bd",
+      "size": 211886
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/inspire-mixer.png",
+      "sha256": "e758f96475d68c5e880301ae8079280b92c05e03c3c3881c8ec862840223b1dc",
+      "size": 198216
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/inspire-synth.png",
+      "sha256": "e925686cf4a1a9ae78f3e472b3550a7343faab949ee97c00bbd2a86d335184ac",
+      "size": 169710
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/learn-drums.png",
+      "sha256": "1300ed3de65e2339cd02de1358bd9ff5be86d864daafd99335b1d09d122fe8e6",
+      "size": 200260
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/learn-export.png",
+      "sha256": "28cf3ee4fb865d5e42e40cb9c31c92bd177ca9033781f816966b146229fc5d22",
+      "size": 205737
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/learn-float.png",
+      "sha256": "f58f533d5cd375f3a901b74fbac0433f741629d4a2a27bb109fa712cf787b037",
+      "size": 281035
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/learn-generate.png",
+      "sha256": "ae029a92a4d485ff5a70fc6c70976f79a917d6d1928a260c427dabb85db4dec9",
+      "size": 189804
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/learn-grid.png",
+      "sha256": "a0ece3589da26fc1a3a6f7419a441eb08d85aae5d23897ae4347c403d37aadc5",
+      "size": 272680
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/learn-ideas.png",
+      "sha256": "43832e80cfb03f66e0ef087ce4fe7e73c602fafe2ac8eb02f89754d6b04f54ee",
+      "size": 65527
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/learn-note.png",
+      "sha256": "73fdf6cb095d7ffd973d6d04bbb7fa526a9f65393ad12e9cde8c7c4dc4b80789",
+      "size": 229849
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/learn-slices.png",
+      "sha256": "914b4338cce7c989ca56b651c05a2259414fe84ef9cb2079e3d7d5d000c153e8",
+      "size": 213597
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/link-access.png",
+      "sha256": "0142f066cec8f3f3b05cc30c7997cece13b3488c08b41834421df6fd951d1692",
+      "size": 66642
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/link-ideas.png",
+      "sha256": "34bab24af80b01cb27c1f24212718d347c376ff231b370063d9539a9646abb91",
+      "size": 65660
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/link-print.png",
+      "sha256": "76c488f1ae07d5f07f4a48d91136d822f50668bfca0914aff6fb48c1812b8fad",
+      "size": 54023
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/link-radio.png",
+      "sha256": "1625950f58e0d7de4ce385c06c872d5118a1e3ac987afa45cc2a79b2df369f39",
+      "size": 122183
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/link-timing.png",
+      "sha256": "98ce8a8a26848d91539c40a9840358114c9176b59ad5eff7b6bfc39597b4684b",
+      "size": 90517
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/live-fit.png",
+      "sha256": "4cc1d1d6b6341556cb022bd0b87a72c129373322eaf3f178d359a59955801240",
+      "size": 117096
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/live-instrument.png",
+      "sha256": "86ef28ec586d860a5239f7b1ba10a60d5bea691ae39d3c0951903a9ade0ea9d4",
+      "size": 160473
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/live-library.png",
+      "sha256": "2d3db6ca063f2470c13cca5e02b87209eda5fe21203e38cef73ec1afd33b52d1",
+      "size": 145670
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/night-arcade.png",
+      "sha256": "aacda24dae7faf30fa4ce473f008e3b6ad73d718006a0e2cc48dabbfab8fef52",
+      "size": 239419
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/performance-comp.png",
+      "sha256": "647ac4c9f1e3d5aacf04c6cb6e1965c6990af19b62d4d8963d3c20e3035a9d74",
+      "size": 165662
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/performance-punch.png",
+      "sha256": "d36493e63446c6304e78d6945b659bb04480876de07c114e7b4012c6fc1a8863",
+      "size": 216345
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/performance-rhythm.png",
+      "sha256": "a12a4105e335162cf1f982ab0f64b0c64b7edc1c2b1b367719920c3767b85454",
+      "size": 246891
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/signal-search.png",
+      "sha256": "6b58088834e9753bf340dde3f3729e0c5bb136cd1a642b990fa8126803233c94",
+      "size": 152487
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/signal-start.png",
+      "sha256": "b62137c44075c31cd80883973a71db12fbde7375806c3795450962b766b5adec",
+      "size": 111269
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/studio-prints.png",
+      "sha256": "55545be98e7f437688112452ebb0fb641fd915cd30ff0a07e576bbe249e014c2",
+      "size": 165887
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/timeline-count.png",
+      "sha256": "76c971dba436251669a683f49125833930038b8f7d866ca3383f575a1e7bdaba",
+      "size": 164244
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/timeline-overdub.png",
+      "sha256": "5075183d50bd655a2c7d66506a726db51a9c174f063d3097ee60014772a918d1",
+      "size": 160234
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/timeline-passes.png",
+      "sha256": "40aae87ea66b928fff4712490edc66fcb2b7961f7d4252e11f539b78789a2f0b",
+      "size": 236341
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/workspace-midi.png",
+      "sha256": "14c452ce24448e20103fb0777ced97b279512ee12d5a5749f43c887a94a3a170",
+      "size": 199499
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "docs/screenshots/workspace-sampler.png",
+      "sha256": "20fc5fb257037920e2aa78c39bf5e4078934c8a09576ea96cc90cc55a89b6be5",
+      "size": 192100
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/signal.md",
+      "sha256": "606e4db50b7cb5592a45c9a47b45cad1100789cc30a02e7fb963a0644e1383d0",
+      "size": 2675
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/sound-bass.md",
+      "sha256": "64885260554e370739e218193e86da2b982822dd738d2aeb387b3afbeb69f7e6",
+      "size": 2892
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/sound-color.md",
+      "sha256": "bd59b96e18b0db931ca87d7553cef0030ed42a7331817e02e340ac1ca9ba5d40",
+      "size": 3288
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/sound-dynamics.md",
+      "sha256": "4c0452d6a074b10d3b3978b122b8adf1ee413d797705f00af4707e14c0756e3a",
+      "size": 3961
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/sound-eq.md",
+      "sha256": "14ee3185dc160f942e6510a54806dcea42aa3014515d4dbbaac9be7dcd2c7f34",
+      "size": 1718
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/sound-space.md",
+      "sha256": "658bf916fad4991ab1bbf384d42976a3e53f5b69e8bab3d55f18c8d06825c09b",
+      "size": 4040
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/sound.md",
+      "sha256": "d4ca76fea49c5e7b17ddff93b8fbfe357f43e10bbd0e9c0bf07425e63ebfe371",
+      "size": 3495
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/studio.md",
+      "sha256": "c3378246c3f995a0ec2b03951c903a0c2becb1a0bb6f6c5e04a8cf790fba2620",
+      "size": 22884
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/styles.md",
+      "sha256": "ee292899490ee401a14704178c440e16205aaea9894cf367a961c2f7f43f2e33",
+      "size": 3276
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/vst3.md",
+      "sha256": "f987ed3a9492333521f33d4a5ce036bcba0bfd0f77c2ae390474308bb1b1ebc4",
+      "size": 3596
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "docs/workspace.md",
+      "sha256": "2526bd5f966f7e0e4c63a9e312863d2a7787fe972f9b09f8c57306b1e0873ce3",
+      "size": 7611
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/afterglow/Afterglow-Mix.rizz.json",
+      "sha256": "ac7774d2f3f00cb233a4f500ae6c3f21b49958d08e4b59bde3130cf4a0458c2a",
+      "size": 12624
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/afterglow/break.wav",
+      "sha256": "36f83e88cdeb8bbe01ccfcae9f80a4b4d12fe140165eed98ef2cd7e4084833b5",
+      "size": 384044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/afterglow/chords.wav",
+      "sha256": "ec3e5e32a0580fdc28e0ab677e88a9439dbb89d7b650f3ae85ec44a7a32a80a0",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/afterglow/glass.wav",
+      "sha256": "441e3b39954eb583af90dc697447eff0c6d34153e94fc072739093f45fc55c60",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "recipe",
+      "link": false,
+      "link_target": null,
+      "path": "examples/afterglow/moonrise.recipe.json",
+      "sha256": "d30c305d40ed49439fc2465ae1195090285182efd6d5488a564bda8089c1de24",
+      "size": 747
+    },
+    {
+      "executable": false,
+      "kind": "recipe",
+      "link": false,
+      "link_target": null,
+      "path": "examples/afterglow/radio-walk.recipe.json",
+      "sha256": "3de0b01cabcf2dade2586b50a7186067919c67198be39ac3cec53a7eb9aa4eef",
+      "size": 458
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/afterglow/side-street.rack.json",
+      "sha256": "9639f7cb020eebcb6eb4d8128835373b7bc2daebbbb52a3592a935efd5b24779",
+      "size": 410
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/afterglow/sub.wav",
+      "sha256": "d26d8f2b6922eef022c783fc889096d7e3b23c4ae1d4a9db6f12de28f7fea08c",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/README.md",
+      "sha256": "aa793045904e8b228805a7c0c5d10cdcde430b63f81479e9b3795fd06459b717",
+      "size": 4478
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/catalog.json",
+      "sha256": "3e7d7574b05e867271b9161277d331449844dff4fd547e3b41bd9348c87bc1d1",
+      "size": 56414
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Blue Finch Lift.rack.json",
+      "sha256": "37c723cc14b995e9d5533bd6496c2ac377bd7766dcf5f328f2b12cb9487011fb",
+      "size": 3541
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Blue Finch Pocket.rack.json",
+      "sha256": "2eea6a9604a277399dfd24ced18081de0d9be5989f415c08c8114199581c63d5",
+      "size": 3538
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Cinder Lift.rack.json",
+      "sha256": "71c7f2b481d5913a2279782adb99f2f96bd4237474baacf692358b83ee94f03d",
+      "size": 3534
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Cinder Pocket.rack.json",
+      "sha256": "4b11f1df5efe567933d6fb8b627ddfb4c8210bf3c0d2e880031a878471664a20",
+      "size": 3532
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Gold Wire Lift.rack.json",
+      "sha256": "2a85d8d4141c67e70573324d84050e6d99d7b98ad5108326dac636fc42ef18b8",
+      "size": 3538
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Gold Wire Pocket.rack.json",
+      "sha256": "a200154557a0d528f5597aea1a67320299cbd838f6c53c4c21cfe0626239d80a",
+      "size": 3533
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Hammock Lift.rack.json",
+      "sha256": "e0b8812aa31678c167f43e0ff9d9cc00ef3bfcde601b79101d06887b0a2a0d66",
+      "size": 3537
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Hammock Pocket.rack.json",
+      "sha256": "1ae4a1cef100c77525f2420d7035c70270715f6aa6a3f97663c480b7151b300b",
+      "size": 3532
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Kite String Lift.rack.json",
+      "sha256": "878633d44d790cb567eecaf02572616a4d57103dc8a4c013f1d1b623c92eb740",
+      "size": 3534
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Kite String Pocket.rack.json",
+      "sha256": "9b0c9d61740cf791605897a7149194c6b9ab4e916394755170a9ae8cc0d6a8b7",
+      "size": 3532
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Lift Shaft Lift.rack.json",
+      "sha256": "0ace04506aa08becf203182ad292723632fa4fc87e4db8c3143dabfff5605606",
+      "size": 3539
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Lift Shaft Pocket.rack.json",
+      "sha256": "0a2a5c40d1f6ac0870695970135921239fc6672da8aec7f5172fc7556dfa2a78",
+      "size": 3533
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Polar Light Lift.rack.json",
+      "sha256": "f9e02b37780b63afc00da2cd3f60581cd121759acde38f284901a514a527dd49",
+      "size": 3526
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Polar Light Pocket.rack.json",
+      "sha256": "ce74bd61fc339525501ffb8efa269742e289cdfbf8ac06ffacd962aa89c2ea23",
+      "size": 3524
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Rose Quartz Lift.rack.json",
+      "sha256": "d83a87d85eac8d50db1216eaa1d7c5d0d556d83622c93539ec2d10feaaec2180",
+      "size": 3534
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Rose Quartz Pocket.rack.json",
+      "sha256": "ef28f644e6abb6dd1d47fa709b0d5e3832ef3cae5a5590988e4addd764ef507a",
+      "size": 3531
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Signal Hill Lift.rack.json",
+      "sha256": "de42db299f8fc087f1794794e7791cf1102911a361b91496773d332cca537659",
+      "size": 3531
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Signal Hill Pocket.rack.json",
+      "sha256": "67b047b8178d861ce81c4c58a5253d241f8e72f2b74125edccc6e39abc9edc5f",
+      "size": 3524
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Silt Radio Lift.rack.json",
+      "sha256": "640a1d43b57c78e4483811cc572ce11ab7027d0b5ef2c07bce66cb692ffe74e3",
+      "size": 3532
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/kits/Silt Radio Pocket.rack.json",
+      "sha256": "b6eb75123d733a56c3d15a9f0a09ceca7f427f1d9728765c0ba8537fbc901739",
+      "size": 3528
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Blue Finch Answer.mid",
+      "sha256": "33068e5cbf90769d47286a344787495fba0e38a004fb1992d68fadf6d8f87c2d",
+      "size": 101
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Blue Finch Arp.mid",
+      "sha256": "4c4ccba90e62f423400e81c34994b79047654219ae38321a0f35ad1ccb6b54d0",
+      "size": 311
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Blue Finch Bass.mid",
+      "sha256": "a9d4d2dcfdcaa6cac48413e67f30176a8807ef341aee938337b26e84b1ed32e8",
+      "size": 229
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Blue Finch Chords.mid",
+      "sha256": "baaf140a5f9811e72760c4d802b9f0ae908e181075eba1b71aeabd09183f586c",
+      "size": 441
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Blue Finch Lead.mid",
+      "sha256": "b3f1e227c1d7f2b5da6d195e8e130cb6e1ef5fad890e03be96dff7069e2bb03e",
+      "size": 190
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Cinder Answer.mid",
+      "sha256": "270a9fc246617d9cd41e7c6c983c5444339bee587e8c95bb0297697af3ebb41a",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Cinder Arp.mid",
+      "sha256": "bb6c47690e86589414493a7a5fdd29fe87bc017ab4daaa97646e9b3902c15589",
+      "size": 309
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Cinder Bass.mid",
+      "sha256": "4916d1d6c4cf32db3b11088e2e2b1058b0d5327c1e64a8fb5116ecad2459d2fa",
+      "size": 193
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Cinder Chords.mid",
+      "sha256": "f2da68e57becac103c6460b5a413c765104f0786ad926ec024942aba97529741",
+      "size": 305
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Cinder Lead.mid",
+      "sha256": "cc3cd7932583f8a418aa70f9c1be166af21bbbbd4c69adea6632373633c93b9f",
+      "size": 187
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Gold Wire Answer.mid",
+      "sha256": "b7770558e00192e2eb86177fccd40f4222590723d37d5072a4ab3c11dca0c95a",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Gold Wire Arp.mid",
+      "sha256": "32a614ce7da3a7f32043533ef1a51418eeb691a1833a7e77ea14dd710c012607",
+      "size": 311
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Gold Wire Bass.mid",
+      "sha256": "98ceab01a4db00841ad66c6347cb5e2d6c0684d791075cbd4ed549a75ee89fc1",
+      "size": 265
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Gold Wire Chords.mid",
+      "sha256": "887412779dd70c8b0dff625dc456b1fd826e3448bc11ef23ef01524eac8ecfe5",
+      "size": 578
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Gold Wire Lead.mid",
+      "sha256": "cf7631104bde57d63e8ea38129f6497f26aa2ba6af0a60d3d00b140dc8e38a48",
+      "size": 226
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Hammock Answer.mid",
+      "sha256": "4f15e945231a74f3813cd03057be0f655d089bfe43e27115c738710d7cecd199",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Hammock Arp.mid",
+      "sha256": "c4f98b3449564f333631b05af2586cf29548c053b980be83bff023f22bcb13a7",
+      "size": 309
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Hammock Bass.mid",
+      "sha256": "c776bf8dbd4173c303d02d3c52dce46ffe70001bbe38b15ebe3927787d041d8d",
+      "size": 193
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Hammock Chords.mid",
+      "sha256": "4881b34465bbd49f90c085834a63228c3c448e9caa93492e3bee4734009c15fc",
+      "size": 578
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Hammock Lead.mid",
+      "sha256": "0b90304ce6d977814721f1b87fb65421744183af4b25846ae0183ae86d762d56",
+      "size": 188
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Kite String Answer.mid",
+      "sha256": "0e6466a1f8671f0250570c3756c2f81b6c434a6b8a52919527da905ec9df864c",
+      "size": 101
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Kite String Arp.mid",
+      "sha256": "24af1903e500c4ef7013a1bc290217044e9f3a9892fe406b2df8d0fd46b4ed8a",
+      "size": 311
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Kite String Bass.mid",
+      "sha256": "13cc010197c544366bb815504a4c8fc48327aa9bb43ba85fc3a4d77d628457de",
+      "size": 189
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Kite String Chords.mid",
+      "sha256": "59235a38eb7b887a744049a701936add22f0f2a858e119128a8a62b2e3fb639b",
+      "size": 578
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Kite String Lead.mid",
+      "sha256": "2a9a4415e96e89c62939275705a98d522e66eae22b36e6901e4d6c4033373b9c",
+      "size": 190
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Lift Shaft Answer.mid",
+      "sha256": "586452d7e31bde457c9c835df64cf18b636061307df93834e1069b9a505271fa",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Lift Shaft Arp.mid",
+      "sha256": "cfa1e89fe65ffe27efc153e21d8b83f75819d1221593a28e3ddd21584f9c72e1",
+      "size": 309
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Lift Shaft Bass.mid",
+      "sha256": "887c95af47226a4d0b7764a7fe8d6182e45122c27f98805ea85891fba7fd0064",
+      "size": 261
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Lift Shaft Chords.mid",
+      "sha256": "31d60730272aa905cd216dedbfa464432819a72395d3ad5d8762db9fd3ec2f7b",
+      "size": 442
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Lift Shaft Lead.mid",
+      "sha256": "05ca782856baa09e2cf20eac6cb15d6592c1fe2a8e3e6086ae1c5f67fb80e29e",
+      "size": 225
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Polar Light Answer.mid",
+      "sha256": "38a20e9cb61285010479756445aeec6953ff02429a06af0fc1580a61d744291d",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Polar Light Arp.mid",
+      "sha256": "1f44bcc18c09a037704a63f521ca060340cc022c8a0ba8b2837649b68c63e77f",
+      "size": 309
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Polar Light Bass.mid",
+      "sha256": "627cc3b92820c375f37ac7ca85cd8b1362a7dfd54d46d73ea5f5318ffeed57ea",
+      "size": 113
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Polar Light Chords.mid",
+      "sha256": "751210071c4aed38139ba2fa2d92a57c6c8e57ab82cc982cc37f5b19eddb780a",
+      "size": 169
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Polar Light Lead.mid",
+      "sha256": "dc3197dd1beb529005a07a88abaf66062e59964016896e187864e4f02cf2c051",
+      "size": 113
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Rose Quartz Answer.mid",
+      "sha256": "133c274f6a209ab8dd85c86ea190df42d4c576ba04a7ac472cf45cc39e29c8bc",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Rose Quartz Arp.mid",
+      "sha256": "9c6c24a11c71292afb584dca53f995e81cf519de95927648221480438b6101a2",
+      "size": 311
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Rose Quartz Bass.mid",
+      "sha256": "817f477999dc96606f115d6d584dec83151ed6edd834550b991f245e22cbf2d4",
+      "size": 193
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Rose Quartz Chords.mid",
+      "sha256": "aa636f041aec08a65a2431903dac9dbd4cddc354beed61cbd5b294b58301d2e9",
+      "size": 578
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Rose Quartz Lead.mid",
+      "sha256": "5c29ccb2d8e85496878c1499ef8894675f0360d533ceb53f7edf428074c28bfe",
+      "size": 222
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Signal Hill Answer.mid",
+      "sha256": "2f3b832098708e1482904d5e6810a045c3c0efbc8aee5bec61dd5671f2fdc017",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Signal Hill Arp.mid",
+      "sha256": "c098f64c1e5aa2a9979ac63c72bbdde9a7a9810a085a22cd66258b4f462b05b8",
+      "size": 311
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Signal Hill Bass.mid",
+      "sha256": "262d1a1d608ca731297f684a8a8ff1068080fbf6703d76b2518af4a19032ee60",
+      "size": 189
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Signal Hill Chords.mid",
+      "sha256": "a6206974cae00503ea0e7f3a8007c5009bb8aaeba75800af0e1dc7b44ca32d24",
+      "size": 441
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Signal Hill Lead.mid",
+      "sha256": "ec570c361f15b91cdbaffd9be9a79219221c728ba65b45007be3a1387df6cd2f",
+      "size": 185
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Silt Radio Answer.mid",
+      "sha256": "58765950c2fce53286d3867de83249fff6cfe4ccab518a3a5759ae9d37de36e1",
+      "size": 100
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Silt Radio Arp.mid",
+      "sha256": "82aef680655d417b831c47bb97b564304eed6fa15068786382194fdf63ad0083",
+      "size": 311
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Silt Radio Bass.mid",
+      "sha256": "7dc7655a093200e20cef22e0b6803751dbf9d965b737dc505d3aea232e2fccae",
+      "size": 153
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Silt Radio Chords.mid",
+      "sha256": "7b278a8a7c05ce85f42c0ea4b428af4e14b0a0e9899df9a4f5690f9d5bee11d7",
+      "size": 305
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/midi/Silt Radio Lead.mid",
+      "sha256": "df3e4478747fdea58dddf9b73b856c667caba62f2f7be1e89bc5ee84cbbd5f4c",
+      "size": 190
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Bass.wav",
+      "sha256": "8bb76a3c2535d6006fc5e317d420d7bcff9f9f23ea203b236f8ee40ed56ff143",
+      "size": 49578
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Bell.wav",
+      "sha256": "b4335672759d4c03efffbabd0fd1f0089d676fa2d3cf3349b8728c06379628e1",
+      "size": 59896
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Block.wav",
+      "sha256": "68c971a1bf83bc068d02ed0042f2e69691ea7ebcfe77a830ab5bf172cb9eb2e3",
+      "size": 19650
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Chord.wav",
+      "sha256": "c8b9236a1ba6ccb2cd1d437a815a42b7eff33cfd00dd65c7a7659ec9ecf35dd2",
+      "size": 62992
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Clap.wav",
+      "sha256": "0dbeef44406e8e0ebfe2b4a44c8533fc8d7278b57e3d9a25041142fe39f7e9d4",
+      "size": 29970
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Clave.wav",
+      "sha256": "e6548988a4598f114c7ad04afa0dba60cb559cc1021f93c3841334ed8fb04bac",
+      "size": 14492
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Closed Hat.wav",
+      "sha256": "74caa044e5c4a2a534bbf05e3e2211e08b7c9ed97fbb5e552107918af96ddd1e",
+      "size": 11396
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Conga.wav",
+      "sha256": "fe46c342546a2e8ee878e96142cf23fb0e9a9f489c64e8093e26a22089f761ae",
+      "size": 26874
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Keys.wav",
+      "sha256": "f4dcd532bc86ba58d900b6a0b253fcfd6b125238c81384dc585ceb04719540d7",
+      "size": 61960
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Kick.wav",
+      "sha256": "e2e535eed0583aba9a0c2c353f716ca5a9a54bdbd216db35c93fc24245c34d59",
+      "size": 42354
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Laser.wav",
+      "sha256": "ac145eb1a3cba01a20f9da1b408a2f09c2cfb7ffcc615e7b684ef63ce1a132e3",
+      "size": 24810
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Open Hat.wav",
+      "sha256": "da36f52baed4ab73649ef0cd6252751ca93edfe92b28c1d7a0cf773c931f6aed",
+      "size": 46482
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Pluck.wav",
+      "sha256": "723cf565f83ea09cdefd0d1db5e26463a10b02b8855909892d92c5de50b92bfc",
+      "size": 45450
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Ride.wav",
+      "sha256": "2d206579a8cc3d698f08f90d4b419ff0edf1ec288c09051821c3bb3e8b95acd7",
+      "size": 69184
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Rim.wav",
+      "sha256": "b8f91204db6f82e177bc156c642b786c831347d5ad34a6760716700514e36b29",
+      "size": 14492
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Shaker.wav",
+      "sha256": "54a980beeb015a9cc54c681b7f2274bf355c74682e4cc6fa795190ec3573d760",
+      "size": 18618
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Snare.wav",
+      "sha256": "0e1412672497cd5db75a9f6015fbfdc06319d73d75d710ecf2f880dfc716d1c5",
+      "size": 34098
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Sub Kick.wav",
+      "sha256": "622ca53f0bd1f8f2a8389a82af8fdfef8fa95057da72b37d218bea7a73db6ba6",
+      "size": 64024
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Swell.wav",
+      "sha256": "e86f2ad164331dd361a44a6c1cdfac6da4b3798697ca065e8e06dace80fed6ef",
+      "size": 70216
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Blue Finch Tom.wav",
+      "sha256": "0ef6291a9a20066b3d099018cc8a424995e6c2d1e55115395525c6b551db24a8",
+      "size": 38226
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Bass.wav",
+      "sha256": "d2cc417a8679b7bf21921bf3fce07f58d13b455089e2b303866666ad125018c6",
+      "size": 36782
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Bell.wav",
+      "sha256": "0c4849a8300a55ecf04221482b8b3c02cfa9be09a120d5dd0e062fffc9f38736",
+      "size": 44436
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Block.wav",
+      "sha256": "0b0306aa9823ae3255cf58b861a068bf095ddd0fd0f64082de39507f72e65a23",
+      "size": 14586
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Chord.wav",
+      "sha256": "1a6476ded3daee589590489277909b2091e817279e8d37632824d87ea78ca6cc",
+      "size": 46732
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Clap.wav",
+      "sha256": "0284a6a206d09ae5d37822b8516835ab9e3454dc4928738a9efbe6ba14aaf3af",
+      "size": 22240
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Clave.wav",
+      "sha256": "0c9c619d72db4ea6cd2a094670c79a9021e2a08aa49c56f82b38bc25d34049c6",
+      "size": 10760
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Closed Hat.wav",
+      "sha256": "df1cac94cb9460c8950559a0aa3c61c63dd7a217566133b0fb022d8490a108b2",
+      "size": 8464
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Conga.wav",
+      "sha256": "8e783c004116e5c954af7f3af97e1ebe61657f472411b6ed670a27a9f8caaf51",
+      "size": 19944
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Keys.wav",
+      "sha256": "4b462de3823737eb972ab17fe62c7c05b302f465c68b6cc6c381b457e9fcb694",
+      "size": 45966
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Kick.wav",
+      "sha256": "464902e7a627efc2fcce290bdea99e27d75db01914a93910710dd2df81d731f5",
+      "size": 31424
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Laser.wav",
+      "sha256": "8118b67c8bcf6c13d6d4f2f34c542b35b965c17dbd8906936a0c68ab6b272d79",
+      "size": 18414
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Open Hat.wav",
+      "sha256": "883c7793bb10d04d1a80a19ea485517fec717f00680da24e0069265c96f45ce1",
+      "size": 34486
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Pluck.wav",
+      "sha256": "439b9ae709fda148047cdf467fc7809d7def75bdeb8afc8208c893ae6828a240",
+      "size": 33720
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Ride.wav",
+      "sha256": "ef5c4abee5f4f040aa640686e2d358f07c7a86cbd8d4e436f7f0c1a2d81e5da6",
+      "size": 51324
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Rim.wav",
+      "sha256": "26f7691824339374e01872eb4b48bfa3287bd41534b43ae1c8c68f12a5afd8ef",
+      "size": 10760
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Shaker.wav",
+      "sha256": "a4380ec8ee5b38ca5d71e2b917ab5a499be1df49069e5527476e5544d8ca1b5b",
+      "size": 13820
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Snare.wav",
+      "sha256": "0ca969127a15611b9340841dc17dc6bb0052c0e6f62c793207fd05a0c6561404",
+      "size": 25302
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Sub Kick.wav",
+      "sha256": "3c3eba55fcfe9334a0295b584255f2bc9a6deb1407fad6117868eef032f4ca7e",
+      "size": 47498
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Swell.wav",
+      "sha256": "88327aa7fe9febb1c0e5b4d26bb4348c0c52a810c129eb72d5629cd0e4f2a123",
+      "size": 52090
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Cinder Tom.wav",
+      "sha256": "5b2ce2c8482902e0df93e93610682866f835cd1d710adb105835b4eb130c03f5",
+      "size": 28364
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Bass.wav",
+      "sha256": "9099f870049b7466be1cd4d826e4d79a562cb8f8b025153fbd5147e8c2c3c276",
+      "size": 38382
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Bell.wav",
+      "sha256": "9585ba979ee8e95048cbd8653e4649e04225a7508230e4cf2e3571a1774ce7d5",
+      "size": 46368
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Block.wav",
+      "sha256": "4899dc9d971de0e429eac016e0a1c6831bae860053bc63c3158b46f9adfa2fc2",
+      "size": 15220
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Chord.wav",
+      "sha256": "26b25780d3692dfdfb5a892c0875a5bde44a111739540afd588c8004349e2292",
+      "size": 48764
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Clap.wav",
+      "sha256": "ae785cf92cc31585682cc0faab54a2f10220b85564658dee5f382ad08f38cf65",
+      "size": 23206
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Clave.wav",
+      "sha256": "958f5b27ed5e09403884b45a50a681802c03a00760d74124522d89ac0a10349e",
+      "size": 11226
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Closed Hat.wav",
+      "sha256": "4933c658fcbe5b5ab12087d1ee1b3dd69253d7db7c6409a3ae67f844e009ceaf",
+      "size": 8830
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Conga.wav",
+      "sha256": "858c18a668f83f5cb8774983f207165c1b764437263e2eafdfcf5e9fdd123477",
+      "size": 20810
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Keys.wav",
+      "sha256": "699674c7045969e01ebeb4aa9d260dbb794bfc9ff62370bdc96d3bf807cde9d3",
+      "size": 47966
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Kick.wav",
+      "sha256": "a8c74ae45a7bc760258f789cfb594196c1a4e96e27a63b75fc1c97992d9c05c2",
+      "size": 32790
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Laser.wav",
+      "sha256": "1812e6e1bb5d8063941c4ded2c920812e07231019d95be27621d21f021cc6ab0",
+      "size": 19212
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Open Hat.wav",
+      "sha256": "4e0fd5b3b742483e6e48e0013e53fac57d7355cdef1c458e7c2830c2d17bcb23",
+      "size": 35986
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Pluck.wav",
+      "sha256": "959d55807391fe35f2e2549d1fa978423e5c0adf3afabce921957da8d7c296cc",
+      "size": 35186
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Ride.wav",
+      "sha256": "5087df2cfaa2927597f37af8418d1aef746e23af0cbac83b0702971dd663a5b2",
+      "size": 53556
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Rim.wav",
+      "sha256": "07c4bb139bd91a5524d551494d68a756db488ce61401f08399c2ab3678e558ac",
+      "size": 11226
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Shaker.wav",
+      "sha256": "b8580f1d008ac8baa98f439358c75e19e0d44f18bec3b662a8866f86e0bfaab0",
+      "size": 14420
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Snare.wav",
+      "sha256": "86b2d5d419a9e9befc51ff384eb465dd99d05f7d16ee8ef173472cb65ad413e6",
+      "size": 26402
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Sub Kick.wav",
+      "sha256": "920a9adbd9770f6d44483e6d455e5e37ed963161256c8e042c149caad992b176",
+      "size": 49564
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Swell.wav",
+      "sha256": "762a4c9c14d3a64fe07b58dca23215cf9f9c4e6643569b9ff62fddf6ac8442e1",
+      "size": 54356
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Gold Wire Tom.wav",
+      "sha256": "1295df02c9fbf0f65a9a0230bcd31b025c059c772b6144c6c0891a16f724f79c",
+      "size": 29596
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Bass.wav",
+      "sha256": "f47ed03cb5e03931a89eab97ccb99dc7f25ffabf447a7d974fdbe4c29309fa65",
+      "size": 47978
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Bell.wav",
+      "sha256": "1757227fbced4cbf3086348aa417293d1497264b56b95fc2eb9ecc0587cac383",
+      "size": 57964
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Block.wav",
+      "sha256": "e373c3f4c2e3fe9ca4ef28e97302436cff8905f51e5095959b38f62508d5125a",
+      "size": 19018
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Chord.wav",
+      "sha256": "1f738c4c51acb29988ebec9d3825f19e99b20e8edaf9851c68f2ed0334cc5878",
+      "size": 60960
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Clap.wav",
+      "sha256": "c5852d76593994ecff0989f96aabe6c8fb84d4bd188ee7e5e2f079aad01633be",
+      "size": 29004
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Clave.wav",
+      "sha256": "7afb66565d3782d9677122519b50cf7697d48b239bd2ddabfb54859d50caa09b",
+      "size": 14024
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Closed Hat.wav",
+      "sha256": "350fce161a433f2493a021cb30d4bd31cdf4faa03a09f8b36eb4f5f26c0315e2",
+      "size": 11028
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Conga.wav",
+      "sha256": "85fffce30c5a431b26795e1a2a756abb1838705e29c903ec821e5bb982263b76",
+      "size": 26008
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Keys.wav",
+      "sha256": "7412f4ea9a876e99e545e95852a33f0344b5d68024a7e4ba9cdcae8b774e681e",
+      "size": 59962
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Kick.wav",
+      "sha256": "bf87765bd427836682a9e00a2b843651a32a6506493554322e2863e6ea496e26",
+      "size": 40988
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Laser.wav",
+      "sha256": "af13291ea256c3e9296be7d7d7c46123e3e2c5e4f49eed1d55045b271eea73d6",
+      "size": 24010
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Open Hat.wav",
+      "sha256": "4f0f16659b7822fc50088f0c25535d396e4cffb2629f28068c7f693141d20f46",
+      "size": 44982
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Pluck.wav",
+      "sha256": "19dcf1605bbc438f67d89efd0db53de54cbc1b60f8c99cc8fac4ff0bdab6c88a",
+      "size": 43984
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Ride.wav",
+      "sha256": "0d59a0014da7b3c5c47aea4aa9ba07ecc467805238c8e32e280e2aee6c855563",
+      "size": 66952
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Rim.wav",
+      "sha256": "e4ee290335c5ca55f7b66fe6d5dbe60394448d9d347d6eb6ab905093e3f0f0e0",
+      "size": 14024
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Shaker.wav",
+      "sha256": "2dff76a6eb7846259b5a62e184329279c57dcb63a673fa9d0ec2b31e7a368c0c",
+      "size": 18020
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Snare.wav",
+      "sha256": "59d2afd2bde4ce956d374ff975958a5bd6446aa1d04f351caf5dbc9e321e8897",
+      "size": 32998
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Sub Kick.wav",
+      "sha256": "3c891af5b8303741fcd20687527c661491f0d55c13c68f05db166da8d724435a",
+      "size": 61958
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Swell.wav",
+      "sha256": "d9fa7d08be3a5e80ef128417b7e39e06a34e2371cc8d40e0ed5f1ded2b9c5cd9",
+      "size": 67950
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Hammock Tom.wav",
+      "sha256": "8323e1a35e1e796a218fc2c8eae95eb764c2a38f9c1eb315de511c9db54f5cad",
+      "size": 36992
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Bass.wav",
+      "sha256": "32a63a82d2d1ca6f69972e7d3bf9fee15850cc1802fdb1b7db7f6b8e43001c3f",
+      "size": 39980
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Bell.wav",
+      "sha256": "b4dc5a0c24642da91ba54a2f1ceab7bda40e09a38fce33f94469e35bd887e6c0",
+      "size": 48302
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Block.wav",
+      "sha256": "8e61a506da44320fdae0289344694e18244b6a0962897a2e9dbc9367b8baa085",
+      "size": 15852
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Chord.wav",
+      "sha256": "2fd8835fb730d9b028a84e0df30360d866847883ba2279c1530d33da5f73f588",
+      "size": 50798
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Clap.wav",
+      "sha256": "f393cccec95bd4eb010df3021bfe8226a286d6e094f59f73cb1e048134c301c2",
+      "size": 24172
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Clave.wav",
+      "sha256": "8815125000c46bf8e8637472be59b8796a6674dec1f925a7e1bcf09ca4694a85",
+      "size": 11692
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Closed Hat.wav",
+      "sha256": "f801ec18d61838cb4ab819ff9fd86f50c5347da3af06f17290474eb99153f31e",
+      "size": 9196
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Conga.wav",
+      "sha256": "3719406ceb32b6312e63cfdd910ae1b0bd13a47d239a19b99b5beebd5f609461",
+      "size": 21676
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Keys.wav",
+      "sha256": "bbd240321bed86c682c72b6da86ed76c660eddeee49f90d6fac27587ffaddc05",
+      "size": 49966
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Kick.wav",
+      "sha256": "294633d197ce084193404a3c7d0fbf3c53d19615b662c7fb7699752e086f9718",
+      "size": 34156
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Laser.wav",
+      "sha256": "33c2eb17cc1f39a03274fa9f13d37998427ca3d4bdf5aa97874932036141e0d3",
+      "size": 20012
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Open Hat.wav",
+      "sha256": "7b6c8a104230fca5e182a7adb403f8e92ff34fb3a0fd98a8eba560c57e2d9f71",
+      "size": 37484
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Pluck.wav",
+      "sha256": "f766d79b7f71db34523ed5c607b91291ec1cc8d89636c83dedb4e56ed1a9911b",
+      "size": 36652
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Ride.wav",
+      "sha256": "2a9c3a58c4989b9cbd2814c6a79a1bfd487932bfc373b4bd5bde86b08f165486",
+      "size": 55790
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Rim.wav",
+      "sha256": "257c28c02b52d50ad116bfc1d26f439ae1b66e2cc9f10414944871637310b8fc",
+      "size": 11692
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Shaker.wav",
+      "sha256": "63d56c2647e18bbb8be507d73531a2a82ef69269dd32b199b6d25d2373d4bd12",
+      "size": 15020
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Snare.wav",
+      "sha256": "2b39e457ca1965ba713ba61b3448fba8eeedb3d1dd44aa199494ee4e5135d24d",
+      "size": 27500
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Sub Kick.wav",
+      "sha256": "0672d92583262574da8046234518ca49e8d3424fdd870b4d9b46931dee17bf11",
+      "size": 51630
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Swell.wav",
+      "sha256": "a34e9356d137bea962a30881eb8c66eef51baf3585856268e882682c7eb4ec7b",
+      "size": 56622
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Kite String Tom.wav",
+      "sha256": "37af3358619281c91aaebe88e8612349171085369fa8b34fee04aef208de6ac3",
+      "size": 30828
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Bass.wav",
+      "sha256": "87aa054dfe98de712875d52c1b54b57880042403d0377daecea28a609b2e0489",
+      "size": 44780
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Bell.wav",
+      "sha256": "4208b6bf6b5042b56bd411880808b31744c31b6ae629e0d7d9cac6dc62305a64",
+      "size": 54098
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Block.wav",
+      "sha256": "136cfdc2b10359b023648bd796e3b687745cb78b682d04d0aee2c93082f21733",
+      "size": 17752
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Chord.wav",
+      "sha256": "7292aa74d42cfeac280b00531a02d2f9df31696fffac598bb25453a600f3ac4f",
+      "size": 56894
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Clap.wav",
+      "sha256": "9c35901f8d694bff7069732eea58c2ce1fd1cd3cdd9506755fa0a46a00a25dcf",
+      "size": 27072
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Clave.wav",
+      "sha256": "3663929c23f366e6cced14f5a078b4a05a44972dcffe32ca39aaa0b142711519",
+      "size": 13092
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Closed Hat.wav",
+      "sha256": "73df41c2da55bbd1606d5699004108038922d33de0362cd4860f549a4899229c",
+      "size": 10296
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Conga.wav",
+      "sha256": "5f630d36666d2380fa75247902e80e6691937bc23d1ca193ccf007c101040d83",
+      "size": 24276
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Keys.wav",
+      "sha256": "dc2cc01ffbd991b1cf92b95bc7d3d24b02c45bfe0f2aef62de44e9558adf890e",
+      "size": 55962
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Kick.wav",
+      "sha256": "ebdc32433b03c0daac04f4c8738472ba3fe0d73a6139eeddfa6f4b2c5442fbb0",
+      "size": 38256
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Laser.wav",
+      "sha256": "20deabe8054ec119a50e4e400d398d6a482b234f7df44ba89dc44c770d9b3f5c",
+      "size": 22412
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Open Hat.wav",
+      "sha256": "de1c72889c5d7db0835731fdcad3228dd5db3de65e03d43b5d3725a6e241a919",
+      "size": 41984
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Pluck.wav",
+      "sha256": "6716e1f5692ee906aaa571b3e3bc8e5ffe9272e53daa622eeb5fc96160176b47",
+      "size": 41052
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Ride.wav",
+      "sha256": "f8fb0003a5fdfe42cf21f4c47815455332332fe83bfd38d8fed50dcc88617f45",
+      "size": 62486
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Rim.wav",
+      "sha256": "cd59fdb46ad2991ed3f171fe9adf9bb3ca4ff280c3588213d103da24b15b2449",
+      "size": 13092
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Shaker.wav",
+      "sha256": "9b367d0e93ee3626b33897226541ef474a99d06dd76e0bd2a4232af4caabaa6f",
+      "size": 16820
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Snare.wav",
+      "sha256": "55cdb4aff8f5b8bf18a6dd9cd36118db404ed5d042f47f66c5ea42e550220549",
+      "size": 30800
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Sub Kick.wav",
+      "sha256": "eec74729a8e854eb3a984852be091a578d2c34478f15be098960373d830e66f8",
+      "size": 57826
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Swell.wav",
+      "sha256": "7cc0345c46b45049e6d0f587af1ba7bf60ca512f0342e4f2ed528e48b57b28d4",
+      "size": 63418
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Lift Shaft Tom.wav",
+      "sha256": "c188c40023bfa8a9c9a6944b395eae28f6c21496b44594dc1fb80078cfd2bd17",
+      "size": 34528
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Bass.wav",
+      "sha256": "5b7ca95a637d317c358607a4f37cce1356628794c2e8a3d90872c97717c6dcd3",
+      "size": 43180
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Bell.wav",
+      "sha256": "e0d97ee6f97c5672a2972e51dd57cd83b04b3a7a7218697720178eab1de6de7c",
+      "size": 52166
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Block.wav",
+      "sha256": "a3ae11721515746bd11fed1852aa82fe6f99e0982cd8b61b9d55b8131c39b511",
+      "size": 17118
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Chord.wav",
+      "sha256": "e3a5a478e464906569f1a95edea26e46ec8a4bb7b89720fb22ca89e64acaac3a",
+      "size": 54862
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Clap.wav",
+      "sha256": "57d901704d39d04f6f697025571db374b02b9296af9b16446ebfc66f287fc2f6",
+      "size": 26106
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Clave.wav",
+      "sha256": "6a677ddca71156cfd0b279dc375dee7a1ff38c8ceab4720d1206b111937ffa7e",
+      "size": 12626
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Closed Hat.wav",
+      "sha256": "57f43e3e31b8599be9982d0e0b739ae2be6267477ac292794c8d4a99671ad64a",
+      "size": 9930
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Conga.wav",
+      "sha256": "a4a736bf43b41bf00acb56419699acb71fed668974c6c680b4409cf8c9cbce12",
+      "size": 23410
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Keys.wav",
+      "sha256": "1c03f548b1041b0632de6b9c3ec570ee9ad01dfc37b1ecc8191916ce9708fcbe",
+      "size": 53964
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Kick.wav",
+      "sha256": "2648f5301f99d27152c17d73ebf0733134f00e5cc0b68f58ca9a7976d33653af",
+      "size": 36890
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Laser.wav",
+      "sha256": "f6dc4e733f878e6018077c8439e7c1e165fced40294cf46933fc3aeb281fbea4",
+      "size": 21612
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Open Hat.wav",
+      "sha256": "50dff73b4f35cf9523015f285834604a4ac1e46193d66705227d52aa3dddcc7d",
+      "size": 40484
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Pluck.wav",
+      "sha256": "8b51806e060a3bac393f6e36912f7bef6d4f75535eb1a58bd348047c7c592f04",
+      "size": 39586
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Ride.wav",
+      "sha256": "f4ff943d44e34f2c27d953be4c43491f23048a31f371699697dbda5abcb2ceff",
+      "size": 60254
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Rim.wav",
+      "sha256": "d8e6d65618d93409c30c5b95024f9d2737a7f87184653fe5fdbe760936ceec00",
+      "size": 12626
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Shaker.wav",
+      "sha256": "950d1b8531c94746b4acc65b4aec8ada51a9a05937830ca7e70cbe7b236f39b8",
+      "size": 16220
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Snare.wav",
+      "sha256": "17fd7f60fed50f0cea55511bd833542a0378303e65cf8a91e04d94c531ab0c82",
+      "size": 29700
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Sub Kick.wav",
+      "sha256": "bab82cc4d8c7f071ea799a801fe3ff7e7e47d3fa94bcafb7679e647a8307a569",
+      "size": 55760
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Swell.wav",
+      "sha256": "c7639913cc43c15d7387f17f89c1fe4c3fd3510e5dfc997abe4d7614ced555f3",
+      "size": 61152
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Polar Light Tom.wav",
+      "sha256": "8a207b3fa42a19a8e69a98dc0f460d893a36d0742ac7d8b2227c1d2711326fd4",
+      "size": 33294
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Bass.wav",
+      "sha256": "b8da9e1c4d39985c276c48e27f5a622d97becb6cafc8639009d69b4b71d000d7",
+      "size": 46378
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Bell.wav",
+      "sha256": "d5610d9b15d47a99f5bcea4aa56d18fc3f5df3b6bf42d6e2d195560dde5cc186",
+      "size": 56032
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Block.wav",
+      "sha256": "f67c2ed305aa57c56f72ea08229fc8b550967e416805a3bf6a8fbc921bbf1819",
+      "size": 18384
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Chord.wav",
+      "sha256": "0c4fd3073909359e1ee82a55b7fa59a6000dac80749a37ef4034c71993278f3c",
+      "size": 58928
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Clap.wav",
+      "sha256": "3dc374c7158a1bd413b816113b33a4d6931f6b817dfebf3d95327d37c72cc4e2",
+      "size": 28038
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Clave.wav",
+      "sha256": "f64c26937289b83dad16344c7b1ae4c600a0a1ac53081bfbb801d47e2bcb408d",
+      "size": 13558
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Closed Hat.wav",
+      "sha256": "01d6615ff6cb79308233e6947118ff1985eb482cd1648864c3f3c5d87574f72c",
+      "size": 10662
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Conga.wav",
+      "sha256": "54207cec7d0b2a0d623f50c72410ae8c6e9d45151e21e54dfe8f4510edc577eb",
+      "size": 25142
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Keys.wav",
+      "sha256": "6a0492ebf532f49783c3d33fc39f86567853de9e066bac869881251c88284318",
+      "size": 57962
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Kick.wav",
+      "sha256": "f2f0afaebaa88c88a4cbc2987cb4cefbb4efbb6dcf0e8ea179e73a55f1817a5a",
+      "size": 39622
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Laser.wav",
+      "sha256": "9370cf6ec04f516491c815a18a7de1ee3ad862e4705f9c805614d126a5728a41",
+      "size": 23212
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Open Hat.wav",
+      "sha256": "cb2a91e3fdcdfefebb4f7fe526a56f217e7a7bb35d2add552f624caf65eb5570",
+      "size": 43482
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Pluck.wav",
+      "sha256": "95b63a47fa7fbf0478b1386e1677675b420f676265f718fda896d415ccb17a09",
+      "size": 42518
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Ride.wav",
+      "sha256": "8cf7e605eeede6f04dc29b5eee96e464c4baddc60eb45389fd52103b78bb1ecd",
+      "size": 64720
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Rim.wav",
+      "sha256": "48c3ca8728674af74cfff292aa7cece32e7c1176d1a9b6f101137f744a432639",
+      "size": 13558
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Shaker.wav",
+      "sha256": "9815ef58cfd8343c554e82f8a4ac001d483d40ce903bba2c9ad518a422635492",
+      "size": 17420
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Snare.wav",
+      "sha256": "7d65e235e88f291fffa1db25a8f599d45c7ff8ade8f623f037a7203349d55efa",
+      "size": 31898
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Sub Kick.wav",
+      "sha256": "4751c80f1e43a37c46e7217fa57e2f56a5da58000b92d367ad5c992acae0cde8",
+      "size": 59892
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Swell.wav",
+      "sha256": "e796527309403058377939ca139bd9674fc4afcc6bd805b849e137295f9ca954",
+      "size": 65684
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Rose Quartz Tom.wav",
+      "sha256": "a6b587539421d0a24a85912bd885b6d4b95036fc95ebd8ce05da924342856fe0",
+      "size": 35760
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Bass.wav",
+      "sha256": "32014a14ff8e16d2fdad4f25d2ec12445bc3ac987fd0e5b107b43530e71b13b6",
+      "size": 41580
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Bell.wav",
+      "sha256": "b0a3a578896af0674e80b16e5136d7b44be74a1f030aa7fe4041f537786e0f53",
+      "size": 50234
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Block.wav",
+      "sha256": "550da9484621512b8a0218e6a6fb796fb18b75cdee15b9f9bb69f4c026dc123d",
+      "size": 16486
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Chord.wav",
+      "sha256": "70c7d88e4999197fc4aedf4a4d156e8e96b8eb47034a88832e997d5e29438120",
+      "size": 52830
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Clap.wav",
+      "sha256": "77e6869a366921f12416628151f1efcdd4f9234597aa2d6212c21023733327ca",
+      "size": 25138
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Clave.wav",
+      "sha256": "e950ef9e907709f2280e32340d345ea5c28cde0366787b3da7c5a4f22371530a",
+      "size": 12158
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Closed Hat.wav",
+      "sha256": "4c7961886a342c7fedbe880b7e0c71721b8b84e057f7ad4db569173345ec06a3",
+      "size": 9562
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Conga.wav",
+      "sha256": "f44767ddab292dd222e4cad0b175bce730dd05a452fbbe13afdbe7a6ec720ce7",
+      "size": 22542
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Keys.wav",
+      "sha256": "048ac9cc8eddf2171542b5b4395b85cdfcba76c6e3b6632b80f16396212f1f33",
+      "size": 51964
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Kick.wav",
+      "sha256": "2348c64a267c46ff8f14b52fbb937930b1776474d93e9461d223bd496189b334",
+      "size": 35522
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Laser.wav",
+      "sha256": "2757f374eaff3dad93d30dc18b73147ebdf3c94b3585dbad0fde40807ef8bd5a",
+      "size": 20812
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Open Hat.wav",
+      "sha256": "66e463c05d2eb4e8cfec6753e5e491500e3522d8c11620488605df70b6c750d3",
+      "size": 38984
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Pluck.wav",
+      "sha256": "fb143dd43316f89ece479edae4a0ca763d2223ca27f99378714aaef61341d016",
+      "size": 38118
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Ride.wav",
+      "sha256": "1d433ba9d3589dc15418d3cb6f6d6c3ca6a24f9b296e9a2432b2cfff035d5398",
+      "size": 58022
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Rim.wav",
+      "sha256": "7585037ebf07513c369aece1861224e34c0614c220096d10d15eb817c97272d0",
+      "size": 12158
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Shaker.wav",
+      "sha256": "0f988094c9b979b858cb49fa30b2386b9a7a8327e0c9369828df7dad7d0bb33e",
+      "size": 15620
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Snare.wav",
+      "sha256": "bfaa33b7edfb1596906d1f379a2cc9ba41c6296e8130713b1f427001d7ce55ab",
+      "size": 28600
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Sub Kick.wav",
+      "sha256": "11d863f11c92c638d52c1c7a86789602ca0d564a5551f05ad7ccdf1e8799bd09",
+      "size": 53696
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Swell.wav",
+      "sha256": "f8bd8b89a1fb70ea25f117216d02fcd03b863dae243d385138ac069d914f7f58",
+      "size": 58888
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Signal Hill Tom.wav",
+      "sha256": "49e39181ec5592eafc86aabf7154e5c23390d21ff61f59a7a373d3c446449be0",
+      "size": 32062
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Bass.wav",
+      "sha256": "af7549ccd93fa3c8950d104a3e1339c2f8c4b3eb0329e406a128564d00ba4a90",
+      "size": 35182
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Bell.wav",
+      "sha256": "52a6ff25c19cf261a6691f122731e8dde81f57af8e062b4094f749863fd8d76c",
+      "size": 42504
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Block.wav",
+      "sha256": "814b9cb1b63852770bb588e87301391dfff02a75bae6c33e7954af3c7717475b",
+      "size": 13954
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Chord.wav",
+      "sha256": "1a22774fa1245aa585f79a0ba4bdb46773b55732d6933dcd1f68c00485060e39",
+      "size": 44700
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Clap.wav",
+      "sha256": "26ec934bfc61ca6656c2236cf0aef390dd0390c02495f8a7f28f91ca005fa527",
+      "size": 21274
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Clave.wav",
+      "sha256": "05a5eb8bfc0385f8d0412237d260f3eb7cf3be94e242a74c1a3738d37a4fc50e",
+      "size": 10292
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Closed Hat.wav",
+      "sha256": "2850b96ff047d0f3d1afd9aaacc4b747e474ffb29bb3517a3b9604c076221eff",
+      "size": 8096
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Conga.wav",
+      "sha256": "c207ad21831f84b9d9246d4b175e866b2ef4042579823d8ba99b49b25696b0d2",
+      "size": 19078
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Keys.wav",
+      "sha256": "745c19250bf30d28e244b82cad7e04c4c8de7deadfbf7a829bd55d3f7023431c",
+      "size": 43968
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Kick.wav",
+      "sha256": "55985612f22146665b6ccb9d95c96dab1036e96f352cc7ece454813063bc3d70",
+      "size": 30058
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Laser.wav",
+      "sha256": "cf5a676a50b7056fd41a04050a61eb319b3ff6e06e8233c0cb4bf8498d02e46b",
+      "size": 17614
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Open Hat.wav",
+      "sha256": "766c5483001d97f32605fcd6e83c00244bab0466097a0414e6f7a84bded11eed",
+      "size": 32986
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Pluck.wav",
+      "sha256": "aea78579e9d8dee78c1cd1619549167895840037c763bc6bbf98be367cbc5120",
+      "size": 32254
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Ride.wav",
+      "sha256": "5db7e540f5934a8ec82bfa1785e676659a3a45fb07d328d1644f75012a280024",
+      "size": 49092
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Rim.wav",
+      "sha256": "2b1fdda3cc6dee335918135d98b3c4a017cc5337fd917a7b2dd7e32c1bff6041",
+      "size": 10292
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Shaker.wav",
+      "sha256": "01e86acb21094b6195996657f260f439eaf7c18a5ea0124fc4782120efe6359c",
+      "size": 13222
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Snare.wav",
+      "sha256": "860029ebebf39f00bc76d56d3775e81f7a55242363aaa02976627d43c16bca48",
+      "size": 24202
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Sub Kick.wav",
+      "sha256": "ab4fbbe11b4fd81f628af42572896a379b21102680f36d31fdd268342a8b0498",
+      "size": 45432
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Swell.wav",
+      "sha256": "2d3553cb16c728f8560cabb4729866a0d8a9fdc058a838106f24bc1f96df005d",
+      "size": 49824
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/samples/Silt Radio Tom.wav",
+      "sha256": "f43f4c6d74e679aedb442a040148e00a7a7b0ec3ddeeedb0eb0e5c63a8a5e398",
+      "size": 27130
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Blue Finch/Bass.wav",
+      "sha256": "06ed29287148a9fbfd0eeba89762e84a888a7e316139958bdc4196d75fa4675f",
+      "size": 341378
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Blue Finch/Blue Finch - Starter.rizz.json",
+      "sha256": "d51f77995410a8b54b1ce0d421abbbc4be71e245c296b44443dba4d9e58bf167",
+      "size": 16261
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Blue Finch/Blue Finch Marbles 90 Eb.wav",
+      "sha256": "c4116e6c6ef6d420928d990a8f638ac063660af97c39f21113980e2131a0b4c6",
+      "size": 512044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Blue Finch/Blue Finch Skins 90 Eb.wav",
+      "sha256": "3c24396a8beb88856cd910f5e5b3270e8ca324dd5ba6779d2c5943ca2c7583e4",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Blue Finch/Chords.wav",
+      "sha256": "dc9cd956137e55a88f79e26b97415a1f7d965d612d84d6ab73db2ace43ff9b50",
+      "size": 341378
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Blue Finch/Lead.wav",
+      "sha256": "5dff772ba361e14b149cb771c3d0a4d2a9ce3915bab19b9b5776c12581f196af",
+      "size": 341378
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Blue Finch/Pocket.wav",
+      "sha256": "80c9d965b00fddfaccee4851fbdc80da5b3d6cdd48b049cb900ce53bf5a2ec69",
+      "size": 341378
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Cinder/Bass.wav",
+      "sha256": "4c431366cd29ed22000ae1f8ca835585fc27700d29ad4a435031926f1b13e049",
+      "size": 213378
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Cinder/Chords.wav",
+      "sha256": "8cb4c190375f09b2ecc0e94eed41686b2a671cfcf1b210770af395d93d381641",
+      "size": 213378
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Cinder/Cinder - Starter.rizz.json",
+      "sha256": "dcf542069a1c8f0c22e3ec8bffd1d2769d719b5cfd5fa2defd9d189ac1d1abcd",
+      "size": 15047
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Cinder/Cinder Marbles 144 Gm.wav",
+      "sha256": "add1c14180724c1ed5d668529b786667114d751a8c48f4c04cc0fe865eb4b379",
+      "size": 320044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Cinder/Cinder Skins 144 Gm.wav",
+      "sha256": "66186c585432547c1dff2cec7e00401e6357c5d820248d2a0705ee3a0bfb39ec",
+      "size": 160044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Cinder/Lead.wav",
+      "sha256": "9109cc87e5a7d3318407e84f07c37ce1f0b9771405a7d959da5dbd0b70b9a161",
+      "size": 213378
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Cinder/Pocket.wav",
+      "sha256": "2e89819c630e717dbb508f3eb00902015c052259efaa2697c9f0e307a1817266",
+      "size": 213378
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Gold Wire/Bass.wav",
+      "sha256": "05349f7512b465989023e9d0f5a5eb1616dfac65f586930546aab345698a0a1e",
+      "size": 274330
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Gold Wire/Chords.wav",
+      "sha256": "e9c7ed943754a6bd7757f6f28923447933e865d4d70496a54578cc7201289470",
+      "size": 274330
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Gold Wire/Gold Wire - Starter.rizz.json",
+      "sha256": "c78d6a83ee4482e5d5e19aa4221098565bca4185a9c41d12a04a43626c9b1946",
+      "size": 17732
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Gold Wire/Gold Wire Marbles 112 Bb.wav",
+      "sha256": "3b5fbd9532e7e3cff67bc4b65a5683318df36ff7c54263938913ae37082e9490",
+      "size": 411472
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Gold Wire/Gold Wire Skins 112 Bb.wav",
+      "sha256": "4c55c020152e51821bdeb2561e8baf66ffb81718ebcf23b0fd23c9e921ed5048",
+      "size": 205758
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Gold Wire/Lead.wav",
+      "sha256": "1d7d8f16982331d614f6a8823866d766c962d30bcff7c6d2c90e20b708df4f00",
+      "size": 274330
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Gold Wire/Pocket.wav",
+      "sha256": "489cdab733ead15402b37f5fd24bad01db6ec11f3ffd44dbe7e8afbcc855bd15",
+      "size": 274330
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Hammock/Bass.wav",
+      "sha256": "8a64971e6fe59f8a059dd2ae8fde2c346ad0b930577d7a19dab617027c0ba570",
+      "size": 320044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Hammock/Chords.wav",
+      "sha256": "3b1ab4d9ff13b1eeaa7baddb730037c09f52dc78f4e8bdce4c17af9ce302e310",
+      "size": 320044
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Hammock/Hammock - Starter.rizz.json",
+      "sha256": "864daf6e671652ef33d7e671b4b1defc220f12cd0c39333ffe33f9ec617c71d0",
+      "size": 16996
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Hammock/Hammock Marbles 96 F.wav",
+      "sha256": "a893184627d8bfb7242f62ffe6f32f3ae12259062443f52b0524c01cd9c37fe5",
+      "size": 480044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Hammock/Hammock Skins 96 F.wav",
+      "sha256": "56de716eedde616429630c8d287c71b7df288399b28087c54292fadfc21a7061",
+      "size": 240044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Hammock/Lead.wav",
+      "sha256": "715e84b5ede6b83e85e5414c65ca4720016b0d6b25743a58ff1b1b91f495c34b",
+      "size": 320044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Hammock/Pocket.wav",
+      "sha256": "6aaf5ba96303327198370927a9e90fde15154dc0a73811a9671cd2b65ebf48c6",
+      "size": 320044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Kite String/Bass.wav",
+      "sha256": "97118bd0d93953bc8b65f3d98715cc388e9e037b96a91162d47a9f32d2be7b99",
+      "size": 240044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Kite String/Chords.wav",
+      "sha256": "549607dcb4cb3d091ce47221f4e78d9370c9b29f36ec799bc0e2bf4c32b84d48",
+      "size": 240044
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Kite String/Kite String - Starter.rizz.json",
+      "sha256": "b3560032ebdccf4c40d7227866d877c133b6e3d4c812e077fcc5cbf687fbc12a",
+      "size": 17001
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Kite String/Kite String Marbles 128 Bm.wav",
+      "sha256": "c12fd20903b8c7b62e699b806120b7b7c90bd2ae1c3751a50c1ef5bce1efd3ec",
+      "size": 360044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Kite String/Kite String Skins 128 Bm.wav",
+      "sha256": "d4ca61a742d3efbce51a79bb6e9c230f539f6cfe0487d03e43bc69207f1dd009",
+      "size": 180044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Kite String/Lead.wav",
+      "sha256": "e11b32274876fc11b7f73eb09b19f94e7ce583b7d4652dee53f0014a8746f1ed",
+      "size": 240044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Kite String/Pocket.wav",
+      "sha256": "d8decac68166c90efee0a78ae7e882fbf3e567e35dbff7c68d87e02685e1d0d3",
+      "size": 240044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Lift Shaft/Bass.wav",
+      "sha256": "ea41c03a3c5523e4c87450b491f5b28c7da3f64eef6cce57e1a2c45ba39000c3",
+      "size": 227600
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Lift Shaft/Chords.wav",
+      "sha256": "48ec792b793478143758926fea2ec4228a8a0d114580e0f9c27d2959d28b21a3",
+      "size": 227600
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Lift Shaft/Lead.wav",
+      "sha256": "bddbf3f0c82fc88ab02f5837785383f4df8b42778ba9b64e1d6502ac132af28e",
+      "size": 227600
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Lift Shaft/Lift Shaft - Starter.rizz.json",
+      "sha256": "8cd57e4019d5dd8266ff9688bb4d34a6d149aa146a04cde8a2f04b9133f94d3d",
+      "size": 16749
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Lift Shaft/Lift Shaft Marbles 135 Cm.wav",
+      "sha256": "31a065209d20104b0b4589d187687cc4ac68a63908da49e49602e04c1d0a90e3",
+      "size": 341378
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Lift Shaft/Lift Shaft Skins 135 Cm.wav",
+      "sha256": "0b47e4abc0ec16d5c6057c69ffaa6e4e562ac6e9b0656daf824a3a140e5abea7",
+      "size": 170710
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Lift Shaft/Pocket.wav",
+      "sha256": "08520bd7d8379ae2a6e3bd28a84f0080af8beb1536bfe99e3b596bad8f5aaa63",
+      "size": 227600
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Polar Light/Bass.wav",
+      "sha256": "fdc676725426217beade5d1725d1806bdbcaffe7b223e8b8064b6b7c65994c0a",
+      "size": 409644
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Polar Light/Chords.wav",
+      "sha256": "751f715aba2500f01d063b784d277e49a241aa796902450c86fd18b2820a0284",
+      "size": 409644
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Polar Light/Lead.wav",
+      "sha256": "cef446c400df30538467811429618558af88f925aef11b975f75744e73e7b262",
+      "size": 409644
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Polar Light/Pocket.wav",
+      "sha256": "d891b652f4c12ac557308672f5e5270adca3d439e37420ba18f38371a93bb578",
+      "size": 409644
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Polar Light/Polar Light - Starter.rizz.json",
+      "sha256": "1ce6bc1b489112c05edbf82452eb796a49d527b4377ca9ccaed6b88511cdefbb",
+      "size": 13062
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Polar Light/Polar Light Marbles 75 Am.wav",
+      "sha256": "028fffa12d6b0b4743d25ccb60f40f68d29885504a681a266650b83871782dbf",
+      "size": 614444
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Polar Light/Polar Light Skins 75 Am.wav",
+      "sha256": "0f13e71e5f65701640060e245b576b5482a9cd895f8901233d35b781c78b5bf7",
+      "size": 307244
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Answer.wav",
+      "sha256": "34fd2412f243b1820e5f684da8b486e53b46904dd238683b260a51bafca1e4dd",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Bass.wav",
+      "sha256": "0b6d725e673a4c9385404a6ea0804d714caa313fcd0a8605bd72de3dcde8d288",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Bridge Bass.wav",
+      "sha256": "ad9f7c5e97865a31a45bf52e54c840d7326126c3f4d220a579a515e4c9215297",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Bridge Chords.wav",
+      "sha256": "e41ba4661e7bc82fafeaf191183537586610c7a09b88c121de2fb8337093fd7e",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Bridge Lead.wav",
+      "sha256": "0ae03895754933e08316280d6c6e13b8e2bf1f20263b3d95fbd967248e4ccaf1",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Chords.wav",
+      "sha256": "a0cf85d502eecb2f01aa07667b3113ce9c72abd866814c38550c90ffa87abc43",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Lead.wav",
+      "sha256": "489e3d3fa656fb742e874f027fcd164dccbc6b0c6abf84afe347dca409fd80fd",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Lift.wav",
+      "sha256": "2f810e1befa99fc5aa114b24113508ca8bb3bf948a214f97373b84130216e264",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Pocket.wav",
+      "sha256": "2b71af52aad97df4782d8a46aa8b51a2aadd784de7169ce3ad9686c58932c7c1",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Rose Quartz - Full Mix.rizz.json",
+      "sha256": "b64978d407c85e276370cbdb2146505c98ed1aa1d77fd083a1762eacfd47e33e",
+      "size": 92551
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Rose Quartz - Starter.rizz.json",
+      "sha256": "45d8e82bbb4c8fb42bff0b86ec16938fbc5bacf7b52f0e157eb5fa3ff9b4d2a6",
+      "size": 17246
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Rose Quartz Marbles 120 Ab.wav",
+      "sha256": "776f12553a3f96e04c31554773413b5feb1af02caa3690953d628bdb85ba10da",
+      "size": 384044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Rose Quartz Skins 120 Ab.wav",
+      "sha256": "c7b24c83469ca75961278aaa7b9b3a7bc3a266c0dfed7d70437d8be451f398c3",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Tail Chords.wav",
+      "sha256": "494d0f4df25a8a0507b0668264308d5d1a239ac37b27dcd695bb20e700b95c66",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Rose Quartz/Tail Lead.wav",
+      "sha256": "afc5d3ef7c94f72680654af808bc3ed33e237a50a10b6f2ab1149a927c748fc5",
+      "size": 256044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Answer.wav",
+      "sha256": "3ca3d4d22f2c748603e0f5a472edc59fb438702ce463a088bc9e0f66cbc28f81",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Bass.wav",
+      "sha256": "65b8dd35a8d1eccf8bb372536ba5e1207df7cf46f09c29da76e82a509fbb4e07",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Bridge Bass.wav",
+      "sha256": "a9eb8e47189c4c28bff280cf311dbcd73448bf7ade37196b4f80ab51722fb4db",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Bridge Chords.wav",
+      "sha256": "fefa272531319ebb5fe1e86e5ad4cf673b6455be93a16e0acad125b31de639c9",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Bridge Lead.wav",
+      "sha256": "eab69672a7f5416fe107ae7ef73765b6afa5d871bc66353f23b5ea5839c4f698",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Chords.wav",
+      "sha256": "3d8d0e8a9679072827a5554439e886c3ad2388d9bc44296eb45f976e70502f93",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Lead.wav",
+      "sha256": "44d931e7bb6fcbbd593036a994b871e1648b81b9ef9582b95d55f9e8f8110767",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Lift.wav",
+      "sha256": "c3e679cc2437029c640cf0314f5e71d7943c16a6782af472e33f53c0bda40132",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Pocket.wav",
+      "sha256": "1aaf25adc5b835e81aa652fd9b552640cb9b108200d1cc69c0cd77455e7c7a5e",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Signal Hill - Full Mix.rizz.json",
+      "sha256": "664637e43d6e6c611501a90ffe122ae7ec3f84c3ded016cea68639be56fe8659",
+      "size": 83884
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Signal Hill - Starter.rizz.json",
+      "sha256": "82396d57ab0990918572e9fb6799f55faf881cccb6ae816aeb2cc5ef954ce0c8",
+      "size": 15989
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Signal Hill Marbles 168 Em.wav",
+      "sha256": "f5d1714796362bdc0112a1cdc9385e28ec6cb8ae6a60a61407ccc3c9fcec208d",
+      "size": 274330
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Signal Hill Skins 168 Em.wav",
+      "sha256": "5e639515696bbfab3ba858b2d09a54c64710e25cc9f900e28de11696cb593584",
+      "size": 137186
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Tail Chords.wav",
+      "sha256": "77d1268a68fca09307b2c861469dee5df673facf9ddc581257eea463ef52267d",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Signal Hill/Tail Lead.wav",
+      "sha256": "a576572fa557a04ac69cf8f706927b2cfafeb3118d658f37b774d38cce60b825",
+      "size": 182902
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Answer.wav",
+      "sha256": "0d3ca3ab7e4b6fd10e5c8940c1f8441827c88ea4f36ebc3f8bc895abd0144daa",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Bass.wav",
+      "sha256": "79d5f5617d8a4212bf2e57b4c3d6f589bc038588ce0fb12aa710d8ed54e6fd6b",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Bridge Bass.wav",
+      "sha256": "289bafb767c670f27742698dde883cab759286f3d6c991f0c5aba5ea6ba70f0e",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Bridge Chords.wav",
+      "sha256": "acd3a72f5705208007a1ff33f2051f5177602e556b64dc0cb864e020596b3ee1",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Bridge Lead.wav",
+      "sha256": "4fa04b9b1f3af2c36ba3dc1f101eccb39766392449a4f5139e026f8de4d55bda",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Chords.wav",
+      "sha256": "17beb2b885734072de75376441453dcd5ffe14a45cfda84a6ee62fda0910055b",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Lead.wav",
+      "sha256": "ad17c8f7b436ee0d444f214fefb132241866827a82c84d189eb426c6f713c893",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Lift.wav",
+      "sha256": "e9a38fb02dd60f1e2ff619d784e78c2145c1795663dd51045bea998eab5e0453",
+      "size": 365760
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Pocket.wav",
+      "sha256": "fe6fed10466f019df3a142c4908759eff65e6ab12f876ad45f9d91b885d5bdf2",
+      "size": 365760
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Silt Radio - Full Mix.rizz.json",
+      "sha256": "b9bd6f4577c7e4eb226029fecb194743d06f2d6e337409e7578b46fe5a1c92d0",
+      "size": 77512
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Silt Radio - Starter.rizz.json",
+      "sha256": "69e92d694f241c2d7d2453cbbe7c99b58155d1a2076615efb07fd4029452a25b",
+      "size": 14785
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Silt Radio Marbles 84 Dm.wav",
+      "sha256": "42deeebb506983285ee589435c4cc374a1522df25679f93dea5fd9d82a72dc9c",
+      "size": 548616
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Silt Radio Skins 84 Dm.wav",
+      "sha256": "cc909862b56bfe4078c88d4a09ea0dadfcf9d6e97c7ccc334c2e40340f2be18e",
+      "size": 274330
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Tail Chords.wav",
+      "sha256": "7ab8690fd88cfd1b81302a89aa19e124cb30950d08c0b21ca8cfbdb7387c61a7",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/factory/sessions/Silt Radio/Tail Lead.wav",
+      "sha256": "3dfe42d47b83cec5be095a65c6b1a78c110ac46c895f9c1cf9b10de4223fb553",
+      "size": 365758
+    },
+    {
+      "executable": false,
+      "kind": "recipe",
+      "link": false,
+      "link_target": null,
+      "path": "examples/forge/prism-relay.recipe.json",
+      "sha256": "feab22d4775f804d0c120c3413915bbabb8f904ef3b0ce712f0c3fba0ca58286",
+      "size": 930
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/glass-ferry.json",
+      "sha256": "547aa3b00faa0d46fa2a20e6c6bbc5781555707d07a28ea2fb8359d10be7a65e",
+      "size": 1947
+    },
+    {
+      "executable": false,
+      "kind": "project",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/Night Market.rizz.json",
+      "sha256": "37ca8816bb0d8f980e212ce43ce771388ad50b0a4d2639e900714841d165b996",
+      "size": 215313
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/README.md",
+      "sha256": "d15a1584981f1b21bcdae04bcf5ec5d9ed4c0d0ef61018de38f8db0abfaf280b",
+      "size": 4102
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/amber-tide.wav",
+      "sha256": "6397880ac22b4e53c5124672792d9de1260bd81f77a00fd32864cdbf8dd2241d",
+      "size": 1536044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/arcade.wav",
+      "sha256": "d7e7b8c2a583a5a01e031d510dafd2fe3f90f8a2eda7cd32d5e9a7653308f98b",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/around-the-corner.wav",
+      "sha256": "d085873d57aae07be9a23aba798ace73c27830089d8642025ce94ea25192ebdd",
+      "size": 384044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/closing-time.wav",
+      "sha256": "549a37d9c7f25e5ac6389e0018e3683c2fc7e270fd66ce76c566261b69dc857f",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/cutaway.wav",
+      "sha256": "78e6b5b2a4d7bdd0bf6ef1a50fe6ed7ef4c54ea2448177c4aab58dabd95f7dc7",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/daybreak.wav",
+      "sha256": "5a38687a6067f07cffd60dd7321ca2a99fcce0f2134596f8482029beae01b698",
+      "size": 384044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/double-time.wav",
+      "sha256": "ea16c44ac5270a5178617949d746e81022166d0b84a08cd96613e19eeb740217",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/first-light.wav",
+      "sha256": "868d524abc1f432ec0ed0ec602c7fe4b877b4d6eb7984bdb75f75080b854875f",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/footsteps.wav",
+      "sha256": "1192e0a9b5932005119565779c05df90803913ab51c7f731ee1080a332b6c6c7",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/glass-tide.wav",
+      "sha256": "9bbc4fdc37f30e656379d7c18783929a85a7e030969b2a7ba92dbe76d9cd5080",
+      "size": 1536044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/goodnight.wav",
+      "sha256": "09ea63acb5e818483df52203b13802930df325934ee0b422584160bd403f1a29",
+      "size": 384044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/lantern-call.wav",
+      "sha256": "fdeaaae69bec049e3457997821356e524e3e1a0e4d62ca50869b785a78c111fd",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/last-train.wav",
+      "sha256": "0c53c05045c8744c73b472c0e94a36f18df4a591193ac46a91b9d1adb3c1eeca",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/lights-out.wav",
+      "sha256": "847f810be9a5b0ca6148e4ec6e29f2de235a431b4b2d34f80ebcf5bd9cbbb49d",
+      "size": 576044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/neon-ninths.wav",
+      "sha256": "3bb56f665883537dae708f485cee9224dfb75bb57c908eef9b704b2845c40e14",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/open-door.wav",
+      "sha256": "b5aafc7c63fac8d80beedf196cf507750868e4250ad989c155340e35c726b820",
+      "size": 576044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/over-the-roofs.wav",
+      "sha256": "750ca8f50ba7c9c7d078b7955f266577fb8a1e036caa10baac79eb47a8527a25",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/paper-birds.wav",
+      "sha256": "db8465865ccc1ddc0505bb159ded40b17bafe2448186079bc82d2dd26d69f6a3",
+      "size": 576044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/paper-wind.wav",
+      "sha256": "8a89ad7cef5968aea36a652ffeb1a56339d6e4053c2fbee86a6c88cf25dbc54d",
+      "size": 384044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/passing-by.wav",
+      "sha256": "e7f25866f3ad07fa887340fa7a769fe1efb608988fc8c719432f495d303e5618",
+      "size": 576044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/quiet-crossing.wav",
+      "sha256": "7507a298bec4367effc9e3f4ce239ffc8c3836107c1d294e287a674ef6345322",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/raindrops.wav",
+      "sha256": "e98032e7add4aaed879b61baa5713e7529631d946a18b4ee55161334568c9817",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/reflections.wav",
+      "sha256": "69db6d6ca51d04ea1bb208ada1892ac5c0f3da07623fc6df86d3fd31674df1d6",
+      "size": 384044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/roll-up.wav",
+      "sha256": "d122a3998dc1e2e325149782b6218e38324297645bc0c4d1d2c19b6b9ab303ce",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/shuffle.wav",
+      "sha256": "0284feddf6cf9dc63c27d9bc2a7dcec987cb6fc794e7d08cb43c126be4ef3516",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/shutters.wav",
+      "sha256": "3413fefd013841733b2098db79aa8de30dfaa9525f50d672b4fdb8cc02ca41c8",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/side-step.wav",
+      "sha256": "d9600eec9108a6aef897cae1d7260a5d4bc9ef505fb41e6a0981f6fb2581a5da",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/sparks.wav",
+      "sha256": "a79cd82efafab26b8f228c5fa26d3484ced4d5de68212459e47dd859c82100de",
+      "size": 192044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/still-water.wav",
+      "sha256": "e969be0473add0ad7a2524a2765f0d34d1cb8f774b83a408770e5f17b8687acf",
+      "size": 1536044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/teahouse.wav",
+      "sha256": "324fc61a55bce04f5c12e5494271f7b7569148dd7f8226335db5eb87aaca5d4a",
+      "size": 576044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/turnaround.wav",
+      "sha256": "0a687e796683ef37c03a543174e5d21127419240889037239d282bcc82b1d458",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/two-voices.wav",
+      "sha256": "675eb87e83d40c44ef979892fe8cfb4c9de193ee286be16dd77d8e5e8ef87f4b",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/underpass-1.wav",
+      "sha256": "0378cca03851f289f762be65678ceca183440c425f1281b0f938d89a0ff806a9",
+      "size": 576044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/underpass-2.wav",
+      "sha256": "754f854f2ef8e9dad0263fd997fdc75dffd9bde945bf8eedb3574f2d17bda2ec",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/underpass-3.wav",
+      "sha256": "948ff60672b63416c071b3949f65c9edb25742e1dfa0d9ce9b76b3f3441d775f",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/underpass-4.wav",
+      "sha256": "80fd9fd09b6947fbe62c3f4246ff51fd6117f0a72d95d4b9f5ca4e5ab423d971",
+      "size": 768044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/underpass-7.wav",
+      "sha256": "df0aea6ff35ac924a8274ac78534b1460d1fa509c2c5f628641e0d149cb8a943",
+      "size": 576044
+    },
+    {
+      "executable": false,
+      "kind": "media",
+      "link": false,
+      "link_target": null,
+      "path": "examples/night-market/water-garden.wav",
+      "sha256": "3b2c2817032d114502903550d94106912f1a10bd0972e978a9e7cc9db0bd6030",
+      "size": 1536044
+    },
+    {
+      "executable": false,
+      "kind": "documentation",
+      "link": false,
+      "link_target": null,
+      "path": "examples/styles/dubstep/README.md",
+      "sha256": "7d596d912cc0ef67780843f7978a7f075734a5b81ce3053b59f597965bfe4112",
+      "size": 3604
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/styles/dubstep/style.json",
+      "sha256": "e2eb1c033f44a5fdc9e399de8faabcf4db9260e7ca041f9859531a30481cca4c",
+      "size": 8364
+    },
+    {
+      "executable": false,
+      "kind": "data",
+      "link": false,
+      "link_target": null,
+      "path": "examples/styles/minimal/style.json",
+      "sha256": "c867533027ca980f3cf8b24b8ed4693fadf48f1eb392adb4cf490105c3fd3bad",
+      "size": 1428
+    },
+    {
+      "executable": false,
+      "kind": "executable",
+      "link": false,
+      "link_target": null,
+      "path": "rizzdaw-cli.exe",
+      "sha256": "49fbdb8186cf16380860f108d9da24ffaf5cfb9655dcfca4740b83c19ddf6e99",
+      "size": 11551744
+    },
+    {
+      "executable": false,
+      "kind": "executable",
+      "link": false,
+      "link_target": null,
+      "path": "rizzdaw.exe",
+      "sha256": "876b0dd12122d2e087305b83c741013330625dc7614223d5ce8eff78cdc547e0",
+      "size": 37501952
+    },
+    {
+      "executable": false,
+      "kind": "script",
+      "link": false,
+      "link_target": null,
+      "path": "scripts/rizz-mcp.py",
+      "sha256": "2a9db7fe42acf819a0e3178e901713aa2b2bed842729593626fcbd2ad7e52049",
+      "size": 34348
+    },
+    {
+      "executable": false,
+      "kind": "executable",
+      "link": false,
+      "link_target": null,
+      "path": "studio.exe",
+      "sha256": "448523f683a25603b833d4388d73e0be182ea7f2106910c164ffb57bb52532fa",
+      "size": 63125504
+    }
+  ],
+  "generated_utc": "2026-12-19T02:42:03Z",
+  "input": {
+    "kind": "zip",
+    "path": "/home/ubuntu/artifacts/rc4-final-251cba/rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+    "root_prefix": "",
+    "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+  },
+  "kind_counts": {
+    "data": 25,
+    "documentation": 44,
+    "executable": 3,
+    "license": 3,
+    "media": 416,
+    "other": 1,
+    "project": 15,
+    "recipe": 3,
+    "schema": 6,
+    "script": 1
+  },
+  "payload_digest_rule": "SHA-256 over sorted payload path, size and content SHA-256/link target; archive timestamps and executable bits excluded",
+  "payload_sha256": "7231149de92634c3f58ef92b5486b06f096fec35c6348298a05542ff6f12ff01",
+  "profile": "rizzdaw-0.9.1",
+  "release_version": "0.9.1",
+  "schema_version": 1,
+  "source_revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+  "tool": "build_release_manifest",
+  "total_bytes": 178841715
+}

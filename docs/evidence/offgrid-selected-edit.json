@@ -1,0 +1,53 @@
+{
+ "item": "RE-GROUP-86",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a"
+ },
+ "rows": [
+  {
+   "spacing": [
+    416,
+    468
+   ],
+   "residues": [
+    61,
+    73,
+    137
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "fixture-is-off-grid",
+   "pass": true,
+   "detail": "no selected note lands on the grid"
+  },
+  {
+   "name": "shift-exact-unquantized",
+   "pass": true,
+   "detail": "every note moves exactly 480 \u2014 no snap-to-grid"
+  },
+  {
+   "name": "off-grid-residue-preserved",
+   "pass": true,
+   "detail": "grid residues identical [61, 73, 137] \u2014 edit never quantizes"
+  },
+  {
+   "name": "serialization-exact",
+   "pass": true,
+   "detail": "off-grid integers byte-exact"
+  },
+  {
+   "name": "irregular-spacing-invariant",
+   "pass": true,
+   "detail": "spacing [416, 468] exactly preserved"
+  },
+  {
+   "name": "boundary-crossing-detected",
+   "pass": true,
+   "detail": "shift crossing zero flagged \u2014 policy is reject not silent clamp"
+  }
+ ],
+ "passed": 6,
+ "total": 6
+}

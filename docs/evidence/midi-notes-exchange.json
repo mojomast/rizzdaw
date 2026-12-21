@@ -1,0 +1,69 @@
+{
+ "item": "RE-NOTES-44",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "Q": "a5048ffe32d82e83d9149a7f08ed623b6dac8d06"
+ },
+ "unsupported_lanes": [
+  {
+   "feature": "voice-lane-identity",
+   "reason": "SMF channels are timbral, not allocation lanes"
+  },
+  {
+   "feature": "polyphonic-aftertouch",
+   "reason": "in spec but discarded by both hosts (RE-PRESS-31)"
+  },
+  {
+   "feature": "per-note-pitch-bend",
+   "reason": "pitch bend is channel-scoped in SMF"
+  },
+  {
+   "feature": "32-bit-float-velocity",
+   "reason": "velocity is 7-bit integer"
+  }
+ ],
+ "checks": [
+  {
+   "name": "midi-roundtrip-event-count",
+   "pass": true,
+   "detail": "12/12"
+  },
+  {
+   "name": "absolute-ticks-velocities-exact",
+   "pass": true,
+   "detail": "every event: identical absolute tick, kind, key and velocity"
+  },
+  {
+   "name": "equal-tick-off-before-on",
+   "pass": true,
+   "detail": "at tick 480: [(480, 'off'), (480, 'on')]"
+  },
+  {
+   "name": "off-order-survives-roundtrip",
+   "pass": true,
+   "detail": "roundtrip order at 480: [(480, 'off'), (480, 'on')]"
+  },
+  {
+   "name": "running-status-compresses",
+   "pass": true,
+   "detail": "track bytes 70 vs uncompressed estimate \u2014 running status active"
+  },
+  {
+   "name": "velocity-7bit-exact",
+   "pass": true,
+   "detail": "all Low Tide velocities inside MIDI 7-bit range \u2014 lossless"
+  },
+  {
+   "name": "unsupported-lanes-identified",
+   "pass": true,
+   "detail": "voice-lane-identity; polyphonic-aftertouch; per-note-pitch-bend; 32-bit-float-velocity"
+  },
+  {
+   "name": "division-960-exact",
+   "pass": true,
+   "detail": "header division 960"
+  }
+ ],
+ "passed": 8,
+ "total": 8
+}

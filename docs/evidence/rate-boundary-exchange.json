@@ -1,0 +1,89 @@
+{
+ "item": "RE-TICKS-40",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "vectors": [
+  {
+   "f44": 147,
+   "f48_exact": "160"
+  },
+  {
+   "f44": 1029,
+   "f48_exact": "1120"
+  },
+  {
+   "f44": 21609,
+   "f48_exact": "23520"
+  },
+  {
+   "f44": 64827,
+   "f48_exact": "70560"
+  },
+  {
+   "f44": 44100,
+   "f48_exact": "48000"
+  },
+  {
+   "end_f44": 1001,
+   "exact_f48": 1089.5238095238096,
+   "floor_loss_fraction": 0.5238095238095238,
+   "ceil_gain_fraction": 0.47619047619047616
+  }
+ ],
+ "checks": [
+  {
+   "name": "exact-multiples-convert-losslessly",
+   "pass": true,
+   "detail": "multiples of 147 frames at 44.1k are exact integers at 48k (160/147 ratio)"
+  },
+  {
+   "name": "odd-position-fractional",
+   "pass": true,
+   "detail": "frame 1000 -> 1088.4354 at 48k \u2014 fractional"
+  },
+  {
+   "name": "half-open-adjacency-exact",
+   "pass": true,
+   "detail": "adjacent boundary converts to exact shared frame 1600 \u2014 half-open invariant preserved"
+  },
+  {
+   "name": "one-frame-loss-quantified",
+   "pass": true,
+   "detail": "floor drops 0.524 of a frame, ceil pads 0.476 \u2014 sub-frame, never a whole extra frame of content lost"
+  },
+  {
+   "name": "ceil-end-preserves-content",
+   "pass": true,
+   "detail": "end rounded 1090 >= exact 1089.5238"
+  },
+  {
+   "name": "overlap-below-one-frame",
+   "pass": true,
+   "detail": "pad 0.4762 frames \u2014 sub-frame overlap only"
+  },
+  {
+   "name": "silent-preroll-lossless-when-aligned",
+   "pass": true,
+   "detail": "441-frame preroll -> exactly 480 frames at 48k"
+  },
+  {
+   "name": "preroll-start-never-late",
+   "pass": true,
+   "detail": "start 1088 <= exact 1088.4354 \u2014 floor rounding keeps onset early-or-exact"
+  },
+  {
+   "name": "duration-exact-when-aligned",
+   "pass": true,
+   "detail": "1470 frames at 44.1k = exactly 1600 at 48k"
+  },
+  {
+   "name": "roundtrip-identity-exact-positions",
+   "pass": true,
+   "detail": "exact positions round-trip identically"
+  }
+ ],
+ "passed": 10,
+ "total": 10
+}

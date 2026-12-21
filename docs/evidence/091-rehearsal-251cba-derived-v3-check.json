@@ -1,0 +1,54 @@
+{
+  "candidate_revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+  "candidate_tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+  "checks": [
+    {
+      "code": "expected-candidate-pin",
+      "detail": "evidence candidate revision/tree exactly match the externally pinned rehearsal source",
+      "status": "passed"
+    },
+    {
+      "code": "candidate-identity",
+      "detail": "exact full lowercase candidate revision/tree are present and are not rejected 7d8cb2f9/0419f27b/0b602fac",
+      "status": "passed"
+    },
+    {
+      "code": "binary-identity",
+      "detail": "exact development binary byte count and lowercase SHA-256 are present",
+      "status": "passed"
+    },
+    {
+      "code": "geometry-regression-coverage",
+      "detail": "bounded recovery geometry passes 0/1/2/4/8 offers, both notice states, dimension scaling, existing zooms and reachability assertions",
+      "status": "passed"
+    },
+    {
+      "code": "amended-c1-runtime-matrix",
+      "detail": "P1/P2 plus C/K/E amended C1 runtime rows pass with required interaction and reachability evidence; gaps: P1: P1 logical client is smaller than 1920x1080; full_interaction is not true; P2: P2 logical client is smaller than 1920x1080",
+      "status": "failed"
+    },
+    {
+      "code": "interaction-coverage",
+      "detail": "keyboard, pointer, focus, scrolling, session-only dismissal and background-inertness evidence are each present somewhere in the amended matrix, without requiring every interaction on every smoke row",
+      "status": "failed"
+    },
+    {
+      "code": "focused-space-activation-isolation",
+      "detail": "live focused Space activates Recover and dismiss, Space cannot leak to transport inside the modal, and normal transport still works outside recovery",
+      "status": "passed"
+    },
+    {
+      "code": "recover-click-restore-proof",
+      "detail": "the P1 row clicks Recover and proves newest-autosave restoration, correct project selection, original unchanged, guarded Save and explicit Save As preserved",
+      "status": "failed"
+    }
+  ],
+  "expected_candidate_revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+  "expected_candidate_tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+  "failed_count": 3,
+  "generated_utc": "2026-12-19T00:58:02Z",
+  "ok": false,
+  "passed_count": 5,
+  "schema_version": 3,
+  "tool": "check_welcome_recovery_successor"
+}

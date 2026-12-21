@@ -1,0 +1,8 @@
+{
+ "item": "RE-INVERSE-115",
+ "pin": "0b91a25b01ec93a4d83bce4cce0e9ddd8d27798f",
+ "result": "pass",
+ "forward": "GUI SetPatchValue effective 0.31, save/reopen exact",
+ "inverse": "draft path effective 0.77",
+ "matched": "same scalar via either direction -> byte-identical set map and route array"
+}

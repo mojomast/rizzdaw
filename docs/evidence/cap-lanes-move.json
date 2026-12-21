@@ -1,0 +1,12 @@
+{
+ "item": "RE-CAP-89+RE-LANES-90+RE-MOVE-93",
+ "pin": "ac62804e054022e12840a991de84394ce5791663",
+ "results": {
+  "re_cap_89": "pass",
+  "re_lanes_90": "pass",
+  "re_move_93": "pass"
+ },
+ "compile_failures": 0,
+ "test_failures": 0,
+ "note": "scratch worktree tests only; branch untouched"
+}

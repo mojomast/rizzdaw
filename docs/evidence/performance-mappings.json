@@ -1,0 +1,99 @@
+{
+ "item": "RE-PERF-48",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "V": "f49435cf138d9658cee2a1ddb4f365d26c106d48"
+ },
+ "wobble_rates": [
+  "1/4",
+  "1/8",
+  "1/8T",
+  "1/16"
+ ],
+ "rows": [
+  {
+   "division": "1/4",
+   "center": 0.125,
+   "recovered": 0
+  },
+  {
+   "division": "1/8",
+   "center": 0.375,
+   "recovered": 1
+  },
+  {
+   "division": "1/8T",
+   "center": 0.625,
+   "recovered": 2
+  },
+  {
+   "division": "1/16",
+   "center": 0.875,
+   "recovered": 3
+  }
+ ],
+ "checks": [
+  {
+   "name": "wobble-rates-pinned",
+   "pass": true,
+   "detail": "four divisions: ['1/4', '1/8', '1/8T', '1/16']"
+  },
+  {
+   "name": "pin-bucket-centers",
+   "pass": true,
+   "detail": "positions are bucket centers for endpoint stability"
+  },
+  {
+   "name": "pin-outside-rejected",
+   "pass": true,
+   "detail": "transaction rejects out-of-span"
+  },
+  {
+   "name": "pin-disabled-unsupported",
+   "pass": true,
+   "detail": "unsupported visible but disabled"
+  },
+  {
+   "name": "bucket-centers-roundtrip",
+   "pass": true,
+   "detail": "every division's center position recovers its own bucket"
+  },
+  {
+   "name": "endpoint-1.0-last-bucket",
+   "pass": true,
+   "detail": "position 1.0 clamps to final division, not out of range"
+  },
+  {
+   "name": "endpoint-0.0-first-bucket",
+   "pass": true,
+   "detail": "position 0.0 is the first division"
+  },
+  {
+   "name": "boundary-deterministic",
+   "pass": true,
+   "detail": "exact 0.25 boundary resolves to bucket 1 (floor semantics)"
+  },
+  {
+   "name": "out-of-span-rejected",
+   "pass": true,
+   "detail": "positions outside 0..1 return None \u2014 rejected, not clamped"
+  },
+  {
+   "name": "cleared-rate-no-position",
+   "pass": true,
+   "detail": "cleared rate pattern 'free' not in ['1/4', '1/8', '1/8T', '1/16'] \u2014 position unavailable, control must not fabricate one"
+  },
+  {
+   "name": "continuous-readout-clamped",
+   "pass": true,
+   "detail": "destination beyond performance max reads exactly 1.0 \u2014 outside_range flag distinguishes, value not fabricated"
+  },
+  {
+   "name": "cancel-restores-exact",
+   "pass": true,
+   "detail": "transaction cancellation restores the exact destination representation without discarding unrelated edits"
+  }
+ ],
+ "passed": 12,
+ "total": 12
+}

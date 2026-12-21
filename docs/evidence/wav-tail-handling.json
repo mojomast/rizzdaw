@@ -1,0 +1,46 @@
+{
+ "item": "RE-TAIL-65",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "A": "790a4be3f1523a3abbb592c3f2eba4d774eb5b34"
+ },
+ "rows": [
+  {
+   "declared_frames": 6000
+  }
+ ],
+ "checks": [
+  {
+   "name": "odd-chunk-parses",
+   "pass": true,
+   "detail": "ok"
+  },
+  {
+   "name": "final-frame-count-preserved",
+   "pass": true,
+   "detail": "6000 == 6000 \u2014 trailing silence INCLUDED in frame count"
+  },
+  {
+   "name": "trailing-silence-is-digital-zero",
+   "pass": true,
+   "detail": "last frames exactly 0.0f"
+  },
+  {
+   "name": "leading-content-intact",
+   "pass": true,
+   "detail": "first frame -0.05000000074505806"
+  },
+  {
+   "name": "truncated-data-detected",
+   "pass": true,
+   "detail": "truncated chunk b'data': declares 48000 bytes, file ends early"
+  },
+  {
+   "name": "misaligned-or-truncated-detected",
+   "pass": true,
+   "detail": "truncated chunk b'data': declares 80 bytes, file ends early"
+  }
+ ],
+ "passed": 6,
+ "total": 6
+}

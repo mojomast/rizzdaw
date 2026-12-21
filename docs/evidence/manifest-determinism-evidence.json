@@ -1,0 +1,60 @@
+{
+  "checker": {
+    "command": "python3 -B docs/handoff/check_manifest_determinism.py --json /tmp/manifest-det.json",
+    "path": "docs/handoff/check_manifest_determinism.py",
+    "sha256": "8bdfac8bd9c0d4ebef0847cb16c60b830884a69fc522fe957b39f0766379eddf"
+  },
+  "generated_utc": "2026-12-19T05:58:28Z",
+  "inputs": {
+    "R": "017daefe2cb3ae5d492d01c65a5298ca53ac68ce"
+  },
+  "queue_item": "RE-PROV-08",
+  "result": {
+    "checks": [
+      {
+        "code": "manifest-shuffled-tree-identical",
+        "detail": "shuffled creation order in directory trees yields byte-identical file records and payload digest",
+        "status": "passed"
+      },
+      {
+        "code": "manifest-shuffled-zip-identical",
+        "detail": "shuffled ZIP entry order yields identical payload digest even though container bytes differ",
+        "status": "passed"
+      },
+      {
+        "code": "manifest-tree-zip-equivalent",
+        "detail": "extracted tree and ZIP of the same payload share one payload digest",
+        "status": "passed"
+      },
+      {
+        "code": "manifest-missing-entry-fails",
+        "detail": "dropping one entry changes the payload digest and artifact count",
+        "status": "passed"
+      },
+      {
+        "code": "manifest-changed-bytes-fails",
+        "detail": "same-length byte change keeps size but changes content hash and payload digest",
+        "status": "passed"
+      },
+      {
+        "code": "manifest-repeat-identical",
+        "detail": "re-measuring an unchanged tree reproduces the exact digest",
+        "status": "passed"
+      }
+    ],
+    "failed_count": 0,
+    "ok": true,
+    "passed_count": 6,
+    "schema_version": 1,
+    "tool": "check_manifest_determinism",
+    "tree_payload_sha256": "bf5f4221acb8e1187d46c365c488431ad23f2c059df1838402b50f898fc0fa1d",
+    "zip_input_sha256_differ": true,
+    "zip_payload_sha256": "bf5f4221acb8e1187d46c365c488431ad23f2c059df1838402b50f898fc0fa1d"
+  },
+  "schema_version": 1,
+  "scope_limits": [
+    "synthetic files only; no real release artifact measured and no new package produced",
+    "proves digest semantics of the existing manifest builder, not correctness of any particular manifest",
+    "publication HOLD unchanged"
+  ]
+}

@@ -1,0 +1,133 @@
+{
+ "item": "RE-SCORE-34",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "Q": "a5048ffe32d82e83d9149a7f08ed623b6dac8d06"
+ },
+ "fixture": {
+  "format": "rizz-score-interchange-v1",
+  "ppq": 960,
+  "notes": [
+   {
+    "id": 0,
+    "on": 0,
+    "off": 960,
+    "key": 60,
+    "velocity": 100
+   },
+   {
+    "id": 1,
+    "on": 12,
+    "off": 960,
+    "key": 64,
+    "velocity": 98
+   },
+   {
+    "id": 2,
+    "on": 24,
+    "off": 960,
+    "key": 67,
+    "velocity": 96
+   },
+   {
+    "id": 3,
+    "on": 36,
+    "off": 960,
+    "key": 72,
+    "velocity": 94
+   },
+   {
+    "id": 4,
+    "on": 960,
+    "off": 1440,
+    "key": 60,
+    "velocity": 90
+   },
+   {
+    "id": 5,
+    "on": 1440,
+    "off": 1920,
+    "key": 60,
+    "velocity": 88
+   },
+   {
+    "id": 6,
+    "on": 2400,
+    "off": 2880,
+    "key": 62,
+    "velocity": 92
+   },
+   {
+    "id": 7,
+    "on": 2640,
+    "off": 3120,
+    "key": 62,
+    "velocity": 86
+   }
+  ]
+ },
+ "expected_lanes": {
+  "0": 0,
+  "1": 1,
+  "2": 2,
+  "3": 3,
+  "4": 0,
+  "5": 0,
+  "6": 0,
+  "7": 1
+ },
+ "checks": [
+  {
+   "name": "worker-source-readable",
+   "pass": true,
+   "detail": "native_score.rs at pin Q"
+  },
+  {
+   "name": "pin-first-free-lane-policy",
+   "pass": true,
+   "detail": "adapter first-free lane policy with off-before-on documented in worker"
+  },
+  {
+   "name": "staggered-chord-distinct-lanes",
+   "pass": true,
+   "detail": "4 overlapping tones occupy lanes [0, 1, 2, 3]"
+  },
+  {
+   "name": "adjacent-same-key-lane-reuse",
+   "pass": true,
+   "detail": "adjacent key-60 notes share lane 0 (off==on exact coincidence)"
+  },
+  {
+   "name": "boundary-off-before-on",
+   "pass": true,
+   "detail": "frame 1440 edge order [(1, 0, 4), (2, 0, 5)] \u2014 release precedes attack"
+  },
+  {
+   "name": "overlap-forces-second-lane",
+   "pass": true,
+   "detail": "overlapping key-62 notes on lanes 0/1"
+  },
+  {
+   "name": "ppq-conversion-exact-ticks",
+   "pass": true,
+   "detail": "960->480 rescale exact for all fixture ticks"
+  },
+  {
+   "name": "lane-ownership-conversion-invariant",
+   "pass": true,
+   "detail": "lane assignment identical after PPQ conversion"
+  },
+  {
+   "name": "off-ordering-conversion-invariant",
+   "pass": true,
+   "detail": "converted boundary preserves release-before-attack"
+  },
+  {
+   "name": "fixture-ticks-integer-exact",
+   "pass": true,
+   "detail": "all fixture ticks exact integers at 960 PPQ"
+  }
+ ],
+ "passed": 10,
+ "total": 10
+}

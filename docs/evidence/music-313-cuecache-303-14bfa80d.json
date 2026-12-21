@@ -1,0 +1,18 @@
+{
+  "item": "RE-MUSIC-313+CUECACHE-303",
+  "pin": "14bfa80dbc1a22f8ad41bcc95c2cb3d1c8cb8ba8",
+  "tree": "9e41c95091dd325dedab3c09fd1d6659b8e8f7ca",
+  "lib": "11/11",
+  "studio": "17 passed 2 failed",
+  "failures": [
+    "inspector_fade_entry (error flag never sets)",
+    "inspector_name (rejection silent, no notice)"
+  ],
+  "lint": "clean",
+  "cuecache303_lib_filters": "green",
+  "receipts": [
+    7895526346,
+    7895952231
+  ],
+  "date": "2026-12-20T22:45:37Z"
+}

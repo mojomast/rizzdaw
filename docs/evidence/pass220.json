@@ -1,0 +1,5 @@
+{
+ "item": "RE-PASS-220",
+ "pin": "8625cb90945aebac0724778bfd94f0bd93da6b9a",
+ "result": "export 11/11 green; fingerprints byte-identical to baseline; stems 17924.8->1662.9ms (10.8x) parity with mix 1602.6ms"
+}

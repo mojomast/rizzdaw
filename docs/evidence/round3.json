@@ -1,0 +1,12 @@
+{
+ "items": [
+  "RE-GLIDE-144",
+  "RE-APPLY-145",
+  "RE-MODE-151"
+ ],
+ "results": {
+  "mode151": "answered: poly/mono/legato at string key mode; glide.time normalized x2s",
+  "glide144": "verbatim: Forge control must be 0-1; comparison inconclusive \u2014 admission boundary",
+  "apply145": "verbatim rejection: Edited or unavailable Forge compatibility print"
+ }
+}

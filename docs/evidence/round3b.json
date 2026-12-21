@@ -1,0 +1,13 @@
+{
+ "items": [
+  "RE-SIDE-146",
+  "RE-DRUM-150",
+  "RE-CHOOSE-148"
+ ],
+ "pin": "f72f0b13ed5d472999f64e55122a29a51b649857",
+ "results": {
+  "side146": "pass \u2014 solo render byte-identical to muted-B, isolation exact",
+  "drum150": "partial \u2014 pin suite 6/6, custom construction admission boundary",
+  "choose148": "blocked-adjacent on studio harness print root"
+ }
+}

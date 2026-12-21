@@ -1,0 +1,330 @@
+{
+ "item": "RE-ADSR-33",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "I": "2bfc53a2c666cf5bb0768a00480adf13762c2a68"
+ },
+ "vectors": [
+  {
+   "key": "env1.attack",
+   "plain_s": 0.005,
+   "normalized": 0.0005,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env1.attack",
+   "plain_s": 0.2,
+   "normalized": 0.02,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env1.attack",
+   "plain_s": 1.0,
+   "normalized": 0.1,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env1.attack",
+   "plain_s": 10.0,
+   "normalized": 1.0,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env1.decay",
+   "plain_s": 0.001,
+   "normalized": 0.0,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env1.decay",
+   "plain_s": 0.2,
+   "normalized": 0.5349951053547011,
+   "rel_err": 1.3877787807814457e-16
+  },
+  {
+   "key": "env1.decay",
+   "plain_s": 2.0,
+   "normalized": 0.7674975526773506,
+   "rel_err": 1.1102230246251565e-15
+  },
+  {
+   "key": "env1.decay",
+   "plain_s": 20.0,
+   "normalized": 1.0,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env2.attack",
+   "plain_s": 0.005,
+   "normalized": 0.0005,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env2.attack",
+   "plain_s": 0.2,
+   "normalized": 0.02,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env2.attack",
+   "plain_s": 1.0,
+   "normalized": 0.1,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env2.attack",
+   "plain_s": 10.0,
+   "normalized": 1.0,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env2.decay",
+   "plain_s": 0.001,
+   "normalized": 0.0,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env2.decay",
+   "plain_s": 0.2,
+   "normalized": 0.5349951053547011,
+   "rel_err": 1.3877787807814457e-16
+  },
+  {
+   "key": "env2.decay",
+   "plain_s": 2.0,
+   "normalized": 0.7674975526773506,
+   "rel_err": 1.1102230246251565e-15
+  },
+  {
+   "key": "env2.decay",
+   "plain_s": 20.0,
+   "normalized": 1.0,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env3.attack",
+   "plain_s": 0.005,
+   "normalized": 0.0005,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env3.attack",
+   "plain_s": 0.2,
+   "normalized": 0.02,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env3.attack",
+   "plain_s": 1.0,
+   "normalized": 0.1,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env3.attack",
+   "plain_s": 10.0,
+   "normalized": 1.0,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env3.decay",
+   "plain_s": 0.001,
+   "normalized": 0.0,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env3.decay",
+   "plain_s": 0.2,
+   "normalized": 0.5349951053547011,
+   "rel_err": 1.3877787807814457e-16
+  },
+  {
+   "key": "env3.decay",
+   "plain_s": 2.0,
+   "normalized": 0.7674975526773506,
+   "rel_err": 1.1102230246251565e-15
+  },
+  {
+   "key": "env3.decay",
+   "plain_s": 20.0,
+   "normalized": 1.0,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env1.attack_curve",
+   "plain_pct": -100.0,
+   "normalized": 0.0,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env1.attack_curve",
+   "plain_pct": -33.5,
+   "normalized": 0.3325,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env1.attack_curve",
+   "plain_pct": 0.0,
+   "normalized": 0.5,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env1.attack_curve",
+   "plain_pct": 66.7,
+   "normalized": 0.8334999999999999,
+   "rel_err": 1.4210854715202004e-14
+  },
+  {
+   "key": "env1.attack_curve",
+   "plain_pct": 100.0,
+   "normalized": 1.0,
+   "rel_err": 0.0
+  },
+  {
+   "key": "env1.retrigger",
+   "label": "restart",
+   "roundtrip": "restart"
+  },
+  {
+   "key": "env1.retrigger",
+   "label": "legato",
+   "roundtrip": "legato"
+  },
+  {
+   "key": "env1.retrigger",
+   "label": "reset-to-zero",
+   "roundtrip": "reset-to-zero"
+  },
+  {
+   "key": "env2.retrigger",
+   "label": "restart",
+   "roundtrip": "restart"
+  },
+  {
+   "key": "env2.retrigger",
+   "label": "legato",
+   "roundtrip": "legato"
+  },
+  {
+   "key": "env2.retrigger",
+   "label": "reset-to-zero",
+   "roundtrip": "reset-to-zero"
+  },
+  {
+   "key": "env3.retrigger",
+   "label": "restart",
+   "roundtrip": "restart"
+  },
+  {
+   "key": "env3.retrigger",
+   "label": "legato",
+   "roundtrip": "legato"
+  },
+  {
+   "key": "env3.retrigger",
+   "label": "reset-to-zero",
+   "roundtrip": "reset-to-zero"
+  }
+ ],
+ "unrepresentable": [
+  {
+   "key": "env1.attack",
+   "plain": "-0.5",
+   "why": "negative seconds",
+   "representable": false
+  },
+  {
+   "key": "env1.attack",
+   "plain": "10.000001",
+   "why": "above 10s ceiling",
+   "representable": false
+  },
+  {
+   "key": "env1.decay",
+   "plain": "0.0005",
+   "why": "below 1ms floor",
+   "representable": false
+  },
+  {
+   "key": "env1.decay",
+   "plain": "25.0",
+   "why": "above 20s ceiling",
+   "representable": false
+  },
+  {
+   "key": "env1.release",
+   "plain": "nan",
+   "why": "non-finite",
+   "representable": false
+  },
+  {
+   "key": "env1.attack_curve",
+   "plain": "-150.0",
+   "why": "below -100%",
+   "representable": false
+  }
+ ],
+ "checks": [
+  {
+   "name": "catalog-readable",
+   "pass": true,
+   "detail": "catalog.rs at pin I"
+  },
+  {
+   "name": "pin-envelope-family-all-three",
+   "pass": true,
+   "detail": "identical envelope family instantiated for env1/env2/env3"
+  },
+  {
+   "name": "pin-retrigger-labels",
+   "pass": true,
+   "detail": "retrigger choice labels exact"
+  },
+  {
+   "name": "pin-attack-linear-10s",
+   "pass": true,
+   "detail": "attack Linear 0..10s default 5ms"
+  },
+  {
+   "name": "pin-decay-log-20s",
+   "pass": true,
+   "detail": "decay/release Log 1ms..20s default 200ms"
+  },
+  {
+   "name": "seconds-roundtrip-lossless-all-envs",
+   "pass": true,
+   "detail": "attack/decay boundary and default values round trip within 1e-9 relative across env1-3 (worst 1.11e-15)"
+  },
+  {
+   "name": "log-endpoints-exact",
+   "pass": true,
+   "detail": "0->1ms, 1->20s exact"
+  },
+  {
+   "name": "attack-zero-exact",
+   "pass": true,
+   "detail": "zero attack representable exactly"
+  },
+  {
+   "name": "nondefault-curves-roundtrip",
+   "pass": true,
+   "detail": "curve extremes and fractional values round trip exactly"
+  },
+  {
+   "name": "retrigger-labels-roundtrip-all-envs",
+   "pass": true,
+   "detail": "9 label placements byte-exact"
+  },
+  {
+   "name": "unrepresentable-rejected",
+   "pass": true,
+   "detail": "all 6 unrepresentable inputs rejected: ['negative seconds', 'above 10s ceiling', 'below 1ms floor', 'above 20s ceiling', 'non-finite', 'below -100%']"
+  },
+  {
+   "name": "unknown-retrigger-label-rejected",
+   "pass": true,
+   "detail": "labels outside the choice set are unrepresentable"
+  }
+ ],
+ "passed": 12,
+ "total": 12
+}

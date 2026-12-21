@@ -1,0 +1,87 @@
+{
+ "item": "RE-SPLIT-60",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "halves": [
+    {
+     "id": "clip-1",
+     "media": "hash-m",
+     "start_ticks": 0,
+     "length_ticks": 3840,
+     "source_offset_ticks": 480,
+     "fade_in_ticks": 120,
+     "fade_out_ticks": 0
+    },
+    {
+     "id": "clip-1",
+     "media": "hash-m",
+     "start_ticks": 3840,
+     "length_ticks": 3840,
+     "source_offset_ticks": 4320,
+     "fade_in_ticks": 0,
+     "fade_out_ticks": 240,
+     "split_from": "clip-1"
+    }
+   ]
+  },
+  {
+   "join_frames": {
+    "at120": 96000.0,
+    "at90": 128000.00000000001
+   }
+  }
+ ],
+ "checks": [
+  {
+   "name": "split-lengths-sum",
+   "pass": true,
+   "detail": "7680 preserved across halves"
+  },
+  {
+   "name": "join-position-exact",
+   "pass": true,
+   "detail": "join exactly at 3840"
+  },
+  {
+   "name": "source-offset-contiguous",
+   "pass": true,
+   "detail": "second half source offset = original offset + first length \u2014 contiguous source coverage"
+  },
+  {
+   "name": "fades-preserved-at-edges",
+   "pass": true,
+   "detail": "outer fades survive; join edges are hard cuts"
+  },
+  {
+   "name": "tempo-change-tick-invariant",
+   "pass": true,
+   "detail": "split clip geometry invariant under tempo change \u2014 tick domain untouched"
+  },
+  {
+   "name": "join-frames-tempo-dependent",
+   "pass": true,
+   "detail": "join at 96000f@120bpm vs 128000f@90bpm \u2014 frame mapping rescales, tick join constant"
+  },
+  {
+   "name": "source-contiguity-tempo-independent",
+   "pass": true,
+   "detail": "source coverage continuity is a tick-domain invariant \u2014 immune to tempo"
+  },
+  {
+   "name": "roundtrip-under-new-tempo",
+   "pass": true,
+   "detail": "byte-exact after serialization at new tempo"
+  },
+  {
+   "name": "coverage-matches-unsplit",
+   "pass": true,
+   "detail": "concatenated coverage identical to unsplit reference \u2014 split is nondestructive"
+  }
+ ],
+ "passed": 9,
+ "total": 9
+}

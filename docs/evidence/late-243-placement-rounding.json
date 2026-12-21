@@ -1,0 +1,7 @@
+{
+  "pin": "3a452530d5156897fd35fd58c1068b24e546de14",
+  "placements": 32, "pickup_ticks": 481, "onsets_detected": "32/32 in all 4 combinations",
+  "drift_frames_over_31_placements": [0.29, 0.29, -0.32, -0.32],
+  "max_deviation_frames": [0.64, 0.64, 0.58, 0.58],
+  "conclusion": "rounding local not accumulated; sub-frame drift; invariant across bpm/source-rate"
+}

@@ -1,0 +1,187 @@
+{
+  "artifact": {
+    "backslash_entries": 0,
+    "bytes": 88096030,
+    "extracted_bytes": 178333082,
+    "extracted_files": 516,
+    "filename": "rizzdaw-0.9.1-rc3-windows-x64.zip",
+    "sha256": "a26624f1b8cce82bca3b6cc6e2d31abd1aaca3dcf042d1ea70dd942a6ac20ef3",
+    "top_level_folder": "rizzdaw-0.9.1-rc3-windows-x64/",
+    "zip_directory_entries": 0,
+    "zip_file_entries": 516
+  },
+  "artifact_identity": "rc3-reported-zip",
+  "evidence_hashes": {
+    "manifest-compare.json_prefix": "c8c95315a548d6b6",
+    "rc3_vs_rebuild_delta.json": "9f8fddd9414aca417ff8a9bb7e433347a9590ec997842c380150ef5343f1ae91",
+    "release-verification.json": "e58d155b1639647d7b0e96c225f606847faba75d53a007d3f0166ed07cd63dde",
+    "rune-notices.json_prefix": "7961c13a36cca3a9"
+  },
+  "ingested_utc": "2026-12-18T01:00:47Z",
+  "limitations": [
+    "RIZZ_AUDIO=0 cloud VM",
+    "WARP software rendering",
+    "no physical WASAPI/MIDI",
+    "no hardware-GPU visual review",
+    "no interactive desktop flows"
+  ],
+  "qa_artifact_assessment": {
+    "classifications": {
+      "exe-differences": "reproducibility/provenance limitation, not a demonstrated defect; version, CLI smoke, compatibility, assets, manifest comparison, and project-format upgrade/rollback passed",
+      "read-me-first-warning": "packaging policy/profile discrepancy requiring explicit owner/integrator disposition for RC4; not runtime evidence of a product defect; QA must not silently decide inclusion or omission",
+      "rune-notices-failure": "known pre-integration packaging-compliance blocker; not a new artifact defect; remains open until corrected extracted artifact passes check_rune_notices.py",
+      "usability-eval": "identity/content verification complete but remains RC4-input/non-final with unchanged blockers"
+    },
+    "ingested_utc": "2026-12-18T01:07:26Z",
+    "qa_execution_state": "no additional QA execution useful on these two exact artifacts; holding for corrected usability/RC4 pin",
+    "release_engineering_acknowledgement": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7826499950",
+    "source": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7826478883"
+  },
+  "rebuild_delta": {
+    "common_files_bit_identical": 511,
+    "common_files_total": 515,
+    "compared_against": "rc3-independent-rebuild pkg-out-ade89114",
+    "differing_common_files": {
+      "SHA256SUMS.txt": {
+        "rebuild_bytes": 56329,
+        "rebuild_sha256_prefix": "74fb9651",
+        "reported_bytes": 55898,
+        "reported_sha256": "d01283a56f502678908913af15f5738d4e5d748d01cc3563d5b5d5c44f841972"
+      },
+      "rizzdaw-cli.exe": {
+        "rebuild_bytes": 11554304,
+        "rebuild_sha256_prefix": "d756d553",
+        "reported_bytes": 11551744,
+        "reported_sha256": "83a9bc31cb0c3df3fdc8a69b4b983140ee1b91a025bd947e21f53b47011095f5"
+      },
+      "rizzdaw.exe": {
+        "rebuild_bytes": 37513216,
+        "rebuild_sha256_prefix": "9ef87f4d",
+        "reported_bytes": 37501952,
+        "reported_sha256": "8db43224f211f1a09a630dbbd09ba8b787df80b08ba5619f5f167325b7702237"
+      },
+      "studio.exe": {
+        "rebuild_bytes": 62860288,
+        "rebuild_sha256_prefix": "0087f881",
+        "reported_bytes": 62830080,
+        "reported_sha256": "77fb932cf84881f22b4e241a779523a7b34a9d609322bb595efdc06a55021d7d"
+      }
+    },
+    "exact_file_and_row_delta": "READ-ME-FIRST.md",
+    "read_me_first": {
+      "bytes": 5501,
+      "note": "absent from ade89114 source; integrator-added RC3 private-evaluation README",
+      "sha256": "746ab976f3063125f6c5338f1756c26125d60e585368619866f067b7b9d1247b"
+    }
+  },
+  "schema_version": 1,
+  "scope_boundary": "exact rc3 artifact verification evidence; rc3 is not the final release candidate after the owner-directed RC4 decision",
+  "source": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7826331272",
+  "supplemental_upgrade_rollback": {
+    "duration_seconds": 16.35,
+    "evidence_directory": "verifier-bb347864-upgrade-out",
+    "exit_code": 1,
+    "failed": 3,
+    "helper_revision": "bb347864c60e534aae0beaefc02c32cc81a20701",
+    "ingested_utc": "2026-12-18T01:02:22Z",
+    "passed": 8,
+    "project": "examples/night-market/Night Market.rizz.json",
+    "release_verification_sha256": "7a69d1fcf9b560fb5ac3e2151176a29f6f1360c404360f6ee6f8b01e3e0be7f4",
+    "skipped": 0,
+    "source": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7826387504",
+    "unchanged_failures": [
+      "audit-archive strict warning on READ-ME-FIRST.md",
+      "audit-tree strict warning on READ-ME-FIRST.md",
+      "rune-notices 3/25"
+    ],
+    "upgrade_rollback": {
+      "boundary": "project-format upgrade/rollback evidence only; installer/shell/GUI recovery/hardware/user-data migration outside checker",
+      "failed": 0,
+      "passed": 20,
+      "report_sha256": "d423cc77fbe497a547fdd240d3334c3d98461c90ce299e90590fb90425ac33fd",
+      "status": "passed"
+    }
+  },
+  "tool": "rc3_reported_zip_verification_ingest",
+  "verification": {
+    "candidate_revision": "ade891149c697030cdfde09803f814e01df3aea9",
+    "candidate_tree": "0791f229611c7080d7b42bb38e301d26bf5cb711",
+    "checks": {
+      "assets": {
+        "detail": "all 0.9.1 assets present",
+        "exit": 0,
+        "status": "passed"
+      },
+      "audit-archive": {
+        "detail": "strict warnings: unexpected-top-level READ-ME-FIRST.md",
+        "errors": 0,
+        "exit": 1,
+        "status": "failed",
+        "warnings": 1
+      },
+      "audit-tree": {
+        "detail": "strict warnings: unexpected-top-level READ-ME-FIRST.md",
+        "errors": 0,
+        "exit": 1,
+        "status": "failed",
+        "warnings": 1
+      },
+      "compat": {
+        "detail": "historical, editable Forge, and opaque Forge 0.9.0 to 0.9.1 compatibility passed",
+        "exit": 0,
+        "manifest_sha256_prefix": "525abd74",
+        "status": "passed"
+      },
+      "manifest-archive": {
+        "detail": "516 artifacts, 178333082 bytes",
+        "exit": 0,
+        "status": "passed"
+      },
+      "manifest-compare": {
+        "exit": 0,
+        "payload_digest": "28f2aecbdac19f67fd556f54b8bb1ae248cccc41477380b5b5bec5c1b6d3ce0e",
+        "status": "passed"
+      },
+      "manifest-tree": {
+        "detail": "516 artifacts, 178333082 bytes",
+        "exit": 0,
+        "status": "passed"
+      },
+      "rune-notices": {
+        "detail": "only legacy THIRD_PARTY_LICENSES.md present; missing BSL-1.0 and 17 Anomaly MIT Rune crate rows",
+        "exit": 1,
+        "failed": 22,
+        "passed": 3,
+        "status": "failed",
+        "total": 25
+      },
+      "smoke-cli": {
+        "exit": 0,
+        "frames": 384000,
+        "pcm_sha256": "473a17321c88bb4c91c4184f53478ee8a15076684d58cbbbabfb28ae64d35b5d",
+        "status": "passed"
+      },
+      "upgrade-rollback": {
+        "detail": "--upgrade-project was not supplied; verifier has no --old-root option",
+        "status": "skipped"
+      },
+      "version": {
+        "detail": "0.9.1 across workspace, desktop, CLI, rizzdaw-rune, and executed rizzdaw-cli --version",
+        "exit": 0,
+        "status": "passed"
+      }
+    },
+    "duration_seconds": 19.85,
+    "environment": "RIZZ_AUDIO=0; WARP software rendering",
+    "exit_code": 1,
+    "failed": 3,
+    "helper_revision": "bb347864c60e534aae0beaefc02c32cc81a20701",
+    "helper_tree": "098d990ae8c1422c62fc0bbb8631ce7a8f2f4ffe",
+    "host": "Windows Server 2022 Standard x64 10.0.20348",
+    "old_cli_revision": "745e4ab7b9a8dacdb54354b0b149d28aeaf4f8f8",
+    "old_cli_tree": "f5b83137c3f8cdb7fc100a921483d6e74b196781",
+    "passed": 7,
+    "python": "3.13.12",
+    "skipped": 1
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "item": "RE-TICKET-293",
+  "pin": "a0af6627d6f269333d331b72c0425bd138967325",
+  "tree": "16ea3ee09777262ded1bc232a3deaf19e3a3654b",
+  "lib_result": "6/6 pass incl. worker-to-device ticket challenge",
+  "studio_result": "8/9 pass",
+  "failure": "graphical_mixer_range_move_to_loop_preserves_log_edges_and_history: range-move-loop element absent from scene (mix.rs:326)",
+  "log_sha256": "2d45ee23523467738aab1b051bf44d802b848ac446c2fc654c1fd37accb5f1ad",
+  "receipt_comment": 7892895249,
+  "date": "2026-12-20T19:17:04Z"
+}

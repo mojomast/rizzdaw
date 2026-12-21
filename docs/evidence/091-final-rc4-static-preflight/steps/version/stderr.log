@@ -1,0 +1,5 @@
+PASSED: workspace-version: expected 0.9.1, actual 0.9.1 (Cargo.toml [workspace.package] version)
+PASSED: desktop-manifest-version: expected 0.9.1, actual 0.9.1 (inherited from workspace.package)
+PASSED: cli-manifest-version: expected 0.9.1, actual 0.9.1 (inherited from workspace.package)
+PASSED: package-manifest-version:rizzdaw-rune: expected 0.9.1, actual 0.9.1 (explicit package version at /tmp/rehearsal-251cba/experimental/rune/Cargo.toml)
+FAILED: cli-binary-version: expected 0.9.1, actual None (CLI --version could not execute: [Errno 13] Permission denied: '/home/ubuntu/artifacts/rc4-final-251cba/extracted/rizzdaw-cli.exe')

@@ -1,0 +1,17 @@
+{
+  "sweep": "workspace-remaining-crates",
+  "pin": "d926fcc9",
+  "crates": ["rizz-media","rizz-core","rizz-persist","rizz-audio-io","rizz-vm","rizz-plugin","rizz-plugin-clap","rizzdaw-cli"],
+  "binaries": 68,
+  "passed": 837,
+  "failed": 5,
+  "environmental_failures": ["night_market_optional_key_review_export_and_missing_state","layouts","mono_scan_keeps_print_only_instrument"],
+  "harness_defects": [
+    {"test": "guard_detects_allocation", "crate": "rizz-audio-io", "cause": "dead allocation elided by release optimizer; guard correctly counts zero; self-test not optimization-proof; corrective: std::hint::black_box"},
+    {"test": "alloc_guard_detects_allocations", "crate": "rizz-plugin-clap", "cause": "same class"}
+  ],
+  "aggregate_behavioral_defect_surface": ["send_pdc +-9.0103dB vs expected +-6dB (excess exactly 3.0103dB center-pan factor)"],
+  "scratch_probe": "crop.rs E0502 restructure only; wiped after run",
+  "receipt_comment": 7904916535,
+  "timestamp": "2026-12-21T07:27:01Z"
+}

@@ -1,0 +1,5 @@
+{
+ "item": "RE-BRIDGE-180",
+ "pin": "bcd2735a8be6e099c9806426ade4c4349539e7a5",
+ "result": "pass 1/1 \u2014 renderer_follows_queued_seek_and_loop_with_one_live_attack"
+}

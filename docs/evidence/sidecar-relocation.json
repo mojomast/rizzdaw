@@ -1,0 +1,32 @@
+{
+ "item": "RE-FOLDERS-87",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a"
+ },
+ "rows": [
+  {
+   "layout": "project.rizz.json + media/take.wav sibling",
+   "moved_resolves": true,
+   "partial_detectable": true
+  }
+ ],
+ "checks": [
+  {
+   "name": "sidecar-follows-project",
+   "pass": true,
+   "detail": "relative media resolves byte-identically in the moved folder"
+  },
+  {
+   "name": "partial-move-detectable",
+   "pass": true,
+   "detail": "media missing at the new location \u2014 diagnosable, never silently substituted"
+  },
+  {
+   "name": "original-still-resolves",
+   "pass": true,
+   "detail": "copy-based relocation never disturbs the origin"
+  }
+ ],
+ "passed": 3,
+ "total": 3
+}

@@ -1,0 +1,32 @@
+{
+  "delta_review": "fadfa7ee is exactly one test-only 18-line insertion over 9f932476 in welcome.rs; there is no production-code delta over the already excluded broad all-Welcome capture-exemption line.",
+  "disposition": "fadfa7ee may contribute supplementary capture-route, padding, ordering and single-offer test ideas only after reapplication atop the admitted narrow guard and separate review; it is not a rehearsal, packaging or final-candidate target. Use detached exact 251cba2f unless a future explicit successor is reviewed and pinned.",
+  "evidence_files": {
+    "091-branch-tip-fadfa-composition-source-negative.json": {
+      "bytes": 8317,
+      "path": "docs/evidence/091-branch-tip-fadfa-composition-source-negative.json",
+      "sha256": "aa0f93f1092b16167ef10f71c7bf25a22d4bf11e424a8e2723b7e5efb67880ae"
+    },
+    "091-branch-tip-fadfa-overlay-69f-negative.json": {
+      "bytes": 4543,
+      "path": "docs/evidence/091-branch-tip-fadfa-overlay-69f-negative.json",
+      "sha256": "b91fbe169348eddacf9547a77c69c6c5be9f710c3e56552de7f8293af3c2a0eb"
+    }
+  },
+  "generated_utc": "2026-12-19T01:08:00Z",
+  "independent_results": {
+    "composition_source": "exit 1; 37 passed, 1 failed; exact failure welcome-recovery-space-capture-effect because the widened all-Welcome capture exemption is not the approved active-recovery-modal guard",
+    "overlay_69f23874": "exit 1; all 10 ancestors true; exactly two mismatches: experimental/rune/src/bin/studio.rs and experimental/rune/src/studio/welcome.rs"
+  },
+  "out_of_scope_descendant": {
+    "revision": "fadfa7ee39c637651e084c3bff822ea6c958d2b6",
+    "tree": "e9d30f9a34897802d1be9ff47cdf6b16acf5ba12",
+    "welcome_blob": "0c058e51b84fca579f2239a1a49dedee34da167b"
+  },
+  "reviewed_target": {
+    "revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44"
+  },
+  "schema_version": 1,
+  "scope": "negative source-only control for excluded test-only descendant; not runtime evidence and not final candidate evidence"
+}

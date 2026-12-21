@@ -1,0 +1,68 @@
+{
+  "checks": [
+    {
+      "code": "readme-regular-file",
+      "detail": "READ-ME-FIRST.md is a regular file",
+      "status": "passed"
+    },
+    {
+      "code": "readme-utf8-nonempty",
+      "detail": "README is nonempty UTF-8",
+      "status": "passed"
+    },
+    {
+      "code": "no-unrendered-placeholders",
+      "detail": "no @TOKEN@ placeholders remain",
+      "status": "passed"
+    },
+    {
+      "code": "exact-source-revision",
+      "detail": "source revision line exactly matches packaged revision",
+      "status": "passed"
+    },
+    {
+      "code": "exact-source-tree",
+      "detail": "source tree line exactly matches packaged tree",
+      "status": "passed"
+    },
+    {
+      "code": "exact-commit-date",
+      "detail": "commit date exactly matches packaged commit",
+      "status": "passed"
+    },
+    {
+      "code": "exact-variant",
+      "detail": "variant line exactly matches packaging variant",
+      "status": "passed"
+    },
+    {
+      "code": "no-checkout-local-branch",
+      "detail": "source revision line omits checkout-local branch provenance",
+      "status": "passed"
+    },
+    {
+      "code": "reproducible-arrangement-claim",
+      "detail": "README declares generation from scripts/package-readme.md with no manual post-package edits",
+      "status": "passed"
+    },
+    {
+      "code": "lf-line-endings",
+      "detail": "README uses LF line endings enforced by .gitattributes",
+      "status": "passed"
+    }
+  ],
+  "commit_date": "2026-12-18T19:31:47-05:00",
+  "failed_count": 0,
+  "generated_utc": "2026-12-19T02:42:05Z",
+  "ok": true,
+  "passed_count": 10,
+  "readme": "/home/ubuntu/artifacts/rc4-final-251cba/extracted/READ-ME-FIRST.md",
+  "readme_bytes": 4668,
+  "readme_sha256": "a37edfe15456cabddadfdc62f86c7776e619c86d58937da8d847654ec5e5f820",
+  "root": "/home/ubuntu/artifacts/rc4-final-251cba/extracted",
+  "schema_version": 1,
+  "source_revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+  "source_tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+  "tool": "check_package_readme",
+  "variant": "release"
+}

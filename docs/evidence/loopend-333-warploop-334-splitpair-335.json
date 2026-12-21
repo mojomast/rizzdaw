@@ -1,0 +1,18 @@
+{
+  "items": [
+    "LOOPEND-333",
+    "WARPLOOP-334",
+    "SPLITPAIR-335"
+  ],
+  "results": {
+    "LOOPEND-333": "green at dfaf58ce (lib 2/2 + studio 3/3)",
+    "SPLITPAIR-335": "green at 09a3bdf5 (studio 12/12)",
+    "WARPLOOP-334": "two diagnostics at d926fcc9: engine send_pdc level ratio misses expected +/-6dB at echo frame; media test-only E0502 borrow conflict crop.rs:278"
+  },
+  "receipts": [
+    7900625240,
+    7900776873,
+    7901176426
+  ],
+  "date": "2026-12-21T04:04:54Z"
+}

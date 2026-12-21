@@ -1,0 +1,129 @@
+{
+  "candidate": {
+    "branch": "task/091-integration",
+    "commit": "ade891149c697030cdfde09803f814e01df3aea9",
+    "tree": "0791f229611c7080d7b42bb38e301d26bf5cb711"
+  },
+  "cli_fix_confirmation": {
+    "status": "passed",
+    "summary": "flag-first and positional --snap cases, clean GUI boot, relative leading-dash project after bare --, and leading-dash non-project behavior all passed on exact ade89114"
+  },
+  "compatibility": {
+    "bit_identical_wav_pairs": 14,
+    "candidate_cli_sha256": "d756d5530e03f0069ca2c3c3d9445a1bed5ba9f80f97cbed0b1385463f50c5a5",
+    "cli_calls": 52,
+    "command": "python -B -W error docs/handoff/check_091_compat.py <OLD_CLI> <CANDIDATE_CLI> <CANDIDATE_EXAMPLES> <fresh output dir>",
+    "exit_code": 0,
+    "log_files": 208,
+    "manifest_sha256": "5d36f11d5db703913b42c8f114dc56ab8abcfa0164bd1505c63843b4c1d32aa8",
+    "old_cli_sha256": "adf04ce21a3e28ca175755e96cf4c632840713e0f3dafe4341f9bcab2b865552",
+    "old_cli_source": "745e4ab7b9a8dacdb54354b0b149d28aeaf4f8f8",
+    "scope": "native Windows check_091_compat.py using exact released 0.9.0 source-built CLI and independently rebuilt exact ade89114 packaged payload; not the unverified reported integrator ZIP",
+    "status": "passed",
+    "warnings": 0
+  },
+  "evidence_class": "reported_windows_verification",
+  "host": {
+    "cargo_about": "0.9.3",
+    "msvc": "14.44.35207 / cl.exe 19.44.35230",
+    "os": "Windows Server 2022 Standard 10.0.20348 x64",
+    "python": "3.13.12",
+    "renderer": "WARP software renderer",
+    "rustc": "1.100.1 x86_64-pc-windows-msvc",
+    "windows_sdk": "10.0.26100.0"
+  },
+  "independent_rebuild_package": {
+    "canonical_payload_manifest_sha256": "af855c734849a7f3e9f3b6f4bbc1b2a24f523a0cc2ff697f48bbbb751c4c979a",
+    "checksum_validation": "514/514 rows revalidated after fresh extraction outside checkout; missing=0 extra=0 mismatches=0",
+    "clean_location_results": "CLI validate/info passed; studio exe-relative boot, positional project boot and --snap passed with source checkout hidden/renamed",
+    "executables": {
+      "rizzdaw-cli.exe": {
+        "bytes": 11554304,
+        "sha256": "d756d5530e03f0069ca2c3c3d9445a1bed5ba9f80f97cbed0b1385463f50c5a5"
+      },
+      "rizzdaw.exe": {
+        "bytes": 37513216,
+        "sha256": "9ef87f4d87b225b72bb05939e9b0329bcb8cb2908666205fd6655773bfc1af10"
+      },
+      "studio.exe": {
+        "bytes": 62860288,
+        "sha256": "0087f881e2c12bab69dd59b9deb1c45c37c33032423c106ca65402e5f9ad59c7"
+      }
+    },
+    "identity": "independent rebuild from pristine ade89114; not the reported integrator ZIP",
+    "notice_results": "failed: packaged root THIRD_PARTY_LICENSES.md omits clipboard-win, error-code, BSL-1.0 and pinned-git Rune dependencies; no separate Rune notice file present",
+    "one_entry_delta": "unresolved pending exact integrator ZIP or archive directory-entry counting",
+    "python_audit": "intentional scripts/rizz-mcp.py present once; forbidden factory/example generators absent",
+    "reported_integrator_entries": 515,
+    "reported_integrator_files": 516,
+    "sha256sum_entries": 514,
+    "sha256sums_sha256": "74fb965186b09e7b3c506d72a7810c015ce73c2e6f4914aff79a9945d11dd9a5",
+    "zip_bytes": 88063820,
+    "zip_file_entries": 515,
+    "zip_name": "rizzdaw-0.9.1-rebuild-ade89114.zip",
+    "zip_sha256": "97c17f953f4dc809df5cd6ed32c0c12ec49d9c088ae353ec501b75c638360148"
+  },
+  "ingested_utc": "2026-12-17T22:56:00Z",
+  "overall": {
+    "confirmed_packaging_compliance_blocker": "packaged root notices omit independent Rune dependencies and full BSL-1.0/Rune MIT attribution",
+    "integrator_zip_sha256_reported_unverified": "A26624F1B8CCE82BCA3B6CC6E2D31ABD1AACA3DCF042D1EA70DD942A6AC20EF3",
+    "integrator_zip_verified": false,
+    "non_snapshot_test_failures": 0
+  },
+  "rune_notice_windows_tooling": {
+    "candidate_commit": "ade891149c697030cdfde09803f814e01df3aea9",
+    "candidate_tree": "0791f229611c7080d7b42bb38e301d26bf5cb711",
+    "cargo_about_package_count": 241,
+    "check_exit": 0,
+    "crlf_count": 0,
+    "generate_exit": 0,
+    "helper_commit": "bf784fdba3d16f7fc979c0d9b5c1d55440eaf515",
+    "helper_tree": "09e074b70e4c1af361436338d7a9f4b22b87f962",
+    "inventory_package_count": 252,
+    "notice_bytes": 217333,
+    "notice_sha256": "8efe739d2bcc899400c1b6f61c6989f5da9cf7fafd58ab087bc884fb8884311d",
+    "pinned_git_package_count": 22,
+    "rune_cargo_lock_sha256": "784d539d1bdc7fd99cf59d4c2d9807e87c65c88c281b389436d9577451ecb838",
+    "scope": "proposal-pin tooling verification only; not scripts/package.ps1 integration or extracted-package notice verification",
+    "status": "passed",
+    "windows_check_json_sha256": "dc0ac84a95441f9b0f49e2075882cd3dcc3f5532089989f7ca96a06ce88012fb",
+    "windows_generation_json_sha256": "86232e8f6fd898c3384f3db1ace47f157a4380cb947f867bd9c347a8aacefaec"
+  },
+  "rune_save_transport": {
+    "coverage": "save_target/save_as/collect with seek/stop settlement, create/adopt/save/reopen, Collect media independence, interchange/recovery/backup/staged/autosave/read-only rejection, NTFS junction relative-media resolution and adoption rejection, verified-open in-place save and Rune Backup",
+    "settlement_companion": "13/13 passed",
+    "status": "passed",
+    "unchanged_harness": "13/13 passed"
+  },
+  "schema_version": 1,
+  "source_comments": [
+    "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7823450157",
+    "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7823549959",
+    "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7823761674",
+    "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7823841998",
+    "https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7823946261"
+  ],
+  "test_results": {
+    "capture_tools": "capture.py validated 47 captures; tool unit tests 20/20; fit 8/8; compact 8/8",
+    "fault_injection": "88 passed, 0 failed, 0 ignored across 12 suites",
+    "production_transport_save": "3/3 passed",
+    "rizz_media_lib": "25 passed, 0 failed, 0 ignored",
+    "rune_studio_bin": "169 passed, 0 failed, 2 ignored",
+    "rune_studio_lib": "172 passed, 0 failed, 4 ignored",
+    "scripts_check": "exit 1; fmt/perf/journeys/clippy/test-fault/deny/cleanroom passed; test exit 101 solely from WARP snapshot diffs",
+    "workspace_no_fail_fast": "2136 passed, 6 failed, 51 ignored; all 6 failures WARP software-renderer pixel diffs; 0 non-snapshot failures"
+  },
+  "tier_b_closeout": {
+    "open": "exact integrator ZIP/count delta, Rune notice integration, physical WASAPI/MIDI, interactive GUI/manual UX, hardware-GPU visual acceptance, third-party DAW/plugin-window validation",
+    "partial": "packaging integrity/clean-install passes for independent rebuild but remains blocked on Rune notices and exact integrator artifact identity",
+    "status": "cloud-verifiable synthesis complete; total tier-B/release closure not claimed",
+    "verified_cloud": "expanded transport/fault injection, Rune save/transport/adoption, compact capture/fit, cross-version compatibility on rebuilt payload"
+  },
+  "tool": "release_readiness_ingest",
+  "unexecuted_or_delegated": [
+    "exact reported integrator ZIP verification",
+    "physical WASAPI/MIDI hardware",
+    "hardware-GPU visual parity",
+    "interactive GUI dialogs delegated to Windows integrator"
+  ]
+}

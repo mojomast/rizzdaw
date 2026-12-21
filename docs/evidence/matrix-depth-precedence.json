@@ -1,0 +1,41 @@
+{
+ "item": "RE-DEPTH-106",
+ "pin": "0b91a25b01ec93a4d83bce4cce0e9ddd8d27798f",
+ "consumer": "real forge_patch::RecipeBanks::bind via lift_load harness",
+ "precedence": "matrix.N.depth WINS over route[N].depth (set scalars applied after routes); matrix depths are normalized 0..1 -> signed 2x-1",
+ "checks": [
+  {
+   "name": "route-only-depth-exact",
+   "pass": true,
+   "detail": "route depth 0.5 exact through real loader \u2014 got {'source': 'lfo1', 'via': '-', 'depth': 0.5}"
+  },
+  {
+   "name": "matrix-depth-normalized-conversion",
+   "pass": true,
+   "detail": "matrix.1.depth 0.75 (normalized) -> signed 0.5 \u2014 got 0.5"
+  },
+  {
+   "name": "matrix-wins-over-route",
+   "pass": true,
+   "detail": "route depth -0.8 + matrix.1.depth 1.0 -> depth 1.0: MATRIX WINS \u2014 got 1.0"
+  },
+  {
+   "name": "sparse-slots-exact",
+   "pass": true,
+   "detail": "wire slots 1/5/16 -> engine 0/4/15 depths 0.25/-0.5/1.0 \u2014 got {0: {'source': 'lfo1', 'via': '-', 'depth': 0.25}, 4: {'source': 'env2', 'via': '-', 'depth': -0.5}, 15: {'source': 'velocity', 'via': '-', 'depth': 1.0}}"
+  },
+  {
+   "name": "matrix-empty-slot-rejected",
+   "pass": true,
+   "detail": "matrix depth without a route in that slot: named error, never silent"
+  },
+  {
+   "name": "depth-out-of-range-rejected",
+   "pass": true,
+   "detail": "depth 1.5 rejected with route[0].depth diagnostic"
+  }
+ ],
+ "passed": 6,
+ "total": 6,
+ "scope_note": "loader-consumer verified; CLI->Studio->render chain and serialization inverse not exercised in this check"
+}

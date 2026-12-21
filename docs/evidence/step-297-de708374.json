@@ -1,0 +1,11 @@
+{
+  "item": "RE-STEP-297 + GUARDS-295 rune side",
+  "pin": "de708374592ba942186fbfff91d7ab8dbabd99df",
+  "tree": "3e0c8883fd1e23842468646d1fecd029f5736594",
+  "lib_result": "3/3 pass",
+  "studio_result": "13/13 pass",
+  "confirmed_fix": "graphical_mixer_range_move_to_loop green \u2014 TICKET-293 defect closed",
+  "log_sha256": "47ca235997e30ca1c3f10b61d741b70f560ecfcad00eda12c4200c38ee0b0dc6",
+  "receipt_comment": 7893727196,
+  "date": "2026-12-20T20:12:09Z"
+}

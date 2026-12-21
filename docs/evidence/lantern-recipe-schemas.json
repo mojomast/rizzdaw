@@ -1,0 +1,79 @@
+{
+ "item": "RE-PARTS-50",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "A": "790a4be3f1523a3abbb592c3f2eba4d774eb5b34"
+ },
+ "inventory": {
+  "Arcwire": [],
+  "Beacon": [],
+  "Brush": [],
+  "Fleck": [],
+  "Haze": [],
+  "Keel": [],
+  "Thump": []
+ },
+ "referenced_tables": [
+  "Felt Tooth",
+  "Glass Pennant",
+  "Night Gravel",
+  "Quiet Nave",
+  "Velvet Mouth",
+  "White Rapids",
+  "Wire Chime"
+ ],
+ "checks": [
+  {
+   "name": "table-inventory-loaded",
+   "pass": true,
+   "detail": "48 canonical table names"
+  },
+  {
+   "name": "catalog-readable",
+   "pass": true,
+   "detail": "descriptor catalog at pin E"
+  },
+  {
+   "name": "seven-recipes-present",
+   "pass": true,
+   "detail": "7: Arcwire, Beacon, Brush, Fleck, Haze, Keel, Thump"
+  },
+  {
+   "name": "all-seven-schema-clean",
+   "pass": true,
+   "detail": "zero findings across all seven"
+  },
+  {
+   "name": "referenced-tables-all-exist",
+   "pass": true,
+   "detail": "referenced: ['Felt Tooth', 'Glass Pennant', 'Night Gravel', 'Quiet Nave', 'Velvet Mouth', 'White Rapids', 'Wire Chime']"
+  },
+  {
+   "name": "descriptor-families-present",
+   "pass": true,
+   "detail": "osc/env/filter/glide families in canonical catalog"
+  },
+  {
+   "name": "invalid-table-flagged",
+   "pass": true,
+   "detail": "[{'kind': 'missing-table', 'key': 'osc1.table', 'value': 'Nonexistent Table'}]"
+  },
+  {
+   "name": "table-case-sensitive",
+   "pass": true,
+   "detail": "lower-cased table name rejected \u2014 exact case-sensitive match per recipes.rs contract"
+  },
+  {
+   "name": "invalid-route-dest-flagged",
+   "pass": true,
+   "detail": "[{'kind': 'invalid-dest', 'detail': 'osc3.pos'}]"
+  },
+  {
+   "name": "duplicate-slot-flagged",
+   "pass": true,
+   "detail": "[{'kind': 'duplicate-slot', 'slot': 1}]"
+  }
+ ],
+ "passed": 10,
+ "total": 10
+}

@@ -1,0 +1,95 @@
+{
+  "base_revision": "0b602facfc7cc86e0bc7fb0724dc89d666761d3b",
+  "candidate_revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+  "candidate_tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+  "checker_hardening": "check_composition_source.py now has positive/negative fixtures for the Space capture guard (55/55); the same checker passes 251cba2f 38/0 and rejects d016680d 37/1 on exactly the missing guard",
+  "commands": [
+    {
+      "command": "python3 -B docs/handoff/check_composition_source.py --repo-root /tmp/rehearsal-251cba --candidate-revision 251cba2fcef174b59c52d2cba01e2ea59245409e --expected-usability-input f92979da49343cd9c739439d4b2fa7e89d178b4a --expected-template-location-input 8cd1af7040e671a802582be50a733aaf2be85d4e --expected-device-memory-input 36107ba33b7e951001ed7ed9beaadc98f4b5d6d3 --expected-menu-hint-input 4c64746d148d4c53938509aa19226f5394ba756c --json /tmp/composition-source-251cba.json",
+      "exit_code": 0,
+      "name": "hardened composition source admission",
+      "result": "38 passed, 0 failed including welcome-recovery-space-capture-effect"
+    },
+    {
+      "command": "same checker against d016680dbc27507b2fc535183ab2cf9ff8db0713",
+      "exit_code": 1,
+      "name": "d016 missing-guard negative control",
+      "result": "37 passed, 1 failed; exact failure welcome-recovery-space-capture-effect, proving the hardened row distinguishes the approved successor"
+    },
+    {
+      "command": "python3 -B /tmp/overlay-a2ff/docs/handoff/check_091_overlay.py 251cba2fcef174b59c52d2cba01e2ea59245409e 1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44 --r4-inputs --location-successor 8cd1af7040e671a802582be50a733aaf2be85d4e 8cd9f861c55ae9e2667fac20f4e3eba49dfaa607 --device-memory 36107ba33b7e951001ed7ed9beaadc98f4b5d6d3 b2fc5196e8254eb93bf22278658a84febe1ee598 --menu-hints 4c64746d148d4c53938509aa19226f5394ba756c e442fe27362400b12a24d6fe49dea1a48f9453a9 --welcome-successor d016680dbc27507b2fc535183ab2cf9ff8db0713 f8185c58f6948ff3aef24e41eb8c87b5b772fd94 a0ab6b3b1ecb77cdc818f4c6d2e0a299f0ef58ef",
+      "exit_code": 1,
+      "name": "current a2ff overlay witness diagnostic",
+      "result": "all 10 ancestors true; exactly one mismatch: experimental/rune/src/bin/studio.rs. This is the declared approved exception, but a2ff cannot be the final witness until Linux publishes a successor checker/pin binding cea568419f8a4470cc833ae913b558ad2909cefb."
+    },
+    {
+      "command": "cd /tmp/rehearsal-251cba/experimental/rune && cargo check --locked --bin studio",
+      "exit_code": 0,
+      "name": "locked full-source Studio compile",
+      "result": "Finished dev profile in 1m 26s; no errors"
+    }
+  ],
+  "delta_over_0b602fac": {
+    "approved_exception": "exactly one logical studio_key_capture guard predicate in experimental/rune/src/bin/studio.rs plus explanatory comment/formatting; no other delta over d016680d",
+    "changed_paths": [
+      "experimental/rune/src/bin/studio.rs",
+      "experimental/rune/src/studio/welcome.rs"
+    ],
+    "exactly_two_product_paths": true,
+    "studio_bin_blob_mode": "100644",
+    "welcome_blob_mode": "100644"
+  },
+  "evidence_files": {
+    "a2ff_sole_mismatch": {
+      "bytes": 4217,
+      "path": "docs/evidence/091-rehearsal-251cba-overlay-a2ff-sole-mismatch.json",
+      "sha256": "39902bf7be36fc4a4761290a38d8b45b7ea18783553e815ffa262452857eaa10"
+    },
+    "compile_log": {
+      "bytes": 13441,
+      "path": "docs/evidence/091-rehearsal-251cba-cargo-check.log",
+      "sha256": "2c4f492ab19ca759328d8545f184cb41fa2c3f3eccc3c65b49ffeaf06c74a2f8"
+    },
+    "composition_source": {
+      "bytes": 8316,
+      "path": "docs/evidence/091-rehearsal-251cba-composition-source.json",
+      "sha256": "6ebf446a1014ea14fa12d16577789a5ef379e95ef148e7856078b4474c47cac3"
+    },
+    "d016_space_guard_negative": {
+      "bytes": 8317,
+      "path": "docs/evidence/091-rehearsal-d016-space-guard-negative.json",
+      "sha256": "dcba75271b5c43c68d3f240244bc5456116b795f94d608de5d7bed85ced36c28"
+    }
+  },
+  "generated_utc": "2026-12-19T00:35:16Z",
+  "integrator_delta_declaration": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7857355886",
+  "linux_delta_approval": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7857369566",
+  "not_verified": [
+    "Linux successor-aware overlay checker revision binding bin/studio.rs blob cea568419f8a4470cc833ae913b558ad2909cefb",
+    "Windows producer binary digest/focused delta",
+    "Windows physical P1/P2/C/K/E interaction matrix",
+    "actual Space dispatch on focused Recover and dismiss",
+    "no transport leakage inside/outside the modal at runtime",
+    "newest-autosave restore and original/checkpoint integrity",
+    "final composition manifest",
+    "formal ZIP/artifact transfer/repack",
+    "native final gates",
+    "physical hardware/OS-DPI rows",
+    "publication authorization"
+  ],
+  "ok": true,
+  "prior_rehearsal_revision": "d016680dbc27507b2fc535183ab2cf9ff8db0713",
+  "publication_hold": true,
+  "schema_version": 1,
+  "scope": "development rehearsal source admission and one locked Linux full-source Studio compile only; no formal ZIP, final candidate acceptance, physical runtime evidence or publication authorization",
+  "space_capture_review": {
+    "equivalence": "logically equivalent to !w.offers().is_empty() because State::offers returns an empty slice once recovery_dismissed is true",
+    "exact_guard": "s.welcome.as_ref().is_some_and(|w| !w.recovery.is_empty() && !w.recovery_dismissed)",
+    "runtime_confirmation_required": true,
+    "transport_scope": "guard is inside the existing modal exemption chain in studio_key_capture; transport behavior remains unchanged outside an active nondismissed recovery modal by source inspection"
+  },
+  "studio_bin_blob": "cea568419f8a4470cc833ae913b558ad2909cefb",
+  "tool": "release-engineering-rehearsal-source-admission",
+  "verdict": "PASS scoped Release Engineering source admission and locked compile for exact development rehearsal 251cba2fcef174b59c52d2cba01e2ea59245409e, including the sole approved studio.rs Space-capture exception; final overlay witness remains pending Linux checker/pin update",
+  "welcome_blob": "a0ab6b3b1ecb77cdc818f4c6d2e0a299f0ef58ef"
+}

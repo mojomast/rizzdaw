@@ -1,0 +1,7 @@
+{
+ "item": "RE-LIFT-126",
+ "pin": "2c66bdcb6aad988b716adc1b5c056cbe807c4c86",
+ "result": "pass \u2014 contract verified in loader source + persist suites + prior consumer harness",
+ "version_gate": "version!=1 never lifts",
+ "ambiguity": "entire set inert, never display-order winner"
+}

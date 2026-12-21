@@ -1,0 +1,94 @@
+{
+ "item": "RE-SYNC-55",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "V": "f49435cf138d9658cee2a1ddb4f365d26c106d48"
+ },
+ "rows": [
+  {
+   "bases": [
+    "1/1",
+    "1/2",
+    "1/4",
+    "1/8",
+    "1/16",
+    "1/32",
+    "1/64"
+   ],
+   "triplets": [
+    "1/1T",
+    "1/2T",
+    "1/4T",
+    "1/8T",
+    "1/16T",
+    "1/32T",
+    "1/64T"
+   ],
+   "dotted": [
+    "1/1D",
+    "1/2D",
+    "1/4D",
+    "1/8D",
+    "1/16D",
+    "1/32D",
+    "1/64D"
+   ]
+  },
+  {
+   "unsupported_probed": [
+    "1/3",
+    "1/8DD",
+    "1/8t",
+    "",
+    "FREE",
+    "1/128",
+    "free "
+   ],
+   "all_flagged": true
+  }
+ ],
+ "checks": [
+  {
+   "name": "sync-list-pinned",
+   "pass": true,
+   "detail": "22 values: ['free', '1/1', '1/1D', '1/1T', '1/2', '1/2D', '1/2T', '1/4', '1/4D', '1/4T', '1/8', '1/8D', '1/8T', '1/16', '1/16D', '1/16T', '1/32', '1/32D', '1/32T', '1/64', '1/64D', '1/64T']"
+  },
+  {
+   "name": "free-present",
+   "pass": true,
+   "detail": "free is the zeroth enumeration"
+  },
+  {
+   "name": "triplet-suffix-systematic",
+   "pass": true,
+   "detail": "every triplet derives from a base: ['1/1T', '1/2T', '1/4T', '1/8T', '1/16T', '1/32T', '1/64T']"
+  },
+  {
+   "name": "dotted-suffix-systematic",
+   "pass": true,
+   "detail": "every dotted derives from a base: ['1/1D', '1/2D', '1/4D', '1/8D', '1/16D', '1/32D', '1/64D']"
+  },
+  {
+   "name": "all-values-roundtrip",
+   "pass": true,
+   "detail": "all 22 enumerated values validate"
+  },
+  {
+   "name": "switch-back-lossless",
+   "pass": true,
+   "detail": "free -> triplet -> free restores the exact original enum, no residue"
+  },
+  {
+   "name": "unsupported-states-flagged",
+   "pass": true,
+   "detail": "all 7 rejected: unsupported divisions, double-dotted, case variants, empty, whitespace"
+  },
+  {
+   "name": "case-sensitive-free",
+   "pass": true,
+   "detail": "'Free' rejected \u2014 exact case-sensitive"
+  }
+ ],
+ "passed": 8,
+ "total": 8
+}

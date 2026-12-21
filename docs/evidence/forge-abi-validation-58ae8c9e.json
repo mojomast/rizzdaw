@@ -1,0 +1,238 @@
+{
+  "contract_acceptance": {
+    "automatable_program_contract_accepted": false,
+    "decision_owner": "Kyle Durepos",
+    "reason": "kCanAutomate exposure while program replacement is eventual/block-boundary ordered remains unresolved; REAPER automation rows are evidence only, not acceptance."
+  },
+  "delta_over_1c23da52": {
+    "files": [
+      "docs/forge-editor-adapter-contract.md",
+      "docs/forge-plugin-integration.md",
+      "plugins/forge-vst3/README.md",
+      "plugins/forge-vst3/scripts/reaper-build-project.lua",
+      "plugins/forge-vst3/scripts/reaper-smoke.sh",
+      "plugins/forge-vst3/src/tests.rs"
+    ],
+    "production_change_summary": "harness/test/documentation-only scalar automation repeat-bounce and overlapping non-unit-scale native-view coverage; no production runtime/editor Rust file changed and reproducible module bytes are unchanged",
+    "production_runtime_rust_changed": false
+  },
+  "errors": [],
+  "generated_utc": "2026-12-18T12:19:54Z",
+  "interface_vm_audit": {
+    "changed_files_over_1c23da52": [
+      "docs/forge-editor-adapter-contract.md",
+      "docs/forge-plugin-integration.md",
+      "plugins/forge-vst3/README.md",
+      "plugins/forge-vst3/scripts/reaper-build-project.lua",
+      "plugins/forge-vst3/scripts/reaper-smoke.sh",
+      "plugins/forge-vst3/src/tests.rs"
+    ],
+    "dsp_files_changed": [],
+    "exact_tree_match": true,
+    "expected_vm_tree": "e4efe438ad0a21949f314a1010dc04a5036c6bc4",
+    "forge_vm_tree": "e4efe438ad0a21949f314a1010dc04a5036c6bc4",
+    "interface_commit_is_ancestor": false,
+    "interface_commit_vm_tree": "e4efe438ad0a21949f314a1010dc04a5036c6bc4",
+    "interface_stable_commit": "f17a297510475358d80e066b8aff206c52a66d10",
+    "interface_vm_files_changed": [],
+    "no_dsp_or_interface_duplication_observed": true
+  },
+  "module": {
+    "absolute_home_tmp_path_strings": 0,
+    "bytes": 2938112,
+    "fnv1a64": "a21cd19d2d0503c6",
+    "sha256": "180ac6ddede8104368d3942c6d5ee2f3c3c6d32fd301f1b602298d424bc57257"
+  },
+  "negative_fixtures": {
+    "abi": {
+      "command": "cargo test --locked package_rejects_inexact_linux_dynamic_abi -- --nocapture",
+      "exit_code": 0,
+      "passed": true,
+      "result": "ok. 1 passed; 0 failed; 95 filtered out"
+    },
+    "cargo_output_override": {
+      "command": "FORGE_VST3_LINUX_MODULE=<cargo-debug-output> cargo test --locked rizzdaw_native_host_renders_actual_bundle -- --nocapture",
+      "exit_code": 101,
+      "expected_failure": true,
+      "observed": true,
+      "result": "failed closed with FORGE_VST3_LINUX_MODULE must not be Cargo's replaceable build output"
+    },
+    "wrong_package_source": {
+      "passed": true,
+      "result": "preflight wrong-source negative control passed with expected zero revision exit 1"
+    }
+  },
+  "ok": true,
+  "package_artifacts": {
+    "exact_sender_hashes_matched": {
+      "manifest_json": true,
+      "moduleinfo_json": true,
+      "tar_gz": true,
+      "validation_evidence_json": true,
+      "zip": true
+    },
+    "manifest_json": {
+      "bytes": 1590,
+      "repeat_byte_identical": true,
+      "sha256": "80ed129f491511132f9938772111039d13f7f78bf117473d9b5e9e52cf2d7fb8"
+    },
+    "moduleinfo_json": {
+      "bytes": 665,
+      "repeat_byte_identical": true,
+      "sha256": "35be6b83a1ab44d08a72144f98fa924540425dfa44a7a5100829ec617b18d2fe"
+    },
+    "package_input_provenance": {
+      "module_source": "<caller-supplied>",
+      "report_path": "target/forge-parity-report.json"
+    },
+    "packaged_module": {
+      "bytes": 2938112,
+      "sha256": "180ac6ddede8104368d3942c6d5ee2f3c3c6d32fd301f1b602298d424bc57257"
+    },
+    "tar_gz": {
+      "bytes": 1037140,
+      "repeat_byte_identical": true,
+      "sha256": "ae524f4da2cdf3765fe49bfac8c592d96e55d4c876ee9d61d653903c8c9725ba"
+    },
+    "validation_evidence_json": {
+      "bytes": 515,
+      "repeat_byte_identical": true,
+      "sha256": "18699c60ae5a45c7f813b46daeb1d7211149fc0dd018c859b17f08272dd0742b"
+    },
+    "zip": {
+      "bytes": 1047461,
+      "repeat_byte_identical": true,
+      "sha256": "b27d8fdaafa672b5aa61cbbb70fa9684a0c276c75e9e053cd4d1f39c0c532972"
+    }
+  },
+  "package_matrix": {
+    "failed_count": 0,
+    "ok": true,
+    "passed_count": 19,
+    "path": "docs/evidence/forge-package-check-58ae8c9e-automated.json",
+    "require_moduleinfo": true
+  },
+  "parity_report": {
+    "audio_comparison_count": 196,
+    "bytes": 234597,
+    "compatibility_results": {
+      "carla_discovery": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "a21cd19d2d0503c6",
+        "validated_binary_len": 2938112
+      },
+      "carla_single_smoke": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "a21cd19d2d0503c6",
+        "validated_binary_len": 2938112
+      },
+      "independent_external_host": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "a21cd19d2d0503c6",
+        "validated_binary_len": 2938112
+      },
+      "pluginval": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "a21cd19d2d0503c6",
+        "validated_binary_len": 2938112
+      },
+      "reaper_daw_smoke": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "a21cd19d2d0503c6",
+        "validated_binary_len": 2938112
+      },
+      "steinberg_vst3_validator": {
+        "status": "passed",
+        "validated_binary_fnv1a64": "a21cd19d2d0503c6",
+        "validated_binary_len": 2938112
+      }
+    },
+    "host_row_binary_fnv1a64": [
+      "a21cd19d2d0503c6"
+    ],
+    "host_row_binary_lengths": [
+      2938112
+    ],
+    "host_rows_match_reproducible_module_bytes": true,
+    "independently_observed_host_rows": [
+      "carla_discovery",
+      "carla_single_smoke",
+      "independent_external_host",
+      "pluginval",
+      "reaper_daw_smoke",
+      "steinberg_vst3_validator"
+    ],
+    "linux_host_module_input": {
+      "override_configured": true,
+      "override_environment_variable": "FORGE_VST3_LINUX_MODULE",
+      "source": "caller_supplied"
+    },
+    "performance_measurement_count": 33,
+    "sha256": "85673983ae45a285ab45845b9deeb3b3f43bc6210f5b50f9ce8f332aa97dc07a",
+    "source_commit": "58ae8c9e6fd5bc18ab46bbd2effdc0ab57c33fba",
+    "working_tree_dirty": false
+  },
+  "positive_fixtures": {
+    "overlapping_nonunit_views": {
+      "command": "cargo test --locked overlapping_native_views_negotiate_nonunit_scale_independently -- --nocapture",
+      "covers": "independent 1.5/1.25 content-scale negotiation, per-view resize delivery and removal isolation",
+      "exit_code": 0,
+      "passed": true,
+      "result": "ok. 1 passed; 0 failed; 95 filtered out"
+    },
+    "override_source": {
+      "command": "cargo test --locked linux_module_source_preserves_default_and_explicit_override -- --nocapture",
+      "exit_code": 0,
+      "passed": true,
+      "result": "ok. 1 passed; 0 failed; 95 filtered out"
+    },
+    "package_repeatability_moduleinfo": {
+      "command": "cargo test --locked package_output_is_repeatable_and_uses_logical_provenance -- --nocapture",
+      "exit_code": 0,
+      "passed": true,
+      "result": "ok. 1 passed; 0 failed; 95 filtered out"
+    },
+    "unicode_factory_prefetch": {
+      "command": "cargo test --locked factory_bus_mapping_and_parameter_contracts -- --nocapture",
+      "exit_code": 0,
+      "passed": true,
+      "result": "ok. 1 passed; 0 failed; 95 filtered out"
+    }
+  },
+  "readelf": {
+    "banned_gui_audio_dependencies_present": [],
+    "dependencies": [
+      "libc.so.6",
+      "ld-linux-x86-64.so.2",
+      "libm.so.6",
+      "libgcc_s.so.1"
+    ],
+    "dependencies_exact": true,
+    "exports": [
+      "GetPluginFactory",
+      "ModuleEntry",
+      "ModuleExit"
+    ],
+    "exports_exact": true
+  },
+  "reaper_evidence": {
+    "evidence_shape": "transferred exact-package host evidence validated for shape/binding; RE did not independently execute REAPER here",
+    "exact_package_report": {
+      "bytes": 10827,
+      "checks_passed": 35,
+      "checks_total": 35,
+      "cutoff_automation_repeat_pcm_byte_differences": 0,
+      "cutoff_automation_vs_default_pcm_byte_differences": 168260,
+      "cutoff_automation_vs_direct_pcm_byte_differences": 0,
+      "program_automation_envelope_persisted": true,
+      "scalar_automation_envelope_persisted": true,
+      "sha256": "9682bd074c363a6b7f48ad7ecef230829fdf418bdd316003a6b869928a2f1ac9",
+      "status": "passed"
+    }
+  },
+  "schema_version": 1,
+  "scope": "independent Linux delta-only reproducibility/package/provenance/moduleinfo/ELF ABI/negative-fixture/exact-host-row-binding validation only; not acceptance of the automatable-program contract, Windows runtime, interactive host, non-unit display-scale interactive evidence, signing or RizzDAW release-gate evidence",
+  "source_revision": "58ae8c9e6fd5bc18ab46bbd2effdc0ab57c33fba",
+  "source_tree": "ba81254f719ffe8d0b8b6a96c7b1b522cec78c52",
+  "tool": "release-engineering-forge-abi-interface-validation"
+}

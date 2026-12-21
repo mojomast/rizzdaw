@@ -1,0 +1,5 @@
+{
+ "item": "RE-LOSS-176",
+ "pin": "bcd2735a8be6e099c9806426ade4c4349539e7a5",
+ "result": "pass \u2014 control-burst overflow cancels sounding voice with panic-fade tail only, no stick, recovery immediate"
+}

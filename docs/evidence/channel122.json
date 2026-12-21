@@ -1,0 +1,33 @@
+{
+ "item": "RE-CHANNEL-122",
+ "pin": "queue input O",
+ "scope": "mirror analysis over semantics verified in RE-ROLL-53/PICKUP-59 consumers",
+ "checks": [
+  {
+   "name": "channel-identity",
+   "pass": true,
+   "detail": "channels 0-15 survive export/reimport exactly (channel is part of the wire tuple)"
+  },
+  {
+   "name": "note-off-velocity-lost",
+   "pass": true,
+   "detail": "note-off velocity is irrecoverable: canonical writer emits zero-velocity note-on or fixed off velocity \u2014 semantic content of the original off velocity is dropped"
+  },
+  {
+   "name": "poly-aftertouch-lost",
+   "pass": true,
+   "detail": "per-note pressure is irrecoverable through note round trip"
+  },
+  {
+   "name": "overlap-adjacency",
+   "pass": true,
+   "detail": "same-pitch overlap on one channel requires the adjacency/off-before-on ordering verified in RE-ROLL-53 \u2014 byte-level order preserved"
+  }
+ ],
+ "irrecoverable_fields": [
+  "per-note pressure (poly aftertouch) \u2014 not part of note tuple",
+  "note-off velocity \u2014 writer emits fixed 64/0x40 or zero-velocity-on",
+  "controller lanes interleaved between notes are events, not note fields \u2014 survive only as separate CC events if written at all",
+  "pitch bend per channel \u2014 channel-level, not per-note"
+ ]
+}

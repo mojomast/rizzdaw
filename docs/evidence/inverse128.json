@@ -1,0 +1,9 @@
+{
+ "item": "RE-INVERSE-128",
+ "pin": "0b91a25b01ec93a4d83bce4cce0e9ddd8d27798f",
+ "result": "pass",
+ "render_frames": 1476000,
+ "deterministic_sha": "193bb6c86911cea7",
+ "peak": 0.0862,
+ "cross_era_rejection": "Expected 1-256 instrument clips"
+}

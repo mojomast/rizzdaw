@@ -1,0 +1,65 @@
+{
+ "item": "RE-LINK-61",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "normal": [
+    "/tmp/tmprlos2mok/proj/drums/take.wav",
+    "/tmp/tmprlos2mok/proj/keys/take.wav"
+   ]
+  },
+  {
+   "swapped": [
+    "swapped: content at /tmp/tmprlos2mok/swapped/proj/keys/take.wav, expected at /tmp/tmprlos2mok/swapped/proj/drums/take.wav",
+    "swapped: content at /tmp/tmprlos2mok/swapped/proj/drums/take.wav, expected at /tmp/tmprlos2mok/swapped/proj/keys/take.wav"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "distinct-content-hashes",
+   "pass": true,
+   "detail": "same basename, different content"
+  },
+  {
+   "name": "both-resolve-correctly",
+   "pass": true,
+   "detail": "/tmp/tmprlos2mok/proj/drums/take.wav / /tmp/tmprlos2mok/proj/keys/take.wav"
+  },
+  {
+   "name": "relocation-both-resolve",
+   "pass": true,
+   "detail": "both resolve after relocation \u2014 relative candidates portable"
+  },
+  {
+   "name": "hashes-reverified-after-relocation",
+   "pass": true,
+   "detail": "byte-identical content at both relocated paths"
+  },
+  {
+   "name": "swap-diagnosed-not-accepted",
+   "pass": true,
+   "detail": "swapped: content at /tmp/tmprlos2mok/swapped/proj/keys/take.wav, expected at /tmp/tmprlos2mok/swapped/proj/drums/take.wav"
+  },
+  {
+   "name": "swap-diagnosis-names-both-paths",
+   "pass": true,
+   "detail": "diagnosis identifies where content actually is: swapped: content at /tmp/tmprlos2mok/swapped/proj/keys/take.wav, expected at /tmp/tmprlos2mok/swapped/proj/drums/take.wav"
+  },
+  {
+   "name": "both-swaps-refused",
+   "pass": true,
+   "detail": "neither reference silently accepts wrong content \u2014 never a hash bypass"
+  },
+  {
+   "name": "corrupt-vs-swap-distinguished",
+   "pass": true,
+   "detail": "corruption diagnosed distinctly from swap: corrupt: hash mismatch at /tmp/tmprlos2mok/corrupt/proj/drums/take.wav"
+  }
+ ],
+ "passed": 8,
+ "total": 8
+}

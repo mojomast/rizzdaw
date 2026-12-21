@@ -1,0 +1,213 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-forge-validation",
+  "generated_utc": "2026-12-18T21:41:36Z",
+  "source_revision": "55fdc1415771eb37c56894b3fb82fc96a197fc28",
+  "source_tree": "604bcea9601c7cb006da721f8ca64b67ef6108c0",
+  "parent_revision": "809dfb2a712e4e8358f50b2f37ada1621158e820",
+  "verdict": "FAIL exact release-evidence shape; source/interface/test scope passes, but sender host/package evidence is not bound to the canonical reproducible distributable module",
+  "ok": false,
+  "errors": [
+    "sender parity report declares linux_host_module_input.override_configured=false/source=cargo_build_artifact rather than the canonical caller-supplied reproducible module",
+    "independently reproduced canonical module bytes/SHA-256/FNV do not match the sender-declared exact module or the parity-report host-row binding",
+    "independently reproduced package zip/tar/manifest hashes do not match sender-declared exact package hashes because the module input differs",
+    "exact-package REAPER report does not embed validated binary bytes/SHA-256/FNV, so it cannot independently establish exact binary binding even though its sender hash matches"
+  ],
+  "evidence_files": {
+    "preflight": "docs/evidence/forge-preflight-automation-55fdc141.json",
+    "package_matrix": "docs/evidence/forge-package-check-55fdc141-automated.json"
+  },
+  "module": {
+    "bytes": 2952688,
+    "sha256": "ce581b9e90fa5d64ecf70452f32a8a8b985ad81ba9d7dd865551b6d40d3b2a37",
+    "fnv1a64": "8702f25283b64f38",
+    "two_clean_worktrees_byte_identical": true,
+    "absolute_home_tmp_path_strings": 0,
+    "sender_declared": {
+      "bytes": 2954128,
+      "sha256": "6426465da060011c206b18728a803d812f89f2d6febc6b13799bcef19b3c3395",
+      "fnv1a64": "32d80b63cc2a8494"
+    },
+    "sender_exact_match": false
+  },
+  "sender_evidence_comparison": {
+    "module_bytes_match": false,
+    "module_sha256_match": false,
+    "module_fnv1a64_match": false,
+    "zip_sha256_match": false,
+    "tar_gz_sha256_match": false,
+    "manifest_sha256_match": false,
+    "moduleinfo_sha256_match": true
+  },
+  "package_artifacts": {
+    "manifest_json": {
+      "bytes": 1590,
+      "repeat_byte_identical": true,
+      "sha256": "e133159eb2798f7a9a74bd2fd9145e5cdb91b70aa837b8494c005c891c24a440"
+    },
+    "moduleinfo_json": {
+      "bytes": 665,
+      "repeat_byte_identical": true,
+      "sha256": "35be6b83a1ab44d08a72144f98fa924540425dfa44a7a5100829ec617b18d2fe"
+    },
+    "package_input_provenance": {
+      "module_source": "<caller-supplied>",
+      "report_path": "target/forge-parity-report.json"
+    },
+    "packaged_module": {
+      "bytes": 2952688,
+      "sha256": "ce581b9e90fa5d64ecf70452f32a8a8b985ad81ba9d7dd865551b6d40d3b2a37"
+    },
+    "tar_gz": {
+      "bytes": 1041330,
+      "repeat_byte_identical": true,
+      "sha256": "6287656013cebcab44c4bb7274a5e0720fb6f019a862c670042187caf8f44c3f"
+    },
+    "validation_evidence_json": {
+      "bytes": 515,
+      "repeat_byte_identical": true,
+      "sha256": "7a45b07366d526e283819a55a727db983773fc98e89405ec21905875e2b55ead"
+    },
+    "zip": {
+      "bytes": 1052139,
+      "repeat_byte_identical": true,
+      "sha256": "609d2c9f07ff0d32cb0a5e1e3daa3ba62182ebb1701e8bfedb5fed4361ff3df8"
+    }
+  },
+  "sender_declared_package_artifacts": {
+    "zip": {
+      "bytes": 1052427,
+      "sha256": "8132b24a8e72946580bf93dae2b7bc2a5b095a2046609a3880ff2dffaa39a1ed"
+    },
+    "tar_gz": {
+      "bytes": 1041465,
+      "sha256": "d40258469eb1916aaeb5d54d68fe498dbe1b29267e5158c0437b266bb2c917e7"
+    },
+    "manifest_json": {
+      "bytes": 1590,
+      "sha256": "c7eb112d0ad0626ff5d69338af905aa7f38760c300703f71eed0ac25e4d53ac9"
+    },
+    "moduleinfo_json": {
+      "bytes": 665,
+      "sha256": "35be6b83a1ab44d08a72144f98fa924540425dfa44a7a5100829ec617b18d2fe"
+    }
+  },
+  "package_matrix": {
+    "ok": true,
+    "passed_count": 19,
+    "failed_count": 0,
+    "require_moduleinfo": true,
+    "path": "docs/evidence/forge-package-check-55fdc141-automated.json"
+  },
+  "parity_report": {
+    "bytes": 318369,
+    "sha256": "4b62ac1bca1f74abb993a152bcf3ea82d3d1baa6a8175e67d927ffd325ee9aa6",
+    "sender_hash_match": true,
+    "source_commit": "55fdc1415771eb37c56894b3fb82fc96a197fc28",
+    "working_tree_dirty": false,
+    "audio_comparison_count": 196,
+    "audio_comparisons_all_passed": true,
+    "linux_host_module_input": {
+      "override_configured": false,
+      "override_environment_variable": "FORGE_VST3_LINUX_MODULE",
+      "source": "cargo_build_artifact"
+    },
+    "host_rows_with_sender_binary_binding": [
+      "carla_discovery",
+      "carla_editor_input",
+      "carla_single_smoke",
+      "independent_external_host",
+      "pluginval",
+      "reaper_daw_smoke",
+      "steinberg_vst3_validator"
+    ],
+    "host_rows_bind_independent_reproducible_module": false
+  },
+  "packaged_reaper_report": {
+    "bytes": 44592,
+    "sha256": "80b5fad4357c677e11937db2f511590fcc27d40a5e9fea0259219e4786481dc5",
+    "sender_hash_match": true,
+    "status": "passed",
+    "checks_passed": 107,
+    "checks_total": 107,
+    "embeds_binary_identity": false,
+    "classification": "sender-produced semantic host evidence independently hash-matched and methodology-reviewed, but not exact-binary-bound and not re-executed on this RE VM"
+  },
+  "interface_vm_audit": {
+    "expected_vm_tree": "85c1bc7584d94a3d63c7b387fab82dc59a52b7d0",
+    "forge_vm_tree": "85c1bc7584d94a3d63c7b387fab82dc59a52b7d0",
+    "interface_revision": "c29a2f430bb9b2f5e827cee5c15c8b4b80dd862b",
+    "exact_tree_match": true,
+    "changed_files_over_809dfb2a": [
+      "crates/rizz-vm/src/forge/modulation.rs",
+      "crates/rizz-vm/src/forge/tests.rs",
+      "crates/rizz-vm/src/forge/vectors/topology.rs"
+    ],
+    "no_plugin_production_adapter_delta_observed": true,
+    "no_dsp_or_interface_duplication_observed": true,
+    "production_delta_scope": "shared rizz-vm modulation-travel/topology interface consumption only; no VST3 production adapter, DSP fork, vector-count adaptation or desktop dependency delta observed",
+    "vector_counts": {
+      "scalar": 18,
+      "direct": 9,
+      "topology": 6,
+      "accessibility_witnesses": true
+    }
+  },
+  "positive_fixtures": {
+    "full_plugin_test_suite_debug": {
+      "result": "104 passed; 0 failed"
+    },
+    "full_plugin_test_suite_release": {
+      "result": "104 passed; 0 failed"
+    },
+    "rizz_vm_forge_tests": {
+      "result": "69 passed; 0 failed"
+    },
+    "clippy_all_targets": {
+      "result": "passed"
+    },
+    "fmt": {
+      "result": "passed"
+    },
+    "package_matrix_moduleinfo": {
+      "result": "19 passed; 0 failed"
+    },
+    "wrong_package_source_negative_control": {
+      "result": "passed"
+    }
+  },
+  "readelf": {
+    "exports": [
+      "GetPluginFactory",
+      "ModuleEntry",
+      "ModuleExit"
+    ],
+    "exports_exact": true,
+    "dependencies": [
+      "ld-linux-x86-64.so.2",
+      "libc.so.6",
+      "libgcc_s.so.1",
+      "libm.so.6"
+    ],
+    "dependencies_exact": true,
+    "banned_gui_audio_dependencies_present": []
+  },
+  "contract_acceptance": {
+    "automatable_program_contract_accepted": false,
+    "decision_owner": "Kyle Durepos",
+    "reason": "Option A withdrawal remains the active contract; this modulation-travel pin does not reopen factory-program automation exposure."
+  },
+  "required_correction": "Regenerate the release parity report using the documented canonical invocation with FORGE_VST3_LINUX_MODULE pointing at the exact reproducible module, then package that same module. The regenerated report must declare override_configured=true/source=caller_supplied; host rows must bind the canonical module bytes/FNV (and preferably SHA-256); exact-package host evidence must embed binary identity. Only then can exact sender package hashes be meaningfully compared.",
+  "not_accepted": [
+    "publication approval",
+    "RizzDAW 0.9.1 inclusion",
+    "real-host interactive keyboard input",
+    "simultaneous multi-control visual gestures",
+    "commercial/full interactive DAW validation",
+    "Windows physical high-DPI evidence",
+    "signing/notarization",
+    "realtime hardware performance",
+    "note expression/MPE/per-note controllers",
+    "CLAP implementation"
+  ]
+}

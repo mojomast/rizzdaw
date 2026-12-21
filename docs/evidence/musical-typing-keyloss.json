@@ -1,0 +1,41 @@
+{
+ "item": "RE-KEYLOSS-92",
+ "input_pins": {
+  "R": "5274671122469ab3bfa12470dd8ba075cc4316fb"
+ },
+ "checks": [
+  {
+   "name": "repeat-never-retriggers",
+   "pass": true,
+   "detail": "one note-on, both repeats suppressed"
+  },
+  {
+   "name": "blur-releases-original-note",
+   "pass": true,
+   "detail": "released exactly the original midi 60, not the re-octaved pitch"
+  },
+  {
+   "name": "no-residual-after-blur",
+   "pass": true,
+   "detail": "no stuck held tokens after blur"
+  },
+  {
+   "name": "separate-token-ownership",
+   "pass": true,
+   "detail": "releasing z never disturbs x's independent held token"
+  },
+  {
+   "name": "release-matches-own-token",
+   "pass": true,
+   "detail": "the off carries z's own note and token"
+  },
+  {
+   "name": "shortcuts-suppressed",
+   "pass": true,
+   "detail": "while typing capture is active the key never reaches the shortcut layer"
+  }
+ ],
+ "passed": 6,
+ "total": 6,
+ "note": "distinct from RE-TYPE-88 text-burst evidence: held-token ownership semantics"
+}

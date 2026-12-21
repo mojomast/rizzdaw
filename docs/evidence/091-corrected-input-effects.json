@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-corrected-input-effects",
+  "generated_utc": "2026-12-18T11:59:09Z",
+  "publication_hold": true,
+  "inputs": [
+    {
+      "id": "audio-default",
+      "revision": "443e20fd214403cba4f31fed530755ca6edb4dae",
+      "tree": "5a85b7e813952aab7c45c6b9e011b80bb1857eef",
+      "base_revision": "2b926ee5f8699d7d42e6daf141820161f1634162",
+      "files_changed": [
+        "experimental/rune/src/bin/mixer.rs",
+        "experimental/rune/src/controller/audio.rs",
+        "experimental/rune/src/studio/score.rs"
+      ],
+      "shortstat": "3 files changed, 140 insertions(+), 7 deletions(-)",
+      "dependency_files_unchanged_vs_base": {
+        "Cargo.lock": true,
+        "Cargo.toml": true,
+        "deny.toml": true,
+        "experimental/rune/Cargo.toml": true
+      },
+      "effect_summary": [
+        "real output remains the default",
+        "missing or unopenable output falls back to null audio with musician-visible retry warning",
+        "RIZZ_AUDIO hermetic guard is present in Studio and mixer entry points"
+      ],
+      "required_tests": [
+        "missing_output_device_falls_back_to_null_with_warning",
+        "failing_output_open_also_degrades_to_null",
+        "working_device_stays_real_without_warnings"
+      ],
+      "supersedes": "3e601ccdd32655072dbadeec56d13bb061024ccd",
+      "correction_delta": "post-review correction only collapsed accidental repeated spaces in fallback warning strings; no behavioral delta over 3e601ccd",
+      "composition_requirement": "final candidate must independently pass check_composition_source.py path-effect validation; ancestry alone is not inclusion evidence"
+    },
+    {
+      "id": "template-location",
+      "revision": "dbef78e2648715077db70e86d5e25525b2e9f67b",
+      "tree": "de43f42588433b22e4ded63c35d5483a8f420d6e",
+      "base_revision": "2b926ee5f8699d7d42e6daf141820161f1634162",
+      "files_changed": [
+        "experimental/rune/src/bin/studio.rs",
+        "experimental/rune/src/studio/session.rs"
+      ],
+      "shortstat": "2 files changed, 51 insertions(+), 7 deletions(-)",
+      "dependency_files_unchanged_vs_base": {
+        "Cargo.lock": true,
+        "Cargo.toml": true,
+        "deny.toml": true,
+        "experimental/rune/Cargo.toml": true
+      },
+      "effect_summary": [
+        "new-project dialogs start in the musician project home rather than beside the open bundled demo/install tree",
+        "Save As keeps the session directory",
+        "the restored in-place-save regression test remains required"
+      ],
+      "required_tests": [
+        "new_project_dialog_starts_in_project_home_not_beside_the_demo",
+        "open_adopts_save_target_and_saves_in_place"
+      ],
+      "supersedes": "7fa3a32ea377890267934d8a916f73958790ff7b",
+      "correction_delta": "post-review correction fixed the Windows raw-path fixture spelling and test documentation; no production behavioral delta over 7fa3a32e",
+      "composition_requirement": "final candidate must independently pass check_composition_source.py path-effect validation; ancestry alone is not inclusion evidence"
+    },
+    {
+      "id": "ui-zoom",
+      "revision": "cd13478def4e20f13527809556d20b49c7e7984e",
+      "tree": "bdbd2bea4c418d1d24c8b4c1282fbf6e8bcd3903",
+      "base_revision": "2b926ee5f8699d7d42e6daf141820161f1634162",
+      "files_changed": [
+        "experimental/rune/src/bin/studio.rs",
+        "experimental/rune/src/studio/layout.rs",
+        "experimental/rune/src/studio/session.rs",
+        "experimental/rune/src/studio/settings.rs"
+      ],
+      "shortstat": "4 files changed, 101 insertions(+)",
+      "dependency_files_unchanged_vs_base": {
+        "Cargo.lock": true,
+        "Cargo.toml": true,
+        "deny.toml": true,
+        "experimental/rune/Cargo.toml": true
+      },
+      "effect_summary": [
+        "configurable interface density/zoom is persisted in layout state",
+        "Studio applies cx.zoom(s.ui_zoom)",
+        "density stepper remains inline to avoid help-text collision"
+      ],
+      "required_tests": [],
+      "supersedes": null,
+      "correction_delta": "current input as declared; no superseding correction observed",
+      "composition_requirement": "final candidate must independently pass check_composition_source.py path-effect validation; ancestry alone is not inclusion evidence"
+    },
+    {
+      "id": "rc4-notices",
+      "revision": "5d9d135c8208e25f34d82620c402f4c2a929adff",
+      "tree": "089fcb7ad8bb5225a3ac34dfc68b35344a802374",
+      "base_revision": "ade891149c697030cdfde09803f814e01df3aea9",
+      "files_changed": [
+        "docs/handoff/check_rune_notices.py",
+        "docs/handoff/generate_rune_notices.py",
+        "docs/handoff/rune-about.toml",
+        "docs/handoff/rune-notices.hbs",
+        "experimental/rune/about.toml",
+        "scripts/package-readme.md",
+        "scripts/package.ps1"
+      ],
+      "shortstat": "7 files changed, 1069 insertions(+)",
+      "dependency_files_unchanged_vs_base": {
+        "Cargo.lock": true,
+        "Cargo.toml": true,
+        "deny.toml": true,
+        "experimental/rune/Cargo.toml": true
+      },
+      "effect_summary": [
+        "Rune notices generation/checking assets are present",
+        "README generation is source-controlled",
+        "README provenance is branch-independent and reproducible"
+      ],
+      "required_tests": [],
+      "supersedes": "224433d1",
+      "correction_delta": "5d9d135c removes checkout-local branch provenance from README generation; replaces 224433d1 notice input",
+      "composition_requirement": "final candidate must independently pass check_composition_source.py path-effect validation; ancestry alone is not inclusion evidence"
+    }
+  ],
+  "ok": true,
+  "scope": "static corrected-input effect reconciliation; not runtime acceptance or final-candidate evidence"
+}

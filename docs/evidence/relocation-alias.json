@@ -1,0 +1,81 @@
+{
+ "item": "RE-ALIAS-32",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "checks": [
+  {
+   "name": "collect-source-readable",
+   "pass": true,
+   "detail": "collect.rs at pin N"
+  },
+  {
+   "name": "pin-exact-hash-reuse",
+   "pass": true,
+   "detail": "reuse requires exact content hash equality"
+  },
+  {
+   "name": "pin-suffix-progression",
+   "pass": true,
+   "detail": "stem (n).ext progression"
+  },
+  {
+   "name": "pin-content-never-overwritten",
+   "pass": true,
+   "detail": "existing files are reused or skipped, never overwritten"
+  },
+  {
+   "name": "first-takes-plain-name",
+   "pass": true,
+   "detail": "kick.wav"
+  },
+  {
+   "name": "second-displaced-to-suffix",
+   "pass": true,
+   "detail": "kick (2).wav \u2014 different content cannot reuse the occupied name"
+  },
+  {
+   "name": "both-originals-preserved",
+   "pass": true,
+   "detail": "kick.wav == A bytes, kick (2).wav == B bytes \u2014 neither overwritten"
+  },
+  {
+   "name": "exact-reference-recovered-in-place",
+   "pass": true,
+   "detail": "same content same name deduplicates to the original file \u2014 no copy"
+  },
+  {
+   "name": "displaced-reference-recovers-own-file",
+   "pass": true,
+   "detail": "B references recover to kick (2).wav exactly"
+  },
+  {
+   "name": "third-content-next-free-suffix",
+   "pass": true,
+   "detail": "kick (3).wav \u2014 no false binding to either existing file"
+  },
+  {
+   "name": "no-cross-binding-ever",
+   "pass": true,
+   "detail": "recovery is exact-hash only; near-names with wrong content are never accepted"
+  },
+  {
+   "name": "corrupted-file-not-reused",
+   "pass": true,
+   "detail": "corrupted kick.wav hash-mismatches \u2014 collector takes kick (4).wav instead of trusting the name"
+  },
+  {
+   "name": "exact-copy-at-new-destination",
+   "pass": true,
+   "detail": "recovered copy is byte-exact despite the corrupted same-name file"
+  },
+  {
+   "name": "extensionless-suffixing",
+   "pass": true,
+   "detail": "README README (2)"
+  }
+ ],
+ "passed": 14,
+ "total": 14
+}

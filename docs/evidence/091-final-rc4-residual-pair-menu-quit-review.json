@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-ingest-residual-pair-menu-quit",
+  "generated_utc": "2026-12-19T03:56:48Z",
+  "receipt": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7860279895",
+  "owner_direction": [
+    "https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7860109435",
+    "https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7860229012"
+  ],
+  "exact_source": {
+    "revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44"
+  },
+  "exact_artifact": {
+    "zip_sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+    "zip_bytes": 88154251
+  },
+  "exact_executables": {
+    "studio.exe": {
+      "bytes": 63125504,
+      "sha256": "448523f683a25603b833d4388d73e0be182ea7f2106910c164ffb57bb52532fa",
+      "invocation": "--null-audio"
+    },
+    "rizzdaw-cli.exe": {
+      "bytes": 11551744,
+      "sha256": "49fbdb8186cf16380860f108d9da24ffaf5cfb9655dcfca4740b83c19ddf6e99"
+    }
+  },
+  "pair_order": {
+    "status": "passed",
+    "fixture_pair": {
+      "ZetaFresh177": {
+        "checkpoint_age_seconds": 60,
+        "base_sha256": "28f14ffe67e807f2c5b0a8f8bcbeddf4f5d53761299a630f9dc67d332a67add4"
+      },
+      "AlphaStale91": {
+        "checkpoint_age_seconds": 3600,
+        "base_sha256": "a1f1ff2910499c9704d8ccfe518be47dd5f13d70857eda3ea2b6e67dc763c71f"
+      }
+    },
+    "recents_orders_tested": [
+      [
+        "AlphaStale91",
+        "ZetaFresh177"
+      ],
+      [
+        "ZetaFresh177",
+        "AlphaStale91"
+      ]
+    ],
+    "observations": [
+      "newest checkpoint ZetaFresh177 sorted to row 0 in both recents directions despite alphabetical order",
+      "row 0 Space recovered ZetaFresh177",
+      "row 1 remained selectable through Tab+Space and recovered AlphaStale91",
+      "both original project files remained byte-identical in both runs"
+    ]
+  },
+  "actual_menu_quit": {
+    "status": "passed",
+    "path": "visible File menu -> Quit RizzDAW / menu-quit, explicitly not Alt+F4 or only Transition::Close",
+    "observations": [
+      "dirty unsaved project deferred Quit to the visible save-changes prompt while process remained alive",
+      "prompt Cancel left the app open and dirty",
+      "Save As cancellation left the app open and dirty with the close prompt retained",
+      "completed Save As wrote QuitSavedProject.rizz, then studio.exe continued the pending quit and exited 0",
+      "saved project was 9345 bytes, SHA-256 5a82db836336df2fb3d5893053abe9b225d187fb775e7a9e5b17219a3d2e29a5, and exact final rizzdaw-cli validate exited 0",
+      "original ZetaFresh177.rizz remained unchanged"
+    ]
+  },
+  "machine_evidence_references": [
+    "https://app.devin.ai/attachments/c630b9fd-758d-49d8-aae9-c1c86a602a25/residual_complete.json",
+    "https://app.devin.ai/attachments/91d306a8-c998-4d7e-8af7-ac914265667d/residual_quit_part2.json",
+    "https://app.devin.ai/attachments/28d7c117-149f-4cd0-a9e3-c6aeecffe16b/A_alpha_first_in_recents_modal.png",
+    "https://app.devin.ai/attachments/33440be0-2f9f-4b27-a820-94ac7d7452d2/A_zeta_first_in_recents_modal.png",
+    "https://app.devin.ai/attachments/7eafbe82-269d-40b1-9b9e-a9973f18244c/B2_quit_dirty_prompt.png"
+  ],
+  "acceptance_decision": "accepted as the owner-required residual pair-order/menu-Quit receipt; closes the interactive usability residual within exact-final-byte cloud-VM scope",
+  "non_claims": [
+    "no physical GPU evidence",
+    "no true OS-DPI or mixed-DPI evidence",
+    "no WASAPI audio/MIDI/OneDrive evidence",
+    "no owner hands-on physical closure",
+    "no publication, tag, merge or distribution authorization"
+  ],
+  "ok": true
+}

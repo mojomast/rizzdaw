@@ -1,0 +1,13 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "/home/ubuntu/repos/rizzdaw/docs/handoff/audit_release_tree.py",
+    "/home/ubuntu/artifacts/rc4-final-251cba/rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+    "--profile",
+    "rizzdaw-0.9.1",
+    "--json",
+    "/home/ubuntu/artifacts/rc4-final-251cba/verify-out/audit-archive.json",
+    "--strict-warnings"
+  ],
+  "cwd": "/home/ubuntu/repos/rizzdaw"
+}

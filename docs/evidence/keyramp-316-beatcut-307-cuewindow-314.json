@@ -1,0 +1,23 @@
+{
+  "items": [
+    "RE-KEYRAMP-316",
+    "RE-BEATCUT-307",
+    "RE-CUEWINDOW-314"
+  ],
+  "pins": {
+    "25c70df28e69fc0470838e59e43fc184bffc0f0f": "main batch",
+    "806d3f0ce4e4768eb0fe3d197654650fe940cc0b": "keyramp corrective"
+  },
+  "results": {
+    "keyramp": "FAIL at 25c70df2 (reduction onset not below dry at first crossing), PASS at corrective 806d3f0c",
+    "beatcut_remaining": "all green 8 lib + 1 integration",
+    "cuewindow": "4/4 green"
+  },
+  "receipts": [
+    7897083898,
+    7897193471,
+    7897496740,
+    7897601957
+  ],
+  "date": "2026-12-21T00:26:14Z"
+}

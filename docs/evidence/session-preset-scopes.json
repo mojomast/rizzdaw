@@ -1,0 +1,124 @@
+{
+ "item": "RE-SESSION-42",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "H": "21e6bbcc2468f09e5c55914d6c53e2a0c56e676f"
+ },
+ "fixture": {
+  "preset": {
+   "version": 1,
+   "set": {
+    "env1.attack": 0.0005,
+    "filter1.cutoff": 0.62,
+    "osc1.level": 0.8
+   },
+   "matrix": [
+    {
+     "source": "macro1",
+     "dest": "filter1.cutoff",
+     "depth": 0.5
+    }
+   ]
+  },
+  "session": {
+   "version": 1,
+   "set": {
+    "env1.attack": 0.0005,
+    "filter1.cutoff": 0.62,
+    "osc1.level": 0.8
+   },
+   "matrix": [
+    {
+     "source": "macro1",
+     "dest": "filter1.cutoff",
+     "depth": 0.5
+    }
+   ],
+   "performance": {
+    "macros": {
+     "macro1": 0.0,
+     "macro2": 0.14285714285714285,
+     "macro3": 0.2857142857142857,
+     "macro4": 0.42857142857142855,
+     "macro5": 0.5714285714285714,
+     "macro6": 0.7142857142857143,
+     "macro7": 0.8571428571428571,
+     "macro8": 1.0
+    },
+    "lfo1.phase": 0.33,
+    "modulators": {
+     "lfo1.rate": 0.5
+    }
+   },
+   "transport": {
+    "position_ticks": 9600
+   }
+  }
+ },
+ "rows": [
+  {
+   "envelope": "preset",
+   "scopes": [
+    "program",
+    "scalar"
+   ]
+  },
+  {
+   "envelope": "session",
+   "scopes": [
+    "performance",
+    "program",
+    "scalar"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "preset-decodes",
+   "pass": true,
+   "detail": "preset: ok"
+  },
+  {
+   "name": "session-decodes",
+   "pass": true,
+   "detail": "session: ok"
+  },
+  {
+   "name": "bad-version-fails-closed",
+   "pass": true,
+   "detail": "unsupported version: 99"
+  },
+  {
+   "name": "missing-set-fails-closed",
+   "pass": true,
+   "detail": "missing set"
+  },
+  {
+   "name": "preset-scope-program-only",
+   "pass": true,
+   "detail": "preset restores ['program', 'scalar'] \u2014 no performance scope"
+  },
+  {
+   "name": "session-scope-includes-performance",
+   "pass": true,
+   "detail": "session restores ['performance', 'program', 'scalar']"
+  },
+  {
+   "name": "scope-difference-exactly-performance",
+   "pass": true,
+   "detail": "restoration difference: ['performance']"
+  },
+  {
+   "name": "performance-macros-roundtrip",
+   "pass": true,
+   "detail": "eight macro positions byte-identical after session round trip"
+  },
+  {
+   "name": "scalar-granularity-restorable",
+   "pass": true,
+   "detail": "individual control value decodes independently \u2014 scalar scope"
+  }
+ ],
+ "passed": 9,
+ "total": 9
+}

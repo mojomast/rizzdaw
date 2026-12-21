@@ -1,0 +1,10 @@
+{
+  "expected_verdict": "permissions-only",
+  "produced_verdict": "permissions-only",
+  "classes": [
+    "permissions"
+  ],
+  "details": [
+    "permissions: README.txt: external attributes 0x81a40000 vs 0x81800000, payload identical"
+  ]
+}

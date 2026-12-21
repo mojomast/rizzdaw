@@ -1,0 +1,98 @@
+{
+ "item": "RE-ROLL-53",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "fixture": [
+    {
+     "id": 0,
+     "on": 0,
+     "off": 480,
+     "key": 60,
+     "vel": 90
+    },
+    {
+     "id": 1,
+     "on": 480,
+     "off": 960,
+     "key": 60,
+     "vel": 88
+    },
+    {
+     "id": 2,
+     "on": 0,
+     "off": 960,
+     "key": 64,
+     "vel": 80
+    }
+   ],
+   "lanes": {
+    "0": 0,
+    "1": 0,
+    "2": 1
+   }
+  }
+ ],
+ "checks": [
+  {
+   "name": "adjacent-share-lane",
+   "pass": true,
+   "detail": "exact-adjacent same-key notes share lane 0"
+  },
+  {
+   "name": "overlap-separate-lane",
+   "pass": true,
+   "detail": "overlapping key-64 on its own lane"
+  },
+  {
+   "name": "split-exact-boundary",
+   "pass": true,
+   "detail": "split halves share the exact split tick"
+  },
+  {
+   "name": "split-preserves-extent",
+   "pass": true,
+   "detail": "no tick loss or gain at the outer edges"
+  },
+  {
+   "name": "split-halves-share-lane",
+   "pass": true,
+   "detail": "split halves reuse one lane through exact adjacency \u2014 split is lane-neutral"
+  },
+  {
+   "name": "split-endpoint-rejected",
+   "pass": true,
+   "detail": "splitting exactly at on or off rejected \u2014 degenerate zero-length half"
+  },
+  {
+   "name": "merge-restores-original",
+   "pass": true,
+   "detail": "merge of exact-adjacent halves restores the original extent"
+  },
+  {
+   "name": "merge-mismatched-key-rejected",
+   "pass": true,
+   "detail": "different keys cannot merge"
+  },
+  {
+   "name": "merge-gap-rejected",
+   "pass": true,
+   "detail": "gap between notes prevents merge \u2014 exact adjacency required"
+  },
+  {
+   "name": "importable-midi-written",
+   "pass": true,
+   "detail": "/tmp/re53-fixture.mid \u2014 52 bytes, division 960"
+  },
+  {
+   "name": "byte-level-off-before-on",
+   "pass": true,
+   "detail": "off at byte 32 precedes on at byte 36"
+  }
+ ],
+ "passed": 11,
+ "total": 11
+}

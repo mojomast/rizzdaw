@@ -1,0 +1,68 @@
+{
+  "corpus": "forge-preset-container migration controls (RE-STATE-14)",
+  "pins": {
+    "plugin": "876a0d09c7c2278dffa0e8f53c49e2d13cc4ce82",
+    "re": "5dde374f8c07a78a4105e239e4dd97ac9096633d"
+  },
+  "container_format": {
+    "header": "48 bytes: 'VST3' + i32le version 1 + 32-byte ASCII hex class ID + i64le list offset",
+    "class_id_hex": "52495A5A464F52474553594E00000001",
+    "chunk_list": "'List' + i32le count + count*20-byte entries (4-byte id, i64le offset, i64le size); ids Comp/Cont"
+  },
+  "controls": [
+    {
+      "file": "positive/legacy-flood-lock.vstpreset",
+      "kind": "positive-migration-control",
+      "program": "Flood Lock",
+      "program_identity": "legacy",
+      "expected_verdict": "accept",
+      "expected_canonical_outcome": "restores bit-exactly the same audio and program parameter as the exact portable state",
+      "sha256": "906d0c973c0ee0d8e75c546cb91e0b7180562d1fcf002e4efc982a7457d3246a"
+    },
+    {
+      "file": "positive/current-rain-chain.vstpreset",
+      "kind": "positive-migration-control",
+      "program": "Rain Chain",
+      "program_identity": "exact",
+      "expected_verdict": "accept",
+      "expected_canonical_outcome": "restores bit-exactly the same audio and program parameter as direct state restore",
+      "sha256": "fb28b79ff4cf0a0096cceb693f9ec3f9994d1e830d59132441d6ce5bd0dea37e"
+    },
+    {
+      "file": "negative/unknown-version.vstpreset",
+      "kind": "negative-rejection-control",
+      "mutation": "container header version 1\u21922; rejection before any state interpretation",
+      "expected_verdict": "reject",
+      "expected_rejection_stage": "unsupported preset container version",
+      "atomicity_contract": "rejection must be atomic: the consumer's serialized state and active render generation remain bit-identical to their pre-import values; a partial import that mutates either is a migration defect",
+      "sha256": "2608a5b54ff50ddb5b8aac72473cb8061fa4040485e232bd151da0e7941b6330"
+    },
+    {
+      "file": "negative/wrong-class.vstpreset",
+      "kind": "negative-rejection-control",
+      "mutation": "first class-ID byte mutated; rejection before any state interpretation",
+      "expected_verdict": "reject",
+      "expected_rejection_stage": "preset class ID does not match Forge",
+      "atomicity_contract": "rejection must be atomic: the consumer's serialized state and active render generation remain bit-identical to their pre-import values; a partial import that mutates either is a migration defect",
+      "sha256": "88ae281f30fa0eb616b7a8860d6974dced1056c7f33e442c6907cf39254dcdcc"
+    },
+    {
+      "file": "negative/corrupt-length.vstpreset",
+      "kind": "negative-rejection-control",
+      "mutation": "first chunk-entry size mutated beyond end of file; rejection at range validation",
+      "expected_verdict": "reject",
+      "expected_rejection_stage": "chunk range is outside the preset",
+      "atomicity_contract": "rejection must be atomic: the consumer's serialized state and active render generation remain bit-identical to their pre-import values; a partial import that mutates either is a migration defect",
+      "sha256": "57ef3017a8187b2eb0f743a1fff482c55308d91456f387a28f0f9045c630d9df"
+    },
+    {
+      "file": "negative/corrupt-list-offset.vstpreset",
+      "kind": "negative-rejection-control",
+      "mutation": "list offset mutated beyond end of file; rejection at list-offset validation",
+      "expected_verdict": "reject",
+      "expected_rejection_stage": "invalid chunk-list offset",
+      "atomicity_contract": "rejection must be atomic: the consumer's serialized state and active render generation remain bit-identical to their pre-import values; a partial import that mutates either is a migration defect",
+      "sha256": "0e783826ecad8dc353b23bb76a5415ac3da5ae65bb86be2347ea11de614916d8"
+    }
+  ]
+}

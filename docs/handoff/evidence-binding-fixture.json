@@ -1,0 +1,79 @@
+{
+ "provenance": {
+  "artifact": "docs/evidence/forge-lab-portable.json",
+  "lab_revision": "84a4d662947d0e2b6dc6fddcbfd26cb9c09f41a2",
+  "note": "live/score rows are the real worker evidence embedded in the pinned portable reference; re-pin-r binds R commit/tree/lock/toolchain from verifiable git data \u2014 its binary row is format-only because no module build exists at R"
+ },
+ "workers": {
+  "live": {
+   "backend": "live",
+   "binary": "797a04c02d2c86e7af3c2cbac9cda46d91f28e73acac539c09b8a3964816a51b",
+   "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)\n",
+   "cmd": [
+    "cargo",
+    "build",
+    "--locked",
+    "--offline",
+    "-p",
+    "rizz-engine",
+    "--example",
+    "forge_lab",
+    "--config",
+    "profile.dev.package.rizz-engine.opt-level=2",
+    "--config",
+    "profile.dev.package.rizz-dsp.opt-level=2"
+   ],
+   "harness": {
+    "forge_lab.rs": "eef18de2cb03392d024a9182dadcf031120c3da9291b3e2c60d863f23cc42a1a",
+    "lab/performance.rs": "e07d2061301c8ad9729f9cc08a65c62ffb9fcc175277cacf47a66cc21b3e15f3",
+    "lab/portable.rs": "285003236e80f772957c9c6d45ef58343f309e39bee78c551306bdbf60a3e2e0"
+   },
+   "lock": "1f93f80bedab2d268b5f7ffe9d7029243e7702018e0e824c7219bd1fca87ff95",
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5\n",
+   "source": "6196e56ed10f8f8e0c94943e51b98c876b12ab3f",
+   "tree": "e1b9913a695daa06f7c580f3d6666a9c7ff4ba51"
+  },
+  "re-pin-r": {
+   "backend": "re-evidence",
+   "binary": "4e48ba7e9ebe9cd4331e355a3701414c62abe217b8bfabc44709569a901443aa",
+   "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)\n",
+   "cmd": [
+    "cargo",
+    "build"
+   ],
+   "harness": {},
+   "lock": "1f93f80bedab2d268b5f7ffe9d7029243e7702018e0e824c7219bd1fca87ff95",
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\n",
+   "source": "017daefe2cb3ae5d492d01c65a5298ca53ac68ce",
+   "tree": "3a055944342d35822f768e07f780e6bd5dca4243"
+  },
+  "score": {
+   "backend": "score",
+   "binary": "a7909ba29c6a686ae935f0489520288367e0d00e3a0e56a810f064a94e8ac47b",
+   "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)\n",
+   "cmd": [
+    "cargo",
+    "build",
+    "--locked",
+    "--offline",
+    "-p",
+    "rizz-engine",
+    "--example",
+    "forge_lab",
+    "--config",
+    "profile.dev.package.rizz-engine.opt-level=2",
+    "--config",
+    "profile.dev.package.rizz-dsp.opt-level=2"
+   ],
+   "harness": {
+    "forge_lab.rs": "eef18de2cb03392d024a9182dadcf031120c3da9291b3e2c60d863f23cc42a1a",
+    "lab/native_score.rs": "f02df016b098ff8cc15183f4bbbbbe8c335c91c8d6913300e19162b00fa7c966",
+    "lab/portable.rs": "285003236e80f772957c9c6d45ef58343f309e39bee78c551306bdbf60a3e2e0"
+   },
+   "lock": "15ba11616d102cdb11be583c8b0a2525ddb5af444da248bc0b7da1df0dee1a71",
+   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5\n",
+   "source": "7336051e0a9ec8ea336675f841c773e2e9dce5b5",
+   "tree": "5cd0f605d910a8463c5a7f8219b911afc16ef374"
+  }
+ }
+}

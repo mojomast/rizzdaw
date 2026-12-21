@@ -1,0 +1,59 @@
+{
+ "item": "RE-SPAN-67",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "exact": {
+    "accepted": true
+   }
+  },
+  {
+   "over": {
+    "rejected": true,
+    "error": "note at 244800 extends past 64-bar bound (off 245761 > 245760)"
+   }
+  }
+ ],
+ "checks": [
+  {
+   "name": "bound-exact",
+   "pass": true,
+   "detail": "64 bars at 960 PPQ 4/4 = 245760"
+  },
+  {
+   "name": "exact-bound-accepted",
+   "pass": true,
+   "detail": "accepted"
+  },
+  {
+   "name": "one-tick-past-rejected",
+   "pass": true,
+   "detail": "note at 244800 extends past 64-bar bound (off 245761 > 245760)"
+  },
+  {
+   "name": "rejection-draft-intact",
+   "pass": true,
+   "detail": "rejected draft unmodified \u2014 validation never mutates"
+  },
+  {
+   "name": "off-exclusive-inclusive",
+   "pass": true,
+   "detail": "off == bound is inside \u2014 note end is exclusive, last sounding tick is bound-1"
+  },
+  {
+   "name": "start-at-bound-still-rejected",
+   "pass": true,
+   "detail": "notes starting at the bound cannot sound \u2014 no room remains"
+  },
+  {
+   "name": "accept-draft-intact",
+   "pass": true,
+   "detail": "accepted draft also unmodified \u2014 no silent normalization"
+  }
+ ],
+ "passed": 7,
+ "total": 7
+}

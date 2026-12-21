@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "/home/ubuntu/repos/rizzdaw/docs/handoff/check_release_version.py",
+    "0.9.1",
+    "--root",
+    "/tmp/rehearsal-251cba",
+    "--package-root",
+    "/home/ubuntu/artifacts/rc4-final-251cba/extracted",
+    "--package-manifest",
+    "experimental/rune/Cargo.toml",
+    "--json",
+    "/home/ubuntu/artifacts/rc4-final-251cba/verify-out/version.json"
+  ],
+  "cwd": "/home/ubuntu/repos/rizzdaw"
+}

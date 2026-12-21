@@ -1,0 +1,10 @@
+{
+ "item": "RE-LEGATO-157",
+ "pin": "e14d8409b0120b88ada696e9ec5b97d485eac4b4",
+ "result": "pass",
+ "verbatim": "set.glide.trigger: invalid value",
+ "semantics": {
+  "reopen": "patch json bitwise exact; macro7 lane exact",
+  "preset_replacement": "automation lane survives; manual patch edits superseded wholesale"
+ }
+}

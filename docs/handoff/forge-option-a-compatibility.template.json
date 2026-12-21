@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "correction": {
+    "revision": "<exact-40-hex-option-a-revision>",
+    "tree": "<exact-40-hex-option-a-tree>",
+    "evidence": "<Plugin/QA evidence reference>"
+  },
+  "source_effects": {
+    "program_automation_withdrawn": "<how only the Factory Program kCanAutomate exposure is withdrawn>",
+    "program_selection_state_preserved": "<how factory program selection, unit info/program-change identity and state remain>",
+    "continuous_ids_automation_preserved": "<how continuous scalar/performance parameter IDs and kCanAutomate behavior remain unchanged>",
+    "saved_state_compatibility": "<how old saved state and program values load compatibly>",
+    "migration_inventory": "<inventory of old projects/lanes and the documented host migration behavior>"
+  },
+  "compatibility_matrix": {
+    "program_parameter_info_nonautomatable": {"status": "passed", "evidence": "<exact parameter-info test evidence: Factory Program list/program-change but no kCanAutomate>"},
+    "continuous_parameter_ids_and_flags_preserved": {"status": "passed", "evidence": "<exact IDs/flags regression evidence>"},
+    "factory_program_selection_recall": {"status": "passed", "evidence": "<direct factory program selection/recall evidence, including exact patch/scalars>"},
+    "saved_state_program_value_compatible": {"status": "passed", "evidence": "<old/new saved-state load/save evidence preserving program value and patch state>"},
+    "continuous_automation_envelope_preserved": {"status": "passed", "evidence": "<continuous automation envelope/render evidence with unchanged IDs and PCM expectations>"},
+    "legacy_program_lane_inventory": {"status": "passed", "evidence": "<inventory of existing projects/host lanes and how hidden/changed replay is handled>"},
+    "migration_limitation_documented": {"status": "passed", "evidence": "<documentation evidence that deterministic program changes during bounce are not promised under Option A>"}
+  }
+}

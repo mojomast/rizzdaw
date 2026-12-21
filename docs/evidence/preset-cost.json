@@ -1,0 +1,11 @@
+{
+ "items": [
+  "RE-PRESET-112",
+  "RE-COST-113"
+ ],
+ "pin": "0b91a25b01ec93a4d83bce4cce0e9ddd8d27798f",
+ "results": {
+  "re_preset_112": "pass \u2014 replace/undo/redo byte-exact",
+  "re_cost_113": "pass \u2014 3 instances independent, reopen exact"
+ }
+}

@@ -1,0 +1,43 @@
+{
+  "item": "RE-ROOMBOUND-306/PEAKHOLD-304/VOICEBOUND combined",
+  "pin": "25c42007b7330ce5c2605103bd0cb7d749356a18",
+  "tree": "69ccc87fdbd62caa475fccc1efca0a3d203a031e",
+  "result": "7 passed 1 failed",
+  "passed": [
+    "tailcut_room",
+    "tailcut_rejects_stale_channel",
+    "tailcut_bypass",
+    "isolated_return_room",
+    "channel_echo_and_room",
+    "moving_pitch_hold_expires",
+    "voicebound_retrigger"
+  ],
+  "failed": "moving_pitch_hold_paired_glides (observe harness invariant; trial coupled-runs fewer but coupling unresolved)",
+  "voicebound_deltas": [
+    [
+      0,
+      0
+    ],
+    [
+      252,
+      252
+    ],
+    [
+      401,
+      402
+    ],
+    [
+      443,
+      444
+    ],
+    [
+      623,
+      624
+    ]
+  ],
+  "room_measurements": "gap=288128 omitted_energy=4.13e-50",
+  "receipts": [
+    7895534546
+  ],
+  "date": "2026-12-20T22:10:28Z"
+}

@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "tool": "forge_delta_review_076_to_912",
+  "generated_utc": "2026-12-18T17:32:00Z",
+  "ok": true,
+  "scope": "independent Linux Release Engineering batch package/ABI/evidence-applicability delta review of Forge 076b7215 through 91208f7c; no commercial/full interactive DAW, non-Linux host, signing, realtime-hardware, Windows/MSVC or publication acceptance",
+  "base": {
+    "revision": "076b72158555e0d600aeb1f548f6b93e16d6d65b",
+    "tree": "1d9591bef0a65951e790e711673bfbb1b6ff1615"
+  },
+  "intermediate_revisions": [
+    {
+      "revision": "879b28c10497ebb85e810c6d1190ac766bebfe4b",
+      "tree": "b473e73c352c0fe2379ba98ef4f034fa62acc964",
+      "effect": "negative host session-state restoration harness/docs evidence"
+    },
+    {
+      "revision": "e830b79222e6820b11aba31de60f706652a62644",
+      "tree": "69e76cdba5d5d115f70d3be5e479c6973037f07d",
+      "effect": "non-48 kHz real-host rendering harness/docs evidence"
+    }
+  ],
+  "final": {
+    "revision": "91208f7cc8cb61a497e84324df1949c083e311cd",
+    "tree": "5c0575cfa4d43adf26510b903eb1805b5dcd7bdf"
+  },
+  "ancestry_verified": true,
+  "source_delta": {
+    "changed_files": [
+      "docs/forge-plugin-integration.md",
+      "plugins/forge-vst3/README.md",
+      "plugins/forge-vst3/scripts/reaper-build-project.lua",
+      "plugins/forge-vst3/scripts/reaper-smoke.sh"
+    ],
+    "rust_file_delta_count": 0,
+    "cargo_manifest_or_lock_delta_count": 0,
+    "vm_tree": "983a5417019cd561cfa145d49aea8010da1c617f",
+    "conclusion": "all three commits are Plugin-owned REAPER harness/docs deltas; no production Rust, DSP, Cargo metadata/lockfile or Interface VM file changes"
+  },
+  "module": {
+    "bytes": 2951120,
+    "sha256": "1269ee5096f3246823cccaca6d9db08ca67b5a519fb916d190b747c7e157e10c",
+    "fnv1a64": "b7a2563d11ee5aff",
+    "two_clean_worktrees_byte_identical": true,
+    "identical_to_prior_accepted_076_module": true,
+    "absolute_home_tmp_path_strings": 0,
+    "abi_exports": [
+      "GetPluginFactory",
+      "ModuleEntry",
+      "ModuleExit"
+    ],
+    "abi_dependencies": [
+      "libc.so.6",
+      "ld-linux-x86-64.so.2",
+      "libm.so.6",
+      "libgcc_s.so.1"
+    ],
+    "abi_applicability": "because the independently rebuilt 91208f7c module is byte-identical to the accepted 076b7215 module and readelf exports/dependencies match, prior ABI validation applies exactly"
+  },
+  "package": {
+    "preflight_ok": true,
+    "package_matrix_passed_count": 19,
+    "package_matrix_failed_count": 0,
+    "wrong_source_negative_control": true,
+    "moduleinfo_required": true,
+    "artifacts": {
+      "manifest_json": {
+        "bytes": 1590,
+        "repeat_byte_identical": true,
+        "sha256": "5926673b427822a4a323c29448a451465036b2d845b7995642104187792b5e45"
+      },
+      "moduleinfo_json": {
+        "bytes": 665,
+        "repeat_byte_identical": true,
+        "sha256": "35be6b83a1ab44d08a72144f98fa924540425dfa44a7a5100829ec617b18d2fe"
+      },
+      "package_input_provenance": {
+        "module_source": "<caller-supplied>",
+        "report_path": "target/forge-parity-report.json"
+      },
+      "packaged_module": {
+        "bytes": 2951120,
+        "sha256": "1269ee5096f3246823cccaca6d9db08ca67b5a519fb916d190b747c7e157e10c"
+      },
+      "tar_gz": {
+        "bytes": 1040928,
+        "repeat_byte_identical": true,
+        "sha256": "d509ca46a6305302c978eaf78f0bec703f579e8375661001a1b1da27ac925107"
+      },
+      "validation_evidence_json": {
+        "bytes": 515,
+        "repeat_byte_identical": true,
+        "sha256": "8a2af15cdd3976bb8dd20fb6efdae40b9ab53e7c9f44d9fe828a13e5cf3e6046"
+      },
+      "zip": {
+        "bytes": 1051456,
+        "repeat_byte_identical": true,
+        "sha256": "71d5e431eb5acd86d3525df8a824ee964d433f6a7aac66bbb2b5b54354180400"
+      }
+    },
+    "sender_hashes_match": true
+  },
+  "release_report": {
+    "sha256": "201bd5a8a201a531c4fc799ea35a362aac106e614a471278548bae8cb1836dfb",
+    "bytes": 309327,
+    "source_commit": "91208f7cc8cb61a497e84324df1949c083e311cd",
+    "working_tree_dirty": false,
+    "audio_comparisons_passed": 196,
+    "audio_comparisons_total": 196,
+    "runtime_fingerprint": "67529c1da691b16f",
+    "independently_observed_exact_binary_host_rows": {
+      "carla_discovery": {
+        "classification": "independently_observed_pass",
+        "status": "passed",
+        "validated_binary_len": 2951120,
+        "validated_binary_fnv1a64": "b7a2563d11ee5aff"
+      },
+      "carla_single_smoke": {
+        "classification": "independently_observed_pass",
+        "status": "passed",
+        "validated_binary_len": 2951120,
+        "validated_binary_fnv1a64": "b7a2563d11ee5aff"
+      },
+      "independent_external_host": {
+        "classification": "independently_observed_pass",
+        "status": "passed",
+        "validated_binary_len": 2951120,
+        "validated_binary_fnv1a64": "b7a2563d11ee5aff"
+      },
+      "pluginval": {
+        "classification": "independently_observed_pass",
+        "status": "passed",
+        "validated_binary_len": 2951120,
+        "validated_binary_fnv1a64": "b7a2563d11ee5aff"
+      },
+      "reaper_daw_smoke": {
+        "classification": "independently_observed_pass",
+        "status": "passed",
+        "validated_binary_len": 2951120,
+        "validated_binary_fnv1a64": "b7a2563d11ee5aff"
+      },
+      "steinberg_vst3_validator": {
+        "classification": "independently_observed_pass",
+        "status": "passed",
+        "validated_binary_len": 2951120,
+        "validated_binary_fnv1a64": "b7a2563d11ee5aff"
+      }
+    },
+    "reaper_embedded_checks_passed": 105,
+    "reaper_embedded_checks_total": 105
+  },
+  "packaged_reaper_report": {
+    "sha256": "818b2f04d9cc58910e0920f9b1094975761baa6003f93c2d004c0da82a32a5c3",
+    "bytes": 43710,
+    "status": "passed",
+    "checks_passed": 105,
+    "checks_total": 105,
+    "negative_session_state_rejection": {
+      "malformed": {
+        "default": 0,
+        "exact_fixture": 191210
+      },
+      "future_version": {
+        "default": 0,
+        "exact_fixture": 191210
+      },
+      "duplicate_key": {
+        "default": 0,
+        "exact_fixture": 191210
+      },
+      "recipe_mismatch": {
+        "default": 0,
+        "exact_fixture": 191210
+      }
+    },
+    "sample_rate_44100": {
+      "pcm_sha256": "4bdfd7208e2f80e1b04bc471e268347566b0355c39ed9612838781fe00d79800",
+      "peak24": 468314,
+      "peak_fs": 0.05582737922668457,
+      "peak_dbfs": -25.063055185819447,
+      "nonzero_fraction": 0.23331821617535903
+    },
+    "sample_rate_96000": {
+      "pcm_sha256": "05e3789929f230f14844cb38d6952120b1971af3752f309e03af0b96f49324fb",
+      "peak24": 469790,
+      "peak_fs": 0.05600333213806152,
+      "peak_dbfs": -25.03572264340424,
+      "nonzero_fraction": 0.23332291666666666
+    },
+    "pitchbend_positive": {
+      "event": "14-bit 16383",
+      "direct_difference": 0,
+      "center_default_difference": 184778
+    },
+    "pitchbend_negative": {
+      "event": "14-bit 0",
+      "direct_difference": 0,
+      "center_default_difference": 185890
+    },
+    "continuous_and_performance_controls": {
+      "cutoff_automation_vs_direct_difference": 0,
+      "cutoff_automation_repeat_difference": 0,
+      "simultaneous_performance_vs_direct_difference": 0,
+      "wheel_vs_direct_difference": 0,
+      "pressure_vs_direct_difference": 0,
+      "sustain_vs_direct_difference": 0
+    }
+  },
+  "option_a_verdict": "preserved unchanged from docs/evidence/forge-option-a-acceptance-076b7215.json because there is no production binary/source semantic delta and the final real-host evidence still documents withdrawn program automation plus manual recovery",
+  "applicability": "exact package/ABI/host evidence applies to 91208f7cc8cb61a497e84324df1949c083e311cd; intermediate 879b28c1 and e830b792 are superseded ancestors whose distinct evidence rows are cumulative in the final exact report",
+  "not_accepted": [
+    "publication approval",
+    "RizzDAW 0.9.1 inclusion",
+    "commercial/full interactive DAW validation",
+    "non-Linux real-host legacy-lane behavior",
+    "Windows/MSVC validation at 91208f7c",
+    "signing/notarization",
+    "realtime hardware performance",
+    "note expression/MPE/per-note controllers",
+    "full canonical parameter exposure",
+    "CLAP implementation",
+    "real-host competing scalar cancellation"
+  ],
+  "evidence_files": {
+    "preflight": "docs/evidence/forge-preflight-automation-91208f7c.json",
+    "package_matrix": "docs/evidence/forge-package-check-91208f7c-automated.json"
+  },
+  "errors": []
+}

@@ -1,0 +1,10 @@
+{
+  "item": "RE-HOP-289 engine partial (tonal_warp::motion + isolated_return_rearm)",
+  "pin": "2dee26d86e0ae57dc35c57ad5cd28f82a52d1df3",
+  "note": "run at 2dee26d8 before successor 94cb4c08 dispatch; motion.rs changed since (+ownership.rs), so motion rerun at successor per instruction; these results cover the 2dee26d8 revision",
+  "command": "cargo test --locked --release -p rizz-engine --lib -- tonal_warp::motion isolated_return_rearm --include-ignored --nocapture --test-threads=1",
+  "result": "4/4 pass, 2.73s",
+  "highlights": "moving_pitch_hop_cost: vibrato hop=512 rms 0.309 Hz p95 0.443 Hz, leakage -68.97dB vs ideal -69.46dB, width delta 4.8e-4 dB; identity at both hops exact; oracle rejects flat tone, swapped drift, spurs; isolated_return_rearm_at_last_fade_sample_requires_live_ownership pass",
+  "log_sha256": "c731f4bd770eebc5ddedf7db2ac8193b8ad37aa0f9d567e237f43cb26fda013a",
+  "date": "2026-12-20T16:58:27Z"
+}

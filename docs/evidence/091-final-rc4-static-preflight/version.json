@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "actual": "0.9.1",
+      "detail": "Cargo.toml [workspace.package] version",
+      "expected": "0.9.1",
+      "name": "workspace-version",
+      "status": "passed"
+    },
+    {
+      "actual": "0.9.1",
+      "detail": "inherited from workspace.package",
+      "expected": "0.9.1",
+      "name": "desktop-manifest-version",
+      "status": "passed"
+    },
+    {
+      "actual": "0.9.1",
+      "detail": "inherited from workspace.package",
+      "expected": "0.9.1",
+      "name": "cli-manifest-version",
+      "status": "passed"
+    },
+    {
+      "actual": "0.9.1",
+      "detail": "explicit package version at /tmp/rehearsal-251cba/experimental/rune/Cargo.toml",
+      "expected": "0.9.1",
+      "name": "package-manifest-version:rizzdaw-rune",
+      "status": "passed"
+    },
+    {
+      "actual": null,
+      "detail": "CLI --version could not execute: [Errno 13] Permission denied: '/home/ubuntu/artifacts/rc4-final-251cba/extracted/rizzdaw-cli.exe'",
+      "expected": "0.9.1",
+      "name": "cli-binary-version",
+      "status": "failed"
+    }
+  ],
+  "expected_version": "0.9.1",
+  "generated_utc": "2026-12-19T02:42:06Z",
+  "ok": false,
+  "schema_version": 1,
+  "source_root": "/tmp/rehearsal-251cba",
+  "tool": "check_release_version"
+}

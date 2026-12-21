@@ -1,0 +1,12 @@
+{
+  "item": "RE-PACED-286+TONAL-285+ISOLATE-280+PITCH-266+RETURNS-271+SWELL-273",
+  "pin": "1b6d6e7fba0d66a21fd19285da5e94392df86f6f",
+  "tree": "79411df41a91a29541d2cdf48d3399949bdcd971",
+  "tree_verified_exact": true,
+  "command": "cargo test --locked --release -p rizz-engine --lib -- resident_paced tonal pitch_memo swell midi_tick_window returns isolated --include-ignored --nocapture --test-threads=1",
+  "result": "27/27 pass, 0 failed, 104.32s",
+  "compiler_diagnostics": "none",
+  "log_sha256": "470e6c68dc4aed21ea02ef1c8741b259624b05ffe90a08b8c24fb28ab0494dda",
+  "receipt_comment": 7890127695,
+  "date": "2026-12-20T16:17:28Z"
+}

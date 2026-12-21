@@ -1,0 +1,6 @@
+{
+ "item": "RE-HISTORY-121",
+ "pin": "87df5f011250b21c16c36fa1ddc6188a118bc382",
+ "test": "re_history_121_stop_undo_after_dirty_multibar_save",
+ "result": "pass"
+}

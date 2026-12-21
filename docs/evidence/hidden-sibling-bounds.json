@@ -1,0 +1,49 @@
+{
+ "item": "RE-BOUNDS-84",
+ "input_pins": {
+  "G": "1a52c54982623e9aaa869ea64d530acfe2a3cd5d"
+ },
+ "rows": [
+  {
+   "case_hidden": {
+    "effective_end": 61440,
+    "content_end": 76800,
+    "hidden": true
+   }
+  }
+ ],
+ "checks": [
+  {
+   "name": "explicit-loop-wins",
+   "pass": true,
+   "detail": "loop bound exactly 16 bars despite content at 20"
+  },
+  {
+   "name": "hidden-sibling-flagged",
+   "pass": true,
+   "detail": "hidden content detected and exposed, never silently played"
+  },
+  {
+   "name": "content-preserved-not-trimmed",
+   "pass": true,
+   "detail": "document keeps the hidden sibling \u2014 bounds are playback scope, not destructive trim"
+  },
+  {
+   "name": "automation-beyond-loop-bounded",
+   "pass": true,
+   "detail": "automation past the loop is hidden the same way"
+  },
+  {
+   "name": "no-hidden-when-inside",
+   "pass": true,
+   "detail": "clean case flagged clean"
+  },
+  {
+   "name": "widening-reveals",
+   "pass": true,
+   "detail": "extending the loop reveals the sibling without any content edit"
+  }
+ ],
+ "passed": 6,
+ "total": 6
+}

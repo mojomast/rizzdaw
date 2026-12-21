@@ -1,0 +1,61 @@
+{
+ "item": "RE-REMAP-70",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "rows": [
+  {
+   "stale_abs": {
+    "status": "ok",
+    "detail": "relative"
+   }
+  },
+  {
+   "valid_abs": {
+    "status": "ok",
+    "detail": "absolute-fallback"
+   }
+  },
+  {
+   "collision": {
+    "status": "collision",
+    "detail": "same-name different content at /tmp/tmpcli2ekcy/proj3/media/take.wav; valid content at absolute /tmp/tmpcli2ekcy/absdir/take.wav \u2014 refusing to choose silently"
+   }
+  }
+ ],
+ "checks": [
+  {
+   "name": "valid-relative-wins",
+   "pass": true,
+   "detail": "relative candidate resolves despite stale absolute: relative"
+  },
+  {
+   "name": "stale-absolute-never-errors",
+   "pass": true,
+   "detail": "stale fallback absence is not fatal when relative resolves"
+  },
+  {
+   "name": "absolute-fallback-works-when-relative-missing",
+   "pass": true,
+   "detail": "absolute-fallback"
+  },
+  {
+   "name": "collision-refused-not-silent",
+   "pass": true,
+   "detail": "neither wrong relative nor valid absolute silently wins: same-name different content at /tmp/tmpcli2ekcy/proj3/media/"
+  },
+  {
+   "name": "collision-diagnosis-informative",
+   "pass": true,
+   "detail": "diagnosis names both the collision and the valid location"
+  },
+  {
+   "name": "corrupt-without-fallback",
+   "pass": true,
+   "detail": "no valid fallback anywhere: hash mismatch at /tmp/tmpcli2ekcy/proj3/media/take.wav"
+  }
+ ],
+ "passed": 6,
+ "total": 6
+}

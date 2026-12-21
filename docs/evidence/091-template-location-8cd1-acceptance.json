@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "successor": {
+    "revision": "8cd1af7040e671a802582be50a733aaf2be85d4e",
+    "tree": "8cd9f861c55ae9e2667fac20f4e3eba49dfaa607",
+    "evidence": "Independent native Windows QA PR #2 comment 7849582544; integrator receipt PR #2 comment 7849324077"
+  },
+  "base": {
+    "revision": "dbef78e2648715077db70e86d5e25525b2e9f67b",
+    "tree": "de43f42588433b22e4ded63c35d5483a8f420d6e"
+  },
+  "source_effects": {
+    "project_home_precreation": "New invokes prepare_project_home on crate::projects_dir before opening the chooser; helper creates exact parameter with create_dir_all",
+    "failure_visible": "prepare_project_home maps creation failure to visible project-home refusal with retry guidance and New branch assigns notice then returns before chooser; documents_dir uses platform UserDirs document_dir without USERPROFILE/HOME phantom fallback",
+    "save_as_rules_preserved": "ordinary Save As/in-place save paths and dialog behavior outside New are unchanged except refusal text; QA M4 verifies Ctrl+S in-place and Ctrl+Shift+S sibling behavior"
+  },
+  "physical_matrix": {
+    "ctrl_n_new_absent_home": {
+      "status": "passed",
+      "evidence": "QA M1 real absent-home New-project path via Welcome Empty project created Documents\\RizzDAW Projects and opened the New project dialog there; QA M2 independently exercised Ctrl+N entry point. Combined evidence covers real absent-home creation and Ctrl+N use on the same exact binary."
+    },
+    "ctrl_n_new_existing_home": {
+      "status": "passed",
+      "evidence": "QA M2 pressed Ctrl+N with the project home present and install-tree MRU seeded; dialog opened in Documents\\RizzDAW Projects rather than install."
+    },
+    "ctrl_n_new_obstructed_home_visible_failure": {
+      "status": "passed",
+      "evidence": "QA M3c pressed Ctrl+N inside Studio with project home obstructed by a regular file; no #32770 dialog opened and footer displayed a clean refusal."
+    },
+    "mru_install_not_selected": {
+      "status": "passed",
+      "evidence": "QA M2 seeded recents/MRU to install-sim examples; Ctrl+N, File > New project and Ctrl+K command palette all opened in Documents\\RizzDAW Projects, so install MRU did not win."
+    },
+    "cancel_no_install_writes": {
+      "status": "passed",
+      "evidence": "QA M1 cancelled the New project dialog and install tree remained unchanged."
+    },
+    "sibling_project_take_location": {
+      "status": "passed",
+      "evidence": "QA M4 saved sibling QA-Sibling-8cd1af70.rizz through Ctrl+Shift+S in Documents\\RizzDAW Projects after saving QA-New-8cd1af70.rizz there."
+    },
+    "ordinary_save_as": {
+      "status": "passed",
+      "evidence": "QA M4 Ctrl+Shift+S opened in Documents\\RizzDAW Projects and saved sibling QA-Sibling-8cd1af70.rizz; install_tree_unchanged true."
+    },
+    "in_place_save_regression": {
+      "status": "passed",
+      "evidence": "QA M4 Ctrl+S saved QA-New-8cd1af70.rizz in place with no dialog (inplace_ctrl_s_no_dialog true)."
+    },
+    "welcome_refusal_no_overlap_1280x800": {
+      "status": "passed",
+      "evidence": "QA M3a measured welcome-notice band y96..126, CREATE glyph top y131 (4 px clearance), rightmost text x948 vs band right x1224 (276 px inset); no dialog opened."
+    },
+    "welcome_refusal_bounded_1024x640_logical": {
+      "status": "passed",
+      "evidence": "QA M3b measured welcome-notice band y96..126, CREATE glyph top y131 (4 px clearance), rightmost text x758 vs band right x968 (210 px inset), full reason and retry guidance visible on two lines; no dialog opened."
+    },
+    "studio_footer_refusal_no_overlap": {
+      "status": "passed",
+      "evidence": "QA M3c footer refusal cleanly elided before NULL AUDIO / LINK OFFLINE with zero overlap at 1280x800."
+    }
+  }
+}

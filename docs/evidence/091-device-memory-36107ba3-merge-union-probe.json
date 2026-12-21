@@ -1,0 +1,53 @@
+{
+  "base_candidate": {
+    "disposition": "rejected staging probe because it omits device memory and has Welcome manual-union layout defects",
+    "revision": "8acc39c5b30aedb247f7c077610bc3b63123347e",
+    "tree": "189a9124e654c52757c27e80cc8892e75e9b9cf4"
+  },
+  "checks": [
+    {
+      "evidence": "manual union probe compiled all test targets on Linux",
+      "name": "cargo check --locked --tests",
+      "status": "passed"
+    },
+    {
+      "evidence": "12/12 passed: one zoom test plus 11 audio-device tests",
+      "name": "cargo test --locked settings::tests",
+      "status": "passed"
+    },
+    {
+      "evidence": "1/1 passed in the merged union probe",
+      "name": "cargo test --locked remembered_output_survives_project_open_and_new",
+      "status": "passed"
+    }
+  ],
+  "generated_utc": "2026-12-18T20:43:24Z",
+  "limitations": [
+    "the probe does not correct the 8acc39c5 Welcome notice/recovery or compact-column overlap defects",
+    "the probe is not a pushed integration revision and has no artifact/final runtime evidence",
+    "final integrator remains responsible for exact union, formatting, clippy, native tests and physical matrix"
+  ],
+  "mechanical_conflicts": [
+    {
+      "path": "experimental/rune/src/studio/session.rs",
+      "shape": "independent template-location tests and audio transition tests inserted at the same test-region point; deliberate union required"
+    },
+    {
+      "path": "experimental/rune/src/studio/settings.rs",
+      "shape": "zoom tests and audio-device tests both add a same-named trailing mod tests; tests must be merged into one module rather than duplicated"
+    }
+  ],
+  "merged_input": {
+    "disposition": "scoped-accepted device-memory input",
+    "revision": "36107ba33b7e951001ed7ed9beaadc98f4b5d6d3",
+    "tree": "b2fc5196e8254eb93bf22278658a84febe1ee598"
+  },
+  "publication_hold": true,
+  "schema_version": 1,
+  "scope": "mechanical/manual merge-shape preparation only; not a final candidate and not runtime acceptance",
+  "tool": "release-engineering-merge-union-probe",
+  "validated_union_shape": {
+    "session_rs": "both independent test groups retained in one test region",
+    "settings_rs": "one #[cfg(test)] mod tests containing both the zoom regression test and all audio-device regression tests/imports"
+  }
+}

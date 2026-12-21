@@ -1,0 +1,11 @@
+{
+ "item": "RE-REOPEN-85",
+ "pin": "5274671122469ab3bfa12470dd8ba075cc4316fb",
+ "results": {
+  "paste_between_distinct_grids_survives_save_copy_and_reopen": "pass 1/1 (actual controller, real import/paste/save_as/reopen)",
+  "perform_empty_offers_a_reversible_factory_draft": "pass 1/1"
+ },
+ "compile_failures": 0,
+ "test_failures": 0,
+ "note": "test written in scratch worktree /tmp/pinG only; branch untouched"
+}

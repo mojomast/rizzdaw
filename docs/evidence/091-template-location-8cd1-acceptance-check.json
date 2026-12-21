@@ -1,0 +1,76 @@
+{
+  "checks": [
+    {
+      "code": "evidence-json-readable",
+      "detail": "successor evidence JSON is readable",
+      "status": "passed"
+    },
+    {
+      "code": "successor-identity-shape",
+      "detail": "successor carries exact lowercase full commit and tree IDs",
+      "status": "passed"
+    },
+    {
+      "code": "successor-evidence-reference",
+      "detail": "successor evidence names a substantive integrator/QA evidence reference",
+      "status": "passed"
+    },
+    {
+      "code": "retained-base-pin",
+      "detail": "evidence explicitly retains dbef78e2/de43f425 as the superseded input base pending disposition",
+      "status": "passed"
+    },
+    {
+      "code": "successor-tree-matches-git",
+      "detail": "successor revision resolves in git to the declared tree",
+      "status": "passed"
+    },
+    {
+      "code": "base-tree-matches-git",
+      "detail": "retained dbef78e2 base revision resolves to the expected tree",
+      "status": "passed"
+    },
+    {
+      "code": "base-ancestor-retained",
+      "detail": "successor is built over dbef78e2 and retains it as an ancestor",
+      "status": "passed"
+    },
+    {
+      "code": "session-source-readable",
+      "detail": "candidate successor session.rs is readable",
+      "status": "passed"
+    },
+    {
+      "code": "portable-compile",
+      "detail": "cargo metadata resolves and cargo check --locked --bin studio passes on Linux for the exact full extracted successor",
+      "status": "passed"
+    },
+    {
+      "code": "in-place-test-retained",
+      "detail": "#[test] immediately precedes open_adopts_save_target_and_saves_in_place",
+      "status": "passed"
+    },
+    {
+      "code": "new-project-home-precreation-source-effect",
+      "detail": "delegated exact New-only project-home creation occurs before chooser options, handles Err visibly and returns early while Save As destination rules remain separate; physical rows below still prove runtime behavior",
+      "status": "passed"
+    },
+    {
+      "code": "physical-matrix-complete",
+      "detail": "all requested Ctrl+N, absent/existing/obstructed home, install-MRU, cancel/no-write, sibling media, Save As, in-place and measured welcome/studio refusal-layout rows pass with substantive evidence",
+      "status": "passed"
+    },
+    {
+      "code": "source-effect-evidence-shape",
+      "detail": "evidence explicitly accounts for project-home precreation, visible failure behavior and preserved Save As directory rules",
+      "status": "passed"
+    }
+  ],
+  "evidence": "/tmp/location-8cd1-acceptance.json",
+  "failed_count": 0,
+  "generated_utc": "2026-12-18T18:34:46Z",
+  "ok": true,
+  "passed_count": 13,
+  "schema_version": 1,
+  "tool": "check_template_location_successor"
+}

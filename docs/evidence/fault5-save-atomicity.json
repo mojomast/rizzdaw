@@ -1,0 +1,8 @@
+{
+  "pin": "5d7321b1c235222c50a64ec4cb2605b161eb6d3b",
+  "priority": 5,
+  "readonly_dir_save_error": "creating copy staging directory",
+  "source_preserved_bytes": 416,
+  "recovery_save_ok": true,
+  "recovery_bytes_equal_baseline": true
+}

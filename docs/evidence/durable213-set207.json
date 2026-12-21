@@ -1,0 +1,8 @@
+{
+ "items": [
+  "RE-DURABLE-213",
+  "RE-SET-207"
+ ],
+ "pin": "74a13c755a6e95f081a236416aa33fc260d8164b",
+ "result": "213 all green 1+1+1; 207 eleven stems frame-aligned exactly 12857 (112bpm half-bar), master consistent, zero silent"
+}

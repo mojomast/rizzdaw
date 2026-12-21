@@ -1,0 +1,162 @@
+{
+  "candidate": {
+    "branch": "task/091-rc4-candidate",
+    "disposition": "rejected before final packaging/transfer acceptance; the unbounded 7d8cb2f9 shape is gone, but the cap-only design can collapse recovery to an unusable clipped sliver and the tree carries a committed throwaway probe",
+    "parent": "7d8cb2f991aa178436334d2e64a0b902f4e5b7e7",
+    "revision": "0419f27bed343144aa083aaf69d6e5cfc160cbae",
+    "subject": "fix(rc4): cap recovery card above the strip with a scrolling interior",
+    "tree": "db6e6ad37fefac63311c2f80d2498fff6bc0f042"
+  },
+  "dependency_delta": {
+    "assessment": "expected template-location dependency effect; final dependency inventory must still be regenerated and validated",
+    "exact_delta": "directories = \"=6.0.0\" added as a direct dependency; lockfile delta only adds directories to the rizzdaw-rune dependency list because the package/version is already present in the lock graph",
+    "lockfiles_changed": [
+      "experimental/rune/Cargo.lock"
+    ],
+    "manifests_changed": [
+      "experimental/rune/Cargo.toml"
+    ]
+  },
+  "final_disposition": "rejected before final packaging/transfer acceptance: Linux compile/focused corroboration passes, but static admission proves the exact 0419f27b cap-only shape cannot satisfy visible/operable recovery controls at compact/zoomed notice states and the final source carries throwaway probe instrumentation; a redesigned successor plus full 20-row runtime matrix/restore proof remains required",
+  "generated_utc": "2026-12-18T21:54:08Z",
+  "input_pins": {
+    "audio-default": {
+      "ancestor": true,
+      "revision": "443e20fd214403cba4f31fed530755ca6edb4dae",
+      "tree": "5a85b7e813952aab7c45c6b9e011b80bb1857eef"
+    },
+    "device-memory": {
+      "ancestor": true,
+      "revision": "36107ba33b7e951001ed7ed9beaadc98f4b5d6d3",
+      "tree": "b2fc5196e8254eb93bf22278658a84febe1ee598"
+    },
+    "menu-hint-align": {
+      "ancestor": true,
+      "revision": "4c64746d148d4c53938509aa19226f5394ba756c",
+      "tree": "e442fe27362400b12a24d6fe49dea1a48f9453a9"
+    },
+    "rc3-base": {
+      "ancestor": true,
+      "revision": "ade891149c697030cdfde09803f814e01df3aea9",
+      "tree": "0791f229611c7080d7b42bb38e301d26bf5cb711"
+    },
+    "rc4-notices": {
+      "ancestor": true,
+      "revision": "5d9d135c8208e25f34d82620c402f4c2a929adff",
+      "tree": "089fcb7ad8bb5225a3ac34dfc68b35344a802374"
+    },
+    "template-location": {
+      "ancestor": true,
+      "revision": "8cd1af7040e671a802582be50a733aaf2be85d4e",
+      "tree": "8cd9f861c55ae9e2667fac20f4e3eba49dfaa607"
+    },
+    "ui-zoom": {
+      "ancestor": true,
+      "revision": "cd13478def4e20f13527809556d20b49c7e7984e",
+      "tree": "bdbd2bea4c418d1d24c8b4c1282fbf6e8bcd3903"
+    },
+    "usability-r4": {
+      "ancestor": true,
+      "revision": "f92979da49343cd9c739439d4b2fa7e89d178b4a",
+      "tree": "f49b14386ff4fc475e501f243b290cb473018eef"
+    }
+  },
+  "integration_events": [
+    {
+      "action": "merge audio-default fix into combined candidate",
+      "input_id": "usability-r4+audio-default",
+      "revision": "035e05f1e9007f9fc0d0cee39f3a989eac9f475a"
+    },
+    {
+      "action": "merge interface density and menu-hint alignment",
+      "input_id": "ui-zoom+menu-hint-align",
+      "revision": "f5a8193e82b051a6492aa92818c147d6b04166ae"
+    },
+    {
+      "action": "merge template-location respin",
+      "input_id": "template-location",
+      "revision": "177c729c0884d7dd24510f570cb4be5db19e7218"
+    },
+    {
+      "action": "merge license notices and reproducible README provenance",
+      "input_id": "rc4-notices",
+      "revision": "8acc39c5b30aedb247f7c077610bc3b63123347e"
+    },
+    {
+      "action": "merge corrective audio-device-memory successor",
+      "input_id": "device-memory",
+      "revision": "25c230bdce77abcbd24075c0dbd7a4d0121b1986"
+    },
+    {
+      "action": "direct corrective commit for simultaneous notice/recovery and compact-column overlap",
+      "input_id": "welcome-manual-union-correction",
+      "revision": "7d8cb2f991aa178436334d2e64a0b902f4e5b7e7"
+    },
+    {
+      "action": "direct cap-only corrective commit over rejected Welcome union candidate",
+      "input_id": "welcome-recovery-corrective-successor",
+      "revision": "0419f27bed343144aa083aaf69d6e5cfc160cbae"
+    }
+  ],
+  "integrator_declared_artifact": {
+    "bytes": 88150436,
+    "disposition": "rejected with the source candidate before transfer; do not consume a private transfer slot or treat as final evidence",
+    "entries": 517,
+    "name": "rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+    "sha256": "0b653d4e96d0c91b17335a56a1e6c59874839a4328cecea66eccff994ba05f30"
+  },
+  "linux_harness_limitations": {
+    "full_linux_studio_suite": "not used as a pass/fail acceptance gate for this candidate because these pre-existing Linux harness limitations remain; fmt/clippy/lib/focused rows above are exact Linux corroboration only",
+    "save_as_recents_tests": "journey::save_as_records_the_new_project_in_recents and immediate_close_after_save_as_persists_recents fail in the Linux harness while other Save As controller/journey tests pass; prior accepted evidence is native Windows.",
+    "welcome_tests": "9 recovery/template rows fail on exact candidate and fail identically on exact R4 input f92979da because the asynchronous scan/Windows-path-sensitive harness is Linux/platform limited; this is not evidence of a new union regression. Windows physical QA remains authoritative."
+  },
+  "schema_version": 1,
+  "source_validation": [
+    {
+      "check": "composition-source",
+      "evidence": "35 passed, 2 failed in docs/evidence/091-candidate-0419f27b-composition-source.json; welcome-recovery-usable-surface and welcome-test-hygiene fail",
+      "status": "failed"
+    },
+    {
+      "check": "cargo check --locked --bin studio",
+      "evidence": "exact experimental/rune worktree Linux compile passed",
+      "status": "passed"
+    },
+    {
+      "check": "cargo fmt --all -- --check",
+      "evidence": "exact experimental/rune worktree fmt passed",
+      "status": "passed"
+    },
+    {
+      "check": "cargo clippy --locked --all-targets -- -D warnings",
+      "evidence": "exact experimental/rune worktree all-target clippy passed",
+      "status": "passed"
+    },
+    {
+      "check": "cargo test --locked --lib",
+      "evidence": "180 passed, 0 failed, 4 ignored on Linux",
+      "status": "passed"
+    },
+    {
+      "check": "combined focused session/menu tests",
+      "evidence": "open_adopts_save_target_and_saves_in_place, remembered_output_survives_project_open_and_new, explicit_silence_survives_project_open_untouched, missing_project_home_is_created_and_selected_for_new and every_menu_label_fits_before_its_shortcut_column each passed",
+      "status": "passed"
+    },
+    {
+      "check": "Welcome geometry tests",
+      "evidence": "recovery_card_never_crosses_the_strip_at_any_zoom, notice_band_and_recovery_card_never_overlap, columns_region_never_bleeds_into_the_strip, recovery_band_never_overlaps_columns_at_any_scale and notice_wrap_keeps_reason_and_guidance_visible each passed; these passes do not prove usable visibility of the capped physical surface",
+      "status": "passed"
+    }
+  ],
+  "static_rejection": {
+    "hardened_checker_fixtures": "45/45 composition-source helper fixtures pass; evidence schema fixtures now 9/9 and accept the implementor geometry test name without relaxing visibility requirements",
+    "pr_comment_ids": [
+      7854227465,
+      7854298193,
+      7854349846
+    ],
+    "welcome_recovery_usable_surface": "At zoom-divided compact h\u2248426.7 with active notice, the exact cap is approximately 18.2u while dismiss extends to 28u below card top and Recover is confined inside the same tiny scroll viewport; avoiding strip overlap is therefore achieved by collapsing the recovery surface rather than preserving operability.",
+    "welcome_test_hygiene": "zz_zoom_probe_throwaway is committed non-asserting eprintln probe instrumentation."
+  },
+  "tool": "release-engineering-candidate-source-preflight"
+}

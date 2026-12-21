@@ -1,0 +1,92 @@
+{
+ "item": "RE-PRINT-24",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "X": "580653f93fdc9de493ab85232f58f433eead8946"
+ },
+ "reference_key": "8e85c5f10f242e6b631a7a9e76b03915e49e15c6ec2e62cc8301eb2ef41843cc",
+ "checks": [
+  {
+   "name": "print-source-readable",
+   "pass": true,
+   "detail": "forge_print.rs at pin X"
+  },
+  {
+   "name": "pin-key-composition",
+   "pass": true,
+   "detail": "key binds revision/score/inputs/tempo/rate"
+  },
+  {
+   "name": "pin-canonical-sort",
+   "pass": true,
+   "detail": "object keys canonicalized"
+  },
+  {
+   "name": "pin-ephemeral-never-hashed",
+   "pass": true,
+   "detail": "media/wrapper identities excluded from key"
+  },
+  {
+   "name": "pin-renderkey-excluded",
+   "pass": true,
+   "detail": "renderKey field excluded from its own hash"
+  },
+  {
+   "name": "pin-automation-empty-v1",
+   "pass": true,
+   "detail": "empty automation keeps v1 no-automation key"
+  },
+  {
+   "name": "pin-macros-serialized-with-rack",
+   "pass": true,
+   "detail": "macros key input is the serialized rack"
+  },
+  {
+   "name": "moved-media-key-stable",
+   "pass": true,
+   "detail": "media relocation with identical content does not invalidate (ephemeral identity never hashed)"
+  },
+  {
+   "name": "changed-automation-invalidates",
+   "pass": true,
+   "detail": "automation curve change changes key"
+  },
+  {
+   "name": "exact-revert-key-reuse-valid",
+   "pass": true,
+   "detail": "byte-identical inputs reproduce the key \u2014 reuse after exact revert is sound"
+  },
+  {
+   "name": "disabled-macro-change-invalidates",
+   "pass": true,
+   "detail": "bypassed macro value change DOES change key \u2014 serialized rack is keyed wholesale; false-invalidation class confirmed present for hosts to disposition"
+  },
+  {
+   "name": "absent-vs-empty-rack-distinct",
+   "pass": true,
+   "detail": "{} vs empty rack serialize differently \u2014 key differs"
+  },
+  {
+   "name": "reordered-object-metadata-stable",
+   "pass": true,
+   "detail": "object key reordering does not invalidate (sort_all_objects)"
+  },
+  {
+   "name": "reordered-array-invalidates",
+   "pass": true,
+   "detail": "clip array reorder changes key \u2014 correct: order is audio-relevant via stable-sort lane ties"
+  },
+  {
+   "name": "tempo-change-invalidates",
+   "pass": true,
+   "detail": "tempoBits bound"
+  },
+  {
+   "name": "rate-change-invalidates",
+   "pass": true,
+   "detail": "sampleRate bound"
+  }
+ ],
+ "passed": 16,
+ "total": 16
+}

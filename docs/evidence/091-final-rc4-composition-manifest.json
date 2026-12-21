@@ -1,0 +1,323 @@
+{
+  "schema_version": 1,
+  "release": {
+    "version": "0.9.1",
+    "candidate_revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "candidate_tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+    "variant": "release",
+    "publication_hold": true
+  },
+  "inputs": [
+    {
+      "id": "rc3-base",
+      "role": "0.9.1 RC3 integration base \u2014 entrypoints, stream identity, rune guard, open-origin",
+      "branch": "task/091-integration",
+      "revision": "ade891149c697030cdfde09803f814e01df3aea9",
+      "tree": "0791f229611c7080d7b42bb38e301d26bf5cb711",
+      "include_decision": "included",
+      "evidence": "https://github.com/mojomast/rizzdaw/blob/devin/1797532361-release-engineering-091/docs/evidence/091-candidate-ade891-composition-review.md",
+      "inclusion_mode": "ancestor",
+      "inclusion_evidence": "git merge-base --is-ancestor ade891149c697030cdfde09803f814e01df3aea9 251cba2fcef174b59c52d2cba01e2ea59245409e exits 0; carried in through the accepted usability R4 line and re-verified on the merged candidate",
+      "changed_paths": [],
+      "path_delta_evidence": "not applicable \u2014 ancestor inclusion verified by git merge-base",
+      "required_tests": [],
+      "path_effects": []
+    },
+    {
+      "id": "rc4-notices",
+      "role": "RC4 license notices generation, reproducible READ-ME-FIRST arrangement, checkout-local-branch provenance fix",
+      "branch": "task/091-rc4 (notices line over rc3-base)",
+      "revision": "5d9d135c8208e25f34d82620c402f4c2a929adff",
+      "tree": "089fcb7ad8bb5225a3ac34dfc68b35344a802374",
+      "include_decision": "included",
+      "evidence": "RE-reviewed generation path at pin 3610ffc5 referenced in scripts/package.ps1 header comments; owner-approved BSL-1.0 decision 2026-12-17",
+      "inclusion_mode": "ancestor",
+      "inclusion_evidence": "git merge-base --is-ancestor 5d9d135c8208e25f34d82620c402f4c2a929adff 251cba2fcef174b59c52d2cba01e2ea59245409e exits 0; merged as 8acc39c5b30aedb247f7c077610bc3b63123347e after the notices line was found to sit directly on rc3-base",
+      "changed_paths": [],
+      "path_delta_evidence": "not applicable \u2014 ancestor inclusion verified by git merge-base",
+      "required_tests": [],
+      "path_effects": [
+        {
+          "path": "scripts/package.ps1",
+          "evidence": "merged package.ps1 contains the READ-ME-FIRST.md rendering block byte-identical to the 5d9d135c input (verified by exact substring comparison), single WriteAllText for READ-ME-FIRST.md, and the strict notices verification chain; conflict resolution recorded in composition.conflict_resolutions"
+        },
+        {
+          "path": "scripts/package-readme.md",
+          "evidence": "present in candidate tree (absent in the R4 line \u2014 the merge is the sole carrier); content byte-identical to 5d9d135c:scripts/package-readme.md \u2014 no placeholders, private-candidate wording"
+        }
+      ]
+    },
+    {
+      "id": "usability-input",
+      "role": "R4 usability line \u2014 recovery surface, welcome hub scroll bounds, acceptance-matrix controls, rustfmt normalization",
+      "branch": "task/091x-usability-r4",
+      "revision": "f92979da49343cd9c739439d4b2fa7e89d178b4a",
+      "tree": "f49b14386ff4fc475e501f243b290cb473018eef",
+      "include_decision": "included",
+      "evidence": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7840071877",
+      "inclusion_mode": "ancestor",
+      "inclusion_evidence": "git merge-base --is-ancestor f92979da49343cd9c739439d4b2fa7e89d178b4a 251cba2fcef174b59c52d2cba01e2ea59245409e exits 0 \u2014 it is the integration base itself",
+      "changed_paths": [],
+      "path_delta_evidence": "not applicable \u2014 ancestor inclusion verified by git merge-base",
+      "required_tests": [],
+      "path_effects": [],
+      "acceptance_evidence": {
+        "checkpoint_ordering": "QA acceptance matrix https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7840071877 \u2014 newest-first ordering verified physically; generation-vs-mtime disambiguation covered by welcome::tests::recovery_within_project_follows_generation_not_mtime and recovery_prefers_newest_generation_within_one_project, both passing 236/236 on the candidate",
+        "recovery_selection": "same QA matrix \u2014 intended-project chooser and keyboard selection rows; welcome::tests::recovery_chooser_rows_are_keyboard_reachable_in_scan_order passing on candidate",
+        "real_restore": "same QA matrix \u2014 real autosave edited-content restoration with unchanged original; welcome::tests::recovered_session_saves_as_sibling_and_survives_rapid_close passing on candidate",
+        "layout_nonoverlap": "same QA matrix standard/scaled capture rows; welcome::tests::recovery_modal_isolates_input_and_preserves_checkpoints and recovery_modal_fits_every_viewport_at_any_zoom passing on candidate",
+        "invalid_torn_stale_controls": "same QA matrix control rows; welcome::tests::recovery_ignores_invalid_stale_and_reverted_checkpoints and recovery_scan_gone_stale_fails_cleanly_without_touching_originals passing on candidate",
+        "guarded_save_continuity": "same QA matrix \u2014 post-recovery guarded Save/Save As, recents and layout persistence, reopen; journey::open_recent_edit_ctrls_reopen_roundtrip passing on candidate",
+        "worker_correctness": "same QA matrix \u2014 nonblocking scan, stale-result isolation, checkpoint refresh; recovery-scan invalidation effect independently confirmed by check_composition_source.py usability-recovery-invalidation-effect PASS",
+        "focused_regression": "236/236 candidate tests pass including the complete welcome::recovery suite; reuse of R4 isolated evidence justified because recovery-source paths are byte-carried through the R4 integration base itself with zero merge edits"
+      }
+    },
+    {
+      "id": "audio-default",
+      "role": "real audio output by default with graceful null fallback, retry wording",
+      "branch": "task/091x-audio-default",
+      "revision": "443e20fd214403cba4f31fed530755ca6edb4dae",
+      "tree": "5a85b7e813952aab7c45c6b9e011b80bb1857eef",
+      "include_decision": "included",
+      "evidence": "RE composition preflight https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7850009740 lists it in the accepted input set",
+      "inclusion_mode": "ancestor",
+      "inclusion_evidence": "git merge-base --is-ancestor 443e20fd214403cba4f31fed530755ca6edb4dae 251cba2fcef174b59c52d2cba01e2ea59245409e exits 0; merged as 035e05f1; check_composition_source.py audio-default-effects PASS on candidate",
+      "changed_paths": [],
+      "path_delta_evidence": "not applicable \u2014 ancestor inclusion verified by git merge-base",
+      "required_tests": [],
+      "path_effects": []
+    },
+    {
+      "id": "template-location",
+      "role": "fresh-profile new-project location \u2014 portable known-folder resolution, project-home precreation, bounded two-line refusal with retry guidance, hermetic tests",
+      "branch": "task/091x-template-location",
+      "revision": "8cd1af7040e671a802582be50a733aaf2be85d4e",
+      "tree": "8cd9f861c55ae9e2667fac20f4e3eba49dfaa607",
+      "include_decision": "included",
+      "evidence": "RE scoped isolated PASS https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7849897555; independent QA matrix 7849582544",
+      "inclusion_mode": "ancestor",
+      "inclusion_evidence": "git merge-base --is-ancestor 8cd1af7040e671a802582be50a733aaf2be85d4e 251cba2fcef174b59c52d2cba01e2ea59245409e exits 0; merged as 177c729c with the welcome.rs manual resolution recorded in composition.conflict_resolutions; check_composition_source.py template-location-dialog-effect and template-in-place-save-test-enabled PASS on candidate",
+      "changed_paths": [],
+      "path_delta_evidence": "not applicable \u2014 ancestor inclusion verified by git merge-base",
+      "required_tests": [
+        "open_adopts_save_target_and_saves_in_place"
+      ],
+      "path_effects": []
+    },
+    {
+      "id": "ui-zoom",
+      "role": "configurable interface density with inline stepper collision fix",
+      "branch": "task/091x-menu-hint-align (carries zoom line)",
+      "revision": "cd13478def4e20f13527809556d20b49c7e7984e",
+      "tree": "bdbd2bea4c418d1d24c8b4c1282fbf6e8bcd3903",
+      "include_decision": "included",
+      "evidence": "RE composition preflight https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7850009740",
+      "inclusion_mode": "ancestor",
+      "inclusion_evidence": "git merge-base --is-ancestor cd13478def4e20f13527809556d20b49c7e7984e 251cba2fcef174b59c52d2cba01e2ea59245409e exits 0 \u2014 carried in through the menu-hint-align merge f5a8193e; check_composition_source.py ui-zoom-effects PASS on candidate",
+      "changed_paths": [],
+      "path_delta_evidence": "not applicable \u2014 ancestor inclusion verified by git merge-base",
+      "required_tests": [],
+      "path_effects": []
+    },
+    {
+      "id": "menu-hint-align",
+      "role": "right-aligned menu shortcut hints ending the F12/label collision at 125% scaling",
+      "branch": "task/091x-menu-hint-align",
+      "revision": "4c64746d148d4c53938509aa19226f5394ba756c",
+      "tree": "e442fe27362400b12a24d6fe49dea1a48f9453a9",
+      "include_decision": "included",
+      "evidence": "RE acceptance of scoped menu-hint correction evidence (PR #9 commit 790ac46c); integrator verification https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7848664247",
+      "inclusion_mode": "ancestor",
+      "inclusion_evidence": "git merge-base --is-ancestor 4c64746d148d4c53938509aa19226f5394ba756c 251cba2fcef174b59c52d2cba01e2ea59245409e exits 0; merged as f5a8193e; check_composition_source.py menu-hint-source-effects PASS on candidate including the every_menu_label_fits_before_its_shortcut_column regression test",
+      "changed_paths": [],
+      "path_delta_evidence": "not applicable \u2014 ancestor inclusion verified by git merge-base",
+      "required_tests": [],
+      "path_effects": []
+    },
+    {
+      "id": "device-memory",
+      "role": "remembered output device identity/rate/buffer across sessions with safe fallback, explicit-silence intent preservation and retry probing real hardware",
+      "branch": "task/091x-audio-device-memory",
+      "revision": "36107ba33b7e951001ed7ed9beaadc98f4b5d6d3",
+      "tree": "b2fc5196e8254eb93bf22278658a84febe1ee598",
+      "include_decision": "included",
+      "evidence": "Independent native Windows QA scoped PASS https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7852325480 (isolated input verification, all three c598ce86 blockers verified fixed incl. physical WASAPI endpoint hardware proof); integrator successor receipt comment-7852073263",
+      "inclusion_mode": "ancestor",
+      "inclusion_evidence": "git merge-base --is-ancestor 36107ba33b7e951001ed7ed9beaadc98f4b5d6d3 251cba2fcef174b59c52d2cba01e2ea59245409e exits 0; merged as 25c230bdce77abcbd24075c0dbd7a4d0121b1986 with the session.rs/settings.rs test-union resolutions recorded in composition.conflict_resolutions; check_composition_source.py device-memory-source-effects PASS on candidate",
+      "changed_paths": [],
+      "path_delta_evidence": "not applicable \u2014 ancestor inclusion verified by git merge-base",
+      "required_tests": [
+        "retry_without_memory_probes_hardware_never_the_silent_driver"
+      ],
+      "path_effects": []
+    }
+  ],
+  "composition": {
+    "integration_order": [
+      "rc3-base",
+      "usability-input",
+      "audio-default",
+      "ui-zoom",
+      "menu-hint-align",
+      "template-location",
+      "rc4-notices",
+      "device-memory"
+    ],
+    "lockfiles_changed": true,
+    "dependency_manifests_changed": true,
+    "product_code_changed": true,
+    "conflict_resolutions": [
+      {
+        "path": "experimental/rune/src/studio/welcome.rs",
+        "resolution": "manual, two stages \u2014 stage one (carried from 8acc39c5): both independent helper blocks retained exactly as RE preflight 7850009740 directed (R4's recovery-row/age/layout helpers and the template branch's wrap_notice two-line bounded notice). Stage two (this candidate): QA/RE/WINDOWS QA rejected the staged layout over two collisions (notice band overlapping the recovery card at every size; compact CREATE/RECENT columns bleeding into EXPLORE DEMOS/LEARN with clipped refusal at 1024x640 zoom 1.25), so the notice band, recovery card and columns were rewritten to share one computed vertical flow \u2014 the band cascades its offset into the card anchor, the card cascades into the columns region, and the columns region is clamped above the bottom strip \u2014 keeping both merged halves fully functional. Regression-locked by notice_band_and_recovery_card_never_overlap, columns_region_never_bleeds_into_the_strip and recovery_band_never_overlaps_columns_at_any_scale, plus physical captures at 1024x640 zoom 1.25/1.0 and 1280x800 zoom 1.25 with a forced notice and a worst-case two-project recovery card simultaneously. Stage three (this successor): Native Windows QA comment-7853186352 found the purely content-derived card height still crossing the bottom strip at compact height under 125%/150% zoom (W4/W7/W8) because the zoomed viewport divides the window height; the card height now caps into what genuinely remains above the strip keeping the standard gap, and the rows live in a scroll viewport clipped to the capped height so every offer and Recover action stays reachable by scrolling while the strip is never painted over \u2014 the dismiss action stays fixed outside the viewport, and at natural size the interior does not scroll and the layout is pixel-identical. Regression-locked by recovery_card_never_crosses_the_strip_at_any_zoom sweeping count in {0,1,2,4,8} x notice on/off across the zoom-divided compact heights 640/512/426.7 and scale u in {1.0,1.25,1.5} (WINDOWS QA comment-7853267005 exact spec), plus clamped_recovery_card_scrolls_every_row_into_reach \u2014 a runtime proof that at the exact W7 geometry row four starts fully clipped and unclickable, wheel scrolling raises it fully into the visible band, and clicking it recovers autosaved content the on-disk project never had; plus physical W4/W7/W8 captures and a wheel-scroll capture proving clipped rows 3-4 reachable. Stage-three follow-up commit 0b602fac removes the zz_zoom_probe_throwaway diagnostic RE flagged in comment-7854227465 \u2014 test-only change, no product code delta Stage four (the admitted design): the cap-only layout was structurally incapable at 1024x640 zoom 1.5 with a simultaneous notice (18.2 logical units for the entire recovery surface against a 22-unit dismiss control), so the in-flow card was replaced by a deliberate bounded recovery modal painted above all ordinary Welcome content \u2014 dimensions responding to the zoom-divided viewport, fixed header/dismiss/initial-Recover, scrollable offer list, notice rendered inside the surface when present, input isolation of the dimmed background, autofocus with cyclic keyboard traversal and focus restoration to Enter Studio on dismissal, dismissal session-only with all checkpoints preserved. Implemented in d016680dbc27507b2fc535183ab2cf9ff8db0713 (welcome.rs only) with the long-title truncation correction; regression-locked by recovery_modal_fits_every_viewport_at_any_zoom (count 0/1/2/4/8 x notice on/off x zoom-divided compact heights, u in {1.0,1.25,1.5}), recovery_modal_isolates_input_and_preserves_checkpoints, recovery_modal_operable_at_the_hardest_matrix_cell, recovery_modal_scrolls_rows_into_reach_when_clamped, recovery_modal_single_offer_never_needs_scrolling, recovery_modal_long_project_title_never_crowds_the_dismiss. Stage five (this exact candidate): Linux's rehearsal found focused Space never reached modal controls because studio_key_capture consumes plain Space as the transport shortcut at window-capture stage; the minimal owner-arbitrated correction exempts only the active recovery-modal state (never other Welcome states) in 251cba2fcef174b59c52d2cba01e2ea59245409e (studio.rs only, +4 lines), regression-locked by recovery_modal_focused_space_activates_recover_and_dismiss.",
+        "evidence": "stage one merge commit 177c729c0884d7dd24510f570cb4be5db19e7218; stage two integrator correction commit 7d8cb2f991aa178436334d2e64a0b902f4e5b7e7 (welcome.rs only, +111/-20); stage three integrator correction commit 0419f27bed343144aa083aaf69d6e5cfc160cbae (welcome.rs only, +109/-8) plus test-hygiene/coverage successor 0b602facfc7cc86e0bc7fb0724dc89d666761d3b (welcome.rs tests only, +141/-49); QA rejections https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7851625957 and comment-7853186352, RE review comment-7851655617; stage four commit d016680dbc27507b2fc535183ab2cf9ff8db0713, stage five commit 251cba2fcef174b59c52d2cba01e2ea59245409e \u2014 Linux C1 development rehearsal PASS https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7858481578, QA control verdict https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7857841269, schema-v3 runtime evidence 8/8 https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7858456666"
+      },
+      {
+        "path": "experimental/rune/src/studio/session.rs",
+        "resolution": "union \u2014 the RC4 candidate line and the device-memory line each inserted independent test blocks at the same trailing position; both blocks retained verbatim with no edits to either body's content, exactly as RE preflight comment-7850547791 forecast",
+        "evidence": "merge commit 25c230bdce77abcbd24075c0dbd7a4d0121b1986; union verified by 236/236 candidate tests including both halves (open_adopts_save_target_and_saves_in_place from the template line, the device-memory transition-carry suite from 36107ba3)"
+      },
+      {
+        "path": "experimental/rune/src/studio/settings.rs",
+        "resolution": "union \u2014 both lines added a same-named trailing mod tests; merged into one module with unified imports (super::* plus the zoom test's crate::{Controller, Score, Studio} and rizz_core::ProjectId), both test bodies verbatim",
+        "evidence": "merge commit 25c230bdce77abcbd24075c0dbd7a4d0121b1986; union verified by 236/236 candidate tests including the zoom persistence tests and the device-memory settings suite"
+      },
+      {
+        "path": "scripts/package.ps1",
+        "resolution": "pure addition \u2014 HEAD had no README rendering at the conflict point, so the notices input block was taken verbatim; verified byte-identical by exact substring comparison and single WriteAllText for READ-ME-FIRST.md",
+        "evidence": "merge commit 8acc39c5b30aedb247f7c077610bc3b63123347e"
+      }
+    ],
+    "extra_files": [],
+    "integration_events": [
+      {
+        "input_id": "usability-input",
+        "revision": "f92979da49343cd9c739439d4b2fa7e89d178b4a",
+        "action": "integration base \u2014 candidate branch created directly at the accepted R4 tip",
+        "evidence": "git branch point of task/091-rc4-candidate"
+      },
+      {
+        "input_id": "audio-default",
+        "revision": "035e05f1e9007f9fc0d0cee39f3a989eac9f475a",
+        "action": "merge of 443e20fd214403cba4f31fed530755ca6edb4dae",
+        "evidence": "merge commit 035e05f1e9007f9fc0d0cee39f3a989eac9f475a in candidate history"
+      },
+      {
+        "input_id": "ui-zoom",
+        "revision": "f5a8193e82b051a6492aa92818c147d6b04166ae",
+        "action": "merge of 4c64746d148d4c53938509aa19226f5394ba756c carrying the zoom line",
+        "evidence": "merge commit f5a8193e82b051a6492aa92818c147d6b04166ae in candidate history"
+      },
+      {
+        "input_id": "menu-hint-align",
+        "revision": "f5a8193e82b051a6492aa92818c147d6b04166ae",
+        "action": "same merge carries the menu-hint tip",
+        "evidence": "merge commit f5a8193e82b051a6492aa92818c147d6b04166ae in candidate history"
+      },
+      {
+        "input_id": "template-location",
+        "revision": "177c729c0884d7dd24510f570cb4be5db19e7218",
+        "action": "merge of accepted successor 8cd1af70 with the manually resolved welcome.rs retaining both helper blocks",
+        "evidence": "merge commit 177c729c; resolution verification recorded in conflict_resolutions"
+      },
+      {
+        "input_id": "rc4-notices",
+        "revision": "8acc39c5b30aedb247f7c077610bc3b63123347e",
+        "action": "merge of 5d9d135c after establishing the notices line sits directly on rc3-base",
+        "evidence": "merge commit 8acc39c5 in candidate history"
+      },
+      {
+        "input_id": "device-memory",
+        "revision": "25c230bdce77abcbd24075c0dbd7a4d0121b1986",
+        "action": "merge of QA-passed successor 36107ba3 into the 8acc39c5 staging candidate with session.rs/settings.rs test-union conflict resolutions; followed by integrator corrections 7d8cb2f9 (welcome vertical flow), 0419f27b (recovery card strip cap) and 0b602fac (test hygiene + widened coverage) for the welcome layout collisions",
+        "evidence": "merge commit 25c230bdce77abcbd24075c0dbd7a4d0121b1986 in candidate history (first parent 8acc39c5, second parent 36107ba3, verified by git rev-parse)"
+      }
+    ],
+    "overlay_witness": {
+      "checker": "docs/handoff/check_091_overlay.py",
+      "checker_revision": "69f2387435b2b0c764256d812196d655132ec087",
+      "checker_tree": "32480559592ff84c92ef9e467b5648cffcf70f4d",
+      "profile": "r4-inputs",
+      "command": "python3 -B docs/handoff/check_091_overlay.py 251cba2fcef174b59c52d2cba01e2ea59245409e 1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44 --r4-inputs --location-successor 8cd1af7040e671a802582be50a733aaf2be85d4e 8cd9f861c55ae9e2667fac20f4e3eba49dfaa607 --device-memory 36107ba33b7e951001ed7ed9beaadc98f4b5d6d3 b2fc5196e8254eb93bf22278658a84febe1ee598 --menu-hints 4c64746d148d4c53938509aa19226f5394ba756c e442fe27362400b12a24d6fe49dea1a48f9453a9 --welcome-successor 251cba2fcef174b59c52d2cba01e2ea59245409e 1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44 a0ab6b3b1ecb77cdc818f4c6d2e0a299f0ef58ef",
+      "passed": true,
+      "welcome_successor_revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+      "welcome_successor_tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+      "welcome_successor_blob": "a0ab6b3b1ecb77cdc818f4c6d2e0a299f0ef58ef",
+      "evidence": "run first-person by the Windows integrator on 2026-12-19 from the fresh detached 251cba2f worktree with checker revision 69f23874 (tree 32480559592ff84c92ef9e467b5648cffcf70f4d, matching the RE-pinned invocation template exactly): output reports passed=true with zero mismatches and all ancestor controls true; independently corroborated by RE runtime reconciliation comment-7857930100 (updated checker 69f23874 passes exact 251cba2f with all ancestors true and zero mismatches, regression tests pass 2/2) and RE negative control comment-7857978121 distinguishing the rejected broad-guard descendant. The formerly blocking successor-admission gaps (four-file location delta, device-memory successor pin, reviewed manual union) are all admitted by this checker revision."
+    },
+    "composition_source_witness": {
+      "checker": "docs/handoff/check_composition_source.py (RE branch devin/1797532361-release-engineering-091)",
+      "command": "python3 -B docs/handoff/check_composition_source.py --repo-root . --candidate-revision 251cba2fcef174b59c52d2cba01e2ea59245409e --expected-usability-input f92979da49343cd9c739439d4b2fa7e89d178b4a --expected-template-location-input 8cd1af7040e671a802582be50a733aaf2be85d4e --expected-device-memory-input 36107ba33b7e951001ed7ed9beaadc98f4b5d6d3 --expected-menu-hint-input 4c64746d148d4c53938509aa19226f5394ba756c",
+      "passed": true,
+      "evidence": "38 passed, 0 failed, exit 0, run first-person on the fresh detached 251cba2f worktree 2026-12-19 including welcome-recovery-space-capture-effect (narrow recovery-modal guard shape admitted)"
+    }
+  },
+  "artifact": {
+    "filename": "rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+    "bytes": 88154251,
+    "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+    "payload_source_revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "producer": {
+      "script": "scripts/zip_package.py",
+      "revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -Variant release -Destination target/package-rc4-final; python scripts/zip_package.py target/package-rc4-final rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+      "raw_member_names": "posix-forward-slash"
+    },
+    "deterministic_repack": {
+      "performed": true,
+      "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+      "evidence": "extracted the final ZIP to a clean directory and rezipped with scripts/zip_package.py blob 497496c525354b1c9ab2c65b26d2dc377178c192 from the exact 251cba2f tree: SHA-256 byte-identical (517 entries, 0 backslash separators, single fixed 2026-01-01 timestamp across all members, POSIX member names, sorted entries); inventory recorded with per-member byte counts and CRC32 in zip-inventory-251c.json"
+    }
+  },
+  "evidence_reuse": [
+    {
+      "id": "rc4-notices-payload",
+      "evidence": "RE-reviewed notices generation at pin 3610ffc5 with the independent check_rune_notices.py verifier enforced inside package.ps1 itself",
+      "disposition": "regenerated",
+      "reason": "notices are re-generated from the exact candidate tree by the packaging run \u2014 the script fails the build if the independent verifier rejects them, so reuse is impossible by construction"
+    },
+    {
+      "id": "posix-archive-producer",
+      "evidence": "zip_package.py deterministic repack comparison run on this candidate's artifact",
+      "disposition": "regenerated",
+      "reason": "the artifact is new; the producer script is byte-carried from the input line and its determinism is re-proven per artifact"
+    },
+    {
+      "id": "dependency-inventory",
+      "evidence": "cargo deny check run on the candidate: root workspace 'advisories ok, bans ok, licenses ok, sources ok'; rune workspace advisories/bans/licenses ok",
+      "disposition": "regenerated",
+      "reason": "lockfiles changed vs rc3-base (exactly one additive line: directories 6.0.0 in rizzdaw-rune deps \u2014 the crate entry pre-existed in the lock; plus owner-approved BSL-1.0 in deny.toml) so prior inventory could not be reused"
+    },
+    {
+      "id": "rune-git-source-review",
+      "evidence": "candidate experimental/rune/Cargo.lock rune git rev be411453add75cc6c9fae62d627a54d7a4e9a8a3 byte-identical to rc3-base ade89114 lock (both single-rev, sort-unique compared)",
+      "disposition": "regenerated",
+      "reason": "dependency inputs changed (directories additive line + BSL-1.0 approval), so the review was re-performed on the candidate: both lockfiles grep to the identical single rev=be411453add75cc6c9fae62d627a54d7a4e9a8a3 \u2014 the rune framework pin did not move in any input and the re-review confirms the prior findings byte-for-byte"
+    },
+    {
+      "id": "rc3-compatibility-rollback",
+      "evidence": "tier-B compatibility verification posted at https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7823761674 (0.9.0 \u2194 0.9.1 round-trip)",
+      "disposition": "reused",
+      "reason": "project-format and CLI compatibility surfaces are unchanged by the RC4 input set \u2014 no input touches the persistence format, migrations or the CLI contract"
+    }
+  ],
+  "rollback": {
+    "compatibility_evidence": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7823761674 \u2014 native Windows 0.9.0 \u2194 0.9.1 tier-B verification",
+    "upgrade_rollback_evidence": "same tier-B verification \u2014 downgrade reopen path covered; no migration added by any RC4 input",
+    "scope": "0.9.0 CLI/project compatibility; rollback boundary is the 0.9.1 project format \u2014 projects saved by 0.9.1 workflows do not open in 0.1.0, documented in docs/compose.md"
+  },
+  "missing_evidence": [
+    {
+      "id": "final-physical-matrix-on-combined-binary",
+      "owner": "WINDOWS QA independent verification",
+      "acceptance_criteria": "the invocation template's physical rows re-run on the extracted final package: Ctrl+N absent/existing/obstructed project home, install-pointed MRU, cancel/no-writes, sibling project/take location, ordinary Save As, bounded refusal layouts at 1280x800 and 1024x640 logical, Studio footer refusal, menu-hint measured gaps at 100/125/150%, keyboard F12 toggle and activation rows, plus the recovery-modal rows on real primary-desktop/GPU/DPI hardware with physical audio endpoints: P1 1920x1080-or-larger pointer recovery, P2 long-title, focused Space activation of Recover and dismiss, transport isolation inside the modal and normal transport outside, true OS 125/150 percent DPI rows beyond cloud capability"
+    }
+  ],
+  "runtime_evidence": {
+    "schema_version": 3,
+    "validator": "docs/handoff/check_welcome_recovery_successor.py (RE branch)",
+    "result": "8 passed, 0 failed with --expected-candidate-revision 251cba2fcef174b59c52d2cba01e2ea59245409e --expected-candidate-tree 1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+    "receipt": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7858456666 with corrected evidence references (actual six-test recovery_modal filter log, rows.json client-sizing conversion) per Linux 7858481578",
+    "linux_replay": "independently replayed 8/8 by Linux \u2014 https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7858481578"
+  }
+}

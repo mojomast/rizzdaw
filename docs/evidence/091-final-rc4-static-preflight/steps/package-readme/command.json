@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "/home/ubuntu/repos/rizzdaw/docs/handoff/check_package_readme.py",
+    "/home/ubuntu/artifacts/rc4-final-251cba/extracted",
+    "--source-revision",
+    "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "--source-tree",
+    "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44",
+    "--commit-date",
+    "2026-12-18T19:31:47-05:00",
+    "--variant",
+    "release",
+    "--json",
+    "/home/ubuntu/artifacts/rc4-final-251cba/verify-out/package-readme.json"
+  ],
+  "cwd": "/home/ubuntu/repos/rizzdaw"
+}

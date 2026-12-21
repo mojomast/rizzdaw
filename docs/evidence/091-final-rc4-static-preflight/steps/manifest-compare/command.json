@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "/home/ubuntu/repos/rizzdaw/docs/handoff/compare_release_manifests.py",
+    "/home/ubuntu/artifacts/rc4-final-251cba/verify-out/manifest-archive.json",
+    "/home/ubuntu/artifacts/rc4-final-251cba/verify-out/manifest-tree.json",
+    "--json",
+    "/home/ubuntu/artifacts/rc4-final-251cba/verify-out/manifest-compare.json"
+  ],
+  "cwd": "/home/ubuntu/repos/rizzdaw"
+}

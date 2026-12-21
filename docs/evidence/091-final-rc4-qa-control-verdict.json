@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "tool": "release-engineering-ingest-qa-control-section7-verdict",
+  "generated_utc": "2026-12-19T03:41:35Z",
+  "receipt": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7860198305",
+  "controlled_receipt": "https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7860078611",
+  "owner_direction": "https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7860229012",
+  "exact_source": {
+    "revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+    "tree": "1e81d53f5ae4398d7b81d581a60cf6c8e9cc7b44"
+  },
+  "exact_artifact_sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5",
+  "control_verdict": "QA control accepts the consolidated \u00a77 closeout within exact-source / exact-final-byte / cloud-VM scope.",
+  "accepted_by_control": [
+    "exact-source gate steps other than the five cloud-WARP rizz-ui pixel diffs",
+    "persistence fault injection 88/88",
+    "worker/session invalidation and rapid close/menu Quit exact Rune tests 5/5",
+    "7190-second accounting correctly not represented as >=7200 proof",
+    "150% scaled keyboard row focus/activation visual support",
+    "open/edit/save/reopen/WAV-export exact file/hash/format/duration/level evidence",
+    "inherited versus newly executed evidence labeling"
+  ],
+  "owner_binding": "The control verdict is bound as strong corroboration of the \u00a77 cloud-scope closeout. Owner direction still requires the pending single pair-order/menu-Quit receipt before the interactive usability blocker may close, because pair ordering and the actual visible menu-Quit path remain distinct from the already accepted source-test evidence.",
+  "non_claims": [
+    "no publication authorization",
+    "no owner hands-on physical session closure",
+    "no hardware GPU/DPI/WASAPI/MIDI/OneDrive closure",
+    "no artifact replacement or distribution change"
+  ],
+  "ok": true
+}

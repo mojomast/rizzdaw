@@ -1,0 +1,178 @@
+{
+ "item": "RE-LANTERN-45",
+ "input_pin": "790a4be3f1523a3abbb592c3f2eba4d774eb5b34",
+ "rows": [
+  {
+   "conductor": {
+    "tempo_us_per_quarter": 600000,
+    "markers": [
+     [
+      0,
+      "Embers"
+     ],
+     [
+      15360,
+      "Crossing"
+     ],
+     [
+      46080,
+      "Undertow"
+     ],
+     [
+      69120,
+      "Lift"
+     ],
+     [
+      84480,
+      "Lanterns"
+     ],
+     [
+      107520,
+      "Shore"
+     ]
+    ],
+    "track_name": "Lantern Sound"
+   }
+  },
+  {
+   "track": "Keel",
+   "channel": 0,
+   "notes_recovered": 100,
+   "matches_score_json": true,
+   "first_note": [
+    3840,
+    6720,
+    34,
+    85
+   ],
+   "last_off": 121920
+  },
+  {
+   "track": "Haze",
+   "channel": 1,
+   "notes_recovered": 124,
+   "matches_score_json": true,
+   "first_note": [
+    0,
+    3216,
+    53,
+    42
+   ],
+   "last_off": 122454
+  },
+  {
+   "track": "Arcwire",
+   "channel": 2,
+   "notes_recovered": 90,
+   "matches_score_json": true,
+   "first_note": [
+    10071,
+    10455,
+    67,
+    54
+   ],
+   "last_off": 121920
+  },
+  {
+   "track": "Beacon",
+   "channel": 3,
+   "notes_recovered": 130,
+   "matches_score_json": true,
+   "first_note": [
+    0,
+    312,
+    69,
+    71
+   ],
+   "last_off": 120792
+  },
+  {
+   "track": "Thump",
+   "channel": 4,
+   "notes_recovered": 146,
+   "matches_score_json": true,
+   "first_note": [
+    7680,
+    7704,
+    55,
+    113
+   ],
+   "last_off": 111792
+  },
+  {
+   "track": "Brush",
+   "channel": 5,
+   "notes_recovered": 46,
+   "matches_score_json": true,
+   "first_note": [
+    12502,
+    12790,
+    59,
+    99
+   ],
+   "last_off": 110710
+  },
+  {
+   "track": "Fleck",
+   "channel": 6,
+   "notes_recovered": 185,
+   "matches_score_json": true,
+   "first_note": [
+    8184,
+    8371,
+    83,
+    66
+   ],
+   "last_off": 114931
+  }
+ ],
+ "checks": [
+  {
+   "name": "midi-present",
+   "pass": true,
+   "detail": "8051 bytes"
+  },
+  {
+   "name": "type1-division-960",
+   "pass": true,
+   "detail": "format 1 division 960"
+  },
+  {
+   "name": "track-count",
+   "pass": true,
+   "detail": "8 tracks (conductor + 7 instruments)"
+  },
+  {
+   "name": "tempo-recovered",
+   "pass": true,
+   "detail": "600000 us/quarter = 100.0 BPM"
+  },
+  {
+   "name": "timesig-recovered",
+   "pass": true,
+   "detail": "4/4"
+  },
+  {
+   "name": "markers-exact",
+   "pass": true,
+   "detail": "6 section markers at exact bar ticks"
+  },
+  {
+   "name": "all-note-offsets-recovered",
+   "pass": true,
+   "detail": "every note on/off/key/velocity in all 7 tracks identical to score JSON (821 notes)"
+  },
+  {
+   "name": "channel-per-track",
+   "pass": true,
+   "detail": "track i exclusively on channel i"
+  },
+  {
+   "name": "notes-within-33-bars",
+   "pass": true,
+   "detail": "end tick 126720; overs: none"
+  }
+ ],
+ "passed": 9,
+ "total": 9
+}

@@ -1,0 +1,209 @@
+{
+  "commands": {
+    "inventory": "python3 -B docs/handoff/inventory_dependencies.py --root /tmp/forge-src-6196/plugins/forge-vst3 --root-package forge-vst3 --target x86_64-pc-windows-msvc --json /tmp/forge-wininv-6196/forge-inventory.json --markdown /tmp/forge-wininv-6196/forge-inventory.md",
+    "license_policy": "cargo deny --manifest-path /tmp/forge-src-6196/plugins/forge-vst3/Cargo.toml --config /tmp/forge-src-6196/deny.toml --locked --exclude-dev -t x86_64-pc-windows-msvc check licenses",
+    "notice_probe": "cargo about generate --locked --fail --workspace --output-file /tmp/forge-wininv-6196/THIRD_PARTY_LICENSES.md /tmp/forge-src-6196/scripts/notices.hbs"
+  },
+  "environment": {
+    "cargo_about_version": "0.9.3",
+    "cargo_deny_version": "0.22.3",
+    "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "host_triple": "x86_64-unknown-linux-gnu"
+  },
+  "existing_checker_precheck": {
+    "interpretation": "rows through forge-inventory-required-dependencies validate the standalone inventory; notice/moduleinfo rows are pending an actual Windows bundle and were not synthesized",
+    "passed_before_bundle": [
+      "forge-inventory-readable",
+      "forge-inventory-schema",
+      "forge-inventory-scope",
+      "forge-inventory-lockfile-current",
+      "forge-inventory-package-count",
+      "forge-inventory-required-dependencies"
+    ],
+    "pending_actual_windows_bundle": [
+      "forge-notice-inventory-version-match",
+      "forge-moduleinfo-inventory-version-match"
+    ]
+  },
+  "generated_utc": "2026-12-19T04:21:51Z",
+  "hashes": {
+    "cargo_lock_sha256": "f2057313fcf5e2055a0cbc4a1b0625991dd5f60afe5b35388bd7468f7566bba7",
+    "generated_notices_sha256": "7db3032cd60f4a254f3c4f1dbe5f0245f258d3aa57efff7e504bc77ea26b3eb8",
+    "inventory_json_sha256": "74170b08cd79e597fe5618fafa7bf3ca890b6ff0bd013878b09298428835143c",
+    "inventory_markdown_sha256": "d4627488b6c72599caf3cb30b0c8076dc52b5fe2b066c5c50a1cc1f4e46a27e1",
+    "inventory_precheck_json_sha256": "f33c2f13e3c1bca2a9660ea19da7d82a1608625a1589294b986de1826e16c3c9"
+  },
+  "id": "RE-WININV-01",
+  "inventory": {
+    "findings": [],
+    "include_dev_dependencies": false,
+    "license_counts": {
+      "(MIT OR Apache-2.0) AND Unicode-3.0": 1,
+      "0BSD OR Apache-2.0": 1,
+      "Apache-2.0": 1,
+      "Apache-2.0 OR MIT": 3,
+      "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception": 1,
+      "CC0-1.0 OR MIT-0 OR Apache-2.0": 1,
+      "ISC": 1,
+      "MIT": 7,
+      "MIT OR Apache-2.0": 52,
+      "MIT/Apache-2.0": 1,
+      "MPL-2.0": 12,
+      "Unlicense OR MIT": 1,
+      "Zlib OR Apache-2.0 OR MIT": 1,
+      "Zlib OR MIT OR Apache-2.0": 1
+    },
+    "multiple_versions": {
+      "syn": [
+        "2.0.119",
+        "3.0.10"
+      ]
+    },
+    "ok": true,
+    "package_count": 84,
+    "root_package_names": [
+      "forge-vst3"
+    ],
+    "scope_counts": {
+      "build": 4,
+      "compile": 10,
+      "root": 1,
+      "runtime": 69
+    },
+    "target_triples": [
+      "x86_64-pc-windows-msvc"
+    ],
+    "windows_specific_rows": [
+      {
+        "license": "MIT OR Apache-2.0",
+        "name": "windows-link",
+        "scopes": [
+          "runtime"
+        ],
+        "version": "0.2.1"
+      },
+      {
+        "license": "MIT OR Apache-2.0",
+        "name": "windows-sys",
+        "scopes": [
+          "runtime"
+        ],
+        "version": "0.61.2"
+      }
+    ]
+  },
+  "license_policy": {
+    "cargo_deny_licenses_exit": 0,
+    "result": "licenses ok"
+  },
+  "not_claims": [
+    "no Windows bundle was produced",
+    "no package acceptance was performed",
+    "no host compatibility, signing, notarization, physical input or publication authorization is claimed",
+    "cargo-deny licenses only; advisories/bans/sources were not rerun in this isolated inventory probe"
+  ],
+  "notice_probe": {
+    "build_scope_rows_without_notice_rows": [
+      [
+        "autocfg",
+        "1.5.2"
+      ],
+      [
+        "cc",
+        "1.14.0"
+      ],
+      [
+        "find-msvc-tools",
+        "0.1.18"
+      ],
+      [
+        "shlex",
+        "2.0.1"
+      ]
+    ],
+    "cargo_about_exit": 0,
+    "compile_scope_rows_without_notice_rows": [
+      [
+        "rustversion",
+        "1.0.23"
+      ]
+    ],
+    "foreign_or_host_rows_in_notices_not_windows_inventory": [
+      [
+        "block2",
+        "0.6.2"
+      ],
+      [
+        "libc",
+        "0.2.191"
+      ],
+      [
+        "objc2",
+        "0.6.5"
+      ],
+      [
+        "objc2-core-foundation",
+        "0.3.2"
+      ],
+      [
+        "objc2-encode",
+        "4.1.0"
+      ],
+      [
+        "objc2-foundation",
+        "0.3.2"
+      ],
+      [
+        "r-efi",
+        "7.2.0"
+      ]
+    ],
+    "interpretation": "all 69 Windows runtime inventory rows have exact name/version notice rows in this cargo-about probe; compile/build rows are host toolchain/procedural-macro scope and are not being treated as distributed runtime notice gaps here",
+    "notice_row_count": 86,
+    "required_notice_rows": {
+      "blake3": {
+        "exact_match": true,
+        "inventory_versions": [
+          "1.8.9"
+        ],
+        "notice_versions": [
+          "1.8.9"
+        ]
+      },
+      "rustfft": {
+        "exact_match": true,
+        "inventory_versions": [
+          "6.4.1"
+        ],
+        "notice_versions": [
+          "6.4.1"
+        ]
+      },
+      "serde_json": {
+        "exact_match": true,
+        "inventory_versions": [
+          "1.0.157"
+        ],
+        "notice_versions": [
+          "1.0.157"
+        ]
+      },
+      "vst3": {
+        "exact_match": true,
+        "inventory_versions": [
+          "0.3.0"
+        ],
+        "notice_versions": [
+          "0.3.0"
+        ]
+      }
+    },
+    "runtime_inventory_rows_missing_notice_rows": []
+  },
+  "schema_version": 1,
+  "scope": "standalone locked runtime dependency/license inventory preparation; no packaging or distribution",
+  "source": {
+    "commit": "6196e56ed10f8f8e0c94943e51b98c876b12ab3f",
+    "tree": "e1b9913a695daa06f7c580f3d6666a9c7ff4ba51"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "cargo_about_package_count": 241,
+  "cargo_about_version": "0.9.3",
+  "existing_sha256": "8efe739d2bcc899400c1b6f61c6989f5da9cf7fafd58ab087bc884fb8884311d",
+  "failures": [],
+  "inventory_package_count": 252,
+  "mode": "check",
+  "notice_bytes": 217333,
+  "notice_sha256": "8efe739d2bcc899400c1b6f61c6989f5da9cf7fafd58ab087bc884fb8884311d",
+  "ok": true,
+  "pinned_git_package_count": 22,
+  "reproduced_sha256": "8efe739d2bcc899400c1b6f61c6989f5da9cf7fafd58ab087bc884fb8884311d",
+  "rune_cargo_lock_sha256": "784d539d1bdc7fd99cf59d4c2d9807e87c65c88c281b389436d9577451ecb838",
+  "schema_version": 1,
+  "source_revision": "ade891149c697030cdfde09803f814e01df3aea9",
+  "target": "x86_64-pc-windows-msvc",
+  "tool": "generate_rune_notices"
+}

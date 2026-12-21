@@ -1,0 +1,22 @@
+{
+  "items": [
+    "CHAIN-317",
+    "KEYSOURCE-318",
+    "POSTROLL-319",
+    "CLOCK-322",
+    "CUEFADE-323",
+    "DIRECTION-324",
+    "EDITOR-315",
+    "SPLITRATE-320"
+  ],
+  "pins": {
+    "7a5880a7766344c5e4f542efffd8f38bff02b799": "research successor: engine 5/5, media 13/13, rune 6/6 all green",
+    "cb370ea58aa202958f61f25ec248c8bfd6c656f9": "editor: lib 3/3 + studio 13/13 all green"
+  },
+  "receipts": [
+    7898122266,
+    7898188398,
+    7898246215
+  ],
+  "date": "2026-12-21T01:26:16Z"
+}

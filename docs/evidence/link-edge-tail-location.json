@@ -1,0 +1,20 @@
+{
+ "items": [
+  "RE-LINK-94",
+  "RE-EDGE-97",
+  "RE-TAIL-95",
+  "RE-LOCATION-96"
+ ],
+ "pin": "e1c172843cf9f1de3d60c276acb5e88dcb917cf3",
+ "results": {
+  "re_link_94": "pass",
+  "re_edge_97": "pass",
+  "re_tail_95": "pass",
+  "re_location_96": "pass"
+ },
+ "findings": [
+  "MIDI export/reimport serializes canonical time order \u2014 insertion order not preserved (format semantics, not defect)",
+  "set_track_locked is itself undoable"
+ ],
+ "note": "scratch worktree tests only; branch untouched"
+}

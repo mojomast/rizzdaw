@@ -1,0 +1,8 @@
+{
+ "item": "RE-QUARTET-125",
+ "pin": "4f9ccfa92ca69f6f0e7c0910af5c95319457a985",
+ "four_independent": "pass",
+ "macro_index0_rejection": "Select macro M1 through M8",
+ "macro_index1_save_rejection": "Cannot safely save Forge on Audio 1",
+ "defect_candidate": "macro-automated forge track unsaveable"
+}

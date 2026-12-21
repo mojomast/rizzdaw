@@ -1,0 +1,51 @@
+{
+ "item": "RE-STEMS-36",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "reference_hashes": {
+  "drums": "19988da8334aa07fef269c3ec40db70b599799421f471abd29b0da60e7cd1183",
+  "bass": "325d6e28326f8fb809559adc088a52211007867f9886376e2f09a62184882091",
+  "keys": "7c62bfbbb3ed04cae11d11c0e36ed58eed24923acf2c46a7ec6cee39f278e487"
+ },
+ "checks": [
+  {
+   "name": "fixture-built",
+   "pass": true,
+   "detail": "3 aligned stems, terminal second silent"
+  },
+  {
+   "name": "exact-relocation-clean",
+   "pass": true,
+   "detail": "originals relocate hash-exact, zero findings (dir tmpvlotk1i0)"
+  },
+  {
+   "name": "channel-swap-detected",
+   "pass": true,
+   "detail": "[{'stem': 'drums', 'kind': 'channel-swap', 'detail': 'L/R interchanged'}]"
+  },
+  {
+   "name": "sample-rate-mismatch-detected",
+   "pass": true,
+   "detail": "[{'stem': 'bass', 'kind': 'sample-rate-mismatch', 'detail': '44100 vs 48000'}]"
+  },
+  {
+   "name": "start-shift-detected",
+   "pass": true,
+   "detail": "[{'stem': 'keys', 'kind': 'start-shift', 'detail': '-7 frames'}]"
+  },
+  {
+   "name": "whole-song-alignment",
+   "pass": true,
+   "detail": "all stems exactly 4s at 48k"
+  },
+  {
+   "name": "terminal-silence-verified",
+   "pass": true,
+   "detail": "final second exactly zero in every stem"
+  }
+ ],
+ "passed": 7,
+ "total": 7
+}

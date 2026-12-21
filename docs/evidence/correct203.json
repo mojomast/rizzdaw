@@ -1,0 +1,5 @@
+{
+ "item": "RE-CORRECT-203",
+ "pin": "5a128ddf2aa436bf037018c85b5770fc7295f8fb",
+ "result": "all green 6+28+7+6+1+1+1; voice exact-entry matched red/green confirmed with independent regression"
+}

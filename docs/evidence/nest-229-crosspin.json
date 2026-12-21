@@ -1,0 +1,8 @@
+{
+  "pins": {"K": "8625cb90", "T": "74a13c755a6e95f081a236416aa33fc260d8164b"},
+  "trim_ticks": [1000, 2500], "master_frames": 37500,
+  "master_vs_tap_sum_max_diff": 0.0,
+  "cross_pin_master_sha256_prefix": "0ccce34938dabce5",
+  "cross_pin_byte_identical": true,
+  "caveat": "no latency-inducing insert available through controller surface; PDC-active delay line unexercised"
+}

@@ -1,0 +1,19 @@
+{
+  "candidate_revision": "251cba2fcef174b59c52d2cba01e2ea59245409e",
+  "final_requested": true,
+  "gate_errors": [
+    "final release notes refused: 2 tracked release blocker(s) remain open"
+  ],
+  "generated_utc": "2026-12-19T03:58:56Z",
+  "input": "/home/ubuntu/repos/rizzdaw/docs/handoff/091-release-notes.input.json",
+  "item_count": 9,
+  "known_limitation_count": 5,
+  "ok": false,
+  "open_blocker_count": 2,
+  "readiness": "/home/ubuntu/repos/rizzdaw/docs/handoff/091-readiness.json",
+  "release_version": "0.9.1",
+  "schema_version": 1,
+  "section_count": 3,
+  "tool": "build_release_notes",
+  "validation_errors": []
+}

@@ -1,0 +1,40 @@
+{
+ "item": "RE-TYPE-88",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a"
+ },
+ "rows": [
+  {
+   "large_burst_len": 1000
+  }
+ ],
+ "checks": [
+  {
+   "name": "burst-no-loss",
+   "pass": true,
+   "detail": "every keystroke exactly once, order preserved"
+  },
+  {
+   "name": "repeats-not-deduplicated",
+   "pass": true,
+   "detail": "autorepeat-style repeats each land \u2014 no false dedup"
+  },
+  {
+   "name": "control-keys-ordered",
+   "pass": true,
+   "detail": "control keys interleave in exact arrival order"
+  },
+  {
+   "name": "large-burst-lossless",
+   "pass": true,
+   "detail": "1000 keystrokes exact"
+  },
+  {
+   "name": "transition-boundary-lossless",
+   "pass": true,
+   "detail": "keystrokes across a state boundary preserve total order \u2014 none swallowed"
+  }
+ ],
+ "passed": 5,
+ "total": 5
+}

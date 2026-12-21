@@ -1,0 +1,13 @@
+{
+  "expected_verdict": "payload-drift",
+  "produced_verdict": "payload-drift",
+  "classes": [
+    "payload",
+    "timestamp"
+  ],
+  "details": [
+    "payload: README.txt: member payload bytes differ (14 vs 14 bytes)",
+    "timestamp: bin/studio.exe: dos time/date fields differ, payload identical",
+    "timestamp: data/preset.json: dos time/date fields differ, payload identical"
+  ]
+}

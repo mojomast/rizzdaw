@@ -1,0 +1,61 @@
+{
+  "checks": [
+    {
+      "code": "evidence-json-readable",
+      "detail": "evidence JSON is readable",
+      "status": "passed"
+    },
+    {
+      "code": "profile-match",
+      "detail": "evidence declares profile device-recovery",
+      "status": "passed"
+    },
+    {
+      "code": "correction-identity-shape",
+      "detail": "correction carries exact lowercase full commit and tree IDs",
+      "status": "passed"
+    },
+    {
+      "code": "correction-evidence-reference",
+      "detail": "correction evidence names a substantive integrator/QA reference",
+      "status": "passed"
+    },
+    {
+      "code": "correction-tree-matches-git",
+      "detail": "correction revision resolves in git to the declared tree",
+      "status": "passed"
+    },
+    {
+      "code": "base-identity-shape",
+      "detail": "evidence pins the exact isolated-work base commit/tree",
+      "status": "passed"
+    },
+    {
+      "code": "base-retained",
+      "detail": "declared base resolves to its tree, is retained as a correction ancestor, and the correction has a nonempty source delta",
+      "status": "passed"
+    },
+    {
+      "code": "source-effect-evidence",
+      "detail": "missing source-effect evidence: project_transition_preserves_audio_intent, settings_retry_targets_memory, settings_identity_selection_and_missing_visibility, non_destructive_failures_and_pending_edits, explicit_default_clear_semantics",
+      "status": "failed"
+    },
+    {
+      "code": "test-evidence",
+      "detail": "at least one named regression/unit test passed with substantive evidence",
+      "status": "passed"
+    },
+    {
+      "code": "physical-matrix-complete",
+      "detail": "missing physical rows: explicit_apply_default_may_clear_memory, explicit_null_project_transition_preserved, failed_apply_preserves_memory, fresh_profile_boot_default, no_output_null_warning_retry, pending_edits_non_destructive, replug_recovery_or_retry, retry_output_targets_remembered_device, settings_missing_device_choice_visible, settings_reflects_remembered_output, settings_refresh_matches_stable_id_then_name, settings_retry_restores_without_restart, unflushed_output_memory_project_transition, unplug_during_playback_visible_loss",
+      "status": "failed"
+    }
+  ],
+  "failed_count": 2,
+  "generated_utc": "2026-12-18T18:26:24Z",
+  "ok": false,
+  "passed_count": 8,
+  "profile": "device-recovery",
+  "schema_version": 1,
+  "tool": "check_isolated_correction_evidence"
+}

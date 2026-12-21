@@ -1,0 +1,12 @@
+{
+ "items": [
+  "RE-SLOT-108",
+  "RE-PRINT-107"
+ ],
+ "pin": "0b91a25b01ec93a4d83bce4cce0e9ddd8d27798f",
+ "results": {
+  "native_slot": "5/5",
+  "migration": "9/9"
+ },
+ "scope": "project fixture suites at pin, no new corpus"
+}

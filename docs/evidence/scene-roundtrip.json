@@ -1,0 +1,66 @@
+{
+ "item": "RE-SCENE-39",
+ "input_pins": {
+  "O": "8c0ff722a70bd5d738dff5e6d519d4a3d7a3083a",
+  "N": "e0045cf365cb2fd4ed608a96919b8f95aba7fe9c"
+ },
+ "checks": [
+  {
+   "name": "baseline-built",
+   "pass": true,
+   "detail": "content d2423de7a5f2 mixer 5d9e32b22eaa"
+  },
+  {
+   "name": "mixer-edit-applied",
+   "pass": true,
+   "detail": "drums muted, keys soloed"
+  },
+  {
+   "name": "content-invariant-under-mixer-edit",
+   "pass": true,
+   "detail": "mute/solo do not touch clip content identity"
+  },
+  {
+   "name": "mixer-state-distinct-domain",
+   "pass": true,
+   "detail": "mixer digest differs \u2014 separate domain from content"
+  },
+  {
+   "name": "transport-independent",
+   "pass": true,
+   "detail": "transport position/playing leave content identity intact"
+  },
+  {
+   "name": "undo-restores-mixer-exactly",
+   "pass": true,
+   "detail": "undo restores byte-identical mixer state"
+  },
+  {
+   "name": "save-as-source-untouched",
+   "pass": true,
+   "detail": "Save As does not mutate the source document"
+  },
+  {
+   "name": "save-as-content-preserved",
+   "pass": true,
+   "detail": "reloaded document carries identical content identity"
+  },
+  {
+   "name": "save-as-mixer-preserved",
+   "pass": true,
+   "detail": "reloaded document carries identical mixer state"
+  },
+  {
+   "name": "save-as-transport-preserved",
+   "pass": true,
+   "detail": "transport state round-trips with the document"
+  },
+  {
+   "name": "content-edit-changes-identity",
+   "pass": true,
+   "detail": "media replacement changes content identity \u2014 proving the digest is sensitive"
+  }
+ ],
+ "passed": 11,
+ "total": 11
+}

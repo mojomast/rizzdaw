@@ -1,0 +1,11 @@
+PASS zip-readable: ZIP central directory is readable
+PASS raw-central-directory: raw central-directory names are parseable before platform normalization
+PASS central-directory-nonempty: 517 central-directory entries
+PASS local-central-name-consistency: local and central raw member names match
+PASS unicode-path-metadata: Unicode path metadata is absent or valid UTF-8 with matching name CRCs
+PASS portable-safe-entry-paths: all raw and Unicode-extra entry paths are portable relative paths
+PASS no-duplicate-exact-names: no duplicate exact central-directory names
+PASS no-duplicate-extraction-names: no duplicate effective extraction paths after Unicode path metadata
+PASS payload-crc: all compressed members pass CRC/decompression validation
+PASS expected-sha256: ZIP SHA-256 matches expected provenance hash
+ok: 10 passed, 0 failed

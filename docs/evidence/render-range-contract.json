@@ -1,0 +1,34 @@
+{
+ "item": "RE-RANGE-111",
+ "pin": "0b91a25b01ec93a4d83bce4cce0e9ddd8d27798f",
+ "consumer": "real rizzdaw-cli render",
+ "checks": [
+  {
+   "name": "full-render",
+   "pass": true,
+   "detail": "4 bars at 120bpm = 384000 frames \u2014 ed 384000 frames at 48000 Hz to /tmp/range111-check/full.wav"
+  },
+  {
+   "name": "range-is-length-in-bars",
+   "pass": true,
+   "detail": "--range 2 renders exactly 2 bars (192000 frames)"
+  },
+  {
+   "name": "float32-byte-exact",
+   "pass": true,
+   "detail": "stereo float32 size 1536068 == frames*8+68"
+  },
+  {
+   "name": "destination-never-overwritten",
+   "pass": true,
+   "detail": "second render refused, original bytes untouched"
+  },
+  {
+   "name": "pcm24-shape",
+   "pass": true,
+   "detail": "24-bit size 576068 == frames*6+68"
+  }
+ ],
+ "passed": 5,
+ "total": 5
+}

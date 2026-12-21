@@ -1,0 +1,10 @@
+{
+  "expected_verdict": "payload-drift",
+  "produced_verdict": "payload-drift",
+  "classes": [
+    "payload"
+  ],
+  "details": [
+    "payload: bin/studio.exe: PE payload drift \u2014 payload:1 byte(s) differ outside timestamp/checksum fields"
+  ]
+}

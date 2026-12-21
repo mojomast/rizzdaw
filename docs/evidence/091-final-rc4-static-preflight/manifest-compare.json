@@ -1,0 +1,83 @@
+{
+  "checks": [
+    {
+      "left": "7231149de92634c3f58ef92b5486b06f096fec35c6348298a05542ff6f12ff01",
+      "name": "payload-digest",
+      "right": "7231149de92634c3f58ef92b5486b06f096fec35c6348298a05542ff6f12ff01",
+      "status": "passed"
+    },
+    {
+      "left": 517,
+      "name": "artifact-count",
+      "right": 517,
+      "status": "passed"
+    },
+    {
+      "left": 178841715,
+      "name": "total-bytes",
+      "right": 178841715,
+      "status": "passed"
+    },
+    {
+      "left": {
+        "data": 25,
+        "documentation": 44,
+        "executable": 3,
+        "license": 3,
+        "media": 416,
+        "other": 1,
+        "project": 15,
+        "recipe": 3,
+        "schema": 6,
+        "script": 1
+      },
+      "name": "kind-counts",
+      "right": {
+        "data": 25,
+        "documentation": 44,
+        "executable": 3,
+        "license": 3,
+        "media": 416,
+        "other": 1,
+        "project": 15,
+        "recipe": 3,
+        "schema": 6,
+        "script": 1
+      },
+      "status": "passed"
+    },
+    {
+      "left_only_count": 0,
+      "name": "file-multiset",
+      "right_only_count": 0,
+      "status": "passed"
+    }
+  ],
+  "examples_truncated": 0,
+  "generated_utc": "2026-12-19T02:42:05Z",
+  "left": {
+    "input": {
+      "kind": "zip",
+      "path": "/home/ubuntu/artifacts/rc4-final-251cba/rizzdaw-0.9.1-rc4-final-windows-x64.zip",
+      "root_prefix": "",
+      "sha256": "f2958f1e81bb1ee81e73945a68ff31453131a59ec8a66ead8652f6e7aaed19e5"
+    },
+    "release_version": "0.9.1",
+    "source_revision": "251cba2fcef174b59c52d2cba01e2ea59245409e"
+  },
+  "left_only": [],
+  "ok": true,
+  "right": {
+    "input": {
+      "kind": "directory",
+      "path": "/home/ubuntu/artifacts/rc4-final-251cba/extracted",
+      "root_prefix": "",
+      "sha256": null
+    },
+    "release_version": "0.9.1",
+    "source_revision": "251cba2fcef174b59c52d2cba01e2ea59245409e"
+  },
+  "right_only": [],
+  "schema_version": 1,
+  "tool": "compare_release_manifests"
+}

@@ -1,0 +1,29 @@
+{
+ "item": "RE-CLOCK-117",
+ "pin": "0b91a25b01ec93a4d83bce4cce0e9ddd8d27798f",
+ "scope": "arithmetic characterization of the loop-boundary clock contract",
+ "checks": [
+  {
+   "name": "bounded-44100-174x1",
+   "pass": true,
+   "detail": "non-integral loop 1764000/29 frames; per-loop quantize error 0.4138 frames \u2014 bounded iff requantized from absolute ticks each iteration"
+  },
+  {
+   "name": "bounded-48000-174x1",
+   "pass": true,
+   "detail": "non-integral loop 1920000/29 frames; per-loop quantize error 0.1034 frames \u2014 bounded iff requantized from absolute ticks each iteration"
+  },
+  {
+   "name": "48k-integral-common-cases",
+   "pass": true,
+   "detail": "48k loop lengths land on whole frames for 120/60bpm"
+  },
+  {
+   "name": "tick-domain-exact",
+   "pass": true,
+   "detail": "tick positions are integer-exact at every boundary by construction (PPQ grid); frame conversion must requantize per iteration, never accumulate rounded frames"
+  }
+ ],
+ "passed": 4,
+ "total": 4
+}

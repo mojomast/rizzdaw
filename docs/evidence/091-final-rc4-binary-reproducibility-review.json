@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "tool": "inspect_pe_reproducibility.py",
+  "generated_utc": "2026-12-19T03:09:11Z",
+  "executables": [
+    {
+      "name": "studio.exe",
+      "bytes": 63125504,
+      "sha256": "448523f683a25603b833d4388d73e0be182ea7f2106910c164ffb57bb52532fa",
+      "pe_offset": 248,
+      "pe_timestamp": 1797647033,
+      "pe_timestamp_utc": "2026-12-19T02:23:53Z",
+      "filesystem_mtime_utc": "2026-12-19T02:41:54.446328Z"
+    },
+    {
+      "name": "rizzdaw.exe",
+      "bytes": 37501952,
+      "sha256": "876b0dd12122d2e087305b83c741013330625dc7614223d5ce8eff78cdc547e0",
+      "pe_offset": 248,
+      "pe_timestamp": 1797646598,
+      "pe_timestamp_utc": "2026-12-19T02:16:38Z",
+      "filesystem_mtime_utc": "2026-12-19T02:41:54.048329Z"
+    },
+    {
+      "name": "rizzdaw-cli.exe",
+      "bytes": 11551744,
+      "sha256": "49fbdb8186cf16380860f108d9da24ffaf5cfb9655dcfca4740b83c19ddf6e99",
+      "pe_offset": 256,
+      "pe_timestamp": 1797646545,
+      "pe_timestamp_utc": "2026-12-19T02:15:45Z",
+      "filesystem_mtime_utc": "2026-12-19T02:41:53.829330Z"
+    }
+  ],
+  "all_timestamps_nonzero": true,
+  "normalization_required": true,
+  "expected_normalized_timestamp": 0,
+  "unnormalized_executables": [
+    "studio.exe",
+    "rizzdaw.exe",
+    "rizzdaw-cli.exe"
+  ],
+  "normalized": false,
+  "ok": false,
+  "interpretation": "Nonzero wall-clock-like PE timestamps mean clean relinks at different times cannot be assumed byte-identical unless linker reproducibility controls normalize them; this inspects executable headers only and does not prove every remaining byte difference.",
+  "filesystem_mtime_note": "filesystem_mtime_utc values are the Linux extracted-copy times and are not producer build times; producer-host package mtimes were independently observed separately below.",
+  "producer_host_observation": {
+    "host": "Windows physical producer checkout C:/Users/kyle/scratch/c1-rehearsal",
+    "observed_by": "Release Engineering local-machine read-only inspection",
+    "rows": [
+      {
+        "name": "rizzdaw-cli.exe",
+        "producer_mtime_utc": "2026-12-19T02:15:45Z",
+        "pe_timestamp_utc": "2026-12-19T02:15:45Z"
+      },
+      {
+        "name": "rizzdaw.exe",
+        "producer_mtime_utc": "2026-12-19T02:16:38Z",
+        "pe_timestamp_utc": "2026-12-19T02:16:38Z"
+      },
+      {
+        "name": "studio.exe",
+        "producer_mtime_utc": "2026-12-19T02:23:53Z",
+        "pe_timestamp_utc": "2026-12-19T02:23:53Z"
+      }
+    ],
+    "conclusion": "PE header timestamps exactly match the observed producer link/output wall-clock times in sequence, so the current executables embed wall-clock COFF timestamps rather than normalized reproducible values."
+  }
+}

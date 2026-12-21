@@ -1,0 +1,130 @@
+{
+  "artifacts": {
+    "manifest_json": {
+      "bytes": 1590,
+      "repeat_byte_identical": true,
+      "sha256": "78590b0dd7b5a40cdfd1ee184a0ead5485c853b370a36cb0a3b8296096edb833"
+    },
+    "moduleinfo_json": {
+      "bytes": 665,
+      "repeat_byte_identical": true,
+      "sha256": "35be6b83a1ab44d08a72144f98fa924540425dfa44a7a5100829ec617b18d2fe"
+    },
+    "package_input_provenance": {
+      "module_source": "<caller-supplied>",
+      "report_path": "target/forge-parity-report.json"
+    },
+    "packaged_module": {
+      "bytes": 2938160,
+      "sha256": "2db8f1080aca72e046e1c97a277320656a1f280810ade17833d0715ed8c03418"
+    },
+    "tar_gz": {
+      "bytes": 1037303,
+      "repeat_byte_identical": true,
+      "sha256": "e462d255de8240774ab57091c095e40ca1e878d7d6c2b9ac757c60b6f5b8dc14"
+    },
+    "validation_evidence_json": {
+      "bytes": 515,
+      "repeat_byte_identical": true,
+      "sha256": "a25924eb5ffa1f9a50d3eb86114b57707ed05a7544808b12e2531b81330884b3"
+    },
+    "zip": {
+      "bytes": 1047680,
+      "repeat_byte_identical": true,
+      "sha256": "a52978039b86ed561e5e2a89054f708b7de926e24ca9d4c450f0901b43428284"
+    }
+  },
+  "checks": {
+    "archive_integrity_exit_zero": true,
+    "cross_checkout_module_byte_identity": true,
+    "package_input_provenance_preserved": true,
+    "package_matrix_exit_zero": true,
+    "package_matrix_report": "/tmp/forge-package-check-466.json",
+    "package_matrix_report_bytes": 3282,
+    "package_matrix_report_sha256": "7630e3a4484c1638e55cd900464ca56babf6b31831d75683c292ad9c5a90abbf",
+    "wrong_source_negative_control": true
+  },
+  "commands": [
+    {
+      "command": "bash scripts/reproducible-build.sh /home/ubuntu/repos/rizzdawforge-repro-a/plugins/forge-vst3/target/reproducible/libforge_vst3.so",
+      "duration_seconds": 22.51,
+      "exit_code": 0,
+      "label": "primary"
+    },
+    {
+      "command": "bash scripts/reproducible-build.sh /home/ubuntu/repos/rizzdawforge-repro-b/plugins/forge-vst3/target/reproducible/libforge_vst3.so",
+      "duration_seconds": 21.37,
+      "exit_code": 0,
+      "label": "comparison"
+    },
+    {
+      "command": "/usr/bin/python3 package.py --linux /tmp/forge-preflight-q_ctw6do/sender-module.so --output /tmp/forge-preflight-q_ctw6do/package-a --parity-report /home/ubuntu/repos/rizzdawforge-repro-a/plugins/forge-vst3/target/forge-parity-report.json",
+      "duration_seconds": 4.01,
+      "exit_code": 0,
+      "label": null
+    },
+    {
+      "command": "/usr/bin/python3 package.py --linux /tmp/forge-preflight-q_ctw6do/sender-module.so --output /tmp/forge-preflight-q_ctw6do/package-b --parity-report /home/ubuntu/repos/rizzdawforge-repro-a/plugins/forge-vst3/target/forge-parity-report.json",
+      "duration_seconds": 3.38,
+      "exit_code": 0,
+      "label": null
+    },
+    {
+      "command": "/usr/bin/python3 -B /home/ubuntu/repos/rizzdaw/docs/handoff/check_archive_integrity.py /tmp/forge-preflight-q_ctw6do/package-a/Forge-vst3.zip --json /tmp/forge-preflight-q_ctw6do/archive-report.json",
+      "duration_seconds": 0.05,
+      "exit_code": 0,
+      "label": null
+    },
+    {
+      "command": "/usr/bin/python3 -B /home/ubuntu/repos/rizzdaw/docs/handoff/check_forge_package.py --zip /tmp/forge-preflight-q_ctw6do/package-a/Forge-vst3.zip --matrix /home/ubuntu/repos/rizzdawforge-repro-a/plugins/forge-vst3/fixtures/portable-state/matrix.json --fixture-root /home/ubuntu/repos/rizzdawforge-repro-a/plugins/forge-vst3/fixtures/portable-state --expected-source-revision 46686f7f541402cce917b78e6fd0a8ad586745d8 --require-moduleinfo --json /tmp/forge-preflight-q_ctw6do/forge-package-report.json",
+      "duration_seconds": 0.12,
+      "exit_code": 0,
+      "label": null
+    },
+    {
+      "command": "/usr/bin/python3 -B /home/ubuntu/repos/rizzdaw/docs/handoff/check_forge_package.py --zip /tmp/forge-preflight-q_ctw6do/package-a/Forge-vst3.zip --expected-source-revision 0000000000000000000000000000000000000000",
+      "duration_seconds": 0.11,
+      "exit_code": 1,
+      "label": "wrong-source negative control"
+    }
+  ],
+  "compare_worktree": "/home/ubuntu/repos/rizzdawforge-repro-b",
+  "errors": [],
+  "forge_worktree": "/home/ubuntu/repos/rizzdawforge-repro-a",
+  "generated_utc": "2026-12-18T12:41:52Z",
+  "modules": {
+    "comparison": {
+      "absolute_home_tmp_path_strings": 0,
+      "bytes": 2938160,
+      "path": "/home/ubuntu/repos/rizzdawforge-repro-b/plugins/forge-vst3/target/reproducible/libforge_vst3.so",
+      "sha256": "2db8f1080aca72e046e1c97a277320656a1f280810ade17833d0715ed8c03418"
+    },
+    "primary": {
+      "absolute_home_tmp_path_strings": 0,
+      "bytes": 2938160,
+      "path": "/home/ubuntu/repos/rizzdawforge-repro-a/plugins/forge-vst3/target/reproducible/libforge_vst3.so",
+      "sha256": "2db8f1080aca72e046e1c97a277320656a1f280810ade17833d0715ed8c03418"
+    }
+  },
+  "ok": true,
+  "package_input_mode": "module=outside-plugin-root;report=target/forge-parity-report.json",
+  "require_moduleinfo": true,
+  "schema_version": 1,
+  "scope": "independent Linux reproducible Forge package preflight only; not host compatibility evidence",
+  "source_revision": "46686f7f541402cce917b78e6fd0a8ad586745d8",
+  "source_tree": "26e933dea3a41b9145b50706a5adffb0df9aae94",
+  "tool": "preflight_forge_package",
+  "tool_provenance": {
+    "revision": "812961de3ceb783a7b26eae9bdc659d87bd30c33",
+    "script_dirty": false,
+    "tree": "2542143546dbe25b8ff9a28bf7d4d224ae9533b9"
+  },
+  "validation_report": {
+    "audio_comparison_count": 196,
+    "bytes": 234627,
+    "runtime_fingerprint": "c292a42c7f640441",
+    "runtime_revision": "46686f7f541402cce917b78e6fd0a8ad586745d8",
+    "sha256": "68530b488376b76077f720084c3f68a561bdce41a0cd30af83fac2128a0b3b47",
+    "source_commit": "46686f7f541402cce917b78e6fd0a8ad586745d8"
+  }
+}
