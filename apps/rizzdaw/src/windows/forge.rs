@@ -9,7 +9,11 @@ use rizz_dsp::forge::{presets, recipes};
 use rizz_ui::{
     UiModel,
     views::forge::Editor,
-    vm::forge::{Action, Draft, Inputs, Mapping, Preset, Target, analysis::Frames},
+    vm::forge::{
+        Action, Draft, Inputs, Mapping, Preset, Target,
+        analysis::Frames,
+        lfo::{LfoRateContext, LfoTransportState},
+    },
 };
 use serde_json::Value;
 use std::{
@@ -509,6 +513,16 @@ impl Panel {
         // this window is still showing its previous automation destination.
         let touch = |d: &Draft| d.last_touched().map(|key| (key, d.value(key)));
         let previous = touch(&entry.draft);
+        if let Ok(rate_context) = LfoRateContext::new(
+            s.document().tempo().get(),
+            if s.audio.status().playing {
+                LfoTransportState::Playing
+            } else {
+                LfoTransportState::Stopped
+            },
+        ) {
+            self.editor.set_lfo_rate_context(rate_context);
+        }
         let action = ui
             .add_enabled_ui(available, |ui| {
                 self.editor.show(ui, &mut entry.draft, inputs)

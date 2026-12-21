@@ -1,6 +1,9 @@
 use super::*;
 use crate::{AppOptions, AppPaths, project};
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable},
+};
 use rizz_core::{
     BuiltinKind, Clip, ClipId, ConstantTempoMap, DeviceKind, DeviceSlot, MediaId, MediaRef,
     ParamValues, Passthrough, Rgb, Ticks,
@@ -117,6 +120,45 @@ impl Panel {
             .as_ref()
             .map(|e| (e.draft.target().track, e.draft.name()))
     }
+}
+
+#[test]
+fn forge_desktop_supplies_project_tempo_to_sync_to_free_conversion() {
+    let root = Staging::new(&std::env::temp_dir()).unwrap();
+    let (mut s, id) = synth(root.path());
+    s.apply(ModelAction::SetTempo(60.)).unwrap();
+    let mut panel = Panel::default();
+    panel.begin_test_conversion(&s, id);
+    panel.editor.page = rizz_ui::views::forge::Page::Mod;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1280., 1100.))
+        .with_step_dt(1. / 60.)
+        .with_context_setup(rizz_ui::theme::install)
+        .build_ui_state(
+            |ui, (p, s): &mut (Panel, Session)| p.show(ui.ctx(), s),
+            (panel, s),
+        );
+    h.run_steps(4);
+
+    let preview = h.get_by_label("lfo1 synchronized-to-free conversion preview");
+    assert!(!preview.accesskit_node().is_disabled());
+    assert!(
+        preview
+            .accesskit_node()
+            .value()
+            .is_some_and(|value| value.contains("1/8T") && value.contains("3.00 Hz")),
+        "60 BPM must make 1/8T preview 3 Hz rather than the 120 BPM fallback"
+    );
+    let before = h.state().0.entry.as_ref().unwrap().draft.patch().clone();
+    preview.click();
+    h.run_steps(4);
+    assert_eq!(h.state().0.entry.as_ref().unwrap().draft.patch(), &before);
+    h.get_by_label("lfo1 synchronized-to-free conversion commit")
+        .click();
+    h.run_steps(4);
+    let draft = &h.state().0.entry.as_ref().unwrap().draft;
+    assert_eq!(draft.value("lfo1.sync"), Some(json!("free")));
+    assert!((draft.plain("lfo1.rate").unwrap() - 3.).abs() < 1e-8);
 }
 
 #[test]
