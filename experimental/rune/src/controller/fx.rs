@@ -860,6 +860,34 @@ mod tests {
     }
 
     #[test]
+    fn key_detector_rejects_reassigned_and_opaque_controls_without_history() -> Result<()> {
+        let (_dir, mut ctl) = afterglow_controller()?;
+        let source = ctl.project().tracks()[0].id();
+        let owner = ctl.project().tracks()[1].id();
+        let other = ctl.project().tracks()[2].id();
+        let device = ctl.insert_builtin(DeviceTarget::Track(owner), 0, BuiltinKind::Gate)?;
+        bind_key(&mut ctl, owner, source, device)?;
+        let stale = ctl.document_revision();
+        bind_key(&mut ctl, owner, other, device)?;
+        let current = ctl.document_revision();
+        let before = ctl.project().clone();
+        assert_eq!(ctl.external_key_setting(owner, device), Some(false));
+        assert!(ctl.set_key_detector(stale, owner, device, true).is_err());
+        assert!(ctl.set_key_detector(current, source, device, true).is_err());
+        ctl.extensions
+            .params
+            .entry(device)
+            .or_default()
+            .insert("key".into(), json!("future_detector"));
+        assert_eq!(ctl.external_key_setting(owner, device), None);
+        assert!(ctl.set_key_detector(current, owner, device, true).is_err());
+        assert!(Arc::ptr_eq(ctl.project(), &before));
+        assert_eq!(ctl.document_revision(), current);
+        assert_eq!(key_source(&ctl, owner, device), Some(other));
+        Ok(())
+    }
+
+    #[test]
     fn device_key_unbinds_atomically_with_remove_and_undo_restores_both() -> Result<()> {
         let (_dir, mut ctl) = afterglow_controller()?;
         let source = ctl.project().tracks()[0].id();

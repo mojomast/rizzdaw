@@ -5266,7 +5266,8 @@ mod tests {
         assert!(rt.find(&format!("fx-key-popup-{device}")).is_none());
         let tree = rt.accessibility_json();
         let node = a11y_node_by_key(&tree, &badge).expect("assigned key badge a11y node");
-        let expected_value = format!("assigned to {source_name}");
+        let expected_value =
+            format!("assigned to {source_name} · Post · Internal detector · Level unavailable");
         assert_eq!(node["value"].as_str(), Some(expected_value.as_str()));
 
         // Reopen and disconnect through the same semantic mixer intent path.
@@ -5304,6 +5305,48 @@ mod tests {
                 rt.find(&key_badge_key(device)).is_some(),
                 "{add} should expose its KEY jack"
             );
+            rt.click("fx-remove");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn assigned_key_detector_is_a_separate_undoable_choice() -> anyhow::Result<()> {
+        let mut rt = test_runtime()?;
+        rt.click("fx-next-track");
+        let source = rt.state.song.doc().tracks()[0].id();
+        for add in ["compressor", "gate", "squash", "pump"] {
+            rt.click(&format!("fx-add-{add}"));
+            let device = rt.state.song.doc().tracks()[1].devices()[0].id();
+            let badge = key_badge_key(device);
+            let detector = format!("fx-key-detector-{device}");
+            rt.click(&badge);
+            assert!(rt.find(&detector).is_none());
+            rt.click(&format!("fx-key-source-{device}-{source}"));
+            let routed = rt.state.song.doc().clone();
+            let history = rt.state.song.ctl.undo_stack().undo_len();
+            rt.click(&badge);
+            if add == "pump" {
+                // Routing is the trigger; Pump has no internal/external switch.
+                assert!(rt.find(&detector).is_none());
+                let tree = rt.accessibility_json();
+                let node = a11y_node_by_key(&tree, &badge).unwrap();
+                assert!(node["value"].as_str().unwrap().contains("Key trigger"));
+                rt.click(&format!("fx-key-disconnect-{device}"));
+            } else {
+                assert_eq!(value(&rt, "key"), 0.);
+                rt.click(&detector);
+                assert_eq!(value(&rt, "key"), 1.);
+                assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history + 1);
+                let tree = rt.accessibility_json();
+                let node = a11y_node_by_key(&tree, &badge).unwrap();
+                let status = node["value"].as_str().unwrap();
+                assert!(status.contains("Post · External detector · Level unavailable"));
+                assert!(rt.state.song.ctl.undo()?);
+                assert!(Arc::ptr_eq(rt.state.song.doc(), &routed));
+                assert_eq!(value(&rt, "key"), 0.);
+                rt.frame(0.016);
+            }
             rt.click("fx-remove");
         }
         Ok(())
