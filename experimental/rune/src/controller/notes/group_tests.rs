@@ -341,7 +341,12 @@ fn staccato_gates_playable_tails_without_reordering_doubles_or_touching_archives
     ctl.insert_note(&clip(&ctl, id), 240, 60, 1, 77)?;
     ctl.trim_clip(id, rizz_core::edit::TrimEdge::End, 500 - BAR)?;
     ctl.change_midi(&clip(&ctl, id), "Sparse patch fixture", |grid| {
-        grid.fields[PATTERN]["midi"]["tone"] = json!({"preset":"Silk", "patch":{"attack":137}});
+        // Classic presets have no patch. Exercise a real sparse edit.
+        let preset = Tone::presets()
+            .find(|tone| tone.patch().is_some_and(|patch| patch.attack != 137))
+            .context("Missing editable synth preset")?;
+        grid.fields[PATTERN]["midi"]["tone"] =
+            json!({"preset":preset.name(), "patch":{"attack":137}});
         grid.fields["future"] = json!({"id":9007199254740993_u64});
         Ok(true)
     })?;
