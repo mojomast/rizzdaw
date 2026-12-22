@@ -2,7 +2,7 @@
 //! generation) against the current snapshot at Begin; retain its Gesture
 //! rather than reconstructing one at release. Keep Sets local, drop on Cancel,
 //! consume once on matching Commit. Keep point commands on their own path.
-//! Still needed: an activation epoch (same-ID restart), a write receipt bound
+//! Still needed: a write receipt bound
 //! to the gesture and acknowledged state, and rollback on capture failure.
 //! A dirty instance is not an acknowledgement or an undo boundary.
 use super::*;
@@ -27,6 +27,10 @@ fn identical_readback_cannot_revive_a_press_across_scope_changes() {
     let read = |_| Ok(vec![tests::gain(42)]);
     assert!(state.refresh(Some(a), now, read));
     for other in [
+        Target {
+            activation: a.activation + 1,
+            ..a
+        },
         Target {
             session: ProjectId::new(),
             ..a
@@ -67,6 +71,23 @@ fn identical_readback_cannot_revive_a_press_across_scope_changes() {
         assert_ne!(held.key(), fresh.key());
         assert!(!held.current(&state));
     }
+}
+
+#[test]
+fn inspector_rechecks_editor_readback_within_one_hundred_ms() {
+    let mut state = Inspector::default();
+    let address = tests::target();
+    let now = Instant::now();
+    let mut gain = tests::gain(42);
+    assert!(state.refresh(Some(address), now, |_| Ok(vec![gain.clone()])));
+    let press = begin(&state, 42);
+    gain.value = Some(0.75);
+    assert!(
+        state.refresh(Some(address), now + Duration::from_millis(100), |_| Ok(
+            vec![gain]
+        ))
+    );
+    assert!(!press.current(&state));
 }
 
 #[test]
