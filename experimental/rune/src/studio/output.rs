@@ -491,7 +491,7 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
 fn master_preview(s: &Studio) -> (String, String, bool) {
     if let Some(entry) = &s.output.manual {
         if !entry.current(s) {
-            let text = "Mix or range changed · choose the destination again".to_owned();
+            let text = "Project, mix or range changed · choose the destination again".to_owned();
             return (text.clone(), text, true);
         }
         if s.output.product == Product::Stems {
