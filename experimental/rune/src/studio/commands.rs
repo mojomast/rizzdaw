@@ -70,7 +70,7 @@ impl State {
                 }
                 #[cfg(feature = "manifold-experimental")]
                 if matches!(COMMANDS[i].2, Add(Create::Strings)) {
-                    text.push_str(" strings bowed instrument");
+                    text.push_str(" plucked bowed instrument");
                 }
                 query
                     .split_whitespace()
@@ -146,7 +146,7 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     ("Open Compose workspace", "", Run(|s, _| open_compose(s))),
     #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
     (
-        "Open Strings editor · Bow pressure",
+        "Open Strings editor · Bow pressure & bowed presets",
         "",
         Run(|s, _| open_strings(s)),
     ),
@@ -270,7 +270,7 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     ("Add Drum Rack track", "", Add(Create::Drums)),
     #[cfg(feature = "manifold-experimental")]
     (
-        "Add Plucked String track · editable native part · Pluck / Bow",
+        "Add Strings track · editable native part · Pluck / Bow",
         "",
         Add(Create::Strings),
     ),

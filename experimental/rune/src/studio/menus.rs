@@ -605,30 +605,12 @@ fn entries(s: &Studio, menu: Menu) -> Vec<Entry> {
             // Keep Appearance inside the always-visible portion of this long
             // menu. Putting a flyout parent at the bottom of a scrollable
             // menu would make pointer discovery depend on scrolling first.
-            list.push(Sep);
             list.push(Entry::item(
                 "appearance",
                 format!("Appearance: {style}   ›"),
                 "",
                 true,
             ));
-            #[cfg(feature = "workspace-experimental")]
-            {
-                list.push(Sep);
-                #[cfg(feature = "manifold-experimental")]
-                list.push(item(
-                    "menu-strings",
-                    "Strings editor · Bow pressure",
-                    "",
-                    true,
-                ));
-                list.push(item(
-                    "menu-grains",
-                    "Grains · needs an audio clip",
-                    "",
-                    true,
-                ));
-            }
             list.push(Sep);
             for (key, page) in [
                 ("automation", Page::Automation),
@@ -648,6 +630,24 @@ fn entries(s: &Studio, menu: Menu) -> Vec<Entry> {
                     ""
                 };
                 list.push(radio(key, page_name(page), keys, page == s.page));
+            }
+            // Keep Ideas and Settings within the initial 620pt viewport.
+            #[cfg(feature = "workspace-experimental")]
+            {
+                list.push(Sep);
+                #[cfg(feature = "manifold-experimental")]
+                list.push(item(
+                    "menu-strings",
+                    "Strings editor · Bow pressure",
+                    "",
+                    true,
+                ));
+                list.push(item(
+                    "menu-grains",
+                    "Grains · needs an audio clip",
+                    "",
+                    true,
+                ));
             }
             list.push(Sep);
             list.extend([

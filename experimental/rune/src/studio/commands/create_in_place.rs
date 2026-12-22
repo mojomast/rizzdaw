@@ -105,7 +105,7 @@ fn ctrl_k_strings_opens_and_plucked_creates_one_editable_instrument() -> anyhow:
     choose(&mut rt, "strings", 0, 2);
     docked(&rt.state, Panel::Strings);
     assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
-    command(&mut rt, "plucked");
+    command(&mut rt, "Plucked String");
     docked(&rt.state, Panel::Strings);
     let selected = &rt.state.song.doc().tracks()[rt.state.track];
     assert!(before.track(selected.id()).is_none());
@@ -122,7 +122,7 @@ fn bow_search_distinguishes_open_from_add_and_undo() -> anyhow::Result<()> {
     let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut rt = session(&dir)?;
     let blank = rt.state.song.doc().clone();
-    choose(&mut rt, "bow", 0, 2);
+    choose(&mut rt, "bowed", 0, 2);
     docked(&rt.state, Panel::Strings);
     assert!(Arc::ptr_eq(&blank, rt.state.song.doc()));
     assert!(rt.state.notice.contains("Add Strings"));
