@@ -578,6 +578,64 @@ fn studio_mixed_callback_256_sched() -> Result<()> {
 }
 
 #[test]
+#[ignore = "one serialized release lifecycle check; not a timing comparison"]
+fn mixed_stream_generation_and_retirement_receipts() -> Result<()> {
+    // Use the existing driver probe only in this separate sentinel. Busy-slot
+    // silence is not an engine xrun. Don't instrument the matched trials.
+    const FRAMES: usize = 256;
+    const STEPS: usize = 256;
+    assert!(alloc_guard::is_installed());
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mix = fixture(dir.path())?;
+    let mut ctl = Controller::open(dir.path().join("Mixed.rizz"), true)?;
+    let (backend, cb) = device(&mut ctl, FRAMES)?;
+    ctl.seek(0)?;
+    ctl.play()?;
+    let mut out = [0.; FRAMES * 2];
+    for _ in 0..WARMUP {
+        alloc_guard::assert_no_alloc(|| cb.render(&mut out, 2));
+    }
+    let probe = Arc::new(rizz_audio_io::CallbackTiming::default());
+    assert!(ctl.audio.io.as_ref().unwrap().try_measure(probe.clone()));
+    let mut retired = Vec::new();
+    let mut max_live = 0;
+    for step in 0..STEPS {
+        let old = Arc::downgrade(&ctl.audio.plan);
+        let edge = transition(&mut ctl, &mix, step)?;
+        if matches!(edge, Some("mute" | "unmute")) {
+            assert!(!old.ptr_eq(&Arc::downgrade(&ctl.audio.plan)));
+            retired.push(old);
+        }
+        alloc_guard::assert_no_alloc(|| cb.render(&mut out, 2));
+        assert_eq!(
+            ctl.audio.handle.installed_generation(),
+            Some(ctl.audio.plan.generation()),
+            "step {step}"
+        );
+        // Weak owners observed on the control side, not ring occupancy.
+        let live = retired.iter().filter(|p| p.strong_count() != 0).count();
+        max_live = max_live.max(live);
+    }
+    assert_eq!(retired.len(), 2);
+    let status = ctl.telemetry().status;
+    assert_eq!(status.missed_plan_count, 0);
+    assert!(!status.fault_reset);
+    drop((cb, backend, ctl));
+    let summary = probe.summary();
+    eprintln!(
+        "mixed_stream rate={} callbacks={} skipped={} interrupted={} observed_live_max={max_live}",
+        summary.rate, summary.callbacks, summary.skipped, summary.interrupted
+    );
+    assert_eq!(summary.rate, RATE);
+    assert!(!summary.null);
+    assert_eq!(summary.skipped, 0);
+    assert_eq!(summary.fixed_size(), Some(FRAMES as u64));
+    assert_eq!(summary.callbacks, STEPS as u64);
+    assert!(retired.iter().all(|p| p.strong_count() == 0));
+    Ok(())
+}
+
+#[test]
 fn deadline_and_scheduler_counter_boundaries() {
     for (frames, floor) in [
         (64, 1_333_333),
