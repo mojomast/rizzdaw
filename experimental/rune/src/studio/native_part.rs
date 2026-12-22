@@ -40,6 +40,7 @@ pub struct State {
     tone: bool,
     bar: i64,
     octave: i32,
+    cursor: (usize, usize),
     lane_tick: Option<i64>,
     last_release: Option<i64>,
     printed: bool,
@@ -86,6 +87,7 @@ pub fn add(s: &mut Studio) {
         s.native.tone = false;
         s.native.bar = 0;
         s.native.octave = 0;
+        s.native.cursor = (0, 0);
         open_editor(s);
     }
 }
@@ -449,7 +451,11 @@ fn lane(s: &mut Studio, target: PartTarget, decay: bool, tick: i64) {
     sync(s);
 }
 
-fn draft_pending(s: &Studio) -> bool {
+pub(crate) fn print_pending(s: &Studio) -> bool {
+    s.native.job.is_some()
+}
+
+pub(crate) fn draft_pending(s: &Studio) -> bool {
     s.native.panel.as_ref().is_some_and(|p| {
         p.editor.as_ref().is_some_and(|e| {
             e.entry.is_some() || p.instance(e.instance).is_some_and(|i| e.dirty(i))
@@ -767,7 +773,7 @@ fn preview_keys(s: &Studio, key: &'static str, width: f32) -> El {
         .focusable(true)
         .press_on_return()
         .on_press(move |_: &mut Studio, tx: &mut Tx| tx.focus(key, true))
-        .child(rune::text(caption).key(format!("{key}-map")).font(crate::design::CAPTION).color(t.accent))
+        .child(rune::text(caption).key(format!("{key}-map")).font(rizzdaw_rune::design::CAPTION).color(t.accent))
 }
 
 /// Compose's Piano Roll and the standalone Notes page edit the same native
@@ -950,9 +956,78 @@ pub(super) fn notes_view(
             }))
             .child(p.label(format!("{} notes", state.notes().len()), 13., 500., p.dim)),
     );
+    // Keep focus on a stable grid across edits; the revision-scoped rows
+    // still retire pointer presses when their displayed score is replaced.
+    let activate = move |s: &mut Studio, i: usize, j: usize| {
+        if (s.native.bar, s.native.octave) != (bar, octave) {
+            return;
+        }
+        s.native.cursor = (i, j);
+        if printed {
+            s.notice = "Restore notes before editing".into();
+        } else if print_pending(s) {
+            s.notice = "Wait for the Strings print to finish".into();
+        } else if draft_pending(s) {
+            s.notice = "Apply or cancel the Strings draft before editing the score".into();
+        } else {
+            let tick = bar * BAR + j as i64 * STEP;
+            if i < 13 {
+                toggle(s, target, tick, (72 + 12 * octave - i as i32) as u8);
+            } else {
+                lane(s, target, i == 14, tick);
+            }
+        }
+    };
+    let (r, c) = s.native.cursor;
+    let mut grid = col()
+        .key("part-score")
+        .role("grid")
+        .label(format!(
+            "Strings score, bar {}. Arrows move between pitches, lanes and steps. {}",
+            bar + 1,
+            if printed {
+                "Printed, read only. Restore notes to edit."
+            } else {
+                "Enter toggles a note or cycles a lane value."
+            }
+        ))
+        .row_count(15)
+        .column_count(16)
+        .active_descendant(format!("part-{r}-{c}"))
+        .focusable(true)
+        .gap(8. * u)
+        .on_key_preview(move |s: &mut Studio, event, tx| {
+            use rune::Key;
+            if tx.text_focused()
+                || event.mods.ctrl
+                || event.mods.cmd
+                || event.mods.alt
+                || event.mods.logo
+            {
+                return false;
+            }
+            let (r, c) = s.native.cursor;
+            let (r, c) = match event.key {
+                Key::Left => (r, c.saturating_sub(1)),
+                Key::Right => (r, (c + 1).min(15)),
+                Key::Up => (r.saturating_sub(1), c),
+                Key::Down => ((r + 1).min(14), c),
+                Key::Enter => {
+                    if !tx.key_repeat() {
+                        activate(s, r, c);
+                    }
+                    (r, c)
+                }
+                _ => return false,
+            };
+            s.native.cursor = (r, c);
+            tx.scroll_into_view(format!("part-{r}-{c}"));
+            tx.instant();
+            true
+        });
     let cell = ((w / u - 142.) / 16.).clamp(20., 90.);
     for i in 0..15 {
-        let pitch = 60 + 12 * octave + 12 - i;
+        let pitch = 72 + 12 * octave - i as i32;
         let key = pitch as u8;
         let name = match i {
             13 => "Brightness".to_string(),
@@ -971,7 +1046,7 @@ pub(super) fn notes_view(
             .gap(2. * u)
             .child(p.label(name.clone(), 12., 600., p.dim).w(92. * u));
         for j in 0..16 {
-            let tick = bar * BAR + j * STEP;
+            let tick = bar * BAR + j as i64 * STEP;
             let (active, label) = if i < 13 {
                 let on = state
                     .notes()
@@ -998,30 +1073,35 @@ pub(super) fn notes_view(
                     None => (false, "·".into()),
                 }
             };
-            strip = strip.child(
-                p.control(&format!("part-{i}-{j}"), &label, cell, active, move |s| {
-                    if (s.native.bar, s.native.octave) != (bar, octave) {
-                        return;
-                    }
-                    if printed {
-                        s.notice = "Restore notes before editing".into();
-                        return;
-                    }
-                    if i < 13 {
-                        toggle(s, target, tick, key)
-                    } else {
-                        lane(s, target, i == 14, tick)
-                    }
+            let description = match (active, i) {
+                (false, _) => "empty".into(),
+                (true, 13) => format!("value {label}"),
+                (true, 14) => format!("value {label} seconds"),
+                (true, _) => "note on".into(),
+            };
+            let focused = (i, j) == (r, c);
+            let mut button = p
+                .control(&format!("part-{i}-{j}"), &label, cell, active, move |s| {
+                    activate(s, i, j)
                 })
-                .label(format!("{name}, step {}, {label}", j + 1)),
-            );
+                .role("gridcell")
+                .row_index(i + 1)
+                .column_index(j + 1)
+                .focusable(false)
+                .focus_selected(focused)
+                .label(format!("{name}, step {}, {description}", j + 1));
+            if focused {
+                button = button.focus_ring_for("part-score", 2., 1., p.ink);
+            }
+            strip = strip.child(button);
         }
-        root = root.child(strip);
+        grid = grid.child(strip);
     }
+    root = root.child(grid);
     let instructions = if printed {
         "Printed score · read only. Restore notes before editing steps or lanes."
     } else {
-        "Click a step to add or remove a sixteenth note. Click a lane to cycle values, then clear."
+        "Arrows move · Enter or click toggles a sixteenth note or cycles a lane value, then clears it."
     };
     Some(root.child(p.label(instructions, 12., 500., p.dim)))
 }
