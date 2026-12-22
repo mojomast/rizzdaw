@@ -38,6 +38,7 @@ pub(crate) fn cancel_entry(s: &mut Studio) -> bool {
 
 #[derive(Default)]
 pub(super) struct State {
+    pub(super) wheel: Option<super::cohesive::PendingWheel>,
     pub(super) group: usize,
     // The roving keyboard stop is also the resize anchor, not the page start.
     pub(super) anchor: usize,

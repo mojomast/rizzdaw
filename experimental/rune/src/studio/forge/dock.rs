@@ -12,6 +12,7 @@ fn docked(s: &Studio) -> bool {
 }
 
 pub(super) fn focus(s: &mut Studio, tx: &mut Tx, key: impl Into<String>) {
+    s.forge.controls.wheel = None;
     let key = key.into();
     if docked(s) {
         tx.focus(ROOT, true);
@@ -204,6 +205,7 @@ impl Dock {
         let mut panel = panel
             .role("toolbar")
             .label("Forge patch editor")
+            .on_focus_lost(|s: &mut Studio, _| s.forge.controls.wheel = None)
             .help("Left and Right move, Enter activates, Up and Down adjust, Delete resets. Tab leaves the editor.")
             .focusable(true)
             .active_descendant(ring.items[selected.unwrap_or(fallback)].key.clone());

@@ -4086,6 +4086,17 @@ mod tests {
         rt.frame(0.016);
         assert_eq!(plain(&rt, "filter1.mode").unwrap(), mode0);
 
+        // A different input modality supersedes a partial wheel step, even
+        // when that input is a no-op at the lower bound.
+        rt.wheel_event(rune::WheelEvent::new(0., -30.).at(x, y));
+        rt.frame(0.016);
+        assert_eq!(plain(&rt, "filter1.mode").unwrap(), mode0);
+        rt.click("forge-deep-filter1.mode-back");
+        rt.frame(0.016);
+        rt.wheel_event(rune::WheelEvent::new(0., -10.).at(x, y));
+        rt.frame(0.016);
+        assert_eq!(plain(&rt, "filter1.mode").unwrap(), mode0);
+
         // Boolean lane: canonical stepping clamps at both ends exactly like
         // the keyboard arrows, so the forward zone turns feedback on and
         // the back zone turns it off — one press, one step, never a double.

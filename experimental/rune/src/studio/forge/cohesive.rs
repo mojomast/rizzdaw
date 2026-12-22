@@ -8,13 +8,22 @@ use super::controls::Cursor;
 use super::dock::{Dock, Gesture};
 use super::edit;
 use rizz_vm::forge::Target;
-use rizz_vm::forge::control::ScalarControl;
+use rizz_vm::forge::control::{DiscreteStepAccumulator, ScalarControl};
 use rizzdaw_rune::design::{LABEL, NUMBER, Tokens};
 use rune::{El, el, row, text};
+
+/// Only the current draft and focused discrete lane own a partial detent.
+pub(super) struct PendingWheel {
+    target: Target,
+    key: &'static str,
+    revision: u64,
+    steps: DiscreteStepAccumulator,
+}
 
 /// One canonical step of a discrete or boolean control through the shared
 /// scalar conversion, so stepping feel matches every other host exactly.
 pub(super) fn step_control(s: &mut Studio, target: Target, key: &'static str, delta: f64) {
+    s.forge.controls.wheel = None;
     edit(s, target, move |draft| {
         let control = ScalarControl::bind(draft, key).ok_or("Missing Forge lane control")?;
         let gesture = control.step_gesture(delta, false);
@@ -140,6 +149,7 @@ fn finish_lane(
                 return false;
             }
             if wheel.cancelled || wheel.momentum || wheel.mods.cmd || wheel.mods.alt {
+                s.forge.controls.wheel = None;
                 return true;
             }
             let ticks = -wheel
@@ -150,9 +160,43 @@ fn finish_lane(
             }
             // Wheel input need not start with a pointer down. Keep subsequent
             // keyboard edits and the reflow anchor on the lane just edited.
+            let previous = s.forge.controls.wheel.take();
             cursor.move_by(s, tx, 0);
-            step_control(s, target, key, f64::from(ticks));
+            let mut pending = None;
+            edit(s, target, |draft| {
+                let control =
+                    ScalarControl::bind(draft, key).ok_or("Missing Forge lane control")?;
+                let mut steps = previous
+                    .filter(|p| {
+                        p.target == target && p.key == key && p.revision == draft.edit_revision()
+                    })
+                    .map(|p| p.steps)
+                    .unwrap_or_default();
+                let delta = steps.push(&control, f64::from(ticks))?;
+                if delta != 0. {
+                    control.apply(draft, control.step_gesture(delta, false))?;
+                }
+                if steps.pending() != 0. {
+                    pending = Some(PendingWheel {
+                        target,
+                        key,
+                        revision: draft.edit_revision(),
+                        steps,
+                    });
+                }
+                Ok(())
+            });
+            s.forge.controls.wheel = pending;
             true
+        })
+        .on_focus_lost(move |s: &mut Studio, _| {
+            let wheel = &mut s.forge.controls.wheel;
+            if wheel
+                .as_ref()
+                .is_some_and(|p| p.key == key && p.target == target)
+            {
+                *wheel = None;
+            }
         })
         .on_step(move |s: &mut Studio, delta, _| {
             if cursor.active {
