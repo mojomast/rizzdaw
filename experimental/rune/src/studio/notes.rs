@@ -31,6 +31,9 @@ mod length;
 #[cfg(test)]
 #[path = "notes/midi_parity.rs"]
 mod midi_parity;
+#[cfg(test)]
+#[path = "notes/midi_paths.rs"]
+mod midi_paths;
 #[path = "notes/navigation.rs"]
 mod navigation;
 #[path = "notes/overview.rs"]
