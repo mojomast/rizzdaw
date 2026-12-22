@@ -283,6 +283,7 @@ fn button(
         .hover_border(t.accent)
         .focus_ring(2., 1., t.accent)
         .focusable(true)
+        .press_on_return()
         .on_press(move |s: &mut Studio| perform(s, revision, action.clone()))
         .child(text(caption.to_owned()).font(CAPTION).color(t.text))
 }
@@ -363,8 +364,21 @@ fn pressure(t: Tokens, m: &StringsModel, width: f32, hint: Option<&hints::Hint>)
         })
 }
 
-/// Compose supplies at least 760 × 340 logical points. UIW11 describes the
-/// capabilities of the pressure setting. The adjacent readout names the
+const WIDE: f32 = 760.;
+const COMPACT_OFFSET: f32 = 116.;
+
+/// Keep the pick surface at its calibrated width. In the default split the
+/// side controls fit beside the parameter values, below the pick surface;
+/// Compose supplies its existing vertical scroller for the extra height.
+pub(crate) fn workspace_minimum(width: f32) -> (f32, f32) {
+    if width < WIDE {
+        (560., 340. + COMPACT_OFFSET)
+    } else {
+        (WIDE, 340.)
+    }
+}
+
+/// UIW11 describes the pressure setting. The adjacent readout names the
 /// actual saved attack and the one that Apply will use, independently.
 pub(crate) fn workspace_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
     let t = s.direction().tokens();
@@ -403,9 +417,15 @@ pub(crate) fn workspace_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) ->
     };
     let dirty = editor.dirty(instance);
     let revision = model.revision;
-    let x = strip::STRIP_WIDTH + 32.;
+    let compact = w < WIDE;
+    let (x, y) = if compact {
+        (230., COMPACT_OFFSET)
+    } else {
+        (strip::STRIP_WIDTH + 32., 0.)
+    };
+    let h = h - y;
     let width = (w - x - 16.).max(200.);
-    let mut side = el().size(width, h).absolute(x, 0.);
+    let mut side = el().size(width, h).absolute(x, y);
     let hints = hints::load();
     let title = hints.map_or("Strings", |h| h.title.as_str());
     let mut heading = text(format!(
@@ -468,10 +488,13 @@ pub(crate) fn workspace_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) ->
             .w(strip::STRIP_WIDTH)
             .absolute(14., 36.),
     );
-    // The parameter labels and values occupy the left of the 480 pt strip.
-    // Use the remaining space without moving the sliders or the action row.
-    if let Some(summary) = status::compact(s, cx, strip::STRIP_WIDTH - 216.) {
-        root = root.child(summary.absolute(14. + 216., 200.));
+    let (sx, sy, sw) = if compact {
+        (14., 384., 208.)
+    } else {
+        (230., 200., strip::STRIP_WIDTH - 216.)
+    };
+    if let Some(summary) = status::compact(s, cx, sw) {
+        root = root.child(summary.absolute(sx, sy));
     }
     let attack = s.native.strings.attack;
     let saved = articulation(attack, instance.applied[4]);
@@ -480,12 +503,13 @@ pub(crate) fn workspace_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) ->
     } else {
         attack
     };
-    side = side
+    let (ax, ay) = if compact { (14., 322.) } else { (x, 0.) };
+    root = root
         .child(
             text("CURRENT ATTACK")
                 .font(CAPTION)
                 .color(t.secondary)
-                .absolute(0., 10.),
+                .absolute(ax, ay + 10.),
         )
         .child(
             text(saved)
@@ -494,7 +518,7 @@ pub(crate) fn workspace_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) ->
                 .label(format!("Current attack: {saved}"))
                 .font(LABEL)
                 .color(t.text)
-                .absolute(0., 30.),
+                .absolute(ax, ay + 30.),
         );
     if s.native.strings.browser {
         side = side.child(
@@ -503,17 +527,22 @@ pub(crate) fn workspace_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) ->
                 .color(t.accent)
                 .absolute(0., 64.),
         );
+        let columns = if compact { 2 } else { 1 };
+        let stride = (width + 6.) / columns as f32;
         for (i, p) in panel.presets.iter().enumerate() {
             side = side.child(
                 button(
                     t,
                     &format!("strings-preset-{i}"),
                     &p.name,
-                    width,
+                    stride - 6.,
                     revision,
                     ui::Action::SelectPreset(i),
                 )
-                .absolute(0., 88. + 32. * i as f32),
+                .absolute(
+                    stride * (i % columns) as f32,
+                    88. + 32. * (i / columns) as f32,
+                ),
             );
         }
     } else {
@@ -609,6 +638,7 @@ pub(crate) fn workspace_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) ->
         .hover_border(t.accent)
         .focus_ring(2., 1., t.accent)
         .focusable(true)
+        .press_on_return()
         .child(text("Print").font(CAPTION).color(t.text));
     let print = if refusal.is_some() {
         print.disabled(true)

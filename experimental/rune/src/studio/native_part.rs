@@ -28,7 +28,7 @@ pub(crate) mod discovery;
 #[path = "native_part/strings.rs"]
 mod strings;
 #[cfg(feature = "workspace-experimental")]
-pub(crate) use strings::{capture_strings, workspace_sync, workspace_view};
+pub(crate) use strings::{capture_strings, workspace_minimum, workspace_sync, workspace_view};
 
 #[derive(Default)]
 pub struct State {
@@ -453,6 +453,36 @@ fn draft_pending(s: &Studio) -> bool {
             e.entry.is_some() || p.instance(e.instance).is_some_and(|i| e.dirty(i))
         })
     })
+}
+
+/// Only replace Forge's empty state. An opaque or unsupported Forge slot
+/// still belongs to Forge even if the track also carries native metadata.
+#[cfg(feature = "workspace-experimental")]
+pub(crate) fn score_companion(s: &Studio) -> bool {
+    s.song.doc().tracks().get(s.track).is_some_and(|track| {
+        crate::typing::native_candidate(track)
+            && matches!(
+                rizzdaw_rune::controller::forge::read_forge_slot(track),
+                Ok(None)
+            )
+    })
+}
+
+/// Don't expose duplicate controls, a second restore action, or a way to
+/// advance the baseline of an unfinished draft via companion grid edits.
+#[cfg(feature = "workspace-experimental")]
+pub(crate) fn score_companion_hint(s: &Studio) -> Option<&'static str> {
+    if crate::workspace::mounted(s, crate::workspace::Panel::Notes) {
+        Some("Strings score is open in Piano Roll.")
+    } else if s.native.job.is_some() {
+        Some("Printing Strings…")
+    } else if draft_pending(s) {
+        Some("Apply or cancel the Strings draft to edit notes.")
+    } else if !s.song.doc().tracks().get(s.track)?.clips().is_empty() {
+        Some("Open Piano Roll to inspect the clips on this Strings track.")
+    } else {
+        None
+    }
 }
 
 fn choose_attack(s: &mut Studio, target: PartTarget, attack: Attack) {

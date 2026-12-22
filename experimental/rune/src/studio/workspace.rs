@@ -46,7 +46,7 @@ impl Panel {
         }
     }
 
-    fn minimum(self, u: f32) -> (f32, f32) {
+    fn minimum(self, u: f32, _w: f32) -> (f32, f32) {
         match self {
             Self::Notes => (760. * u, 260. * u),
             Self::Automation => (760. * u, 360. * u),
@@ -56,7 +56,7 @@ impl Panel {
             #[cfg(feature = "manifold-experimental")]
             Self::Pattern => (760., 300.),
             #[cfg(feature = "manifold-experimental")]
-            Self::Strings => (760., 340.),
+            Self::Strings => crate::native_part::workspace_minimum(_w),
             Self::Forge => (516., 244.),
             Self::Routing => (570. * u, 318. * u),
             Self::Oscillator => (510., 250.),
@@ -67,7 +67,28 @@ impl Panel {
     }
 
     fn render(self, s: &Studio, cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32) -> El {
-        let (mw, mh) = self.minimum(p.scale);
+        // This is a presentation of the existing score, not a tab activation.
+        // Explicit Forge maximization and open patch sessions always win.
+        #[cfg(feature = "manifold-experimental")]
+        if self == Self::Forge
+            && s.workspace.solo.is_none()
+            && s.workspace.lower.left() == Self::Strings
+            && !forge::editing(s)
+            && !forge::pending(s)
+            && crate::native_part::score_companion(s)
+        {
+            if let Some(hint) = crate::native_part::score_companion_hint(s) {
+                return el().size(w, h).center().child(
+                    p.label(hint, 13., 550., p.dim)
+                        .role("note")
+                        .label(hint)
+                        .w((w - 32.).max(1.))
+                        .wrap(),
+                );
+            }
+            return Self::Notes.render(s, cx, p, w, h);
+        }
+        let (mw, mh) = self.minimum(p.scale, w);
         let (width, height) = (w.max(mw), h.max(mh));
         let body = match self {
             Self::Notes => crate::art::arrange_mix::notes(s, p, width, height),
