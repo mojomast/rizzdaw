@@ -2365,7 +2365,7 @@ impl EditorView {
     }
 
     fn on_ui_thread(&self) -> bool {
-        #[cfg(target_os = "macos")]
+        #[cfg(all(target_os = "macos", not(test)))]
         if !NativeWindow::runtime_available() {
             return false;
         }
@@ -15520,7 +15520,18 @@ impl IPlugViewTrait for EditorView {
         state.native = Some(Rc::clone(&native));
         state.attached = true;
         state.parent = parent as usize;
+        // addSubview: can synchronously trigger an onSize before the native
+        // child is published. Reconcile the latest frame outside the mutex.
+        #[cfg(target_os = "macos")]
+        let current = (
+            state.size.right.saturating_sub(state.size.left) as u32,
+            state.size.bottom.saturating_sub(state.size.top) as u32,
+        );
         drop(state);
+        #[cfg(target_os = "macos")]
+        if current != (width, height) {
+            native.resize(current.0, current.1);
+        }
         #[cfg(windows)]
         self.install_native_event_handler(native);
         self.register_run_loop();
@@ -16110,14 +16121,24 @@ impl IPlugViewTrait for EditorView {
             .as_ref()
             .and_then(|frame| frame.cast::<Linux::IRunLoop>());
         #[cfg(target_os = "macos")]
-        let run_loop = None;
-        self.unregister_run_loop();
         {
+            // Release is host code: a final release can re-enter the view.
+            // AppKit owns the timer; there is no Linux run loop to update.
+            let previous = {
+                let mut state = self.state.lock().unwrap();
+                std::mem::replace(&mut state.frame, frame)
+            };
+            drop(previous);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.unregister_run_loop();
             let mut state = self.state.lock().unwrap();
             state.frame = frame;
             state.run_loop = run_loop;
+            drop(state);
+            self.register_run_loop();
         }
-        self.register_run_loop();
         kResultOk
     }
 

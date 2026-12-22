@@ -109,9 +109,15 @@ unsafe extern "C" fn exercise(bundle: Handle, first: Handle, second: Handle, che
                 va.onKeyUp(0, 0, 0);
                 va.onFocus(0);
                 assert_eq!(va.removed(), kResultOk);
+                assert_ne!(va.removed(), kResultOk);
                 assert!(check(first, 0) && check(second, 1));
             }
+            // Exercise the final-release fallback on main, with the second
+            // instance still processing AppKit timer and window events.
+            assert_eq!(va.attached(first, kPlatformTypeNSView), kResultOk);
+            assert!(check(first, 1));
             drop(va);
+            assert!(check(first, 0) && check(second, 1));
             assert_eq!(a.terminate(), kResultOk);
             drop(a);
             assert!(check(second, 1));
