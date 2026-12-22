@@ -74,7 +74,7 @@ fn identical_readback_cannot_revive_a_press_across_scope_changes() {
 }
 
 #[test]
-fn inspector_rechecks_editor_readback_within_one_hundred_ms() {
+fn inspector_rechecks_editor_readback_on_the_next_idle_host_poll() {
     let mut state = Inspector::default();
     let address = tests::target();
     let now = Instant::now();
@@ -83,7 +83,7 @@ fn inspector_rechecks_editor_readback_within_one_hundred_ms() {
     let press = begin(&state, 42);
     gain.value = Some(0.75);
     assert!(
-        state.refresh(Some(address), now + Duration::from_millis(100), |_| Ok(
+        state.refresh(Some(address), now + Duration::from_millis(60), |_| Ok(
             vec![gain]
         ))
     );

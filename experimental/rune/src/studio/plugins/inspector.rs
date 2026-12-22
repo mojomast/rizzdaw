@@ -121,9 +121,9 @@ impl Inspector {
         if self.next.is_some_and(|next| next > now) {
             return false;
         }
-        // Leave a frame of scheduling margin within the 100 ms editor
-        // readback budget. Hidden inspectors return before scheduling.
-        self.next = Some(now + Duration::from_millis(75));
+        // The idle host wakes every 60 ms. Don't skip a full wake and
+        // turn the 100 ms editor budget into a 120 ms refresh interval.
+        self.next = Some(now + Duration::from_millis(50));
         let (rows, error) = match read(target.instance) {
             Ok(mut rows) => {
                 // A hidden duplicate can be just as ambiguous to the host as
