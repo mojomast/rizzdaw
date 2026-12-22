@@ -591,12 +591,12 @@ fn choose_project(s: &mut Studio, tx: &mut Tx, intent: SaveIntent) {
     };
     super::link::before_chooser(s);
     let mut options = save_options(s.song.ctl.source(), intent);
-    // A rejected native choice is only a one-shot filename suggestion.
-    // Keep Save As anchored beside the source, and never seed New with it.
+    // Keep the leaf until the chooser answers: a failed chooser hands the
+    // same request to the manual field, still anchored beside the source.
     if intent != SaveIntent::New
-        && let Some(name) = s.project_path.retry_name.take()
+        && let Some(name) = &s.project_path.retry_name
     {
-        options.file_name = Some(name);
+        options.file_name = Some(name.clone());
     }
     if intent == SaveIntent::New
         && let Some(home) = options.directory.as_deref()
@@ -612,6 +612,9 @@ fn choose_project(s: &mut Studio, tx: &mut Tx, intent: SaveIntent) {
         // the document hasn't changed. Never consume the newer request.
         if !ticket.accept(s) {
             return;
+        }
+        if intent != SaveIntent::New && answer.is_ok() {
+            s.project_path.retry_name = None;
         }
         let path = match answer {
             Ok(Some(path)) => path,
@@ -660,8 +663,14 @@ fn choose_project(s: &mut Studio, tx: &mut Tx, intent: SaveIntent) {
         // the same snapshot; a successful Save As can change just the source.
         // Neither lets an old reply retarget this project or approve closing it.
         if ticket.current(s, true) && !publish_as(s, tx, &path, continuing) {
-            s.project_path.retry_name =
-                path.file_name().and_then(|n| n.to_str()).map(str::to_owned);
+            s.project_path.retry_name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .filter(|name| {
+                    !name.chars().any(char::is_control)
+                        && !crate::recents::is_internal_path(Path::new(name))
+                })
+                .map(str::to_owned);
         }
     });
 }
@@ -678,11 +687,19 @@ fn local_destination(path: &Path) -> bool {
     path.is_absolute()
 }
 
+fn same_folder(source: &Path, path: &Path) -> bool {
+    let parent = |file: &Path| {
+        file.parent()
+            .and_then(|dir| rizz_persist::paths::canonical_path(dir).ok())
+    };
+    let here = parent(source);
+    here.is_some() && here == parent(path)
+}
+
 /// Preflight only for feedback. Publication still checks the canonical
 /// parent and atomically creates a new file, even if a competitor races us.
 fn check_destination(source: &Path, path: &Path) -> anyhow::Result<()> {
     use anyhow::ensure;
-    use rizz_persist::paths::canonical_path;
 
     ensure!(
         local_destination(path),
@@ -693,10 +710,8 @@ fn check_destination(source: &Path, path: &Path) -> anyhow::Result<()> {
             .is_some_and(|ext| ext.eq_ignore_ascii_case("rizz")),
         "Use a new .rizz filename."
     );
-    let parent = |file: &Path| file.parent().and_then(|dir| canonical_path(dir).ok());
-    let here = parent(source);
     ensure!(
-        here.is_some() && here == parent(path),
+        same_folder(source, path),
         "Save As needs a new file in this project's folder. For another folder, use File → Collect and save to copy the project and media."
     );
     ensure!(

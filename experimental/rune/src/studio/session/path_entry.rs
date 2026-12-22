@@ -107,6 +107,16 @@ impl Draft {
             .as_ref()
             .is_none_or(|text| text == &self.edit.text)
     }
+
+    fn is_suggested_copy(&self, path: &Path) -> bool {
+        let Some(copy) = &self.copy_suggestion else {
+            return false;
+        };
+        copy.file_name()
+            .zip(path.file_name())
+            .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+            && (copy.parent() == path.parent() || super::same_folder(copy, path))
+    }
 }
 
 const FIELD: &str = "project-path";
@@ -133,9 +143,19 @@ pub(super) fn fallback(s: &mut Studio, tx: &mut Tx, ticket: Ticket, action: Acti
             dir.join(format!("{stem} - Copy.rizz"))
         }),
     };
-    // Never propose a lossy spelling of a native path.
-    let text = suggested
+    // A native retry contributes only a filename, never a new folder or
+    // approval of the generated Copy. Don't reconstruct non-UTF-8 paths.
+    let retry = if matches!(action, Action::Save) {
+        s.project_path
+            .retry_name
+            .take()
+            .map(|name| ticket.source.with_file_name(name))
+    } else {
+        None
+    };
+    let text = retry
         .as_deref()
+        .or(suggested.as_deref())
         .and_then(Path::to_str)
         .filter(|s| !s.contains(['\n', '\r']))
         .unwrap_or_default();
@@ -404,22 +424,23 @@ fn submit_path(s: &mut Studio, tx: &mut Tx, id: ProjectId, chosen: Option<PathBu
         return;
     }
     draft.confirm_copy = false;
+    let explicit_choice = chosen.is_some();
     let path = match (&draft.action, chosen) {
         (Action::Recovery, Some(path)) => Ok(path),
-        (Action::Save, None)
-            if draft.copy_suggestion.as_deref() == Some(Path::new(&draft.edit.text)) =>
-        {
-            draft.confirm_copy = true;
-            Err(if ticket.pending.is_some() {
-                "Edit the filename, or choose Use Copy & continue to save the suggested name and continue."
-            } else {
-                "Edit the filename, or choose Use Copy name to save the suggested name."
-            })
-        }
         _ => checked_path(&draft.edit.text, &draft.action),
     };
     match path {
         Err(reason) => draft.message = reason.into(),
+        // Compare the actual sibling after supplying a missing extension.
+        // Spelling the same folder through an alias is not a rename either.
+        Ok(path) if !explicit_choice && draft.is_suggested_copy(&path) => {
+            draft.confirm_copy = true;
+            draft.message = if ticket.pending.is_some() {
+                "Edit the filename, or choose Use Copy & continue to save the suggested name and continue."
+            } else {
+                "Edit the filename, or choose Use Copy name to save the suggested name."
+            }.into();
+        }
         Ok(path) => {
             match &draft.action {
                 Action::Midi(request) => {

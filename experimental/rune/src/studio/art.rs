@@ -788,7 +788,7 @@ impl Palette {
                     self.label(file, 16., 600., self.ink)
                         .key("transport-project-file")
                         .size(198. * u, 21. * u)
-                        .truncate()
+                        .truncate_middle()
                         .help(help.clone())
                         .absolute(180. * u, if show_title { 40. * u } else { 48. * u }),
                 )

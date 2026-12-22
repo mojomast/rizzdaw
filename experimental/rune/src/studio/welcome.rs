@@ -325,31 +325,23 @@ fn recent_rows(
         // Save As keeps the embedded title. Never replace a sibling's
         // filename when its metadata arrives, even if both titles match.
         let peek = welcome.and_then(|w| w.peeked(&entry.path));
-        let mut name = entry
-            .path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        if let Some(title) = peek.map(|meta| meta.title.as_str())
-            && !title.is_empty()
-            && entry.path.file_stem().and_then(|n| n.to_str()) != Some(title)
-        {
-            name.push_str("  ·  Title: ");
-            name.push_str(title);
-        }
+        let name = entry.path.file_name().unwrap_or_default().to_string_lossy();
+        let title = peek.map(|meta| meta.title.as_str()).filter(|t| {
+            !t.is_empty() && entry.path.file_stem().and_then(|n| n.to_str()) != Some(*t)
+        });
+        let identity = title.map_or_else(|| name.to_string(), |t| format!("{name}  ·  Title: {t}"));
         let text_w = (width - 84. * u).max(0.);
         let ink = if exists { p.ink } else { p.dim };
         let mut row = el()
             .key(card_key("welcome-recent", i))
             .role("button")
             .label(format!(
-                "Open {name}{}{} — {}",
+                "Open {identity}{}{} — {}",
                 if entry.pinned { ", pinned" } else { "" },
                 if exists { "" } else { " (file missing)" },
                 entry.path.to_string_lossy()
             ))
-            .help(format!("{name}\n{}", entry.path.display()))
+            .help(format!("{identity}\n{}", entry.path.display()))
             .size(width, row_h - 6. * u)
             .radius(6. * u)
             .fill(p.panel)
@@ -363,13 +355,16 @@ fn recent_rows(
                 )
                 .key(card_key("welcome-recent-name", i))
                 .size(text_w, 20. * u)
-                .truncate()
+                .truncate_middle()
                 .absolute(12. * u, 8. * u),
             );
         if let Some(peek) = peek.filter(|_| exists) {
             let modified = crate::projmeta::display_modified(&entry.path, &peek.modified_utc);
             let facts = format!(
-                "{:.0} BPM · {} tracks · {} bars{}{}",
+                "{}{:.0} BPM · {} tracks · {} bars{}{}",
+                title
+                    .map(|t| format!("Title: {t}  ·  "))
+                    .unwrap_or_default(),
                 peek.tempo_bpm,
                 peek.track_count,
                 peek.length_bars,
@@ -386,6 +381,7 @@ fn recent_rows(
             );
             row = row.child(
                 p.label(facts, 12., 500., p.dim)
+                    .key(card_key("welcome-recent-details", i))
                     .size(text_w, 17. * u)
                     .truncate()
                     .absolute(12. * u, 30. * u),
