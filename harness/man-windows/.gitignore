@@ -1,0 +1,6 @@
+# Default deny, including evidence/, arbitrary output names and Python caches.
+*
+!.gitignore
+!README.md
+!custody.py
+!test_custody.py
