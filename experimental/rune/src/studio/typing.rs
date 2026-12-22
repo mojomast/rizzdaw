@@ -71,8 +71,33 @@ pub fn reset_gates(s: &mut Studio) {
     crate::midiin::reset_gates(s);
 }
 
+fn keyboard_page(s: &Studio) -> bool {
+    #[cfg(feature = "manifold-experimental")]
+    if s.page == Page::Notes
+        && s.song
+            .doc()
+            .tracks()
+            .get(s.track)
+            .is_some_and(|t| native_candidate(t))
+    {
+        return crate::native_part::previewable(s);
+    }
+    #[cfg(all(feature = "manifold-experimental", feature = "workspace-experimental"))]
+    if s.page != Page::Notes {
+        return crate::native_part::workspace_preview(s);
+    }
+    s.page == Page::Notes
+}
+
+// The split shares a window with Arrange. Only the explicit preview stop
+// borrows its letter keys and monitor; mounting the pane alone does neither.
+fn keyboard_focus(s: &Studio, tx: &Tx) -> bool {
+    (s.page == Page::Notes || tx.focus_within("strings-keys") || tx.focus_within("part-keys"))
+        && keyboard_page(s)
+}
+
 fn selected(s: &Studio) -> Option<&Arc<Track>> {
-    if (s.page != Page::Notes && !keybed::eligible(s) && !crate::midiin::monitoring(s))
+    if (!keyboard_page(s) && !keybed::eligible(s) && !crate::midiin::monitoring(s))
         || s.typing.suspended
         || s.lost
         || s.welcome.is_some()
@@ -244,7 +269,9 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
         s.notice="Plucked String · notes released · check pitch range or reduce simultaneous MIDI events".into();
         return true;
     }
-    let cancelled = s.typing.target.is_some() && (tx.text_focused() || !matches(s));
+    let active = !tx.text_focused()
+        && (keyboard_focus(s, tx) || keybed::eligible(s) || crate::midiin::monitoring(s));
+    let cancelled = s.typing.target.is_some() && (!active || !matches(s));
     if cancelled {
         cancel(s);
     }
@@ -296,7 +323,7 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
             return true;
         }
     }
-    if !tx.text_focused() {
+    if active {
         prepare(s, tx);
     }
     cancelled
@@ -312,7 +339,7 @@ fn index(ev: &KeyEvent) -> Option<usize> {
 }
 
 pub fn down(s: &mut Studio, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.page != Page::Notes
+    if !keyboard_focus(s, tx)
         || !matches!(&ev.key, Key::Text(_))
         || ev.mods.cmd
         || ev.mods.ctrl
@@ -352,16 +379,29 @@ pub fn up(s: &mut Studio, ev: &KeyEvent, _: &mut Tx) -> bool {
     true
 }
 
-pub fn status(s: &Studio) -> Option<String> {
-    if s.page != Page::Notes || !matches(s) {
-        return None;
-    }
-    let notes = KEYS
-        .iter()
+fn held_keys(s: &Studio) -> String {
+    KEYS.iter()
         .enumerate()
         .filter(|(i, _)| s.typing.held & (1 << i) != 0)
         .map(|(_, k)| char::from(k.to_ascii_uppercase()))
-        .collect::<String>();
+        .collect()
+}
+
+#[cfg(feature = "manifold-experimental")]
+pub(crate) fn strings_keys(s: &Studio) -> String {
+    if matches(s) && s.typing.held != 0 {
+        let state = if s.typing.ready { "Dry" } else { "Preparing" };
+        format!("{state} · held {}", held_keys(s))
+    } else {
+        "Dry · click, then hold A W S E D F T G Y H U J K".into()
+    }
+}
+
+pub fn status(s: &Studio) -> Option<String> {
+    if s.page != Page::Notes || !keyboard_page(s) || !matches(s) {
+        return None;
+    }
+    let notes = held_keys(s);
     #[cfg(feature = "manifold-experimental")]
     if selected(s).is_some_and(|t| native_candidate(t)) {
         return Some(if notes.is_empty() {

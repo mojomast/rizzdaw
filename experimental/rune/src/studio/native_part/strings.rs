@@ -428,15 +428,12 @@ pub(crate) fn workspace_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) ->
     let mut side = el().size(width, h).absolute(x, y);
     let hints = hints::load();
     let title = hints.map_or("Strings", |h| h.title.as_str());
-    let mut heading = text(format!(
-        "{title}   /   {}   ·   Pressure response",
-        instance.name
-    ))
-    .font(LABEL)
-    .color(t.accent)
-    .w(strip::STRIP_WIDTH)
-    .truncate_fade()
-    .absolute(14., 10.);
+    let mut heading = text(format!("{title}   /   {}", instance.name))
+        .font(LABEL)
+        .color(t.accent)
+        .w(if compact { 208. } else { strip::STRIP_WIDTH })
+        .truncate_fade()
+        .absolute(14., 10.);
     if let Some(h) = hints {
         heading = heading.help(h.summary.clone());
     }
@@ -496,7 +493,30 @@ pub(crate) fn workspace_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) ->
     if let Some(summary) = status::compact(s, cx, sw) {
         root = root.child(summary.absolute(sx, sy));
     }
+    // The compact split scrolls vertically. Keep the playable stop above
+    // the pick strip, clear of both the preset browser and the sliders.
+    let (keys_y, route_y) = if compact { (4., 162.) } else { (248., 282.) };
     let attack = s.native.strings.attack;
+    let sound = match (attack, instance.applied[4] > 0.) {
+        (Attack::Bow, false) => "Silent bow",
+        (Attack::Bow, true) => "Bow",
+        (Attack::Pluck, false) => "Pluck",
+        (Attack::Pluck, true) => "Pluck + bow",
+    };
+    let route = if dirty {
+        format!("{sound} now · Apply to hear the draft")
+    } else {
+        format!("{sound} · Print for playback + track FX")
+    };
+    root = root
+        .child(super::preview_keys(s, "strings-keys", 264.).absolute(230., keys_y))
+        .child(
+            text(route)
+                .key("strings-route")
+                .font(CAPTION)
+                .color(t.secondary)
+                .absolute(230., route_y),
+        );
     let saved = articulation(attack, instance.applied[4]);
     let proposed = if dirty {
         patch_attack(panel, model.values, attack)

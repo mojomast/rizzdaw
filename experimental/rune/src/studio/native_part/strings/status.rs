@@ -161,6 +161,16 @@ pub(super) fn summary(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El>
         .w(width)
         .gap(8.)
         .child(native_part::view(s, cx, t, &model, width).focusable(false));
+    if printed(s) && b.backing_current {
+        body = body.child(
+            text("Play the printed audio through track FX · Restore notes to edit the score")
+                .key("strings-printed-route")
+                .font(crate::design::LABEL)
+                .color(t.secondary)
+                .w(width)
+                .wrap(),
+        );
+    }
     if let Some(hint) = hint {
         body = body.child(text(hint).font(crate::design::LABEL).color(t.secondary));
     }

@@ -42,6 +42,7 @@ pub struct State {
     octave: i32,
     lane_tick: Option<i64>,
     last_release: Option<i64>,
+    printed: bool,
     job: Option<PrintJob>,
 }
 
@@ -183,6 +184,7 @@ fn sync_panel(s: &mut Studio, show_lanes: bool) -> bool {
         return false;
     };
     let owner = part.instance();
+    s.native.printed = part.has_backing();
     s.native.last_release = part.notes().iter().map(|n| n.start + n.duration).max();
     s.native.lane_tick = Some(s.anchor);
     let applied = array(part.base());
@@ -726,6 +728,48 @@ fn separate_midi(
     sync(s);
 }
 
+// Use the already inspected binding rather than decoding the part on every
+// keyboard poll. A missing backing clip does not make a print editable.
+pub(crate) fn previewable(s: &Studio) -> bool {
+    s.native.job.is_none()
+        && !s.native.printed
+        && s.native.bound.is_some_and(|(id, _, revision)| {
+            revision == s.song.ctl.document_revision()
+                && s.song.doc().tracks().get(s.track).is_some_and(|track| {
+                    track.id() == id
+                        && track.clips().is_empty()
+                        && crate::typing::native_candidate(track)
+                })
+        })
+}
+
+#[cfg(feature = "workspace-experimental")]
+pub(crate) fn workspace_preview(s: &Studio) -> bool {
+    use crate::workspace::{self, Panel};
+    (workspace::mounted(s, Panel::Strings) || workspace::mounted(s, Panel::Notes)) && previewable(s)
+}
+
+fn preview_keys(s: &Studio, key: &'static str, width: f32) -> El {
+    let t = s.direction().tokens();
+    let caption = crate::typing::strings_keys(s);
+    rune::el()
+        .key(key)
+        .role("button")
+        .label(format!("Strings preview: {caption}"))
+        .help("Focus here and hold the letter keys for C4–C5. Preview uses the applied sound without track FX or score automation. Stop releases all notes.")
+        .size(width, 28.)
+        .center()
+        .radius(4.)
+        .fill(t.raised)
+        .border(1., t.stroke)
+        .hover_border(t.accent)
+        .focus_ring(2., 1., t.accent)
+        .focusable(true)
+        .press_on_return()
+        .on_press(move |_: &mut Studio, tx: &mut Tx| tx.focus(key, true))
+        .child(rune::text(caption).key(format!("{key}-map")).font(crate::design::CAPTION).color(t.accent))
+}
+
 /// Compose's Piano Roll and the standalone Notes page edit the same native
 /// score. Only the standalone page embeds the full instrument panel.
 pub(super) fn notes_view(
@@ -854,16 +898,29 @@ pub(super) fn notes_view(
                 .child(p.label(hint, 12., 550., p.dim)),
         );
     }
-    let status = if printed {
-        if state.backing_current(s.song.doc(), s.song.ctl.render_rate()) {
-            "Printed · restore notes before editing"
+    if printed {
+        let status = if state.backing_current(s.song.doc(), s.song.ctl.render_rate()) {
+            "Printed audio · Play through track FX · Restore notes to edit the score"
         } else {
             "Backing has changed · check timing and media"
-        }
+        };
+        root = root.child(p.label(status, 13., 600., p.accent));
+    } else if s.native.job.is_some() {
+        root = root.child(p.label("Printing Strings…", 13., 600., p.accent));
     } else {
-        "Dry preview · A W S E D F T G Y H U J K   /   Print for playback, FX and export"
-    };
-    root = root.child(p.label(status, 13., 600., p.accent));
+        let route = if draft_pending(s) {
+            "Applied sound only · Apply to hear the draft"
+        } else {
+            "Print the score for playback, track FX and export"
+        };
+        root = root.child(
+            row()
+                .center_y()
+                .gap(8. * u)
+                .child(preview_keys(s, "part-keys", 294.))
+                .child(p.label(route, 12., 600., p.accent)),
+        );
+    }
     if s.native.tone
         && !printed
         && let Some(cx) = cx
@@ -961,10 +1018,10 @@ pub(super) fn notes_view(
         }
         root = root.child(strip);
     }
-    Some(root.child(p.label(
-        "Click a step to add or remove a sixteenth note. Click a lane to cycle values, then clear.",
-        12.,
-        500.,
-        p.dim,
-    )))
+    let instructions = if printed {
+        "Printed score · read only. Restore notes before editing steps or lanes."
+    } else {
+        "Click a step to add or remove a sixteenth note. Click a lane to cycle values, then clear."
+    };
+    Some(root.child(p.label(instructions, 12., 500., p.dim)))
 }
