@@ -1338,6 +1338,10 @@ pub fn poll(s: &mut Studio) -> bool {
     dirty
 }
 
+#[cfg(all(test, feature = "workspace-experimental"))]
+#[path = "welcome/example_tests.rs"]
+mod example_tests;
+
 #[cfg(test)]
 mod tests {
     use super::{
