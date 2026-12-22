@@ -1,5 +1,11 @@
 # Studio 0.9.3 contributor reconciliation
 
+## Cross-PR audit · 2026-12-22
+
+[Decisions and ranked recovery order](wsp2-pr/README.md) · [14 PRs, exact heads and full history accounting](wsp2-pr/inventory.md) · [three isolated corrections](wsp2-pr/corrections.md). Eight specialist sections cover [AWK](wsp2-pr/awk.md), [Forge](wsp2-pr/forge.md), [Shared](wsp2-pr/shared.md), [Mac Forge](wsp2-pr/mac-forge.md), [Mac Studio](wsp2-pr/mac-studio.md), [release](wsp2-pr/release.md), [routing](wsp2-pr/routing.md) and [musician history](wsp2-pr/musician.md). These update earlier missing-material and unbound-control findings. The linked TSVs below preserve their original snapshots.
+
+Closing census: 458 origin heads, 677 local branches, 299 worktrees. Compared with the 452 remote baseline: 450 unchanged, two advanced, six added, none removed. New since opening census: `task/astra093-wsp2-wheel-check` `bcbdfb21e`, `task/astra093-wsp2-layout-check` `ca3cf6169` and `task/astra093-wsp2-release-drag-check` `ec86fd32c`, all isolated. No contributor head moved. AWK01 remains outside the origin-head count. Engineering and Round 10 stay on `d39538b44`.
+
 ## Forge integrity `d39538b44` — qualification pending
 
 21:03 UTC [AWK01](https://github.com/mojomast/rizzdaw/pull/16) draft fork head `a16145164fa68ca7c5372486bb5929a8bca575b8`, tree `fd75ba5738141bee5702dee32b5f355e95862d82`, parent `b481754da6d41733a196861132093a29a247f6b6`, PR base `task/studio-workspace-093` `cda06584c`. Ten additions in claimed paths only; mock host, no product wiring. Contributor reports 37 tests and lint checks. [KickNull evidence](https://github.com/mojomast/rizzdaw/issues/15#issuecomment-7967595783) Linux offline at documentation revision `6fb0e2832`: stereo auxiliary 4/4, two-instance restore 3/3, Kick Level at minimum. Main-only unsupported. HISTORICAL EVIDENCE ONLY, no Windows or listening credit. No integration or new work assigned.

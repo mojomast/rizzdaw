@@ -1,5 +1,7 @@
 # WSP2 integration and acceptance ledger
 
+[Cross-PR decisions](wsp2-pr/README.md) · [three isolated corrections](wsp2-pr/corrections.md). C still has the original behavior. No change to the admitted source. [RE1 closeout](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7968375228), [phase counts](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7968599173), [Windows stop ACK](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7967957469) and [R10 admission](https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7967934595) supplement the earlier dispatches below. See the candidate matrix for outstanding gates.
+
 **Private R10 evaluation authorized on C** [dispatch](https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7967667620). [RE1 core](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7967432530), [isolated fixture and timing](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7967744527), [identities and phase reconciliation](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7967785069) recorded. Keep the fixture correction separate through ongoing evaluation. No active engineering or musician checkout should move to a ledger revision.
 
 ## Completion freeze — HOLD
