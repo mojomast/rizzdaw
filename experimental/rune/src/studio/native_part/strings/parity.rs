@@ -22,6 +22,103 @@ fn compose(s: Studio) -> Runtime<Studio> {
     rt
 }
 
+fn split(dir: &Staging) -> Result<Runtime<Studio>> {
+    let mut s = studio(dir)?;
+    s.switch(crate::Page::Arrange);
+    s.layout.bottom_open = true;
+    s.layout.bottom_tab = crate::layout::BottomTab::Editor;
+    s.layout.float_editor = false;
+    crate::workspace::open(&mut s);
+    native_part::open_editor(&mut s);
+    let mut rt = Runtime::new(
+        s,
+        |s: &Studio, cx| {
+            let p = crate::Palette::new(s.style, 1120., 768., 1.);
+            crate::workspace::view(s, cx, &p, 1120., 360.)
+        },
+        (1120., 360.),
+        Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    rt.settle_all();
+    rt.frame(0.016);
+    Ok(rt)
+}
+
+#[test]
+fn compact_strings_presets_fit_default_split_and_keyboard_stages_last() -> Result<()> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut rt = split(&dir)?;
+    let before = rt.state.song.doc().clone();
+    let key = current(&rt.state).unwrap().0.key.clone();
+    click(&mut rt, &format!("wui-strings-{key}-presets"));
+    rt.settle_all();
+    rt.frame(0.016);
+    let [left, top, width, height] = rt.presented("compose-pane-strings").unwrap().0;
+    for i in 0..5 {
+        let [x, y, w, h] = rt.presented(&format!("strings-preset-{i}")).unwrap().0;
+        assert!(
+            x >= left && x + w <= left + width,
+            "preset {i} outside pane"
+        );
+        assert!(y >= top && y + h <= top + height, "preset {i} clipped");
+    }
+    rt.update(|_, tx| tx.focus("strings-preset-4", true));
+    rt.frame(0.016);
+    let enter = KeyEvent::from(Key::Enter);
+    rt.key(enter.clone());
+    rt.key_up(enter);
+    rt.frame(0.016);
+    assert_eq!(
+        current(&rt.state).unwrap().0.preset.as_deref(),
+        Some("Velvet Bow")
+    );
+    assert!(draft_pending(&rt.state));
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn compact_strings_companion_respects_explicit_forge_and_track_selection() -> Result<()> {
+    use crate::workspace::{self, Panel};
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut rt = split(&dir)?;
+    let owner = rt.state.track;
+    assert!(rt.find("part-0-0").is_some());
+    assert!(!workspace::mounted(&rt.state, Panel::Notes));
+    assert!(
+        !rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("No Forge instrument on this track"))
+    );
+    click(&mut rt, "compose-forge");
+    assert!(workspace::maximized(&rt.state));
+    assert!(workspace::mounted(&rt.state, Panel::Forge));
+    assert!(rt.find("part-0-0").is_none());
+    click(&mut rt, "compose-forge");
+    assert_eq!(rt.state.track, owner);
+    assert!(workspace::mounted(&rt.state, Panel::Strings));
+    assert!(rt.find("part-0-0").is_some());
+    let values = [3.5, 0.31, 0.6, 0.25, 0.44, 0.86, 0.5];
+    draft(&mut rt.state, values);
+    rt.update(|s, tx| {
+        s.select_track(0);
+        workspace::sync(s, tx);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert_eq!(rt.state.track, 0);
+    assert!(rt.find("part-0-0").is_none());
+    rt.update(|s, tx| {
+        s.select_track(owner);
+        workspace::sync(s, tx);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert_eq!(current(&rt.state).unwrap().2.draft, values);
+    Ok(())
+}
+
 fn click(rt: &mut Runtime<Studio>, key: &str) {
     assert!(rt.find(key).is_some(), "missing {key}");
     rt.click(key);
