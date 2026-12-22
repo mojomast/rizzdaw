@@ -890,6 +890,44 @@ mod tests {
         )
     }
 
+    #[test]
+    fn short_editor_keeps_every_pad_between_velocity_and_sound_controls() -> anyhow::Result<()> {
+        for (w, h) in [(1100., 256.), (1100., 300.), (820., 300.), (1100., 620.)] {
+            let (rt, _copy) = studio_runtime()?;
+            let mut s = rt.state;
+            let (track, clip, _) = drum_clip(&s).expect("drum clip");
+            s.select_clip(track, clip);
+            s.layout.bottom_tab = crate::layout::BottomTab::Editor;
+            let mut rt = Runtime::new(
+                s,
+                |s, cx| {
+                    let (w, h) = cx.window_size();
+                    let p = Palette::new(s.style, 1920., 1200., 1.);
+                    crate::bottom::view(s, cx, &p, w, h)
+                },
+                (w, h),
+                Env::new(true, 1.),
+            );
+            rt.frame(0.);
+            rt.settle_all();
+            let bounds = |key| rt.presented(key).expect("mounted control").0;
+            let [_, vy, _, vh] = bounds("drum-softer");
+            let [_, py, _, ph] = bounds("drum-pad-3");
+            let [_, cy, _, ch] = bounds("drum-step-3-0");
+            let [_, sy, _, _] = bounds("drum-sound-perc");
+            assert!(
+                vy + vh <= py && py + ph <= sy && cy + ch <= sy && ch > 0.,
+                "{w}×{h}: velocity ends {}, fourth pad {py}+{ph}, cell {cy}+{ch}, sound {sy}",
+                vy + vh
+            );
+            rt.update(|_, tx| tx.scroll_into_view("drum-step-3-0"));
+            rt.settle_all();
+            let (x, y) = rt.find("drum-step-3-0").expect("visible fourth row");
+            assert!(x > 0. && x < w && y > 36. && y < h);
+        }
+        Ok(())
+    }
+
     fn step_value(s: &Studio, id: ClipId, pad: usize, step: usize) -> u8 {
         let rack = s.song.ctl.drum_rack(id).expect("drum clip");
         let voice = &rack.pads[pad];
