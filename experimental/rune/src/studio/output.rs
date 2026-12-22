@@ -26,6 +26,7 @@ enum Product {
 
 struct Destination {
     path: TextEdit,
+    source: PathBuf,
     doc: std::sync::Weak<rizz_core::Document>,
     revision: u64,
     rate: u32,
@@ -36,7 +37,9 @@ struct Destination {
 
 impl Destination {
     fn current(&self, s: &Studio) -> bool {
-        self.doc.ptr_eq(&Arc::downgrade(s.song.doc()))
+        // Save As can adopt another project path without replacing the document.
+        self.source == s.song.ctl.source()
+            && self.doc.ptr_eq(&Arc::downgrade(s.song.doc()))
             && self.revision == s.song.ctl.document_revision()
             && self.rate == s.song.ctl.render_rate()
             && self.depth == s.output.depth
@@ -174,6 +177,30 @@ pub fn cancel_path(s: &mut Studio) -> bool {
     true
 }
 
+fn edit_wav_name(s: &mut Studio, tx: &mut Tx) {
+    if s.output.product != Product::Mix {
+        return;
+    }
+    let Some(entry) = s.output.manual.as_mut() else {
+        return;
+    };
+    let text = &entry.path.text;
+    let start = text.rfind(std::path::is_separator).map_or(0, |i| i + 1);
+    let name = &text[start..];
+    let end = if name
+        .as_bytes()
+        .last_chunk::<4>()
+        .is_some_and(|s| s.eq_ignore_ascii_case(b".wav"))
+    {
+        text.len() - 4
+    } else {
+        text.len()
+    };
+    entry.path.set_selection(start, end);
+    tx.focus("export-path", false);
+    tx.instant();
+}
+
 fn confirm_path(s: &mut Studio) {
     if !ready(s) {
         return;
@@ -183,7 +210,10 @@ fn confirm_path(s: &mut Studio) {
     };
     if !entry.current(s) {
         s.output.manual = None;
-        report(s, "Mix or range changed · choose the destination again");
+        report(
+            s,
+            "Project, mix or range changed · choose the destination again",
+        );
         return;
     }
     let path = PathBuf::from(&entry.path.text);
@@ -264,6 +294,7 @@ fn choose(s: &mut Studio, tx: &mut Tx, product: Product, manual: bool) {
     path.set_selection(0, suggestion.len());
     let entry = Destination {
         path,
+        source: s.song.ctl.source().to_owned(),
         doc,
         revision: s.song.ctl.document_revision(),
         rate,
@@ -300,7 +331,7 @@ fn choose(s: &mut Studio, tx: &mut Tx, product: Product, manual: bool) {
         // A native dialog can outlive edits and selection changes. Never
         // silently render a different mix than the preview at the click.
         if !entry.current(s) {
-            report(s, "Mix or range changed · retry WAV export");
+            report(s, "Project, mix or range changed · retry WAV export");
             return;
         }
         match answer {
@@ -732,10 +763,23 @@ fn contents(s: &Studio, p: &Palette, w: f32, h: f32, list: Option<El>, extra: f3
         } else {
             (42. * u + width, 290. * u)
         };
+        let label_width = if s.output.product == Product::Mix {
+            panel = panel.child(
+                p.control("export-edit-name", "Edit name", 100., false, |_| {})
+                    .label("Edit WAV filename, keeping the folder and WAV extension")
+                    .help("Replace the mix name only. Select all in the path field to change folders.")
+                    .press_on_return()
+                    .on_press(edit_wav_name)
+                    .absolute(32. * u + width - 100. * u, 256. * u),
+            );
+            (width - 108. * u).max(0.)
+        } else {
+            available
+        };
         return panel
             .child(
                 p.label(hint, 14., 600., p.accent)
-                    .w(available)
+                    .w(label_width)
                     .truncate()
                     .help(hint)
                     .absolute(32. * u, 258. * u),
