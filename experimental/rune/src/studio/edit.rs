@@ -947,6 +947,61 @@ pub fn transport(s: &Studio, p: &Palette) -> El {
 }
 
 #[test]
+fn transport_tempo_help_matches_pointer_and_keyboard_steps() -> anyhow::Result<()> {
+    use rune::{Env, Runtime};
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/afterglow/Afterglow.rizz.json");
+    let mut rt = Runtime::new(
+        Studio::new(crate::Score::load(&path, true)?),
+        crate::view,
+        (1280., 720.),
+        Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    let initial = rt.state.song.doc().tempo().get();
+    let history = rt.state.song.ctl.undo_stack().undo_len();
+    let tree = rt.accessibility_tree();
+    let (_, slider) = tree
+        .nodes
+        .iter()
+        .find(|(_, n)| n.author_id() == Some("tempo"))
+        .unwrap();
+    let help = slider.description().expect("keyboard tempo help");
+    for word in ["Up", "Down", "1 BPM", "Enter"] {
+        assert!(help.contains(word), "{help}");
+    }
+    for (id, direction, arrow, delta) in [
+        ("tempo-down", "Decrease", "Down", -1.),
+        ("tempo-up", "Increase", "Up", 1.),
+    ] {
+        let (x, y) = rt.find(id).unwrap();
+        assert!(rt.contains("tempo", x, y) && !rt.contains("loop", x, y));
+        rt.pointer_move(x, y);
+        rt.frame(0.2);
+        rt.frame(0.7);
+        let (hint, _) = rt.help_tooltip().expect("directional BPM tooltip");
+        assert!(
+            hint.contains(direction) && hint.contains("1 BPM") && hint.contains(arrow),
+            "{hint}"
+        );
+        let before = rt.state.song.doc().tempo().get();
+        rt.click(id);
+        assert_eq!(rt.state.song.doc().tempo().get(), before + delta);
+    }
+    rt.update(|_, tx| tx.focus("tempo", true));
+    rt.frame(0.016);
+    for (key, expected) in [(Key::Up, initial + 1.), (Key::Down, initial)] {
+        assert_eq!(rt.presented_focus_key(), Some("tempo"));
+        rt.key(KeyEvent::from(key.clone()));
+        rt.key_up(KeyEvent::from(key));
+        rt.frame(0.016);
+        assert_eq!(rt.state.song.doc().tempo().get(), expected);
+    }
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history + 4);
+    Ok(())
+}
+
+#[test]
 fn numeric_tempo_retries_commits_once_and_cancels() -> anyhow::Result<()> {
     use rune::{Env, Runtime};
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
