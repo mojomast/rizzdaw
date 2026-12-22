@@ -2384,11 +2384,11 @@ fn send_add_button(strip: &RoutingStrip, index: usize, width: f32, height: f32, 
     let revision = strip.revision;
     route_text_button(
         send_target_key(track, index),
-        format!("Add send {}", index + 1),
-        "+ Send",
+        format!("Add send {} · Post-fader by default", index + 1),
+        if width >= 90.0 { "+ Send · Post" } else { "+ Send" },
         false,
         [width, height],
-        "Choose a return, room, echo or group destination for this send.".into(),
+        "Choose Post-fader or Pre-fader, then a return, room, echo or group. Use + Return to create a bus.".into(),
         t,
     )
     .on_press(move |s: &mut Studio, tx: &mut Tx| {
@@ -2526,16 +2526,17 @@ fn send_row(
     let destination = destination.unwrap_or("Missing");
     let target_width = (width - level_width - ROUTE_GAP).max(24.0);
     let revision = strip.revision;
+    let tap = if slot.pre { "Pre-fader" } else { "Post-fader" };
     let name = if slot.pre {
         format!("Pre · {destination}")
     } else {
-        destination.to_owned()
+        format!("{destination} · Post")
     };
     let face = el()
         .key(send_target_key(track, index))
         .role("button")
         .label(format!(
-            "Edit send {} from this channel to {destination}",
+            "Edit send {} from this channel to {destination} · {tap}",
             index + 1
         ))
         .size(target_width, ROUTE_ROW_H)
@@ -2556,9 +2557,8 @@ fn send_row(
         .hover_fill(t.text.alpha(0.05))
         .focus_ring(2.0, 1.0, t.text)
         .help(format!(
-            "Send {} to {destination}, {}. Click for destination, pre/post and disconnect options.",
-            index + 1,
-            if slot.pre { "pre-fader" } else { "post-fader" }
+            "Send {} to {destination} · {tap}. Click for destination, pre/post and disconnect options.",
+            index + 1
         ))
         .child(
             text(name)
@@ -2571,8 +2571,7 @@ fn send_row(
     el().key(format!("wui-send-{track}-row-{}", slot.target))
         .role("group")
         .label(format!(
-            "Send to {destination} · {} · {:+.2} dB",
-            if slot.pre { "Pre-fader" } else { "Post-fader" },
+            "Send to {destination} · {tap} · {:+.2} dB",
             slot.db
         ))
         .size(width, ROUTE_ROW_H)
@@ -4635,10 +4634,13 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         .scroll_edge_fade(18.0)
         .focusable(false)
         .child(bus_strips);
+    let sends_hidden = !projection.routes.is_empty() && routing_budget(strip_h) == 0.0;
     let hint = if count > 0 {
         "X toggle mark · G adjust gain and pan · Esc clear marks"
     } else if pan_unavailable(s) {
         PAN_OFFLINE
+    } else if sends_hidden && !Sections::for_height(strip_h).pan_visible {
+        "Make Mixer taller to show + Send · Pan: ↓ then Enter to type · Page Up/Down to adjust"
     } else if !Sections::for_height(strip_h).pan_visible {
         "Pan: select a channel, then ↓ · Enter to type · Page Up/Down to adjust · Shift fine"
     } else if active_control
@@ -4646,6 +4648,8 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         .is_some_and(|c| c.row == MixerControlRow::Pan)
     {
         "Pan: Enter to type -1 to +1 · 0 resets · Page Up/Down to adjust · Shift fine · Double-click knob to reset"
+    } else if sends_hidden {
+        "Make Mixer taller to show + Send · Choose Post-fader, then a return"
     } else if WORKSPACE && w >= 920.0 {
         "Pan: drag up/down · click value for -1 to +1 · double-click knob to reset · X mark · G group mix · M mute · S solo · Gain dB / Meter dBFS · bright RMS · line holds peak"
     } else if WORKSPACE {
@@ -4693,7 +4697,11 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
             "+ Return",
             false,
             [76.0, 22.0],
-            "Add a Reverb, Delay or empty return, or create a group bus.".into(),
+            if sends_hidden {
+                "Add a return or group. Make Mixer taller to show + Send on the source channel."
+            } else {
+                "Add a Reverb, Delay or empty return, or a group. On the source channel, choose + Send → Post-fader → destination."
+            }.into(),
             t,
         )
         .on_press(|s: &mut Studio, tx: &mut Tx| open_routing_popup(s, RoutingPopup::AddReturn, tx)),
