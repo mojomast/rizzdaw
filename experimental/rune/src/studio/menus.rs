@@ -840,13 +840,13 @@ fn execute(s: &mut Studio, tx: &mut Tx, key: &str) {
         "menu-select-all" => edit_action(s, "select-all"),
         "menu-split" => edit_action(s, "split"),
         "menu-consolidate" => super::bounce::consolidate(s),
-        "menu-add-forge" => super::tracks::create(s, super::tracks::Create::Forge),
+        "menu-add-forge" => super::commands::add_track(s, tx, super::tracks::Create::Forge),
         #[cfg(feature = "manifold-experimental")]
-        "menu-add-strings" => super::tracks::create(s, super::tracks::Create::Strings),
+        "menu-add-strings" => super::commands::add_track(s, tx, super::tracks::Create::Strings),
         #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
-        "menu-strings" => super::commands::open_strings(s),
+        "menu-strings" => super::commands::open_strings(s, tx),
         #[cfg(feature = "workspace-experimental")]
-        "menu-grains" => super::commands::open_grains(s),
+        "menu-grains" => super::commands::open_grains(s, tx),
         "menu-zoom-in" => {
             s.switch(Page::Arrange);
             s.zoom_at(true, None);
@@ -887,7 +887,12 @@ fn execute(s: &mut Studio, tx: &mut Tx, key: &str) {
         "menu-tour" => {
             s.tour = Some(crate::tour::State::new());
         }
-        "menu-commands" => super::commands::open(s),
+        "menu-commands" => {
+            // Give the dialog a surviving opener before it takes focus. A
+            // return_focus request would record the disappearing row instead.
+            tx.focus(trigger_key(Menu::Help), tx.focus_visible());
+            super::commands::open(s);
+        }
         "menu-help" => super::dock::help(s),
         "menu-styles" => super::dock::styles(s),
         "menu-link" => super::link::show(s),
@@ -903,7 +908,7 @@ fn execute(s: &mut Studio, tx: &mut Tx, key: &str) {
                     Page::Mixer => super::bottom::select(s, super::layout::BottomTab::Mixer),
                     Page::Devices => super::bottom::select(s, super::layout::BottomTab::Devices),
                     Page::Browser => s.toggle_browser(tx),
-                    _ => s.switch(page),
+                    _ => super::commands::show(s, tx, page),
                 }
             } else {
                 let tool = match page_key {

@@ -1544,7 +1544,14 @@ pub(crate) fn studio_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) ->
         rune::Key::Command('n') => session::save_dialog(s, tx, true),
         rune::Key::Command('s') if event.mods.shift => session::save_dialog(s, tx, false),
         rune::Key::Command('s') => s.save_current(tx),
-        rune::Key::Command('k') => commands::open(s),
+        rune::Key::Command('k') => {
+            // Rune remembers the exact opener across a modal. Only supply
+            // one when the shortcut came from an unfocused window surface.
+            if tx.focused().is_none() {
+                tx.focus("commands", true);
+            }
+            commands::open(s);
+        }
         #[cfg(target_os = "macos")]
         rune::Key::Command(',') if !event.mods.alt && !event.mods.shift && s.welcome.is_none() => {
             s.switch(Page::Settings)
@@ -1557,15 +1564,15 @@ pub(crate) fn studio_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) ->
         rune::Key::Command('2') => bottom::select(s, layout::BottomTab::Mixer),
         rune::Key::Command('3') => bottom::select(s, layout::BottomTab::Devices),
         rune::Key::Command('4') => s.switch(Page::Edit),
-        rune::Key::Command('5') => s.switch(Page::Notes),
-        rune::Key::Command('6') => s.switch(Page::Drums),
+        rune::Key::Command('5') => commands::show(s, tx, Page::Notes),
+        rune::Key::Command('6') => commands::show(s, tx, Page::Drums),
         rune::Key::Command('7') => s.toggle_browser(tx),
         rune::Key::Command('9') => s.switch(Page::Routing),
         rune::Key::Text(k) if event.mods.alt && k == "3" => s.switch(Page::Sampler),
         rune::Key::Text(k) if event.mods.alt && k == "5" => s.switch(Page::Routing),
         rune::Key::Text(k) if event.mods.alt && k == "6" => s.switch(Page::Ideas),
-        rune::Key::Text(k) if event.mods.alt && k == "1" => s.switch(Page::Notes),
-        rune::Key::Text(k) if event.mods.alt && k == "2" => s.switch(Page::Drums),
+        rune::Key::Text(k) if event.mods.alt && k == "1" => commands::show(s, tx, Page::Notes),
+        rune::Key::Text(k) if event.mods.alt && k == "2" => commands::show(s, tx, Page::Drums),
         rune::Key::Command('e') => s.edit_selected(),
         rune::Key::Command('8') => s.switch(Page::Output),
         rune::Key::Command('z') if !event.mods.shift => s.run(|c| c.undo().map(|_| ())),

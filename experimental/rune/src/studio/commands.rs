@@ -148,7 +148,7 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     (
         "Open Strings editor · Bow pressure & bowed presets",
         "",
-        Run(|s, _| open_strings(s)),
+        Run(open_strings),
     ),
     ("Mixer", "Ctrl+2", Show(Page::Mixer)),
     ("Devices / effects", "Ctrl+3", Show(Page::Devices)),
@@ -192,7 +192,7 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     (
         "Open Grains · granular sample tool · needs an audio clip",
         "",
-        Run(|s, _| open_grains(s)),
+        Run(open_grains),
     ),
     (
         "Crossfade selected overlap",
@@ -352,18 +352,29 @@ const COMMANDS: &[(&str, &str, Action)] = &[
 ];
 
 #[cfg(feature = "workspace-experimental")]
-pub(super) fn open_grains(s: &mut Studio) {
+fn focus_tab(s: &Studio, tx: &mut Tx, panel: crate::workspace::Panel) {
+    // Activation moves Compose's roving window. Hand the keyboard to that
+    // same tab, not a previously focused control behind the palette.
+    if crate::workspace::mounted(s, panel) {
+        tx.focus(format!("wui-tab-{}", panel.key()), tx.focus_visible());
+    }
+}
+
+#[cfg(feature = "workspace-experimental")]
+pub(super) fn open_grains(s: &mut Studio, tx: &mut Tx) {
     open_compose(s);
     if crate::workspace::active(s) && !s.automation.active() {
         crate::workspace::activate_editor(s, crate::workspace::Panel::Grains);
+        focus_tab(s, tx, crate::workspace::Panel::Grains);
     }
 }
 
 #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
-pub(super) fn open_strings(s: &mut Studio) {
+pub(super) fn open_strings(s: &mut Studio, tx: &mut Tx) {
     open_compose(s);
     if crate::workspace::active(s) && !s.automation.active() {
         crate::native_part::open_editor(s);
+        focus_tab(s, tx, crate::workspace::Panel::Strings);
     }
 }
 
@@ -391,6 +402,63 @@ fn open_compose(s: &mut Studio) {
     crate::workspace::open(s);
 }
 
+pub(super) fn show(s: &mut Studio, tx: &mut Tx, page: Page) {
+    s.switch(page);
+    if matches!(page, Page::Notes | Page::Drums) && !s.automation.active() {
+        focus_instrument(s, tx, page);
+    }
+}
+
+fn focus_instrument(s: &Studio, tx: &mut Tx, page: Page) {
+    #[cfg(feature = "workspace-experimental")]
+    if crate::workspace::active(s) {
+        use crate::workspace::Panel;
+        let panel = if page == Page::Drums {
+            Panel::Drums
+        } else {
+            Panel::Notes
+        };
+        return focus_tab(s, tx, panel);
+    }
+    // A standalone Notes page can host the native score instead. Only ask
+    // for controls in this commit; a missing grid must not steal focus later.
+    if s.page != page {
+        return;
+    }
+    #[cfg(feature = "manifold-experimental")]
+    let track = s.song.doc().tracks().get(s.track);
+    let grid = match page {
+        Page::Drums => "drum-steps",
+        #[cfg(feature = "manifold-experimental")]
+        Page::Notes if track.is_some_and(|t| crate::typing::native_candidate(t)) => "part-grid",
+        _ => "notes-grid",
+    };
+    tx.focus(grid, tx.focus_visible());
+}
+
+pub(super) fn add_track(s: &mut Studio, tx: &mut Tx, kind: Create) {
+    let count = s.song.doc().tracks().len();
+    tracks::create(s, kind);
+    // A draft or automation guard may have refused creation. In particular
+    // the requested tab may already be visible beside the pending draft.
+    if s.song.doc().tracks().len() <= count {
+        return;
+    }
+    match kind {
+        Create::Audio => {}
+        Create::Drums => focus_instrument(s, tx, Page::Drums),
+        Create::Forge => focus_instrument(s, tx, Page::Notes),
+        #[cfg(feature = "manifold-experimental")]
+        Create::Strings => {
+            #[cfg(feature = "workspace-experimental")]
+            if crate::workspace::active(s) {
+                return focus_tab(s, tx, crate::workspace::Panel::Strings);
+            }
+            focus_instrument(s, tx, Page::Notes);
+        }
+    }
+}
+
 fn execute(s: &mut Studio, tx: &mut Tx, id: usize) {
     if !s.commands.is_open() || s.prompt.is_some() {
         return;
@@ -398,12 +466,12 @@ fn execute(s: &mut Studio, tx: &mut Tx, id: usize) {
     s.commands.close();
     tx.instant();
     match COMMANDS[id].2 {
-        Show(page) => s.switch(page),
+        Show(page) => show(s, tx, page),
         Add(kind) => {
             // Keep the existing audio-track landing page outside Arrange.
             // Instruments choose their own editor only after a successful add.
             let edit = kind == Create::Audio && !matches!(s.page, Page::Arrange | Page::Edit);
-            tracks::create(s, kind);
+            add_track(s, tx, kind);
             if edit && s.notice.is_empty() {
                 s.switch(Page::Edit);
             }
