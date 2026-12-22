@@ -6691,7 +6691,7 @@ mod tests {
         rt.frame(0.016);
         let summary = detail_text(&rt, "mix-route-summary");
         assert!(summary.contains("Carbon break") && summary.contains("Pre"));
-        assert!(rt.state.song.ctl.undo()?);
+        rt.update(|s, _| assert!(s.song.ctl.undo().unwrap()));
         rt.frame(0.016);
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         assert!(detail_text(&rt, "mix-route-summary").contains("Post"));
@@ -6787,7 +6787,7 @@ mod tests {
                 .any(|e| e.text.as_deref() == Some("Auto 1 · P"))
         );
         assert_eq!(routing_strip(&rt.state, source).unwrap().sends.len(), 1);
-        assert!(rt.state.song.ctl.undo()?);
+        rt.update(|s, _| assert!(s.song.ctl.undo().unwrap()));
         rt.frame(0.016);
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         assert!(!label(&rt).contains("Gain 1"));
