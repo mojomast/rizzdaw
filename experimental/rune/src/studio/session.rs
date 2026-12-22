@@ -797,6 +797,12 @@ pub fn confirmation(p: &Palette, w: f32, h: f32) -> El {
 #[cfg(test)]
 #[path = "session/interruption_tests.rs"]
 mod interruption_tests;
+#[cfg(test)]
+#[path = "session/r10_modal.rs"]
+mod r10_modal;
+#[cfg(test)]
+#[path = "session/r10_save.rs"]
+mod r10_save;
 
 #[cfg(test)]
 mod tests {

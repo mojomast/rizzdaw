@@ -1,4 +1,7 @@
 //! Studio command search. Keep text focus in the field while browsing results.
+#[cfg(test)]
+#[path = "r10_commands.rs"]
+mod r10_commands;
 use super::{
     Page, Palette, Studio,
     edit::LoopAction,

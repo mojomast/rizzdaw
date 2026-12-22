@@ -1,6 +1,13 @@
 //! Interactive arrangement explorer, using the real document and native Rune shapes.
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+#[path = "../studio/r10_focus.rs"]
+mod r10_focus;
+#[cfg(test)]
+#[path = "../studio/r10_tempo.rs"]
+mod r10_tempo;
+
 #[cfg(feature = "workspace-experimental")]
 #[path = "../studio/audio_panel.rs"]
 mod audio_panel;
