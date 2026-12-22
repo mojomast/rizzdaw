@@ -88,6 +88,8 @@ pub(super) struct Rack {
     // restores after history changes can instead leave an effect offline.
     activating: Option<Id>,
     loaded: HashMap<Id, DeviceKind>,
+    // UI-side lifetime only. The saved instance ID survives a host restart.
+    activations: HashMap<Id, u64>,
     retiring: HashSet<Id>,
     restart: HashSet<Id>,
     // Only populated during a poll-owned rebuild of the current snapshot.
@@ -102,6 +104,7 @@ impl Default for Rack {
             grants: HashMap::new(),
             activating: None,
             loaded: HashMap::new(),
+            activations: HashMap::new(),
             retiring: HashSet::new(),
             restart: HashSet::new(),
             keep_hosted: HashSet::new(),
@@ -145,6 +148,13 @@ fn check(cache: &ScanCache, id: &str) -> Result<Grant> {
 }
 
 impl Rack {
+    fn renew_activation(&mut self, id: Id) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        self.activations
+            .insert(id, NEXT.fetch_add(1, Ordering::Relaxed));
+    }
+
     // Only explicit Insert / Activate actions establish main-host consent.
     // Keep the same instance and authorization through history transitions.
     fn approve(&mut self, instance: Id, grant: Grant) -> Result<()> {
@@ -215,6 +225,7 @@ impl Rack {
     }
 
     fn release(&mut self, id: Id) {
+        self.activations.remove(&id);
         self.loaded.remove(&id);
         self.restart.remove(&id);
         self.dirty.remove(&id);
@@ -297,6 +308,7 @@ impl Rack {
                 continue;
             }
             self.loaded.insert(*instance, slot.kind().clone());
+            self.renew_activation(*instance);
         }
         Ok(())
     }
@@ -347,6 +359,15 @@ impl DocumentController {
     pub fn plugin_live(&self, id: Id) -> bool {
         self.audio.plugins.loaded.contains_key(&id)
     }
+    /// Opaque identity for UI gestures. Never bind an inspector to an
+    /// instance that is restarting, even if it will keep its editor alive.
+    pub fn plugin_activation(&self, id: Id) -> Option<u64> {
+        let rack = &self.audio.plugins;
+        if !self.plugin_live(id) || rack.restart.contains(&id) || rack.retiring.contains(&id) {
+            return None;
+        }
+        rack.activations.get(&id).copied()
+    }
     pub fn effect_key_width(&self, instance: Id) -> Option<usize> {
         let rack = &self.audio.plugins;
         if !self.plugin_live(instance) || rack.restart.contains(&instance) {
@@ -389,7 +410,11 @@ impl DocumentController {
                 | PluginHostEvent::LatencyChanged { instance, .. }
                     if rack.loaded.contains_key(&instance) =>
                 {
-                    rack.restart.insert(instance);
+                    if rack.restart.insert(instance) {
+                        // A dirty restart can resume the same hosted component
+                        // before the inspector next polls. Invalidate now.
+                        rack.renew_activation(instance);
+                    }
                 }
                 PluginHostEvent::StateDirty { instance }
                 | PluginHostEvent::ParamValueChanged { instance, .. }
@@ -701,6 +726,7 @@ impl DocumentController {
                 state: Some(Blob::new(state)),
             };
             self.audio.plugins.loaded.insert(instance, kind.clone());
+            self.audio.plugins.renew_activation(instance);
             self.edit(EditCommand::AddDevice {
                 target,
                 index,

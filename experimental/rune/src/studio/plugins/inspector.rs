@@ -18,6 +18,7 @@ pub(super) struct Target {
     owner: DeviceTarget,
     device: DeviceId,
     instance: PluginInstanceId,
+    activation: u64,
     enabled: bool,
     frozen: bool,
     library: bool,
@@ -32,7 +33,8 @@ fn selected(s: &Studio) -> Option<Target> {
         let DeviceKind::Clap { instance, .. } = slot.kind() else {
             return None;
         };
-        return s.song.ctl.plugin_live(*instance).then_some(Target {
+        return Some(Target {
+            activation: s.song.ctl.plugin_activation(*instance)?,
             session: s.session_id,
             revision: s.song.ctl.document_revision(),
             owner,
@@ -65,7 +67,8 @@ fn selected(s: &Studio) -> Option<Target> {
     let DeviceKind::Clap { instance, .. } = slot.kind() else {
         return None;
     };
-    s.song.ctl.plugin_live(*instance).then_some(Target {
+    Some(Target {
+        activation: s.song.ctl.plugin_activation(*instance)?,
         session: s.session_id,
         revision: s.song.ctl.document_revision(),
         owner,
@@ -118,7 +121,9 @@ impl Inspector {
         if self.next.is_some_and(|next| next > now) {
             return false;
         }
-        self.next = Some(now + Duration::from_millis(200));
+        // Leave a frame of scheduling margin within the 100 ms editor
+        // readback budget. Hidden inspectors return before scheduling.
+        self.next = Some(now + Duration::from_millis(75));
         let (rows, error) = match read(target.instance) {
             Ok(mut rows) => {
                 // A hidden duplicate can be just as ambiguous to the host as
@@ -534,6 +539,7 @@ mod tests {
         Target {
             session: ProjectId::new(),
             revision: 1,
+            activation: 1,
             owner: DeviceTarget::Master,
             device: DeviceId::new(),
             instance: PluginInstanceId::new(),
