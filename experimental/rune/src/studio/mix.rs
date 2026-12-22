@@ -6351,6 +6351,63 @@ mod tests {
     }
 
     #[test]
+    fn compact_mixer_points_to_post_fader_sends_and_names_the_routed_tap() -> anyhow::Result<()> {
+        let (mut rt, source, _) = routing_runtime(0)?;
+        let picker = send_target_key(source, 0);
+        rt.set_viewport((1100., 220.), 1.);
+        rt.frame(0.);
+        assert!(rt.find(&picker).is_none());
+        assert!(
+            rt.elements().iter().any(|e| {
+                e.rect[2] > 0.
+                    && e.text
+                        .as_deref()
+                        .is_some_and(|text| text.contains("taller") && text.contains("+ Send"))
+            }),
+            "the short mixer must explain how to reveal sends"
+        );
+
+        rt.set_viewport((1100., 430.), 1.);
+        rt.frame(0.016);
+        rt.click("mix-add-return");
+        rt.frame(0.016);
+        rt.click("mix-add-return-reverb");
+        rt.frame(0.016);
+        let destination = rt.state.song.doc().tracks().last().unwrap().id();
+        let before = rt.state.song.ctl.undo_stack().undo_len();
+        let name = |rt: &Runtime<Studio>| {
+            let tree = rt.accessibility_json();
+            accessibility_node(&tree, &picker).unwrap()["name"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        assert!(name(&rt).contains("Post-fader"));
+        rt.click(&picker);
+        rt.frame(0.016);
+        assert!(rt.find(&format!("mix-send-tap-post-{source}")).is_some());
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), before);
+        rt.click(&format!("mix-send-choice-{source}-0-{destination}"));
+        rt.frame(0.016);
+        let patch = v2::Patch::read(rt.state.song.doc().track(source).unwrap()).unwrap();
+        assert_eq!(patch.sends[0].target, destination);
+        assert_eq!(patch.sends[0].tap, v2::Tap::PostFader);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), before + 1);
+        assert!(name(&rt).contains("Reverb") && name(&rt).contains("Post-fader"));
+
+        rt.click(&picker);
+        rt.frame(0.016);
+        rt.click(&format!("mix-send-tap-pre-{source}"));
+        rt.frame(0.016);
+        key(&mut rt, Key::Escape);
+        assert!(name(&rt).contains("Pre-fader"));
+        assert!(rt.state.song.ctl.undo()?);
+        rt.frame(0.016);
+        assert!(name(&rt).contains("Post-fader"));
+        Ok(())
+    }
+
+    #[test]
     fn send_rows_collapse_expand_and_expose_append_slot() -> anyhow::Result<()> {
         let (mut rt, source, _) = routing_runtime(3)?;
         rt.frame(0.0);
