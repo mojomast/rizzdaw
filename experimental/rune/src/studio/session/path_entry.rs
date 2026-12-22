@@ -626,3 +626,195 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
                 .child(dialog.absolute((w - width) * 0.5, ((h - 232. * u) * 0.5).max(0.))),
         )
 }
+
+#[cfg(test)]
+mod save_as_tests {
+    use super::*;
+    use crate::{Controller, Score, session::save_dialog};
+    use rune::{Env, Runtime};
+    use std::fs;
+
+    struct Scratch(PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn mounted() -> anyhow::Result<(Scratch, Runtime<Studio>)> {
+        let dir = Scratch(std::env::temp_dir().join(format!("save-as-{}", ProjectId::new())));
+        fs::create_dir(&dir.0)?;
+        let source = Controller::create(&dir.0.join("Original.rizz"))?;
+        let mut s = Studio::new(Score::load(&source, true)?);
+        s.layout = Default::default();
+        s.ui_zoom = 1.;
+        s.paths.local = dir.0.join("profile");
+        s.browser = crate::browser::State::new(&s.paths.local);
+        let track = s.song.doc().tracks()[0].id();
+        s.song.ctl.rename_track(track, "Unsaved take")?;
+        let mut rt = Runtime::new(s, crate::view, (1280., 800.), Env::new(true, 1.));
+        settle(&mut rt);
+        Ok((dir, rt))
+    }
+
+    fn settle(rt: &mut Runtime<Studio>) {
+        rt.frame(0.016);
+        rt.frame(0.016);
+    }
+
+    fn enter(rt: &mut Runtime<Studio>) {
+        assert_eq!(rt.presented_focus_key(), Some(FIELD));
+        let event = KeyEvent::from(Key::Enter);
+        rt.key(event.clone());
+        rt.key_up(event);
+        settle(rt);
+    }
+
+    fn input(rt: &Runtime<Studio>) -> &str {
+        &rt.state.project_path.draft.as_ref().unwrap().edit.text
+    }
+
+    fn text(rt: &Runtime<Studio>, key: &str) -> String {
+        rt.elements()
+            .iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+            .and_then(|e| e.text.clone())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn untouched_copy_requires_explicit_confirmation_even_before_close() -> anyhow::Result<()> {
+        let (_dir, mut rt) = mounted()?;
+        let source = rt.state.song.ctl.source().to_owned();
+        let original = fs::read(&source)?;
+        rt.update(|s, tx| s.request(Transition::Close, tx));
+        settle(&mut rt);
+        rt.click("save-path-continue");
+        settle(&mut rt);
+        let suggested = PathBuf::from(input(&rt));
+        assert!(input(&rt).ends_with(" - Copy.rizz"));
+        for button in [true, false] {
+            if button {
+                rt.click("project-path-confirm");
+                settle(&mut rt);
+            } else {
+                enter(&mut rt);
+            }
+            assert!(!suggested.exists() && rt.state.dirty() && !rt.state.allow_close);
+            assert!(matches!(rt.state.prompt, Some(Transition::Close)));
+            assert_eq!(Path::new(input(&rt)), suggested);
+            assert!(text(&rt, "project-path-message").contains("Copy"));
+            assert_eq!(rt.state.song.ctl.source(), source);
+        }
+        rt.click("project-path-use-copy");
+        settle(&mut rt);
+        assert!(rt.state.allow_close && rt.state.prompt.is_none());
+        assert_eq!(fs::read(source)?, original);
+        let saved = Controller::open_preserving(&suggested, true)?;
+        assert_eq!(saved.project().tracks()[0].name(), "Unsaved take");
+        Ok(())
+    }
+
+    #[test]
+    fn replace_path_then_retry_with_only_the_filename_and_show_file_identity() -> anyhow::Result<()>
+    {
+        let (_dir, mut rt) = mounted()?;
+        let source = rt.state.song.ctl.source().to_owned();
+        let id = rt.state.song.doc().meta().id;
+        let taken = source.with_file_name("Taken 曲.rizz");
+        fs::write(&taken, b"keep")?;
+        let folder = source.with_file_name("Elsewhere");
+        fs::create_dir(&folder)?;
+        rt.click(SAVE);
+        settle(&mut rt);
+        let copy = PathBuf::from(input(&rt));
+        enter(&mut rt);
+        assert!(!copy.exists());
+        for (bad, reason) in [
+            (PathBuf::from("relative.rizz"), "full local"),
+            (source.with_file_name("Mix.wav"), ".rizz"),
+            (folder.join("Mix.rizz"), "Collect"),
+            (taken.clone(), "already exists"),
+        ] {
+            rt.click("project-path-select-all");
+            settle(&mut rt);
+            rt.paste(bad.to_str().unwrap());
+            settle(&mut rt);
+            assert_eq!(input(&rt), bad.to_str().unwrap());
+            assert!(rt.find("project-path-use-copy").is_none());
+            enter(&mut rt);
+            assert_eq!(input(&rt), bad.to_str().unwrap());
+            assert_eq!(rt.presented_focus_key(), Some(FIELD));
+            let message = text(&rt, "project-path-message");
+            assert!(message.contains(reason), "{message}");
+            assert!(rt.state.dirty());
+            assert_eq!(rt.state.song.ctl.source(), source);
+        }
+        assert_eq!(fs::read(&taken)?.as_slice(), b"keep");
+        assert_eq!(fs::read_dir(folder)?.count(), 0);
+        rt.click("project-path-select-name");
+        settle(&mut rt);
+        rt.key(KeyEvent::from(Key::Text("Mix 夜".into())));
+        settle(&mut rt);
+        assert_eq!(Path::new(input(&rt)), source.with_file_name("Mix 夜"));
+        rt.click("project-path-confirm");
+        settle(&mut rt);
+        let saved = source.with_file_name("Mix 夜.rizz");
+        assert_eq!(rt.state.song.ctl.source(), saved);
+        assert!(!rt.state.dirty() && !copy.exists());
+        assert_eq!(rt.state.song.doc().meta().id, id);
+        assert_eq!(rt.state.song.doc().meta().title, "Original");
+        assert_eq!(text(&rt, "transport-project-file"), "Mix 夜.rizz");
+        assert!(text(&rt, "transport-project-title").contains("Original"));
+
+        // Temp paths deliberately don't enter history. Mount both siblings
+        // with genuine metadata, as after a cold Welcome peek.
+        let mut welcome = crate::welcome::State::default();
+        for path in [saved, source] {
+            welcome.queue(path.clone());
+            assert!(welcome.tick());
+            rt.state
+                .layout
+                .recents
+                .entries
+                .push(crate::recents::RecentEntry {
+                    path,
+                    pinned: false,
+                    last_used_utc: String::new(),
+                });
+        }
+        rt.update(move |s, tx| {
+            s.welcome = Some(welcome);
+            tx.instant();
+        });
+        settle(&mut rt);
+        for (i, filename) in ["Mix 夜.rizz", "Original.rizz"].iter().enumerate() {
+            let name = text(&rt, &format!("welcome-recent-name-{i}"));
+            assert!(name.trim().starts_with(*filename), "{name}");
+        }
+        assert!(text(&rt, "welcome-recent-name-0").contains("Title: Original"));
+        Ok(())
+    }
+
+    #[test]
+    fn native_retry_keeps_the_rejected_name_beside_the_source() -> anyhow::Result<()> {
+        let (_dir, mut rt) = mounted()?;
+        let source = rt.state.song.ctl.source().to_owned();
+        let folder = source.with_file_name("Elsewhere");
+        fs::create_dir(&folder)?;
+        let chosen = folder.join("Mix 夜.rizz");
+        rt.update(|s, tx| save_dialog(s, tx, false));
+        settle(&mut rt);
+        rt.resolve_file_dialog(Some(chosen.clone())).unwrap();
+        settle(&mut rt);
+        assert!(!chosen.exists() && rt.state.dirty());
+        assert!(rt.state.notice.contains("Collect"));
+        rt.update(|s, tx| save_dialog(s, tx, false));
+        settle(&mut rt);
+        let (_, options) = rt.file_dialog().unwrap();
+        assert_eq!(options.directory.as_deref(), source.parent());
+        assert_eq!(options.file_name.as_deref(), Some("Mix 夜.rizz"));
+        Ok(())
+    }
+}
