@@ -1964,6 +1964,52 @@ mod tests {
     }
 
     #[test]
+    fn palette_cancel_prefers_the_opener_then_the_commands_button() -> anyhow::Result<()> {
+        let mut rt = runtime()?;
+        rt.frame(0.);
+        for opener in [Some("tempo"), Some("menu-edit"), None] {
+            rt.update(|_, tx| match opener {
+                Some(key) => tx.focus(key, true),
+                None => tx.blur(),
+            });
+            rt.frame(0.016);
+            assert_eq!(rt.presented_focus_key(), opener);
+            key(&mut rt, Key::Command('k'));
+            assert_eq!(rt.presented_focus_key(), Some("command-search"));
+            key(&mut rt, Key::Escape);
+            assert_eq!(rt.presented_focus_key(), opener.or(Some("commands")));
+        }
+        key(&mut rt, Key::Enter);
+        assert_eq!(rt.presented_focus_key(), Some("command-search"));
+        Ok(())
+    }
+
+    #[test]
+    fn palette_cancel_returns_to_help_after_its_command_row_unmounts() -> anyhow::Result<()> {
+        let mut rt = runtime()?;
+        rt.frame(0.);
+        let before = rt.state.song.doc().clone();
+        chord(&mut rt, "h", Mods::ALT);
+        key(&mut rt, Key::Down);
+        key(&mut rt, Key::Down);
+        assert_eq!(rt.presented_focus_key(), Some("menu-commands"));
+        key(&mut rt, Key::Enter);
+        assert_eq!(rt.presented_focus_key(), Some("command-search"));
+        rt.ime(rune::Ime::Preedit("ni".into(), Some((2, 2)), Vec::new()));
+        rt.frame(0.016);
+        key(&mut rt, Key::Escape);
+        assert_eq!(rt.presented_focus_key(), Some("command-search"));
+        rt.ime(rune::Ime::Preedit(String::new(), None, Vec::new()));
+        rt.frame(0.016);
+        key(&mut rt, Key::Escape);
+        assert_eq!(focused(&rt, "menu-help"), (true, true));
+        key(&mut rt, Key::Enter);
+        assert_eq!(rt.state.menus.open, Some(Menu::Help));
+        assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[test]
     fn alt_letter_opens_menu_and_item_mnemonic_activates() -> anyhow::Result<()> {
         let mut rt = runtime()?;
         rt.frame(0.);

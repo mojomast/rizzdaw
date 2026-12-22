@@ -58,6 +58,36 @@ fn docked(s: &Studio, panel: Panel) {
 }
 
 #[test]
+fn palette_cancel_keeps_the_roving_tab_and_instrument_navigation_moves_it() -> anyhow::Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut rt = session(&dir)?;
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    command(&mut rt, "grain");
+    assert_eq!(rt.presented_focus_key(), Some("wui-tab-grains"));
+    key(&mut rt, Key::Home);
+    assert_eq!(rt.presented_focus_key(), Some("wui-tab-notes"));
+    key(&mut rt, Key::Command('k'));
+    key(&mut rt, Key::Text("forge".into()));
+    assert_eq!(rt.presented_focus_key(), Some("command-search"));
+    key(&mut rt, Key::Escape);
+    // Focus and activation need not match: Esc must not activate Notes.
+    docked(&rt.state, Panel::Grains);
+    assert_eq!(rt.presented_focus_key(), Some("wui-tab-notes"));
+    key(&mut rt, Key::Right);
+    assert_eq!(rt.presented_focus_key(), Some("wui-tab-automation"));
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    command(&mut rt, "drum rack");
+    docked(&rt.state, Panel::Drums);
+    assert_eq!(rt.presented_focus_key(), Some("wui-tab-drums"));
+    key(&mut rt, Key::Command('5'));
+    docked(&rt.state, Panel::Notes);
+    assert_eq!(rt.presented_focus_key(), Some("wui-tab-notes"));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    Ok(())
+}
+
+#[test]
 fn ctrl_k_compose_keeps_new_instruments_and_selection_in_place() -> anyhow::Result<()> {
     let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut rt = session(&dir)?;
@@ -182,6 +212,7 @@ fn menu_mnemonics_add_strings_and_reopen_both_tools() -> anyhow::Result<()> {
     rt.click("menu-edit");
     key(&mut rt, Key::Text("p".into()));
     assert!(rt.state.page == Page::Notes);
+    assert_eq!(rt.presented_focus_key(), Some("part-grid"));
     let track = rt.state.track;
     assert!(crate::typing::native_candidate(
         &rt.state.song.doc().tracks()[track]
@@ -191,6 +222,8 @@ fn menu_mnemonics_add_strings_and_reopen_both_tools() -> anyhow::Result<()> {
         key(&mut rt, Key::Text(letter.into()));
         assert!(!rt.state.menus.is_open());
         docked(&rt.state, panel);
+        let tab = format!("wui-tab-{}", panel.key());
+        assert_eq!(rt.presented_focus_key(), Some(tab.as_str()));
         assert_eq!(rt.state.track, track);
     }
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
