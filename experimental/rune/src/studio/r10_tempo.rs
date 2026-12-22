@@ -54,6 +54,52 @@ fn undo(rt: &mut Runtime<Studio>, label: &str) {
 }
 
 #[test]
+fn r10_pan_axis_and_single_history_in_both_mixers() -> anyhow::Result<()> {
+    for docked in [false, true] {
+        for (dx, dy, expected) in [(25., 0., 0.), (0., -25., 0.25), (0., 25., -0.25)] {
+            let mut rt = mounted()?;
+            rt.update(|s, _| {
+                if docked {
+                    s.layout.bottom_tab = crate::layout::BottomTab::Mixer;
+                    s.layout.bottom_height_mixer = 520.;
+                    s.layout.bottom_open = true;
+                } else {
+                    s.layout.bottom_open = false;
+                    s.switch(crate::Page::Mixer);
+                }
+            });
+            settle(&mut rt);
+            let before = rt.state.song.doc().clone();
+            let id = before.tracks()[0].id();
+            assert_eq!(before.tracks()[0].pan(), 0.);
+            let depth = rt.state.song.ctl.undo_stack().undo_len();
+            let (x, y) = rt.find(&format!("mix-pan-{id}")).expect("pan knob");
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(0.016);
+            rt.pointer_move(x + dx, y + dy);
+            rt.frame(0.016);
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+            rt.pointer_up(x + dx, y + dy);
+            settle(&mut rt);
+            let pan = rt.state.song.doc().tracks()[0].pan();
+            eprintln!("docked={docked}, dx={dx}, dy={dy}, committed pan={pan}");
+            assert_eq!(pan, expected);
+            let history = rt.state.song.ctl.undo_stack();
+            if dy == 0. {
+                assert_eq!(history.undo_len(), depth);
+            } else {
+                assert_eq!(history.undo_len(), depth + 1);
+                assert_eq!(history.undo_label(), Some("Track Pan"));
+                assert!(rt.state.song.ctl.undo()?);
+                assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn transport_signs_change_bpm_only_and_undo_one_edit_each() -> anyhow::Result<()> {
     let mut rt = mounted()?;
     let original = rt.state.song.doc().clone();

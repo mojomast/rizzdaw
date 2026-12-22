@@ -11,9 +11,19 @@ fn settle(rt: &mut Runtime<Studio>) {
 }
 
 fn fixture() -> Result<(Runtime<Studio>, PathBuf, Vec<u8>)> {
-    let root = std::env::temp_dir().join(format!("r10-save-{}", rizz_core::ProjectId::new()));
+    // Temporary inputs are deliberately treated like recovery copies. Use a
+    // separately supplied sandbox for the ordinary project name case.
+    let base = std::env::var_os("R10_PROJECT_SANDBOX")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let root = base.join(format!("r10-save-{}", rizz_core::ProjectId::new()));
     fs::create_dir(&root)?;
-    let source = Controller::create(&root.join("Song.rizz"))?;
+    let name = if root.starts_with(std::env::temp_dir()) {
+        "Project.rizz"
+    } else {
+        "Song.rizz"
+    };
+    let source = Controller::create(&root.join(name))?;
     let original = fs::read(&source)?;
     let mut s = Studio::new(Score::load(&source, true)?);
     s.paths.local = root.join("profile");
@@ -26,6 +36,11 @@ fn fixture() -> Result<(Runtime<Studio>, PathBuf, Vec<u8>)> {
     let mut rt = Runtime::new(s, crate::view, (1280., 800.), Env::new(true, 1.));
     settle(&mut rt);
     Ok((rt, source, original))
+}
+
+fn copy_of(source: &std::path::Path) -> PathBuf {
+    let stem = source.file_stem().unwrap().to_str().unwrap();
+    source.with_file_name(format!("{stem} - Copy.rizz"))
 }
 
 fn fallback(rt: &mut Runtime<Studio>) {
@@ -78,7 +93,7 @@ fn rejected(rt: &Runtime<Studio>, reason: &str) {
 #[test]
 fn empty_bare_and_non_sibling_retry_in_place_without_defaulting() -> Result<()> {
     let (mut rt, source, original) = fixture()?;
-    let copy = source.with_file_name("Song - Copy.rizz");
+    let copy = copy_of(&source);
     let folder = source.with_file_name("Other");
     fs::create_dir(&folder)?;
     let foreign = folder.join("Take.rizz");
@@ -132,7 +147,7 @@ fn first_paste_and_enter_without_an_intervening_frame_use_the_live_edit() -> Res
     enter(&mut rt);
     assert_eq!(rt.state.song.ctl.source(), target);
     assert!(target.is_file() && !rt.state.dirty());
-    assert!(!source.with_file_name("Song - Copy.rizz").exists());
+    assert!(!copy_of(&source).exists());
     assert_eq!(fs::read(&source)?, original);
     Ok(())
 }
@@ -140,7 +155,7 @@ fn first_paste_and_enter_without_an_intervening_frame_use_the_live_edit() -> Res
 #[test]
 fn no_replacement_input_then_enter_publishes_copy_and_retargets_save() -> Result<()> {
     let (mut rt, source, original) = fixture()?;
-    let copy = source.with_file_name("Song - Copy.rizz");
+    let copy = copy_of(&source);
     fallback(&mut rt);
     assert!(!copy.exists());
     // Characterization: selection is not deletion. No path text arrived.
@@ -168,7 +183,7 @@ fn no_replacement_input_then_enter_publishes_copy_and_retargets_save() -> Result
 #[test]
 fn unchanged_suggestion_cannot_overwrite_an_occupied_copy() -> Result<()> {
     let (mut rt, source, original) = fixture()?;
-    let copy = source.with_file_name("Song - Copy.rizz");
+    let copy = copy_of(&source);
     fallback(&mut rt);
     fs::write(&copy, b"another writer")?;
     rt.click("project-path-confirm");
@@ -195,7 +210,7 @@ fn changed_document_retires_the_draft_instead_of_saving_either_path() -> Result<
     assert!(!rt.state.project_path.active() && rt.state.dirty());
     assert_eq!(rt.state.song.ctl.source(), source);
     assert_eq!(fs::read(&source)?, original);
-    assert!(!target.exists() && !source.with_file_name("Song - Copy.rizz").exists());
+    assert!(!target.exists() && !copy_of(&source).exists());
     Ok(())
 }
 
@@ -278,6 +293,6 @@ fn missing_or_changed_import_blocks_save_until_the_original_audio_returns() -> R
     assert_eq!(reopened.project().tracks()[0].clips().len(), 1);
     assert_eq!(fs::read(&audio)?, bytes);
     assert_eq!(fs::read(&source)?, original);
-    assert!(!source.with_file_name("Song - Copy.rizz").exists());
+    assert!(!copy_of(&source).exists());
     Ok(())
 }
