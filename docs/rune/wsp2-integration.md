@@ -1,5 +1,7 @@
 # WSP2 integration and acceptance ledger
 
+**Private R10 evaluation authorized on C** [dispatch](https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7967667620). [RE1 core](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7967432530), [isolated fixture and timing](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7967744527), [identities and phase reconciliation](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7967785069) recorded. Keep the fixture correction separate through ongoing evaluation. No active engineering or musician checkout should move to a ledger revision.
+
 ## Completion freeze — HOLD
 
 **Current engineering pin `d39538b44cc913beba730eb5e9d3db0e0bec5e92`, tree `bf99cd543bd4fa8ef0ec8b2ed9c0e0268b195c52`, parent `8fb07a548c3dda8434db9fbbf4a48df0dbf99487`.** [Acceptance matrix](wsp2-qualification-d39538b44.md) · [Exact changes and future promotion](wsp2-promotion.md) · [Finite assignments](wsp2-queues.md). Fast-forwarded the integration lineage only. Earlier Windows build available for supervised playback.

@@ -2,6 +2,10 @@
 
 ## Forge integrity `d39538b44` — qualification pending
 
+21:03 UTC [AWK01](https://github.com/mojomast/rizzdaw/pull/16) draft fork head `a16145164fa68ca7c5372486bb5929a8bca575b8`, tree `fd75ba5738141bee5702dee32b5f355e95862d82`, parent `b481754da6d41733a196861132093a29a247f6b6`, PR base `task/studio-workspace-093` `cda06584c`. Ten additions in claimed paths only; mock host, no product wiring. Contributor reports 37 tests and lint checks. [KickNull evidence](https://github.com/mojomast/rizzdaw/issues/15#issuecomment-7967595783) Linux offline at documentation revision `6fb0e2832`: stereo auxiliary 4/4, two-instance restore 3/3, Kick Level at minimum. Main-only unsupported. HISTORICAL EVIDENCE ONLY, no Windows or listening credit. No integration or new work assigned.
+
+`task/astra093-wsp2-local-custody` at `c44de9317` is an isolated text receipt harness only; excluded from product. The existing Windows harness and all evidence remain separate. Round 10 uses C, not either harness.
+
 20:57 UTC refresh: 454 heads after adding isolated `task/astra093-wsp2-staccato-check` at `784e97bfa` for a failing Classic tone test fixture. 673 local branches, 295 worktrees. [Qualification boundary](wsp2-qualification-d39538b44.md#test-only-discrepancy). No further contributor changes.
 
 [Current matrix](wsp2-qualification-d39538b44.md). Dec 22 20:48 UTC: 453 remote heads; still 450 unchanged, two advanced, one added, none removed against the original 452. Since `459ec3496`, Windows verification only through `cb6aebe76`, excluded. No other contributor changes. One local correction checkout and branch added to the prior counts. The only product delta after `5f112d239` is Rune controller test and guard work in `8fb07a548` and `d39538b44`. [Custody stop](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7967042036) remains mandatory. Keep all verification artifacts off Git.

@@ -11,9 +11,10 @@
 | RE2 | [0c8c38715 closeout](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7965792728) | [Correction GO](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7967181816): genuine strict recovery and editing, Grains and Northbound only. |
 | Windows | [First-play folder reported](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7966668983) | [Custody stop, card then correction](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7967181879). WW19 requires safe local-only destination and operator start. WW29–52 historical. |
 | WS-MODEL | `7c71e54b3af218396d5188f0a69dc21257670781` | 47/47 paths reconciled. Later work unconfirmed. WS-MODEL owns model changes. |
-| AWK | AWK01 and Channel Rack reserved to @awknode | No handoff confirmed. KickNull interoperability requires authorization. |
+| AWK | [AWK01 handoff](https://github.com/mojomast/rizzdaw/issues/15#issuecomment-7967595783), draft #16 | Separate mock host; not wired. AWK02+, Channel Rack, shortcut map and themes [parked](https://github.com/mojomast/rizzdaw/issues/15#issuecomment-7967621820). |
+| Baba | [R10 evaluation GO](https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7967667620) | Independent cold use, original GUI composition, working copies, workflow and R9-compatible scores. Local-only. |
 
-**One engineering pin:** `d39538b44cc913beba730eb5e9d3db0e0bec5e92`, tree `bf99cd543bd4fa8ef0ec8b2ed9c0e0268b195c52`. [Qualification and owners](wsp2-qualification-d39538b44.md). Astra owns verification reconciliation and [future integration](wsp2-promotion.md). Six follow-up reviews returned. No automatic replenishment. Kyle owns approval. WSP2 and Baba remain on HOLD.
+**One engineering and evaluation pin:** `d39538b44cc913beba730eb5e9d3db0e0bec5e92`, tree `bf99cd543bd4fa8ef0ec8b2ed9c0e0268b195c52`. [Qualification and owners](wsp2-qualification-d39538b44.md). Astra owns verification reconciliation and [future integration](wsp2-promotion.md). The owner exception covers private Round 10 evaluation only. No automatic replenishment. Kyle owns approval. Main and distribution remain on HOLD.
 
 ## Historical dispatch before the freeze
 
