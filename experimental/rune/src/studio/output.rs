@@ -1002,6 +1002,59 @@ mod tests {
     }
 
     #[test]
+    fn export_name_edit_preserves_directory_and_suffix_and_is_mix_only() -> anyhow::Result<()> {
+        let mut rt = runtime()?;
+        rt.click("render-path");
+        rt.frame(0.016);
+        rt.frame(0.016);
+        let folder = std::env::temp_dir().join("Álbum 演奏");
+        let original = folder.join("Old mix.WAV");
+        rt.paste(original.to_str().unwrap());
+        rt.frame(0.016);
+        rt.click("export-edit-name");
+        rt.frame(0.016);
+        assert_eq!(rt.presented_focus_key(), Some("export-path"));
+        rt.paste("Verse 2");
+        rt.frame(0.016);
+        assert_eq!(
+            Path::new(&rt.state.output.manual.as_ref().unwrap().path.text),
+            folder.join("Verse 2.WAV")
+        );
+        rt.click("cancel-export");
+        rt.frame(0.016);
+        rt.click("deliver-path");
+        rt.frame(0.016);
+        assert!(rt.state.output.manual.is_some());
+        assert!(rt.find("export-edit-name").is_none());
+        assert!(!rt.state.output.busy());
+        Ok(())
+    }
+
+    #[test]
+    fn save_as_retires_open_export_destination_even_without_content_edits() -> anyhow::Result<()> {
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let source = crate::Controller::create(&folder.path().join("Before.rizz"))?;
+        let mut s = Studio::new(Score::load(&source, true)?);
+        let track = s.song.doc().tracks()[0].id();
+        s.song.ctl.append_midi(track)?;
+        s.switch(Page::Output);
+        let mut rt = Runtime::new(s, crate::view, (1280., 720.), Env::new(true, 1.));
+        rt.frame(0.);
+        rt.click("render-path");
+        rt.frame(0.016);
+        let before = rt.state.song.doc().clone();
+        let target = source.with_file_name("After.rizz");
+        rt.state.song.ctl.save_as(&target)?;
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.click("confirm-export");
+        rt.frame(0.016);
+        assert!(rt.state.output.message.contains("changed"));
+        assert!(!rt.state.output.busy() && rt.state.output.manual.is_none());
+        assert!(!source.with_file_name("Rune Mix.wav").exists());
+        Ok(())
+    }
+
+    #[test]
     fn portal_free_paths_publish_audio_and_identical_delivery_passes() -> anyhow::Result<()> {
         let mut rt = runtime()?;
         let folder =
