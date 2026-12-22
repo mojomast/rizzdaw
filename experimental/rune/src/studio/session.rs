@@ -258,14 +258,16 @@ impl Studio {
                     return;
                 }
             },
-            Transition::Close => {
+            Transition::Close | Transition::Quit => {
+                // Approved Tx exits bypass the native request hooks. The last
+                // preference change may still be inside the layout debounce.
+                self.layout.flush(&self.paths.local);
                 self.allow_close = true;
-                tx.close_window();
-                return;
-            }
-            Transition::Quit => {
-                self.allow_close = true;
-                tx.quit();
+                if matches!(action, Transition::Close) {
+                    tx.close_window();
+                } else {
+                    tx.quit();
+                }
                 return;
             }
         };
