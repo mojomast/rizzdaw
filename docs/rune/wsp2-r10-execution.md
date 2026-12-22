@@ -1,0 +1,28 @@
+# WSP2 · Round 10 corrective execution queue
+
+Kyle's focused authorization covers demonstrated issues and access to existing functionality. The evaluation, independent C verification and private first play continue separately. All R10-A through R10-H branches start at `d39538b44cc913beba730eb5e9d3db0e0bec5e92` (C), tree `bf99cd543bd4fa8ef0ec8b2ed9c0e0268b195c52`, parent `8fb07a548c3dda8434db9fbbf4a48df0dbf99487`. Branches `task/astra093-r10-<lowercase letter>` are local development sources. [Findings and original probes](wsp2-r10-findings.md) · [C qualification](wsp2-qualification-d39538b44.md).
+
+|ID · owner|Acceptance and regression boundary|Execution / disposition|
+|---|---|---|
+|R10-A · Instrument specialist|Accessible menu and command routes for Forge, editable Strings and source-dependent Grains. Search families, keyboard activation, no implicit print.|`405cc2465` → `7661cf64e` → `fe010842f`. Rehearsed with N; ensured bowed search opens editor first and compact View keeps Settings accessible.|
+|R10-B · Save specialist|Distinguish active filename, title and Collect. Confirm suggestion, replacement, retries, collision, no overwrite or media weakening.|`05b2e2145` → `6ffd97bf5`, `d60b32327` → `eae40e10d`. Review caught extensionless Copy confirmation bypass and suffix truncation. Rehearsed with C/F/G.|
+|R10-C · Recovery specialist|Disambiguate sibling source, checkpoint, time and consequences; exercise compact keyboard and recovery offers. All history retained.|`bb3793cd6` → `cd37d4c7a` → `a85c25492`. Scroll check now traverses full overflow.|
+|R10-D · Mixer specialist|Visible pan direction, precision, reset, active and unavailable states; test numerical edits and one-step history.|`7b1628692` → `c0aacfa0d`. Merged compact help with L in `3299f66c1`.|
+|R10-E · Audio specialist|Separate Agent Link and available output, measured signal, silent/lost states and actionable guidance; avoid fabricated audio.|`14d2bbcb9` → `bbf5e3a0b` → `72c15a2e8`. Review added one first-idle-frame invalidation and bounded dialogs.|
+|R10-F · MIDI specialist|Chooser error can reach validated local MIDI import; cancel, stale target, bad input and valid one-step undo.|`a9102e1e3` → `838120e4b`. MIDI transfer shares chooser tickets. Keep transactional controller and export no-clobber.|
+|R10-G · Input specialist|Pointer ownership on modal dismissal over Notes, dirty-state and history controls, positive follow-up edit.|`196396657` tests only. Five passed before and after. [Windows](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7970205652) also reported arrangement containment.|
+|R10-H · Integration specialist / Astra|Combine five reviewed units using exact source commits; test fixture, wheel, exit, envelope and drum behavior.|Assembled `88dbf944f7b7442564372869181de31dd91380c8`, tree `5271f1b9f50b443f7e25b2424cec0d2cb64a0b4c`, parent `e08f305634a67ffce5ac4a062f41f68bc758e113`; rehearsal only.|
+|R10-I · Astra|Review interactions, compile serially, run mounted and non-test Studio, verify locks, restricted paths and clean ancestry.|One combined rehearsal; no change to C admissions.|
+|R10-J · Input specialist|Tempo direction and Browser leave-text guidance, keyboard scope.|On G, `2102599a7` → `22a492698`; existing gesture semantics.|
+|R10-K · Gain specialist|Pad gain versus neighbor and automation, actual header and Mixer, Save and reopen.|`ff4e40aa8` test only. Reported stale −6 reading did not reproduce on control.|
+|R10-L · Send specialist|Reveal hidden sends, return discovery, pre/post indication, undo.|`4c9a976b5` → `0d3d343cf` plus integrated `4929d25ad` to render the undo before measuring.|
+|R10-M · File input specialist|Real primary select-all in Export; Open via unavailable portal and keyboard/pointer confirmation.|`719db3ddd` tests only; no failure reproduced.|
+|R10-N · Native part specialist|Presets inside split, keyboard, existing native score companion, retain explicit Forge and prior drafts.|`426961d1d` → `d4d65e804`. Two red controls for clipping and orphaned panel.|
+|R10-P · Product planning|Six concrete connection plans with independent contributors and tests.|[Plans reviewed](wsp2-next-connections.md); separate from production tree.|
+
+## External dependencies
+
+- [Windows PASS](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7969916771) on the native synthetic gate, clean pre/post and local-only destination reported; isolated corrected release binaries built. Private first play in progress. Microphone requires deliberate operator start.
+- [RE2 ACK](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7969919572): C admitted, capacity available. Strict interrupted recovery, fresh live reopened delivery, retained guard and valid edit, Grains and Northbound. [RE1 queue](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7969614939): serialized independent exact-tip corrections and engine tests. No more timing runs.
+- [Baba's final](https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7970052967) on C: 77.5 core, 67.5 workspace. Monitored sound remains unassessed. Lucas's verified issue 14 request is answered; no upstream change.
+- [First play delivered](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7970075720). [Native follow-up](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7970319605): exact C release, transport, document note restore, valid sibling, recovery offer after interruption, full render, relocated re-render byte-identical. UIA enumeration, approved plug-in insertion and editor reported. [Scope clarification](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7970361945) requested. DPI results on earlier builds are historical; PowerShell gate deferred for capacity.

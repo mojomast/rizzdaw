@@ -1,10 +1,10 @@
 # Kyle's Windows Studio session
 
-**Local card reported.** The Windows Integrator confirms the exact [identified build](wsp2-qualification-d39538b44.md) and collected working copy locally. Paths and listening notes stay on the laptop. Check the active route and rate under View → Settings against the trusted default. If muted, output is unavailable or volume is unsuitable, stop and ask Kyle. No microphone, physical MIDI or external effects needed for this session.
+**Play now:** use the tested command on the private card on the laptop. It opens the collected Tidemarks working copy in `d39538b44`. Press **Space**. The [Windows operator verified](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7970075720) the command, playback indicators, independent media, note history and cold reopen. A blank Forge project is ready too. Paths and listening notes stay on the laptop. If muted, output is unavailable or volume is unsuitable, stop and ask Kyle. No microphone, physical MIDI or external effects needed for this session.
 
-**First-play build:** label `0c8c38715` (earlier executable) or `d39538b44` (once verified) and the actual hash. On the earlier build avoid editing or stretching retained Forge print clips, missing keyed effects, pasting audio into Forge, converting MIDI with gain/fades and Forge clip envelopes. Use live MIDI note velocity and track volume. Apply drafts and commit any pending takes before saving or exporting. Microphone checks require confirmed local-only storage and a deliberate operator start. A captured WAV is not yet a committed take.
+**First-play build:** `d39538b44`; record the actual hash from the local card. Use live MIDI note velocity and track volume. Apply drafts and commit any pending takes before saving or exporting. Microphone checks require confirmed local-only storage and a deliberate operator start. A captured WAV is not yet a committed take.
 
-**First play, once verified:** run the single local command on the card to open the **Tidemarks working copy** directly. Press **Space**. To play your own part, stop, open **View → Tracks → + Forge instrument**, then hold **A** on the full Notes page. Save your edits to the working project.
+**Play your own part:** stop, open **View → Tracks → + Forge instrument**, then hold **A** on the full Notes page. Save your edits to the working project.
 
 ## 15 minutes · make something and hear it again
 
