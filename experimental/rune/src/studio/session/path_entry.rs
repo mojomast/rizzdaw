@@ -3,6 +3,7 @@
 use super::{
     Palette, Path, PathBuf, Studio, Transition, Tx, chosen_project_path, open_chosen, publish_as,
 };
+use crate::notes::MidiFile;
 use rizz_core::ProjectId;
 use rune::{El, FileDialogOptions, Key, KeyEvent, TextEdit, TextStyle, el, text_input};
 
@@ -63,15 +64,20 @@ impl Ticket {
                 Action::Recovery => "Project changed · retry Find recovery",
                 Action::Save => "Project changed while choosing a destination · retry Save",
                 Action::Collect => "Project changed while choosing a folder · retry Collect",
+                Action::Midi(_) => "Project changed · retry MIDI transfer",
             }
             .into();
             return false;
         }
-        true
+        match action {
+            Action::Midi(request) => request.ready(s),
+            _ => true,
+        }
     }
 }
 
 pub(super) enum Action {
+    Midi(MidiFile),
     Open(Option<PathBuf>),
     Recovery,
     Save,
@@ -99,7 +105,7 @@ pub(super) fn fallback(s: &mut Studio, tx: &mut Tx, ticket: Ticket, action: Acti
     }
     let suggested = match &action {
         Action::Open(missing) => missing.clone(),
-        Action::Recovery => None,
+        Action::Recovery | Action::Midi(_) => None,
         Action::Collect => ticket.source.parent().map(Path::to_owned),
         Action::Save => ticket.source.parent().map(|dir| {
             // Don't propagate a reserved recovery/backup name to the new
@@ -191,6 +197,55 @@ fn browse_original(s: &mut Studio, tx: &mut Tx, id: ProjectId) {
 }
 
 impl Studio {
+    /// Both directions share the project chooser slot, so a delayed reply
+    /// cannot act on a newer draft, even with the same clip still selected.
+    pub(crate) fn choose_midi(
+        &mut self,
+        tx: &mut Tx,
+        options: FileDialogOptions,
+        request: MidiFile,
+    ) {
+        if self.prompt.is_some() || self.project_path.active() || !request.ready(self) {
+            return;
+        }
+        crate::link::before_chooser(self);
+        let ticket = Ticket::begin(self);
+        let save = request.exporting();
+        let reply = move |s: &mut Studio, answer: rune::FileDialogResult, tx: &mut Tx| {
+            if !ticket.accept(s) {
+                return;
+            }
+            match answer {
+                Ok(None) => {}
+                Ok(Some(mut path)) => {
+                    let action = Action::Midi(request);
+                    if ticket.current_for(s, &action)
+                        && let Action::Midi(request) = action
+                    {
+                        // Preserve the native Save dialog's default suffix.
+                        if save && path.extension().is_none() {
+                            path.set_extension("mid");
+                        }
+                        request.apply(s, tx, &path);
+                    }
+                }
+                Err(error) => {
+                    fallback(s, tx, ticket, Action::Midi(request), error.to_string());
+                    if s.project_path.active()
+                        && crate::float::Panel::from_window_key(tx.window_key()).is_some()
+                    {
+                        tx.focus_window("studio-main");
+                    }
+                }
+            }
+        };
+        if save {
+            tx.save_file(options, reply);
+        } else {
+            tx.open_file(options, reply);
+        }
+    }
+
     /// Share the Open/Save chooser slot: any newer project request retires
     /// a delayed folder reply, even if the same document is still mounted.
     pub(crate) fn choose_collect_folder(
@@ -240,6 +295,22 @@ fn checked_path(text: &str, action: &Action) -> Result<PathBuf, &'static str> {
         return Err("Enter a full local path, including the drive or leading /.");
     }
     match action {
+        Action::Midi(_) => {
+            // Reject network/device prefixes, including mixed UNC separators.
+            #[cfg(windows)]
+            let local = matches!(path.components().next(), Some(std::path::Component::Prefix(p))
+                if matches!(p.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)));
+            #[cfg(not(windows))]
+            let local = !text.starts_with("//");
+            if !local
+                || !path.extension().is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("mid") || ext.eq_ignore_ascii_case("midi")
+                })
+            {
+                return Err("Enter a full local path ending in .mid or .midi.");
+            }
+            return Ok(path);
+        }
         Action::Collect => {
             if !path.is_dir() {
                 return Err("Enter an existing parent folder for the collected copy.");
@@ -294,6 +365,11 @@ fn submit_path(s: &mut Studio, tx: &mut Tx, id: ProjectId, chosen: Option<PathBu
         Err(reason) => draft.message = reason.into(),
         Ok(path) => {
             match &draft.action {
+                Action::Midi(request) => {
+                    if request.apply(s, tx, &path) {
+                        return;
+                    }
+                }
                 Action::Recovery => {
                     let Some(welcome) = s.welcome.as_mut() else {
                         return;
@@ -426,6 +502,16 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
     let id = draft.ticket.id;
     let u = p.scale;
     let (title, hint, action) = match &draft.action {
+        Action::Midi(request) if request.exporting() => (
+            "Export MIDI",
+            "Full local path to a new .mid or .midi file. Exports the full pattern without replacing existing files.",
+            "Export",
+        ),
+        Action::Midi(_) => (
+            "Import MIDI",
+            "Full local path to a .mid or .midi file. Appends notes to the selected track at project tempo.",
+            "Import",
+        ),
         Action::Recovery => (
             "Find recovery",
             "Browse for the original .rizz or .rizz.json project or enter its full path. You can review the checkpoint before opening it.",

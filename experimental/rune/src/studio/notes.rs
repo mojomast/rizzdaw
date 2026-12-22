@@ -381,62 +381,23 @@ fn current(s: &Studio) -> Option<&Arc<Clip>> {
 }
 
 pub fn import(s: &mut Studio, tx: &mut Tx) {
-    super::link::before_chooser(s);
     let Some(track) = s.song.doc().tracks().get(s.track) else {
         s.notice = "Add a track before importing MIDI".into();
         return;
     };
-    let id = track.id();
-    let session = s.session_id;
-    let snapshot = Arc::downgrade(s.song.doc());
+    let request = MidiFile {
+        snapshot: Arc::downgrade(s.song.doc()),
+        target: MidiTarget::Append(track.id(), current(s).map(|c| c.id())),
+    };
     let opts = FileDialogOptions {
         title: "Append MIDI notes at project tempo".into(),
         ..Default::default()
     }
     .filter("Standard MIDI", &["mid", "midi"]);
-    tx.open_file(opts, move |s: &mut Studio, answer, tx| {
-        if session != s.session_id || s.prompt.is_some() {
-            return;
-        }
-        match answer {
-            Ok(Some(path)) => {
-                if !snapshot.ptr_eq(&Arc::downgrade(s.song.doc()))
-                    || s.song
-                        .doc()
-                        .tracks()
-                        .get(s.track)
-                        .is_none_or(|t| t.id() != id)
-                    || s.record.active()
-                {
-                    s.notice = "Session changed · retry MIDI import".into();
-                    return;
-                }
-                let mut added = None;
-                s.run(|ctl| {
-                    added = Some(ctl.import_midi(id, &path)?);
-                    Ok(())
-                });
-                if let Some(cid) = added
-                    && let Some(index) = s.song.doc().tracks()[s.track]
-                        .clips()
-                        .iter()
-                        .position(|c| c.id() == cid)
-                {
-                    s.select_clip(s.track, index);
-                    batch::reset_clip(s);
-                    s.switch(Page::Notes);
-                    s.notice = "Imported MIDI notes at project tempo".into();
-                    tx.instant();
-                }
-            }
-            Ok(None) => {}
-            Err(e) => s.notice = format!("Import MIDI: {e}"),
-        }
-    });
+    s.choose_midi(tx, opts, request);
 }
 
 pub fn export(s: &mut Studio, tx: &mut Tx) {
-    super::link::before_chooser(s);
     let Some(source) = current(s)
         .filter(|c| Controller::midi_grid(c).is_ok_and(|g| !g.notes.is_empty()))
         .cloned()
@@ -444,38 +405,98 @@ pub fn export(s: &mut Studio, tx: &mut Tx) {
         s.notice = "Select a synth pattern with notes to export".into();
         return;
     };
-    let session = s.session_id;
-    let snapshot = Arc::downgrade(s.song.doc());
+    let request = MidiFile {
+        snapshot: Arc::downgrade(s.song.doc()),
+        target: MidiTarget::Export(source),
+    };
     let opts = FileDialogOptions {
         title: "Export full MIDI pattern to a new file".into(),
         file_name: Some("Pattern.mid".into()),
         ..Default::default()
     }
     .filter("Standard MIDI", &["mid", "midi"]);
-    tx.save_file(opts, move |s: &mut Studio, answer, _| {
-        if session != s.session_id || s.prompt.is_some() {
-            return;
+    s.choose_midi(tx, opts, request);
+}
+
+/// Keep the initiating selection through the native chooser and any typed
+/// retries. The shared path ticket also checks revision (including edit/undo).
+pub(crate) struct MidiFile {
+    snapshot: Weak<rizz_core::Document>,
+    target: MidiTarget,
+}
+
+enum MidiTarget {
+    Append(rizz_core::TrackId, Option<ClipId>),
+    Export(Arc<Clip>),
+}
+
+impl MidiFile {
+    pub(crate) fn exporting(&self) -> bool {
+        matches!(self.target, MidiTarget::Export(_))
+    }
+
+    pub(crate) fn ready(&self, s: &mut Studio) -> bool {
+        if s.record.active() || s.midiin.active() || s.automation.active() {
+            s.notice = "Finish the current take before transferring MIDI".into();
+            return false;
         }
-        match answer {
-            Ok(Some(mut path)) => {
-                if !snapshot.ptr_eq(&Arc::downgrade(s.song.doc()))
-                    || current(s).is_none_or(|c| !Arc::ptr_eq(c, &source))
-                {
-                    s.notice = "Selection changed · retry MIDI export".into();
-                    return;
-                }
-                if path.extension().is_none() {
-                    path.set_extension("mid");
-                }
-                s.notice = match s.song.ctl.export_midi(&source, &path) {
-                    Ok(()) => format!("Exported MIDI · {}", path.display()),
-                    Err(e) => format!("Export MIDI: {e:#}"),
-                };
+        if s.song.ctl.undo_stack().in_gesture() || crate::forge::pending(s) {
+            s.notice = "Finish the current edit before transferring MIDI".into();
+            return false;
+        }
+        let selected = match &self.target {
+            MidiTarget::Append(track, clip) => {
+                s.song
+                    .doc()
+                    .tracks()
+                    .get(s.track)
+                    .is_some_and(|t| t.id() == *track)
+                    && current(s).map(|c| c.id()) == *clip
             }
-            Ok(None) => {}
-            Err(e) => s.notice = format!("Export MIDI: {e}"),
+            MidiTarget::Export(source) => current(s).is_some_and(|c| Arc::ptr_eq(c, source)),
+        };
+        if !selected || !self.snapshot.ptr_eq(&Arc::downgrade(s.song.doc())) {
+            s.notice = "Selection changed · retry MIDI transfer".into();
+            return false;
         }
-    });
+        true
+    }
+
+    /// False keeps a typed path available for correction after a failed operation.
+    pub(crate) fn apply(&self, s: &mut Studio, tx: &mut Tx, path: &std::path::Path) -> bool {
+        match &self.target {
+            MidiTarget::Export(source) => match s.song.ctl.export_midi(source, path) {
+                Ok(()) => {
+                    s.notice = format!("Exported MIDI · {}", path.display());
+                    true
+                }
+                Err(e) => {
+                    s.notice = format!("Export MIDI: {e:#}");
+                    false
+                }
+            },
+            MidiTarget::Append(track, _) => {
+                let mut added = None;
+                s.run(|ctl| {
+                    added = Some(ctl.import_midi(*track, path)?);
+                    Ok(())
+                });
+                let Some(cid) = added else { return false };
+                if let Some(index) = s.song.doc().tracks()[s.track]
+                    .clips()
+                    .iter()
+                    .position(|c| c.id() == cid)
+                {
+                    s.select_clip(s.track, index);
+                    batch::reset_clip(s);
+                    s.switch(Page::Notes);
+                    s.notice = "Imported MIDI notes at project tempo".into();
+                    tx.instant();
+                }
+                true
+            }
+        }
+    }
 }
 
 fn select(s: &mut Studio, index: usize) {
