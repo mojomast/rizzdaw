@@ -56,6 +56,7 @@ impl Binding {
 }
 
 pub(super) const STALE: &str = "Routing changed · reopen the send to edit it";
+pub(super) const DEFAULT_DB: f32 = -12.;
 
 pub(super) fn gain_label(strip: &RoutingStrip, slot: SendSlot) -> String {
     let source = track_label(&strip.sources, strip.track).unwrap_or("Channel");
@@ -177,7 +178,7 @@ pub(super) fn picker_edit(s: &mut Studio, address: Address, edit: Edit, tx: &mut
                 target,
                 ..old.unwrap_or(SendSlot {
                     target,
-                    db: -12.,
+                    db: DEFAULT_DB,
                     pre: s.mix.sends.draft_pre,
                 })
             };

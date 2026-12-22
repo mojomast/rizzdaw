@@ -131,6 +131,21 @@ pub(super) fn open(s: &mut Studio, strip: &RoutingStrip, index: usize, tx: &mut 
     tx.focus(SEARCH, false);
 }
 
+/// Highlight the newly created return *without* dispatching a selection.
+/// The regular chooser still owns pair validation, Enter and cancellation.
+pub(super) fn suggest(s: &mut Studio, target: TrackId, tx: &mut Tx) {
+    let state = &mut s.mix.chooser;
+    let Some(model) = &state.model else { return };
+    let id = target.to_string();
+    state.cursor = model
+        .destinations
+        .iter()
+        .position(|ep| ep.endpoint_id == id);
+    if let Some(i) = state.cursor {
+        tx.scroll_to_y(scroll_key(model), (i % MAX_MOUNTED_ROWS) as f32 * ROW);
+    }
+}
+
 pub(super) fn refresh(s: &mut Studio, strip: &RoutingStrip, index: usize) {
     let Some(owner) = s.song.doc().track(strip.track) else {
         return;

@@ -48,6 +48,9 @@ mod point;
 #[path = "mix/precision.rs"]
 mod precision;
 #[cfg(feature = "workspace-experimental")]
+#[path = "mix/routes.rs"]
+mod routes;
+#[cfg(feature = "workspace-experimental")]
 #[path = "mix/send_entry.rs"]
 mod send_entry;
 #[path = "mix/sends.rs"]
@@ -183,8 +186,15 @@ struct RoutingEntry {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RoutingPopup {
-    Send { track: TrackId, index: usize },
-    Duck { track: TrackId },
+    #[cfg(feature = "workspace-experimental")]
+    Routes(routes::Owner),
+    Send {
+        track: TrackId,
+        index: usize,
+    },
+    Duck {
+        track: TrackId,
+    },
     AddReturn,
 }
 
@@ -1028,6 +1038,12 @@ pub fn cancel_gestures(s: &mut Studio) {
 /// Finish idle wheel bursts. Rune wakes this poll from the control adapter.
 pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     let stale_group = group::discard_stale(s, tx);
+    #[cfg(feature = "workspace-experimental")]
+    if let Some(RoutingPopup::Routes(owner)) = s.mix.popup
+        && !owner.current(s)
+    {
+        close_routing_popup(s, tx, true);
+    }
     let stale_entry = s
         .mix
         .entry
@@ -2904,12 +2920,23 @@ fn send_popup(s: &Studio, strip: &RoutingStrip, index: usize, w: f32, h: f32, t:
             "{own}  →  {}",
             track_label(&strip.destinations, slot.target).unwrap_or("Missing destination")
         ),
-        None => format!("Add send {} · {own}", index + 1),
+        None => format!(
+            "{} · {} dB · {own}",
+            if selected_pre { "Pre" } else { "Post" },
+            sends::DEFAULT_DB
+        ),
     };
     // A narrow split may have no room beside the trigger. A short dock can
     // unmount it altogether. Keep the picker in panel coordinates there.
-    let mut popup = popup_frame(width, height, format!("Send {} options", index + 1), t).child(
+    let mut popup = popup_frame(
+        width,
+        height,
+        format!("Send {} options · {heading}", index + 1),
+        t,
+    )
+    .child(
         text(heading.clone())
+            .key("mix-send-preview")
             .font(LABEL)
             .w(inner)
             .truncate_fade()
@@ -2941,14 +2968,14 @@ fn send_popup(s: &Studio, strip: &RoutingStrip, index: usize, w: f32, h: f32, t:
                     if pre { "pre" } else { "post" },
                     track
                 ),
-                format!("Use {label} tap for send {}", index + 1),
+                format!("Use {label} tap for send {} · {own}", index + 1),
                 label,
                 selected_pre == pre,
                 [tap_w, 24.0],
                 if pre {
-                    "Send before the channel fader and mute.".into()
+                    "Before source fader, mute and pan. Muting the source can leave the return audible.".into()
                 } else {
-                    "Send after the channel fader.".into()
+                    "Follows source fader, mute and pan. Muting the source silences its send.".into()
                 },
                 t,
             )
@@ -3286,12 +3313,17 @@ fn duck_popup(s: &Studio, strip: &RoutingStrip, t: Tokens) -> El {
     popup
 }
 
-fn choose_add_return(s: &mut Studio, kind: ReturnKind, tx: &mut Tx) {
+fn add_return(s: &mut Studio, kind: ReturnKind) -> Option<TrackId> {
     let mut added = None;
     s.run(|c| {
         added = Some(c.add_return(kind)?);
         Ok(())
     });
+    added
+}
+
+fn choose_add_return(s: &mut Studio, kind: ReturnKind, tx: &mut Tx) {
+    let added = add_return(s, kind);
     s.mix.popup = None;
     if let Some(id) = added {
         s.mix.cursor = Some(MixerStrip::Track(id));
@@ -3375,6 +3407,8 @@ fn routing_overlay(s: &Studio, w: f32, h: f32, t: Tokens, strips: &[RoutingStrip
         return el();
     };
     let popup_el = match popup {
+        #[cfg(feature = "workspace-experimental")]
+        RoutingPopup::Routes(owner) => routes::popup(s, owner, w, h, t),
         RoutingPopup::Send { track, index } => {
             let Some(strip) = strips
                 .iter()
@@ -3557,19 +3591,46 @@ fn strip(
     if let Some((i, track)) = channel {
         let track_id = track.id();
         let full_name = track.name().to_owned();
+        let name_width = g.name_width();
+        let select_label = group::select_label(s, track);
+        let help = format!(
+            "{full_name}\n{} channel. Selects this channel in Arrange.",
+            kind.tag()
+        );
+        #[cfg(feature = "workspace-experimental")]
+        let (name_width, select_label, help) = if let Some(strip) = routing
+            && routing_height == 0.
+            && !strip.sends.is_empty()
+        {
+            // Reserve the right edge of the name row, never the clip warning,
+            // group mark or fold control. The whole header still selects.
+            let n = strip.sends.len();
+            body = body.child(
+                text(format!("→{n}"))
+                    .key(format!("mix-route-count-{track_id}"))
+                    .font(SMALL_NUMBER)
+                    .color(t.accent)
+                    .absolute(width - 23., 30.)
+                    .a11y_hidden(),
+            );
+            (
+                name_width - 16.,
+                format!("{select_label}. Assigned sends: {n}. R to review routes"),
+                format!("{help}\nAssigned sends: {n} · Select, then R to review"),
+            )
+        } else {
+            (name_width, select_label, help)
+        };
         let header = el()
             .key(format!("mix-select-{key}"))
             .role("button")
-            .label(group::select_label(s, track))
+            .label(select_label)
             .checked(selected)
             .size(width, HEADER_H)
             .fill(Color::TRANSPARENT)
             .hover_fill(t.text.alpha(0.035))
             .focus_ring(2.0, 1.0, t.text)
-            .help(format!(
-                "{full_name}\n{} channel. Selects this channel in Arrange.",
-                kind.tag()
-            ));
+            .help(help);
         let title_x = if kind == ChannelKind::Group {
             30.0
         } else {
@@ -3597,7 +3658,7 @@ fn strip(
             .child(
                 text(full_name.clone())
                     .font(LABEL)
-                    .w(g.name_width())
+                    .w(name_width)
                     .truncate_fade()
                     .help_when_truncated(full_name.clone())
                     .color(if selected { t.accent } else { t.text })
@@ -4080,6 +4141,8 @@ fn resolve_mixer_cursor(s: &Studio, order: &[MixerStrip]) -> Option<MixerStrip> 
 
 struct MixerContext<'a> {
     group: bool,
+    #[cfg(feature = "workspace-experimental")]
+    points: Option<[usize; 3]>,
     route: Option<&'a RoutingStrip>,
     expanded: bool,
     layout: Option<RoutingLayout>,
@@ -4095,18 +4158,25 @@ fn mixer_context<'a>(
     let MixerStrip::Track(id) = strip else {
         return Some(MixerContext {
             group: false,
+            #[cfg(feature = "workspace-experimental")]
+            points: None,
             route: None,
             expanded: false,
             layout: None,
         });
     };
     let track = tracks.iter().find(|track| track.id() == id)?;
-    let group = v2::Patch::read(track.as_ref()).is_ok_and(|patch| patch.role == v2::Role::Group);
+    let patch = v2::Patch::read(track.as_ref()).ok();
+    let group = patch
+        .as_ref()
+        .is_some_and(|patch| patch.role == v2::Role::Group);
     let route = routing_strips.iter().find(|strip| strip.track == id);
     let expanded = expanded_sends.contains(&id);
     let layout = route.map(|strip| routing_layout(strip, expanded, strip_height));
     Some(MixerContext {
         group,
+        #[cfg(feature = "workspace-experimental")]
+        points: patch.as_ref().map(point::counts),
         route,
         expanded,
         layout,
@@ -4114,6 +4184,8 @@ fn mixer_context<'a>(
 }
 
 struct ActiveControl {
+    #[cfg(feature = "workspace-experimental")]
+    points: Option<[usize; 3]>,
     row: MixerControlRow,
     item: MixerControlItem,
     rows: Vec<MixerControlRow>,
@@ -4155,7 +4227,13 @@ fn resolve_mixer_control(
     let count = roving.item_count(row).max(1);
     let column = desired_column.min(count - 1);
     let item = roving.item_at(row, column)?;
-    Some(ActiveControl { row, item, rows })
+    Some(ActiveControl {
+        #[cfg(feature = "workspace-experimental")]
+        points: context.points,
+        row,
+        item,
+        rows,
+    })
 }
 
 fn move_mixer_cursor(s: &mut Studio, strip: MixerStrip, tx: &mut Tx) {
@@ -4264,6 +4342,11 @@ fn bank_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx, strip_height: f
         return false;
     }
     if group::shortcut(s, event, tx) {
+        return true;
+    }
+    #[cfg(feature = "workspace-experimental")]
+    if matches!(&event.key, Key::Text(k) if k.eq_ignore_ascii_case("r")) {
+        routes::open(s, tx);
         return true;
     }
     #[cfg(feature = "workspace-experimental")]
@@ -4640,7 +4723,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     } else if pan_unavailable(s) {
         PAN_OFFLINE
     } else if sends_hidden && !Sections::for_height(strip_h).pan_visible {
-        "Make Mixer taller to show + Send · Pan: ↓ then Enter to type · Page Up/Down to adjust"
+        "Make Mixer taller to show + Send rows · Pan: ↓ then Enter to type · Page Up/Down to adjust"
     } else if !Sections::for_height(strip_h).pan_visible {
         "Pan: select a channel, then ↓ · Enter to type · Page Up/Down to adjust · Shift fine"
     } else if active_control
@@ -4649,7 +4732,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     {
         "Pan: Enter to type -1 to +1 · 0 resets · Page Up/Down to adjust · Shift fine · Double-click knob to reset"
     } else if sends_hidden {
-        "Make Mixer taller to show + Send · Choose Post-fader, then a return"
+        "Make Mixer taller to show + Send rows · Choose Post-fader, then a return"
     } else if WORKSPACE && w >= 920.0 {
         "Pan: drag up/down · click value for -1 to +1 · double-click knob to reset · X mark · G group mix · M mute · S solo · Gain dB / Meter dBFS · bright RMS · line holds peak"
     } else if WORKSPACE {
@@ -4697,7 +4780,9 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
             "+ Return",
             false,
             [76.0, 22.0],
-            if sends_hidden {
+            if sends_hidden && WORKSPACE {
+                "Add a return or group. On the source, open Routes (R) or make Mixer taller to show + Send."
+            } else if sends_hidden {
                 "Add a return or group. Make Mixer taller to show + Send on the source channel."
             } else {
                 "Add a Reverb, Delay or empty return, or a group. On the source channel, choose + Send → Post-fader → destination."
@@ -4799,7 +4884,8 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
             #[cfg(feature = "workspace-experimental")]
             {
                 root = root.child(
-                    point::trigger(s, t).absolute(w - t.inset - title_space, (top - 24.) / 2.),
+                    point::trigger(s, active_control.as_ref().and_then(|c| c.points), t)
+                        .absolute(w - t.inset - title_space, (top - 24.) / 2.),
                 );
             }
         }
@@ -4813,17 +4899,31 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         } else {
             title
         };
-        root = root
-            .child(title.absolute(t.inset, if compact { 8.0 } else { 17.0 }))
-            .child(
-                text(hint)
-                    .font(CAPTION)
-                    .color(t.secondary)
-                    .help_when_truncated(hint)
-                    .w((console_w - 210.0 - title_space).max(0.0))
-                    .truncate_fade()
-                    .absolute(t.inset + 210.0, if compact { 10.0 } else { 20.0 }),
-            );
+        let hint_x = 210.;
+        let title = title.absolute(t.inset, if compact { 8.0 } else { 17.0 });
+        #[cfg(feature = "workspace-experimental")]
+        let (title, hint_x) = if let MixerStrip::Track(id) = active_strip
+            && let Some(strip) = projection.route(id)
+            && console_w - title_space >= 88.
+        {
+            let width = (console_w - title_space).min(332.);
+            (
+                routes::trigger(s, strip, &projection, width, t)
+                    .absolute(t.inset, (top - 28.) / 2.),
+                width + 10.,
+            )
+        } else {
+            (title, hint_x)
+        };
+        root = root.child(title).child(
+            text(hint)
+                .font(CAPTION)
+                .color(t.secondary)
+                .help_when_truncated(hint)
+                .w((console_w - hint_x - title_space).max(0.0))
+                .truncate_fade()
+                .absolute(t.inset + hint_x, if compact { 10.0 } else { 20.0 }),
+        );
     }
     #[cfg(feature = "workspace-experimental")]
     if offer_detail {
@@ -6567,6 +6667,7 @@ mod tests {
         let fader = format!("mix-volume-{source}");
         let position = rt.find(&fader).unwrap();
         assert!(rt.find(&send_target_key(source, 0)).is_none());
+        assert_eq!(detail_text(&rt, &format!("mix-route-count-{source}")), "→3");
         let summary = detail_text(&rt, "mix-route-summary");
         assert!(summary.contains("3 sends") && summary.contains("Return 1"));
         rt.click("mix-route-open");

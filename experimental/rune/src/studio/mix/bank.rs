@@ -12,6 +12,8 @@ pub(super) struct Projection {
     pub returns: Vec<usize>,
     pub order: Vec<MixerStrip>,
     pub routes: Vec<RoutingStrip>,
+    #[cfg(feature = "workspace-experimental")]
+    pub incoming: HashMap<TrackId, Vec<(TrackId, SendSlot)>>,
     routes_by_id: HashMap<TrackId, usize>,
     rows: usize,
     routing_height: f32,
@@ -36,6 +38,19 @@ impl Projection {
         let tracks = doc.tracks();
         let (channels, returns) = arrange_mixer_channels(tracks, &s.mix.folded_groups);
         let routes = s.song.ctl.mixer_strips();
+        #[cfg(feature = "workspace-experimental")]
+        let incoming = {
+            let mut feeds = HashMap::<_, Vec<_>>::new();
+            for route in &routes {
+                for &slot in &route.sends {
+                    feeds
+                        .entry(slot.target)
+                        .or_default()
+                        .push((route.track, slot));
+                }
+            }
+            feeds
+        };
         let routes_by_id: HashMap<_, _> = routes
             .iter()
             .enumerate()
@@ -66,6 +81,8 @@ impl Projection {
             returns,
             order,
             routes,
+            #[cfg(feature = "workspace-experimental")]
+            incoming,
             routes_by_id,
             rows,
             routing_height,

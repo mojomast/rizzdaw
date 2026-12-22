@@ -98,22 +98,36 @@ fn cursor(s: &Studio) -> Option<MixerStrip> {
     resolve_mixer_cursor(s, &bank::Projection::for_view(s).order)
 }
 
-pub(super) fn trigger(s: &Studio, t: Tokens) -> El {
+pub(super) fn counts(patch: &v2::Patch) -> [usize; 3] {
+    [patch.volume.len(), patch.pan.len(), patch.cutoff.len()]
+}
+
+pub(super) fn trigger(s: &Studio, points: Option<[usize; 3]>, t: Tokens) -> El {
     let strip = cursor(s);
-    let help = if matches!(strip, Some(MixerStrip::Track(_))) {
-        "Edit gain offset, pan offset or low-pass at the current tick"
-    } else {
-        "Select a channel or bus · Master has no Mix Map lane"
+    let total = points.unwrap_or_default().iter().sum::<usize>();
+    let help = match points {
+        Some([gain, pan, filter]) => format!(
+            "Stored points · Gain {gain} · Pan {pan} · Low-pass {filter}. Edit offsets or low-pass at tick {}. Base gain and pan stay fixed.",
+            s.position.max(0)
+        ),
+        None if matches!(strip, Some(MixerStrip::Track(_))) => {
+            "Mix Map unavailable · check the channel routing data".to_owned()
+        }
+        None => "Select a channel or bus · Master has no Mix Map lane".to_owned(),
     };
     let session = s.session_id;
     let revision = s.song.ctl.document_revision();
     route_text_button(
         "mix-point-open".into(),
         format!("Mix Map automation point (P) · {help}"),
-        "Point · P",
-        false,
+        match total {
+            0 => "Point · P".to_owned(),
+            1..=999 => format!("Auto {total} · P"),
+            _ => "Auto 999+ · P".to_owned(),
+        },
+        total > 0,
         [76., 24.],
-        help.into(),
+        help,
         t,
     )
     .focusable(false)
@@ -346,7 +360,13 @@ pub(super) fn editor(s: &Studio, w: f32, h: f32, t: Tokens) -> Option<El> {
     // The shared readout rounds for display. Show the exact stored value too;
     // an interpolated playhead value is never presented as a stored point.
     let operation = value.map_or_else(|| "Add point".to_owned(), |v| format!("Replace {v}{unit}"));
-    let description = format!("{operation} · {hint}");
+    let [gain, pan, filter] = counts(&edit.patch);
+    let count = match edit.lane {
+        Lane::Volume => gain,
+        Lane::Pan => pan,
+        Lane::Filter => filter,
+    };
+    let description = format!("{operation} · {count} stored · {hint}");
     let mut status = text(description.clone())
         .font(CAPTION)
         .color(t.secondary)
