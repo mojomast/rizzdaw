@@ -2680,6 +2680,127 @@ mod tests {
     }
 
     recent_case!(
+        recovery_modal_explains_source_checkpoint_and_safe_choices,
+        recovery_choices
+    );
+    fn recovery_choices() -> anyhow::Result<()> {
+        let long = "Mélodie with a very long shared project name and alternate ending - Copy";
+        for (id, names, size) in [
+            ("solo", &["Song"][..], (640., 400.)),
+            ("siblings", &["Song", long][..], (682.6667, 426.6667)),
+            ("narrow", &["Song", long][..], (480., 400.)),
+        ] {
+            let (_, _, rt) = offers_runtime(id, names, size)?;
+            let elements = rt.elements();
+            let get = |key: &str| {
+                elements
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(key))
+                    .unwrap_or_else(|| panic!("missing {key} at {size:?}"))
+            };
+            let body = get("welcome-recovery-body").rect;
+            let inside = |rect: [f32; 4]| {
+                assert!(
+                    rect[0] >= body[0]
+                        && rect[1] >= body[1]
+                        && rect[0] + rect[2] <= body[0] + body[2] + 0.1
+                        && rect[1] + rect[3] <= body[1] + body[3] + 0.1,
+                    "outside body {body:?}: {rect:?} at {size:?}"
+                );
+            };
+            let mut guide = Vec::new();
+            for e in &elements {
+                if e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("welcome-recovery-guide-"))
+                {
+                    inside(e.rect);
+                    guide.push(e.text.as_deref().unwrap());
+                }
+            }
+            let guide = guide.join(" ");
+            for phrase in [
+                "differ from",
+                "Save As",
+                "earlier file",
+                "Recover opens the checkpoint",
+                "source stays unchanged",
+                "Dismiss keeps checkpoints",
+                "Rune Backup",
+                "previous saves",
+            ] {
+                assert!(guide.contains(phrase), "missing {phrase}: {guide}");
+            }
+            let dismiss = get("welcome-recovery-dismiss");
+            assert!(dismiss.label.as_deref().unwrap().contains("session"));
+            assert!(dismiss.help.as_deref().unwrap().contains("Find recovery"));
+            let offers = rt.state.welcome.as_ref().unwrap().offers();
+            assert_eq!(offers.len(), names.len());
+            for (i, offer) in offers.iter().enumerate() {
+                let source = get(&format!("welcome-recovery-source-{i}"));
+                let checkpoint = get(&format!("welcome-recovery-checkpoint-{i}"));
+                let open = if names.len() == 1 {
+                    get("welcome-recover-open")
+                } else {
+                    get(&format!("welcome-recover-open-{i}"))
+                };
+                let file = source.text.as_deref().unwrap();
+                assert!(file.starts_with("Source: "));
+                if offer.source.ends_with("Song.rizz") {
+                    assert!(file.ends_with("Song.rizz"));
+                } else {
+                    assert!(file.contains('…') && file.ends_with("Copy.rizz"), "{file}");
+                }
+                assert!(
+                    checkpoint
+                        .text
+                        .as_deref()
+                        .unwrap()
+                        .starts_with("Checkpoint modified ")
+                );
+                let spoken = open.label.as_deref().unwrap();
+                assert!(spoken.contains(&offer.source.display().to_string()));
+                assert!(spoken.contains("modified"));
+                assert!(
+                    open.help
+                        .as_deref()
+                        .unwrap()
+                        .contains(&offer.checkpoint.display().to_string())
+                );
+                for line in [source, checkpoint] {
+                    inside(line.rect);
+                    for action in [
+                        open,
+                        #[cfg(feature = "workspace-experimental")]
+                        get(&format!("welcome-review-{i}")),
+                    ] {
+                        inside(action.rect);
+                        assert!(
+                            line.rect[0] + line.rect[2] < action.rect[0]
+                                || line.rect[1] + line.rect[3] < action.rect[1]
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn recovery_modal_future_checkpoint_is_not_just_now() {
+        use std::time::{Duration, SystemTime};
+        let now = SystemTime::now();
+        assert_eq!(
+            super::age_label(now + Duration::from_secs(3600)),
+            "future date"
+        );
+        assert_eq!(
+            super::age_label(now - Duration::from_secs(3 * 3600)),
+            "3 hr ago"
+        );
+    }
+
+    recent_case!(
         recovery_modal_operable_at_the_hardest_matrix_cell,
         compact_modal
     );
@@ -2950,15 +3071,17 @@ mod tests {
         let long = "My Very Long Project Title That Tests The Recovery Modal Layout";
         for size in [(682.6667f32, 426.6667f32), (1280., 720.), (2560., 1440.)] {
             let (root, _projects, mut rt) = offers_runtime("modal-longtitle", &[long], size)?;
-            // The palette scale: compact viewports clamp to 1.0, large ones scale up.
-            let u = (size.0 / 1440.).min(size.1 / 860.).clamp(1., 1.55);
-            let (modal_w, _) = recovery_layout(1, true, size.0, size.1, u);
-            let pad = 18. * u;
-            let title_w = (modal_w - pad * 2. - 22. * u - 8. * u).max(0.);
-            let (title_x, _) = rt.find("welcome-recovery-title").expect("title exists");
-            let (dismiss_x, _) = rt.find("welcome-recovery-dismiss").expect("dismiss exists");
-            let title_right = title_x + title_w / 2.;
-            let dismiss_left = dismiss_x - 11. * u;
+            let elements = rt.elements();
+            let rect = |key: &str| {
+                elements
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(key))
+                    .unwrap()
+                    .rect
+            };
+            let title = rect("welcome-recovery-title");
+            let title_right = title[0] + title[2];
+            let dismiss_left = rect("welcome-recovery-dismiss")[0];
             assert!(
                 title_right <= dismiss_left + 0.01,
                 "title never reaches the dismiss slot at {size:?}: right={title_right} dismiss_left={dismiss_left}"
@@ -3001,6 +3124,13 @@ mod tests {
             .find("welcome-recover-row-3")
             .expect("row 3 exists in layout");
         let mut row3_after = row3_before;
+        let body = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("welcome-recovery-body"))
+            .unwrap()
+            .rect;
+        let bottom = body[1] + body[3];
         for step in 0..30 {
             rt.wheel_event(rune::WheelEvent::new(0., -1.).at(512., 140.));
             rt.frame(0.016 + step as f64 * 0.016);
@@ -3008,10 +3138,14 @@ mod tests {
                 .find("welcome-recover-row-3")
                 .expect("row stays mounted")
                 .1;
-            if row3_after < row3_before - 20. {
+            if row3_after + 14. <= bottom {
                 break;
             }
         }
+        assert!(
+            row3_after + 14. <= bottom,
+            "the final row must scroll fully into view"
+        );
         assert!(
             row3_after < row3_before - 20.,
             "wheel scrolling raises clamped rows inside the fixed surface: before={row3_before} after={row3_after}"
