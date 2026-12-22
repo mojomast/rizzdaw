@@ -39,6 +39,9 @@ mod history;
 #[cfg(feature = "workspace-experimental")]
 #[path = "mix/navigator.rs"]
 mod navigator;
+#[cfg(test)]
+#[path = "mix/pan_tests.rs"]
+mod pan_tests;
 #[cfg(feature = "workspace-experimental")]
 #[path = "mix/point.rs"]
 mod point;
