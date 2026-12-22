@@ -24,6 +24,7 @@ const GATE: Duration = Duration::from_millis(450);
 const FRESH: Duration = Duration::from_millis(120);
 const FORGET: Duration = Duration::from_millis(500);
 const VELOCITY: f32 = 0.65;
+const EXAMPLE: &str = "60:48 60:112 - 67";
 pub(super) fn height(width: f32) -> f32 {
     if width >= 480. { 118. } else { 162. }
 }
@@ -479,9 +480,9 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
     } else if state.busy() {
         "Finishing old job…"
     } else if armed {
-        "Ready · 450 ms gate"
+        "Tap a key · 450 ms"
     } else {
-        "Prepare keys after edits"
+        "Prepare, then tap C4"
     };
     let prepare = button(
         t,
@@ -500,6 +501,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
             }
         },
     )
+    .help("Prepare reads the verified crop without playing it. Tap a key to hear the dry grains. Prepare again after edits.")
     .press_on_return()
     .disabled(!armed && (state.busy() || editing));
     // Rune resolves a held press by path at release. A replacement crop
@@ -545,14 +547,15 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         }
         piano = piano.child(key);
     }
+    let empty = state.phrase.text.trim().is_empty();
     let phrase = text_input(&state.phrase, NUMBER)
         .key("grain-phrase")
         .label("Grain print phrase: MIDI pitch 36–84, optional colon and velocity 1–127, dash for rest, one quarter note each")
         .help("Separate beats with spaces. Try 60:48 60:112 - 67 for a soft note, an accent, a rest and a note at pad velocity. The last note releases over 80 ms.")
         .single_line()
         .max_len(447) // 64 pitch:velocity tokens plus spaces
-        .placeholder("60:48 60:112 - 67", t.secondary)
-        .size(width - 108., 28.)
+        .placeholder(if wide { EXAMPLE } else { "60 64 - 67" }, t.secondary)
+        .size(width - 108. - if empty { 80. } else { 0. }, 28.)
         .padding(4.)
         .fill(t.background)
         .color(t.text)
@@ -567,8 +570,8 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
     };
     let print = button(t, "grain-print", print_label, "Save WAV and import at the playhead on a new track", 102., move |s| {
         if let Err(err) = start(s, revision, true) { report(s, err); }
-    }).press_on_return().disabled(state.busy() || editing || state.phrase.text.trim().is_empty())
-        .help("Prints a fresh dry cloud in the project's Rune Media folder. Each pitch or rest lasts one quarter note at project tempo. Up to 64 beats and 30 s; stops after the last note's release. The WAV remains if import is cancelled.");
+    }).press_on_return().disabled(state.busy() || editing || empty || s.song.ctl.browser_import_active())
+        .help("Enter a phrase or use Example. Prints dry audio to Rune Media and imports at the playhead on a new track. Save the project to keep that track. Up to 64 beats and 30 s; stops after the last note's release. The WAV remains if import is cancelled.");
     let onset = text(format!("First grain ≈ {:.1} ms", texture.onset_ms()))
         .font(CAPTION).color(t.secondary).key("grain-onset")
         .help("First spawn after a fresh gate, not measured latency. Short notes or a silent crop may produce no sound.");
@@ -639,19 +642,39 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         })
     };
     let hint = |v: &'static str| text(v).font(CAPTION).color(t.secondary);
-    let body = body.child(piano).child(
-        row()
-            .key(format!("grain-output-{revision}"))
-            .gap(6.)
-            .child(phrase)
-            .child(print),
-    );
+    let mut output = row()
+        .key(format!("grain-output-{revision}"))
+        .gap(6.)
+        .child(phrase);
+    if empty {
+        output = output.child(
+            button(
+                t,
+                "grain-use-phrase",
+                "Example",
+                "Fill in a four-beat example phrase",
+                74.,
+                move |s| {
+                    if editor::current(s, revision)
+                        && !s.grain_panel.editing()
+                        && s.grain_panel.instrument.phrase.text.trim().is_empty()
+                    {
+                        s.grain_panel.instrument.phrase = TextEdit::new(EXAMPLE);
+                    }
+                },
+            )
+            .press_on_return()
+            .disabled(editing || state.busy())
+            .help(format!("Fill in {EXAMPLE}. Press Print WAV to render it.")),
+        );
+    }
+    let body = body.child(piano).child(output.child(print));
     if wide {
         body.child(hint(
-            "MIDI 36–84 · 60:96 sets velocity · - rests · quarter notes → new track",
+            "MIDI 36–84 · 60:96 velocity · - rest · 1 beat each → new track at playhead",
         ))
     } else {
         body.child(hint("MIDI 36–84 · 60:96 sets velocity"))
-            .child(hint("Quarter notes · - rests · dry print"))
+            .child(hint("1 beat each · - rest → new track"))
     }
 }

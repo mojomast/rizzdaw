@@ -124,7 +124,7 @@ fn open(s: &mut Studio, revision: u64) {
                 bank,
                 name: TextEdit::default(),
                 confirm: None,
-                message: "Saved on this computer · retains the current crop when recalled".into(),
+                message: "Local presets save size, density, pitch, position and spray. Source, crop and phrase stay out of the preset.".into(),
             })
         }
         Err(error) => s.notice = format!("Cannot open grain presets: {error}"),
@@ -169,11 +169,12 @@ pub(super) fn bar(s: &Studio, t: Tokens, revision: u64) -> El {
         button(
             t,
             "grain-presets",
-            "Presets…",
+            "Save/load…",
             "Save or recall a grain texture",
             92.,
             move |s| open(s, revision),
         )
+        .help("Save or recall five grain controls on this computer. The project stores printed audio, not a live grain instrument.")
         .press_on_return()
         .disabled(current.is_none()),
     )

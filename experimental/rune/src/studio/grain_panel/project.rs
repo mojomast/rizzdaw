@@ -81,8 +81,9 @@ impl Loader {
         if self.waiting() {
             "Verifying selected clip…"
         } else {
-            self.message
-                .unwrap_or("Choose an audio clip in Arrange, then load Selected clip.")
+            self.message.unwrap_or(
+                "Choose an audio clip in Arrange, then press Selected clip to verify it.",
+            )
         }
     }
 }
@@ -91,6 +92,14 @@ pub(crate) fn request(s: &mut Studio) {
     super::interrupt(s);
     s.grain_panel.capture = None;
     s.grain_panel.loader.requested = Selection::read(s);
+}
+
+pub(super) fn generated(clip: &rizz_core::Clip) -> bool {
+    rizz_engine::freeze::has_pattern(clip)
+        || clip.passthrough().as_json().is_some_and(|raw| {
+            serde_json::from_str::<serde_json::Value>(raw)
+                .is_ok_and(|fields| fields.get("org.rizzdaw.rack").is_some())
+        })
 }
 
 fn spawn(s: &Studio, selection: Selection, revision: u64) -> Result<JoinHandle<Result<Capture>>> {
@@ -125,12 +134,7 @@ fn decode(
         .and_then(|t| t.clip(selection.clip))
         .filter(|clip| clip.media() == source.media_id())
         .ok_or("Clip source changed.")?;
-    if rizz_engine::freeze::has_pattern(clip)
-        || clip.passthrough().as_json().is_some_and(|raw| {
-            serde_json::from_str::<serde_json::Value>(raw)
-                .is_ok_and(|fields| fields.get("org.rizzdaw.rack").is_some())
-        })
-    {
+    if generated(clip) {
         return Err("Select an audio clip rather than a MIDI pattern or drum rack.");
     }
     let pcm = source.read_stereo(&doc, &selection.path, BUDGET).map_err(
@@ -186,7 +190,8 @@ pub(super) fn poll(s: &mut Studio) -> bool {
     {
         super::interrupt(s);
         s.grain_panel.capture = None;
-        s.grain_panel.loader.message = Some("Selection changed. Load Selected clip again.");
+        s.grain_panel.loader.message =
+            Some("Project or selection changed. Verify another audio clip with Selected clip.");
         return true;
     }
     let Some(selection) = &state.loader.requested else {
@@ -405,7 +410,7 @@ mod tests {
             "selection is guarded even before the next poll"
         );
         assert!(poll(&mut s));
-        super::super::load(&mut s);
+        super::super::reference(&mut s);
         assert_eq!(s.cloud_model("f19").unwrap().voices.len(), 9);
         assert!(Arc::ptr_eq(&before, s.song.doc()));
         assert_eq!(history, s.song.ctl.undo_stack().undo_len());

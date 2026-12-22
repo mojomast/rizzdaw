@@ -24,6 +24,8 @@ mod instrument;
 mod presets;
 #[path = "grain_panel/project.rs"]
 mod project;
+#[path = "grain_panel/sources.rs"]
+mod sources;
 #[cfg(feature = "manifold-experimental")]
 #[path = "grain_panel/texture.rs"]
 mod texture;
@@ -221,8 +223,14 @@ fn capture(json: &str) -> Option<Capture> {
     })
 }
 
-/// Called by the Studio activation path, never by the view or audio thread.
+/// Open on real source choices. Neither selecting a clip nor opening the
+/// workspace authorizes a read; only an explicit load starts verification.
 pub(crate) fn load(s: &mut Studio) {
+    interrupt(s);
+    s.grain_panel.capture = None;
+}
+
+fn reference(s: &mut Studio) {
     interrupt(s);
     let state = &mut s.grain_panel;
     state.capture = capture(FIXTURE);
@@ -375,6 +383,17 @@ fn button(
     width: f32,
     action: impl Fn(&mut Studio) + 'static,
 ) -> El {
+    button_tx(t, key, face, label, width, move |s, _| action(s))
+}
+
+fn button_tx(
+    t: Tokens,
+    key: &str,
+    face: &str,
+    label: &str,
+    width: f32,
+    action: impl Fn(&mut Studio, &mut Tx) + 'static,
+) -> El {
     el().key(key.to_owned())
         .role("button")
         .label(label.to_owned())
@@ -386,7 +405,7 @@ fn button(
         .focus_ring(2., -2., t.accent)
         .center()
         .on_press(move |s: &mut Studio, tx: &mut Tx| {
-            action(s);
+            action(s, tx);
             if s.grain_panel.loader.waiting() {
                 tx.wake_after(std::time::Duration::from_millis(16));
             }
@@ -394,7 +413,13 @@ fn button(
             instrument::wake(s, tx);
             tx.instant();
         })
-        .child(text(face.to_owned()).font(LABEL).color(t.text))
+        .child(
+            text(face.to_owned())
+                .font(LABEL)
+                .color(t.text)
+                .max_w(width - 6.)
+                .truncate(),
+        )
 }
 
 fn controls(s: &Studio, c: &Capture, m: &CloudModel, t: Tokens, width: f32) -> El {
@@ -455,6 +480,11 @@ fn controls(s: &Studio, c: &Capture, m: &CloudModel, t: Tokens, width: f32) -> E
             );
         if let Some(hints) = &c.hints {
             line = line.help(hints.help[i].clone());
+        } else {
+            line = line.help(match target {
+                CloudTarget::Position => "Grain center within the crop. Drag on the waveform or step by 1%.",
+                _ => "Spray scatters grain starts around Position. At 0% each grain starts in the same place.",
+            });
         }
         for (sign, face, delta) in [("less", "−", -0.01), ("more", "+", 0.01)] {
             let cloud_key = m.key.clone();
@@ -482,43 +512,10 @@ fn controls(s: &Studio, c: &Capture, m: &CloudModel, t: Tokens, width: f32) -> E
     rows
 }
 
-fn sources(t: Tokens) -> El {
-    row()
-        .gap(6.)
-        .child(button(
-            t,
-            "grain-selected-clip",
-            "Selected clip",
-            "Verify and preview the selected audio clip",
-            124.,
-            request_clip,
-        ))
-        .child(button(
-            t,
-            "grain-reference",
-            "F19 reference",
-            "Show the generated F19 reference capture",
-            124.,
-            load,
-        ))
-}
-
 pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
     let t = s.direction().tokens();
     let Some(c) = s.grain_panel.capture.as_ref().filter(|c| c.current(s)) else {
-        return col()
-            .key("grain-panel")
-            .size(w, h)
-            .fill(t.panel)
-            .padding(12.)
-            .gap(12.)
-            .child(sources(t))
-            .child(
-                text(s.grain_panel.loader.status())
-                    .key("grain-source-status")
-                    .font(LABEL)
-                    .color(t.secondary),
-            );
+        return sources::chooser(s, t, w, h);
     };
     #[cfg(feature = "manifold-experimental")]
     if let Some(picker) = &s.grain_panel.presets {
@@ -636,7 +633,7 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
             };
             (
                 format!(
-                    "F19 example only · Choose an audio clip in Arrange, then press Selected clip · {} Hz · {} frames",
+                    "Silent F19 snapshot · Sources for project audio · {} Hz · {} frames",
                     c.sample_rate, m.frame_count
                 ),
                 format!("{} grains captured · {status}", c.original.voices.len()),
@@ -645,10 +642,15 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
         }
         Origin::Clip { name, crop, .. } => (
             format!(
-                "Selected clip · {} Hz · {} native frames · {name}",
+                "Verified · {name} · {} Hz · {} native frames",
                 c.sample_rate, m.frame_count
             ),
-            "Pre-gain waveform · No live dots".into(),
+            if playable && s.null {
+                "Pre-gain audio · Null output (silent)"
+            } else {
+                "Pre-gain audio · Drag to set position"
+            }
+            .into(),
             format!("Source {}..{}", crop.bounds.start, crop.bounds.end),
         ),
     };
@@ -659,9 +661,11 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
         .min_h(height)
         .min_w(width)
         .fill(t.panel)
-        .child(sources(t).absolute(left, 0.))
+        .child(sources::bar(s, t, c).absolute(left, 0.))
         .child(
-            text(subtitle)
+            text(subtitle.clone())
+                .key("grain-source-status")
+                .help(subtitle)
                 .font(CAPTION)
                 .color(t.secondary)
                 .w(body_w)
@@ -779,7 +783,7 @@ mod tests {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/night-market/Night Market.rizz.json");
         let mut s = Studio::new(crate::Score::load(&path, true)?);
-        load(&mut s);
+        reference(&mut s);
         Ok(s)
     }
 

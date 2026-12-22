@@ -58,6 +58,7 @@ fn mount(song: crate::Score) -> Result<Studio> {
         tab: workspace::Panel::Grains.key().into(),
     });
     assert!(workspace::mounted(&s, workspace::Panel::Grains));
+    super::super::reference(&mut s);
     let reference = s.grain_panel.revision;
     start(&mut s, reference, false)?;
     start(&mut s, reference, true)?;

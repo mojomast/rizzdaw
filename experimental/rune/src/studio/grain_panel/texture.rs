@@ -203,12 +203,16 @@ fn input(t: Tokens, field: Field, edit: &TextEdit, revision: u64) -> El {
 fn control(s: &Studio, t: Tokens, width: f32, field: Field, value: f32, revision: u64) -> El {
     let (key, label, unit, min, max) = field.spec();
     let readout = format!("{value} {unit}");
-    let mut help = format!(
-        "{label}: {min} to {max} {unit}. Drag or use arrows, Shift for tenths. Enter or click the number to type. Delete resets."
+    let effect = match field {
+        Field::Size => "Duration of each grain. Longer grains overlap more.",
+        Field::Density => "Grains per second. Higher density starts the first grain sooner.",
+        Field::Pitch => {
+            "Semitones relative to C4. MIDI note − 60 + trim is limited to ±24 semitones."
+        }
+    };
+    let help = format!(
+        "{effect} {label}: {min} to {max} {unit}. Drag or use arrows, Shift for tenths. Enter or click the number to type. Delete resets."
     );
-    if field == Field::Pitch {
-        help.push_str(" MIDI note − 60 + trim is limited to ±24 semitones.");
-    }
     let open = move |s: &mut Studio| {
         let seed = value.to_string();
         let mut edit = TextEdit::new(&seed);
