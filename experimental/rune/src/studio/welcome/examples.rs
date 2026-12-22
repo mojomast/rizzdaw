@@ -11,6 +11,7 @@ use rizz_core::ProjectId;
 use rizz_persist::paths::canonical_path;
 use rune::{El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, text_input};
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Component, Path, PathBuf},
     sync::{Arc, Weak},
@@ -71,6 +72,8 @@ const STUDIES: &[Study] = &[
 ];
 
 struct WorkingCopy {
+    source: PathBuf,
+    parent: PathBuf,
     path: PathBuf,
     generation: blake3::Hash,
 }
@@ -149,23 +152,44 @@ fn collect(
     ensure!(alive.strong_count() != 0, "Study closed");
     let path = reference.collect_copy(&parent)?;
     let generation = blake3::hash(&guard::project(&path)?.0);
-    Ok(WorkingCopy { path, generation })
+    Ok(WorkingCopy {
+        source,
+        parent,
+        path,
+        generation,
+    })
+}
+
+struct Job {
+    key: &'static str,
+    worker: JoinHandle<Result<WorkingCopy>>,
 }
 
 pub(super) struct Browser {
     session: ProjectId,
     revision: u64,
+    visible: bool,
     study: Option<&'static Study>,
     folders: [TextEdit; 2],
-    worker: Option<JoinHandle<Result<WorkingCopy>>>,
+    job: Option<Job>,
     alive: Arc<()>,
-    copy: Option<WorkingCopy>,
+    // Only successful Collect results, at most one per study. Back and failed
+    // retries never replace a receipt with a guess about a destination.
+    receipts: BTreeMap<&'static str, WorkingCopy>,
+    changing_folders: bool,
     error: String,
 }
 
 impl Browser {
     pub(super) fn busy(&self) -> bool {
-        self.worker.is_some()
+        self.job.is_some()
+    }
+
+    fn offered(&self) -> Option<&WorkingCopy> {
+        if self.busy() || self.changing_folders {
+            return None;
+        }
+        self.receipts.get(self.study?.key)
     }
 
     fn current(&self, session: ProjectId, revision: u64) -> bool {
@@ -185,11 +209,18 @@ pub(super) fn poll(s: &mut Studio) -> bool {
         s.notice = "Session changed · choose the example again.".into();
         return true;
     }
-    let Some(worker) = browser.worker.take_if(|job| job.is_finished()) else {
+    let Some(job) = browser.job.take_if(|job| job.worker.is_finished()) else {
         return false;
     };
-    match worker.join() {
-        Ok(Ok(copy)) => browser.copy = Some(copy),
+    let selected = browser.study.is_some_and(|study| study.key == job.key);
+    match job.worker.join() {
+        Ok(Ok(copy)) => {
+            browser.receipts.insert(job.key, copy);
+            if selected {
+                browser.changing_folders = false;
+            }
+        }
+        _ if !selected => {}
         Ok(Err(e)) => browser.error = format!("Cannot collect: {e:#}"),
         Err(_) => browser.error = "Copy interrupted. Check the destination before retrying.".into(),
     }
@@ -203,13 +234,13 @@ fn active(s: &mut Studio) -> Option<&mut Browser> {
     }
     w.examples
         .as_mut()
-        .filter(|b| b.current(s.session_id, s.song.ctl.document_revision()))
+        .filter(|b| b.visible && b.current(s.session_id, s.song.ctl.document_revision()))
 }
 
 fn start(s: &mut Studio, tx: &mut Tx) {
     let Some(b) = active(s) else { return };
     let Some(study) = b.study else { return };
-    if b.busy() || b.copy.is_some() {
+    if b.busy() || b.offered().is_some() {
         return;
     }
     let [source, parent] = b.folders.each_ref().map(|edit| PathBuf::from(&edit.text));
@@ -220,30 +251,51 @@ fn start(s: &mut Studio, tx: &mut Tx) {
         .spawn(move || collect(study, source, parent, alive))
     {
         Ok(worker) => {
-            b.worker = Some(worker);
+            b.job = Some(Job {
+                key: study.key,
+                worker,
+            });
             tx.focus("study-back", true);
         }
         Err(e) => b.error = format!("Could not start the copy: {e}"),
     }
 }
 
-fn open(s: &mut Studio, tx: &mut Tx) {
-    if let Some(copy) = active(s).and_then(|b| b.copy.as_ref()) {
+fn open(s: &mut Studio, tx: &mut Tx, path: &Path, generation: blake3::Hash) {
+    if let Some(copy) = active(s).and_then(|b| b.offered())
+        && copy.path == path
+        && copy.generation == generation
+    {
         let transition = Transition::Reviewed(copy.path.clone(), copy.generation);
         request_open(s, tx, transition);
     }
 }
 
+fn change_folders(s: &mut Studio, tx: &mut Tx) {
+    let Some(b) = active(s) else { return };
+    let Some(copy) = b.offered() else { return };
+    b.folders = [&copy.source, &copy.parent].map(|folder| {
+        let text = folder.to_str().unwrap_or_default();
+        let mut edit = TextEdit::new(text);
+        edit.set_selection(0, text.len());
+        edit
+    });
+    b.changing_folders = true;
+    tx.focus("study-destination", true);
+    tx.instant();
+}
+
 fn back(s: &mut Studio, tx: &mut Tx) {
     let Some(b) = active(s) else { return };
     if let Some(study) = b.study.take() {
-        b.worker = None;
+        // Cancel preflight, but keep the worker slot until even a Collect
+        // already past cancellation has returned its own study's receipt.
         b.alive = Arc::new(());
-        b.copy = None;
+        b.changing_folders = false;
         b.error.clear();
-        tx.focus(study.key, true);
+        tx.focus(if b.busy() { "study-back" } else { study.key }, true);
     } else {
-        s.welcome.as_mut().unwrap().examples = None;
+        b.visible = false;
         tx.focus("welcome-examples", true);
     }
     tx.instant();
@@ -251,20 +303,33 @@ fn back(s: &mut Studio, tx: &mut Tx) {
 
 fn show(s: &mut Studio, tx: &mut Tx) {
     let Some(w) = &mut s.welcome else { return };
-    if !w.can_find() || w.examples.is_some() || s.prompt.is_some() || s.project_path.active() {
+    if !w.can_find() || s.prompt.is_some() || s.project_path.active() {
         return;
     }
-    w.examples = Some(Browser {
+    let browser = w.examples.get_or_insert_with(|| Browser {
         session: s.session_id,
         revision: s.song.ctl.document_revision(),
+        visible: false,
         study: None,
         folders: [TextEdit::new(""), TextEdit::new("")],
-        worker: None,
+        job: None,
         alive: Arc::new(()),
-        copy: None,
+        receipts: BTreeMap::new(),
+        changing_folders: false,
         error: String::new(),
     });
-    tx.focus(STUDIES[0].key, true);
+    if browser.visible || !browser.current(s.session_id, s.song.ctl.document_revision()) {
+        return;
+    }
+    browser.visible = true;
+    tx.focus(
+        if browser.busy() {
+            "study-back"
+        } else {
+            STUDIES[0].key
+        },
+        true,
+    );
     tx.instant();
 }
 
@@ -279,10 +344,15 @@ pub(super) fn button(s: &Studio, p: &Palette) -> El {
 
 fn choose(s: &mut Studio, tx: &mut Tx, study: &'static Study) {
     let Some(b) = active(s) else { return };
-    if b.study.is_some() {
+    if b.study.is_some() || b.busy() {
         return;
     }
     b.study = Some(study);
+    if b.offered().is_some() {
+        tx.focus("study-open", true);
+        tx.instant();
+        return;
+    }
     // Only suggest a checked-in JSON demo when that exact file exists.
     // Generated masters live wherever the user ran the offline recipe.
     let hint = study
@@ -300,7 +370,7 @@ fn choose(s: &mut Studio, tx: &mut Tx, study: &'static Study) {
 
 pub(super) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> Option<El> {
     let b = s.welcome.as_ref()?.examples.as_ref()?;
-    if s.prompt.is_some() || s.project_path.active() {
+    if !b.visible || s.prompt.is_some() || s.project_path.active() {
         return None;
     }
     let u = p.scale;
@@ -320,17 +390,32 @@ pub(super) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> Option<El> {
     let line = |text: &str| p.label(text, 13., 500., p.ink).w(inner - 8. * u).wrap();
     if let Some(study) = b.study {
         body = body.child(line(study.cue));
-        if let Some(copy) = &b.copy {
+        if let Some(copy) = b.offered() {
+            let target = copy.path.clone();
+            let generation = copy.generation;
             let path = copy.path.display();
             body = body
                 .child(line(
-                    "Your copy is ready. Move the whole folder to keep its audio.",
+                    "Collected this session. Open copy checks the saved version again.",
                 ))
                 .child(line(&path.to_string()).role("status"))
                 .child(
-                    action(p, "study-open", "Open copy", 132., true, open)
-                        .autofocus()
-                        .label(format!("Open editable copy · {path}")),
+                    action(p, "study-open", "Open copy", 132., true, move |s, tx| {
+                        open(s, tx, &target, generation)
+                    })
+                    .autofocus()
+                    .label(format!("Open editable copy · {path}")),
+                )
+                .child(
+                    action(
+                        p,
+                        "study-folders",
+                        "Change folders…",
+                        156.,
+                        false,
+                        change_folders,
+                    )
+                    .help("Choose a different reference or destination to collect another copy."),
                 )
                 .child(line(&s.notice));
         } else if b.busy() {
@@ -382,7 +467,11 @@ pub(super) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> Option<El> {
             }
         }
     } else {
-        body = body.child(line("Bring your own local files. Choose a study to see what you need and make an editable copy."));
+        body = body.child(if b.busy() {
+            line("Waiting for the previous copy to finish before choosing another study…").role("status")
+        } else {
+            line("Bring your own local files. Choose a study to see what you need and make an editable copy.")
+        });
         for study in STUDIES {
             let button = action(
                 p,
@@ -396,8 +485,9 @@ pub(super) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> Option<El> {
                 "{} · requires local {} · {}",
                 study.name, study.file, study.cue
             ))
-            .help(study.cue);
-            body = body.child(if study.key == STUDIES[0].key {
+            .help(study.cue)
+            .disabled(b.busy());
+            body = body.child(if !b.busy() && study.key == STUDIES[0].key {
                 button.autofocus()
             } else {
                 button

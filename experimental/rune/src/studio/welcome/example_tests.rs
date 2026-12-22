@@ -130,3 +130,71 @@ fn working_copy(root: &Path) -> Result<()> {
     assert!(rt.state.target.is_some());
     Ok(())
 }
+
+#[test]
+fn gravity_receipt_survives_back_and_refuses_a_replacement() -> Result<()> {
+    isolated_case(
+        "welcome::example_tests::gravity_receipt_survives_back_and_refuses_a_replacement",
+        |root| {
+            let seed = Controller::create(&root.join("Backdrop.rizz"))?;
+            let mut s = Studio::new(Score::load(&seed, true)?);
+            s.layout = Default::default();
+            s.welcome = Some(State::default());
+            s.song.ctl.set_tempo(131.)?;
+            let mut rt = Runtime::new(s, crate::view, (1024., 640.), Env::new(true, 1.));
+            rt.poll = Some(crate::poll);
+            settle(&mut rt)?;
+            for button in ["welcome-examples", "study-gravity"] {
+                rt.click(button);
+                settle(&mut rt)?;
+            }
+            rt.click("study-destination");
+            key(&mut rt, Key::Text(root.to_str().unwrap().into()))?;
+            rt.click("study-collect");
+            settle(&mut rt)?;
+            let copy = root.join("Gravity Collected/Gravity.rizz");
+            let generation = blake3::hash(&fs::read(&copy)?);
+            assert!(rt.find("study-open").is_some());
+            for button in ["study-back", "study-lantern"] {
+                rt.click(button);
+                settle(&mut rt)?;
+            }
+            assert!(rt.find("study-open").is_none());
+            for button in [
+                "study-back",
+                "study-back",
+                "welcome-examples",
+                "study-gravity",
+            ] {
+                rt.click(button);
+                settle(&mut rt)?;
+            }
+            assert!(rt.find("study-open").is_some());
+            rt.click("study-folders");
+            settle(&mut rt)?;
+            assert!(rt.find("study-source").is_some());
+            assert!(rt.find("study-destination").is_some());
+            assert!(rt.find("study-open").is_none());
+            rt.click("study-back");
+            settle(&mut rt)?;
+            // A valid different project under the very same name cannot
+            // refresh the receipt or become the target after confirmation.
+            let replacement = fs::read(&seed)?;
+            fs::write(&copy, &replacement)?;
+            rt.click("study-gravity");
+            settle(&mut rt)?;
+            rt.click("study-open");
+            settle(&mut rt)?;
+            assert!(
+                matches!(&rt.state.prompt, Some(Transition::Reviewed(p, hash))
+                if p == &copy && *hash == generation)
+            );
+            rt.click("discard");
+            settle(&mut rt)?;
+            assert_eq!(rt.state.song.ctl.source(), seed);
+            assert!(rt.state.song.ctl.undo_stack().is_dirty());
+            assert_eq!(fs::read(&copy)?, replacement);
+            Ok(())
+        },
+    )
+}
