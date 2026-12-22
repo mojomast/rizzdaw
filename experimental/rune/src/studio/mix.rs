@@ -5530,6 +5530,120 @@ mod tests {
     }
 
     #[test]
+    fn mounted_pad_fader_updates_its_arrangement_header_through_save() -> anyhow::Result<()> {
+        use crate::{Controller, Score, layout::BottomTab};
+        use rizzdaw_rune::controller::routing::MixAutomationLane;
+
+        let root = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = Controller::create(&root.path().join("Song.rizz"))?;
+        let mut ctl = Controller::open(&path, true)?;
+        let other = ctl.project().tracks()[0].id();
+        let pad = ctl.add_forge_track("Gold Finch")?;
+        ctl.rename_track(pad, "Pad")?;
+        // Northbound's Pad starts at -6 dB with no volume lane. Give the
+        // adjacent track the same base and a separate +3 dB mix offset.
+        for id in [other, pad] {
+            ctl.set_volume(id, -6.)?;
+        }
+        ctl.edit_mix_automation(
+            other,
+            MixAutomationLane::Volume,
+            None,
+            Some(rizz_engine::mix::Point { tick: 0, value: 3. }),
+        )?;
+        let saved = root.path().join("Northbound.rizz");
+        ctl.save_as(&saved)?;
+        drop(ctl);
+        let mount = || -> anyhow::Result<Runtime<Studio>> {
+            let mut s = Studio::new(Score::load(&saved, true)?);
+            s.layout.bottom_open = true;
+            s.layout.bottom_tab = BottomTab::Mixer;
+            s.layout.set_bottom_tab_height(BottomTab::Mixer, 440.);
+            let mut rt = Runtime::new(s, crate::view, (1920., 1080.), Env::new(true, 1.));
+            rt.frame(0.);
+            rt.settle_all();
+            Ok(rt)
+        };
+        let check = |rt: &Runtime<Studio>, header: &str, mixer: &str| {
+            // Read the mounted text inside each ID's own rectangle, not
+            // the slider's accessibility value or a matching scale tick.
+            let scene = rt.elements();
+            let check_text = |key: String, expected: &str| {
+                let [x, y, w, h] = scene
+                    .iter()
+                    .find(|e| !e.exiting && e.key.as_deref() == Some(key.as_str()))
+                    .unwrap_or_else(|| panic!("missing {key}"))
+                    .rect;
+                let readings: Vec<_> = scene
+                    .iter()
+                    .filter(|e| {
+                        let [left, top, width, height] = e.rect;
+                        !e.exiting
+                            && width > 0.
+                            && height > 0.
+                            && (x..x + w).contains(&(left + width / 2.))
+                            && (y..y + h).contains(&(top + height / 2.))
+                    })
+                    .filter_map(|e| e.text.as_deref())
+                    .filter(|t| t.ends_with(" dB"))
+                    .collect();
+                assert_eq!(readings, [expected], "{key}");
+            };
+            check_text(format!("track-{pad}"), header);
+            check_text(format!("mix-readout-volume-{pad}"), mixer);
+            check_text(format!("track-{other}"), "-6.0 dB");
+            let doc = rt.state.song.doc();
+            assert_eq!(doc.track(pad).unwrap().name(), "Pad");
+            assert!(
+                v2::Patch::read(doc.track(pad).unwrap())
+                    .unwrap()
+                    .volume
+                    .is_empty()
+            );
+            let sibling = doc.track(other).unwrap();
+            assert_eq!(sibling.volume_db().get(), -6.);
+            assert_eq!(v2::Patch::read(sibling).unwrap().volume[0].value, 3.);
+        };
+        let mut rt = mount()?;
+        check(&rt, "-6.0 dB", "-6.00 dB");
+        let key = format!("mix-volume-{pad}");
+        let [x, y, w, h] = rt
+            .elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some(key.as_str()))
+            .unwrap()
+            .rect;
+        let (x, y) = (x + w / 2., y + h / 2.);
+        // Down 20.343% of fader travel lands on the reported -17.77 dB.
+        let end = y + h * 0.20343;
+        rt.pointer_down(x, y);
+        rt.pointer_move(x, end);
+        rt.frame(0.016);
+        rt.pointer_up(x, end);
+        rt.frame(0.016);
+        let db = rt.state.song.doc().track(pad).unwrap().volume_db();
+        assert!((db.get() + 17.77).abs() < 0.005, "{}", db.get());
+        check(&rt, "-17.8 dB", "-17.77 dB");
+        assert!(rt.state.target.is_some() && rt.state.song.ctl.undo_stack().is_dirty());
+        rt.update(|s, tx| s.save_current(tx));
+        rt.frame(0.016);
+        assert!(
+            !rt.state.song.ctl.undo_stack().is_dirty(),
+            "{}",
+            rt.state.notice
+        );
+        check(&rt, "-17.8 dB", "-17.77 dB");
+        drop(rt);
+        let reopened = mount()?;
+        assert_eq!(
+            reopened.state.song.doc().track(pad).unwrap().volume_db(),
+            db
+        );
+        check(&reopened, "-17.8 dB", "-17.77 dB");
+        Ok(())
+    }
+
+    #[test]
     fn exact_entry_validates_then_commits_one_edit() -> anyhow::Result<()> {
         let mut rt = studio_runtime()?;
         let id = rt.state.song.doc().tracks()[1].id();
