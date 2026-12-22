@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 #[path = "session/path_entry.rs"]
 mod path_entry;
 #[cfg(test)]
+#[path = "session/r10_modal.rs"]
+mod r10_modal;
+#[cfg(test)]
 #[path = "session/recovery_flow.rs"]
 mod recovery_flow;
 pub(crate) use path_entry::{PathState, find_recovery, path_button, project_overlay};
