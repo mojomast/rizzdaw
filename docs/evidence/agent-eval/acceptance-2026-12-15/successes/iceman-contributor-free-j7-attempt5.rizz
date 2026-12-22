@@ -1,0 +1,405 @@
+{
+  "app_version": "0.9.0",
+  "project": {
+    "created_utc": "2026-01-01T00:00:00Z",
+    "extensions": {},
+    "id": "da2105ca-03f0-4431-abd0-872a52426f0c",
+    "loop": {
+      "enabled": false,
+      "end_ticks": 3840,
+      "start_ticks": 0
+    },
+    "master": {
+      "devices": [],
+      "volume_db": 0.0
+    },
+    "media": [
+      {
+        "abs_path": "/tmp/nl-eval/runs/iceman-contributor-free-j7/rizz-eval-tfpo1b7j/Bass.wav",
+        "blake3": "cb4fd0a991cb735e7ee7b1bbef61dc1be6ed8394f634ab7a71870b5c42c32f72",
+        "channels": 1,
+        "frames": 226800,
+        "id": "334b7046-9559-4385-82de-0bbb9ed4d25d",
+        "rate": 44100,
+        "rel_path": "Bass.wav"
+      },
+      {
+        "abs_path": "/tmp/nl-eval/runs/iceman-contributor-free-j7/rizz-eval-tfpo1b7j/Ghost.wav",
+        "blake3": "3a376cd99d9a926436fde8da6db9e800063c25e6a41c02b6245e1ae15325ddfb",
+        "channels": 1,
+        "frames": 226800,
+        "id": "3b519bc8-8630-4f5b-b271-bc6d3e7db4ee",
+        "rate": 44100,
+        "rel_path": "Ghost.wav"
+      },
+      {
+        "abs_path": "/tmp/nl-eval/runs/iceman-contributor-free-j7/rizz-eval-tfpo1b7j/Drums.wav",
+        "blake3": "fc89bacd8d292fdada93dbe855d39e7d8a664498f65208dff977cf34f255baad",
+        "channels": 1,
+        "frames": 226800,
+        "id": "5b5ced68-44f6-49fa-9dd2-329dfa06ded0",
+        "rate": 44100,
+        "rel_path": "Drums.wav"
+      },
+      {
+        "abs_path": "/tmp/nl-eval/runs/iceman-contributor-free-j7/rizz-eval-tfpo1b7j/Pad.wav",
+        "blake3": "ce25a7cf11bafde8b60578455fb90de17bd847d06771a3ae63e5f437ffd95064",
+        "channels": 1,
+        "frames": 226800,
+        "id": "a39c658f-8ea4-4e34-a14a-d32b8d242dfe",
+        "rate": 44100,
+        "rel_path": "Pad.wav"
+      },
+      {
+        "abs_path": "/tmp/nl-eval/runs/iceman-contributor-free-j7/rizz-eval-tfpo1b7j/Kick.wav",
+        "blake3": "481ae56165e41363fd561c554a5b15bd92bc61c774b988c8f221a209a4e419da",
+        "channels": 1,
+        "frames": 226800,
+        "id": "a8f6cc10-b5ac-4d2d-9a00-56a3ce99c59b",
+        "rate": 44100,
+        "rel_path": "Kick.wav"
+      }
+    ],
+    "modified_utc": "2026-01-01T00:00:00Z",
+    "ppq": 960,
+    "sample_rate_hint": 48000,
+    "tempo_bpm": 140.0,
+    "title": "Evaluation",
+    "tracks": [
+      {
+        "clips": [
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "1417eb3b-3db6-49c2-b427-48877ef56511",
+            "length_ticks": 11520,
+            "media": "a8f6cc10-b5ac-4d2d-9a00-56a3ce99c59b",
+            "name": "Kick",
+            "source_offset_frames": 0,
+            "start_ticks": 0
+          }
+        ],
+        "color": "#E69C59",
+        "devices": [],
+        "id": "45e6e6ff-5ea6-428e-aefd-a7b15a30c92d",
+        "kind": "audio",
+        "mute": false,
+        "name": "Kick",
+        "pan": 0.0,
+        "solo": false,
+        "volume_db": 0.0
+      },
+      {
+        "clips": [
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "81080120-e517-4477-b7a4-3e0a9da25855",
+            "length_ticks": 11520,
+            "media": "3b519bc8-8630-4f5b-b271-bc6d3e7db4ee",
+            "name": "Ghost",
+            "source_offset_frames": 0,
+            "start_ticks": 0
+          }
+        ],
+        "color": "#E69C59",
+        "devices": [],
+        "id": "3ebeb953-8573-4e92-9b40-a05456ea8f80",
+        "kind": "audio",
+        "mute": true,
+        "name": "Ghost",
+        "pan": 0.0,
+        "solo": false,
+        "volume_db": 0.0
+      },
+      {
+        "clips": [
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "e9a21b65-3740-4cd7-8ce2-c209a587d039",
+            "length_ticks": 11520,
+            "media": "334b7046-9559-4385-82de-0bbb9ed4d25d",
+            "name": "Bass",
+            "source_offset_frames": 0,
+            "start_ticks": 0
+          }
+        ],
+        "color": "#E69C59",
+        "devices": [],
+        "id": "55e2574e-3890-4502-81da-f3fe0acc9c1c",
+        "kind": "audio",
+        "mute": false,
+        "name": "Bass",
+        "org.rizzdaw.mix": {
+          "device_keys": [],
+          "duck": {
+            "amount_db": 12.0,
+            "attack_ms": 10.0,
+            "full_depth_dbfs": -6.0,
+            "key_tap": "PreFader",
+            "release_ms": 120.0
+          },
+          "duck_from": "3ebeb953-8573-4e92-9b40-a05456ea8f80",
+          "idle_send_db": -12.0,
+          "output": null,
+          "pan": [],
+          "position": null,
+          "role": "Track",
+          "sends": [
+            {
+              "db": -12.0,
+              "tap": "PostFader",
+              "target": "73d4693a-a86a-4347-aaa5-27f2c3ac3e94"
+            }
+          ],
+          "version": 2,
+          "volume": []
+        },
+        "pan": 0.0,
+        "solo": false,
+        "volume_db": 0.0
+      },
+      {
+        "clips": [
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "a1c8e2ff-9f2c-4531-bea0-aac3f4e1e5a9",
+            "length_ticks": 11520,
+            "media": "a39c658f-8ea4-4e34-a14a-d32b8d242dfe",
+            "name": "Pad",
+            "source_offset_frames": 0,
+            "start_ticks": 0
+          }
+        ],
+        "color": "#E69C59",
+        "devices": [],
+        "id": "30aae32b-d654-4c1b-b911-6cc0972c35a9",
+        "kind": "audio",
+        "mute": false,
+        "name": "Pad",
+        "org.rizzdaw.mix": {
+          "device_keys": [],
+          "duck": {
+            "amount_db": 12.0,
+            "attack_ms": 10.0,
+            "full_depth_dbfs": -6.0,
+            "key_tap": "PreFader",
+            "release_ms": 120.0
+          },
+          "duck_from": "3ebeb953-8573-4e92-9b40-a05456ea8f80",
+          "idle_send_db": -12.0,
+          "output": null,
+          "pan": [],
+          "position": null,
+          "role": "Track",
+          "sends": [
+            {
+              "db": -18.0,
+              "tap": "PostFader",
+              "target": "73d4693a-a86a-4347-aaa5-27f2c3ac3e94"
+            }
+          ],
+          "version": 2,
+          "volume": []
+        },
+        "pan": 0.0,
+        "solo": false,
+        "volume_db": 0.0
+      },
+      {
+        "clips": [
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "6de47f5f-8b37-4b0e-ba6c-31f9ad958a20",
+            "length_ticks": 11520,
+            "media": "5b5ced68-44f6-49fa-9dd2-329dfa06ded0",
+            "name": "Drums",
+            "source_offset_frames": 0,
+            "start_ticks": 0
+          }
+        ],
+        "color": "#E69C59",
+        "devices": [],
+        "id": "2d6ca427-31ab-429c-8622-d64a2989aae2",
+        "kind": "audio",
+        "mute": false,
+        "name": "Drums",
+        "org.rizzdaw.mix": {
+          "device_keys": [],
+          "duck": {
+            "amount_db": 9.0,
+            "attack_ms": 6.0,
+            "full_depth_dbfs": -6.0,
+            "key_tap": "PostFader",
+            "release_ms": 140.0
+          },
+          "duck_from": null,
+          "idle_send_db": -12.0,
+          "output": "1c6bbd48-fee8-49b0-986d-149c37883ed5",
+          "pan": [],
+          "position": null,
+          "role": "Track",
+          "sends": [
+            {
+              "db": -6.0,
+              "tap": "PreFader",
+              "target": "fc2325bf-2849-44e3-8860-98bb8836f66b"
+            }
+          ],
+          "version": 2,
+          "volume": []
+        },
+        "pan": 0.0,
+        "solo": false,
+        "volume_db": -60.0
+      },
+      {
+        "clips": [],
+        "color": "#61B7CD",
+        "devices": [
+          {
+            "enabled": true,
+            "id": "304554f2-c074-4a32-83b3-c4dd8e67ad88",
+            "params": {
+              "mix": 100.0
+            },
+            "type": "builtin.reverb"
+          },
+          {
+            "enabled": true,
+            "id": "630a277d-e1fb-4b57-86ed-821360b1058c",
+            "type": "builtin.equalizer"
+          }
+        ],
+        "id": "73d4693a-a86a-4347-aaa5-27f2c3ac3e94",
+        "kind": "audio",
+        "mute": false,
+        "name": "Space",
+        "org.rizzdaw.mix": {
+          "device_keys": [],
+          "duck": {
+            "amount_db": 9.0,
+            "attack_ms": 6.0,
+            "full_depth_dbfs": -6.0,
+            "key_tap": "PostFader",
+            "release_ms": 140.0
+          },
+          "duck_from": null,
+          "idle_send_db": -12.0,
+          "output": null,
+          "pan": [],
+          "position": null,
+          "role": "Return",
+          "sends": [],
+          "version": 2,
+          "volume": []
+        },
+        "pan": 0.0,
+        "solo": false,
+        "volume_db": 0.0
+      },
+      {
+        "clips": [],
+        "color": "#61B7CD",
+        "devices": [
+          {
+            "enabled": true,
+            "id": "4aa4cbb5-550c-4e5a-a1d4-6f4bbc32e1a7",
+            "type": "builtin.crush"
+          }
+        ],
+        "id": "fc2325bf-2849-44e3-8860-98bb8836f66b",
+        "kind": "audio",
+        "mute": false,
+        "name": "Parallel",
+        "org.rizzdaw.mix": {
+          "device_keys": [],
+          "duck": {
+            "amount_db": 9.0,
+            "attack_ms": 6.0,
+            "full_depth_dbfs": -6.0,
+            "key_tap": "PostFader",
+            "release_ms": 140.0
+          },
+          "duck_from": null,
+          "idle_send_db": -12.0,
+          "output": null,
+          "pan": [],
+          "position": null,
+          "role": "Return",
+          "sends": [],
+          "version": 2,
+          "volume": []
+        },
+        "pan": 0.0,
+        "solo": false,
+        "volume_db": 0.0
+      },
+      {
+        "clips": [],
+        "color": "#61B7CD",
+        "devices": [
+          {
+            "enabled": true,
+            "id": "436a32e7-70de-4659-96bd-9da3d046275e",
+            "params": {
+              "attack_ms": 10.0,
+              "key": "external",
+              "ratio": 4.0,
+              "release_ms": 120.0,
+              "threshold_db": -24.0
+            },
+            "type": "builtin.compressor"
+          }
+        ],
+        "id": "1c6bbd48-fee8-49b0-986d-149c37883ed5",
+        "kind": "audio",
+        "mute": false,
+        "name": "Drum bus",
+        "org.rizzdaw.mix": {
+          "device_keys": [
+            {
+              "device": "436a32e7-70de-4659-96bd-9da3d046275e",
+              "source": "45e6e6ff-5ea6-428e-aefd-a7b15a30c92d",
+              "tap": "PreFader"
+            }
+          ],
+          "duck": {
+            "amount_db": 9.0,
+            "attack_ms": 6.0,
+            "full_depth_dbfs": -6.0,
+            "key_tap": "PostFader",
+            "release_ms": 140.0
+          },
+          "duck_from": null,
+          "idle_send_db": -12.0,
+          "output": null,
+          "pan": [],
+          "position": null,
+          "role": "Group",
+          "sends": [],
+          "version": 2,
+          "volume": []
+        },
+        "pan": 0.0,
+        "solo": false,
+        "volume_db": 0.0
+      }
+    ]
+  },
+  "rizz": "project",
+  "schema_version": 1
+}

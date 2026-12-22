@@ -1,0 +1,5797 @@
+{
+  "app_version": "0.9.0",
+  "project": {
+    "created_utc": "2026-01-01T00:00:00Z",
+    "extensions": {},
+    "id": "da2105ca-03f0-4431-abd0-872a52426f0c",
+    "loop": {
+      "enabled": false,
+      "end_ticks": 3840,
+      "start_ticks": 0
+    },
+    "master": {
+      "devices": [
+        {
+          "enabled": true,
+          "id": "782f781d-f2bd-4274-bb14-ae10c3c8d85a",
+          "params": {
+            "ceiling_db": -1.600000023841858,
+            "drive_db": 12.5
+          },
+          "type": "builtin.limiter"
+        }
+      ],
+      "volume_db": 0.0
+    },
+    "media": [
+      {
+        "abs_path": "/tmp/nl-eval/runs/kimi-for-coding-j3/rizz-eval-fg9g1k0l/Forge-f6b9c6a6-eb67-4ef0-86bf-3180f2d8af05/forge-0764e419-4480-4adc-ae02-792a9a8b0d6b.wav",
+        "blake3": "b0c092f10a5804084308687517df9d42e458026a051a02856081109764ed2563",
+        "channels": 2,
+        "frames": 4064914,
+        "id": "0764e419-4480-4adc-ae02-792a9a8b0d6b",
+        "rate": 48000,
+        "rel_path": "Forge-f6b9c6a6-eb67-4ef0-86bf-3180f2d8af05/forge-0764e419-4480-4adc-ae02-792a9a8b0d6b.wav"
+      },
+      {
+        "abs_path": "/tmp/nl-eval/runs/kimi-for-coding-j3/rizz-eval-fg9g1k0l/Forge-b1f12ba2-4f0b-4ad8-9662-442909cd20c9/part-433a5452-0c7c-434e-ba4e-3508f2aa4473.wav",
+        "blake3": "d7a98465e898c5a3a151ef2b7c5577e0a8da7b67d8d992ce7736e09bed06dcb3",
+        "channels": 1,
+        "frames": 1316571,
+        "id": "433a5452-0c7c-434e-ba4e-3508f2aa4473",
+        "rate": 48000,
+        "rel_path": "Forge-b1f12ba2-4f0b-4ad8-9662-442909cd20c9/part-433a5452-0c7c-434e-ba4e-3508f2aa4473.wav"
+      },
+      {
+        "abs_path": "/tmp/nl-eval/runs/kimi-for-coding-j3/rizz-eval-fg9g1k0l/Forge-b1f12ba2-4f0b-4ad8-9662-442909cd20c9/part-6852cf64-4aa8-45b0-80fc-5b5810edd7d0.wav",
+        "blake3": "d7a98465e898c5a3a151ef2b7c5577e0a8da7b67d8d992ce7736e09bed06dcb3",
+        "channels": 1,
+        "frames": 1316571,
+        "id": "6852cf64-4aa8-45b0-80fc-5b5810edd7d0",
+        "rate": 48000,
+        "rel_path": "Forge-b1f12ba2-4f0b-4ad8-9662-442909cd20c9/part-6852cf64-4aa8-45b0-80fc-5b5810edd7d0.wav"
+      },
+      {
+        "abs_path": "/tmp/nl-eval/runs/kimi-for-coding-j3/rizz-eval-fg9g1k0l/Forge-b1f12ba2-4f0b-4ad8-9662-442909cd20c9/forge-6a6f13df-1298-48da-b071-ff42e57faec2.wav",
+        "blake3": "0a95ee4c27becec8875813f4787b1e546c68d9cb9a1d350fdebc7cc5ff948f16",
+        "channels": 2,
+        "frames": 4064914,
+        "id": "6a6f13df-1298-48da-b071-ff42e57faec2",
+        "rate": 48000,
+        "rel_path": "Forge-b1f12ba2-4f0b-4ad8-9662-442909cd20c9/forge-6a6f13df-1298-48da-b071-ff42e57faec2.wav"
+      },
+      {
+        "abs_path": "/tmp/nl-eval/runs/kimi-for-coding-j3/rizz-eval-fg9g1k0l/Forge-f6b9c6a6-eb67-4ef0-86bf-3180f2d8af05/part-97227162-343d-4809-99f7-599b6bccea16.wav",
+        "blake3": "e3fa98de4077442060c0a35e35dad757f3d61b1d3eeab0216f8b26e81a9be779",
+        "channels": 2,
+        "frames": 329143,
+        "id": "97227162-343d-4809-99f7-599b6bccea16",
+        "rate": 48000,
+        "rel_path": "Forge-f6b9c6a6-eb67-4ef0-86bf-3180f2d8af05/part-97227162-343d-4809-99f7-599b6bccea16.wav"
+      },
+      {
+        "abs_path": "/tmp/nl-eval/runs/kimi-for-coding-j3/rizz-eval-fg9g1k0l/Forge-f6b9c6a6-eb67-4ef0-86bf-3180f2d8af05/part-b9e95d69-3a25-4664-8c05-8f457dab718a.wav",
+        "blake3": "b0f6fa2a9775b30429c81ff6e224a0ba152d9df6cdb14582003dbd5a83d342e2",
+        "channels": 2,
+        "frames": 329143,
+        "id": "b9e95d69-3a25-4664-8c05-8f457dab718a",
+        "rate": 48000,
+        "rel_path": "Forge-f6b9c6a6-eb67-4ef0-86bf-3180f2d8af05/part-b9e95d69-3a25-4664-8c05-8f457dab718a.wav"
+      },
+      {
+        "abs_path": "/tmp/nl-eval/runs/kimi-for-coding-j3/rizz-eval-fg9g1k0l/Forge-f6b9c6a6-eb67-4ef0-86bf-3180f2d8af05/part-c1326d2d-da60-43f3-83c9-0ad97894d9ab.wav",
+        "blake3": "e7f072dcf571ca8a28576d7337ab3b38a626d94bbc0029f68715ce8ed69ae9ae",
+        "channels": 1,
+        "frames": 1316571,
+        "id": "c1326d2d-da60-43f3-83c9-0ad97894d9ab",
+        "rate": 48000,
+        "rel_path": "Forge-f6b9c6a6-eb67-4ef0-86bf-3180f2d8af05/part-c1326d2d-da60-43f3-83c9-0ad97894d9ab.wav"
+      },
+      {
+        "abs_path": "/tmp/nl-eval/runs/kimi-for-coding-j3/rizz-eval-fg9g1k0l/Forge-f6b9c6a6-eb67-4ef0-86bf-3180f2d8af05/part-c9ffb5d5-3afa-4cf6-a530-37c95093687f.wav",
+        "blake3": "e7f072dcf571ca8a28576d7337ab3b38a626d94bbc0029f68715ce8ed69ae9ae",
+        "channels": 1,
+        "frames": 1316571,
+        "id": "c9ffb5d5-3afa-4cf6-a530-37c95093687f",
+        "rate": 48000,
+        "rel_path": "Forge-f6b9c6a6-eb67-4ef0-86bf-3180f2d8af05/part-c9ffb5d5-3afa-4cf6-a530-37c95093687f.wav"
+      },
+      {
+        "abs_path": "/tmp/nl-eval/runs/kimi-for-coding-j3/rizz-eval-fg9g1k0l/Forge-f6b9c6a6-eb67-4ef0-86bf-3180f2d8af05/part-d5631125-52e9-42a8-a84d-e035eba37568.wav",
+        "blake3": "e8f47efed7d9c9689c906fc85278e54dd9e1543bd3bef52811d5db92b0fe8564",
+        "channels": 2,
+        "frames": 329143,
+        "id": "d5631125-52e9-42a8-a84d-e035eba37568",
+        "rate": 48000,
+        "rel_path": "Forge-f6b9c6a6-eb67-4ef0-86bf-3180f2d8af05/part-d5631125-52e9-42a8-a84d-e035eba37568.wav"
+      }
+    ],
+    "modified_utc": "2026-01-01T00:00:00Z",
+    "ppq": 960,
+    "sample_rate_hint": 48000,
+    "tempo_bpm": 140.0,
+    "title": "Evaluation",
+    "tracks": [
+      {
+        "clips": [
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "65341fb7-49ec-459b-a305-93662bb6f391",
+            "length_ticks": 15360,
+            "media": "d5631125-52e9-42a8-a84d-e035eba37568",
+            "name": "Drop 1",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      101,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": 0,
+                  "sound": "kick",
+                  "steps": [
+                    0,
+                    0,
+                    124,
+                    0,
+                    0,
+                    0,
+                    109,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -16,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -9,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 0
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "df06ec21-7e0c-40aa-b855-3bcb6f19f879",
+            "length_ticks": 15360,
+            "media": "d5631125-52e9-42a8-a84d-e035eba37568",
+            "name": "Drop 5",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      101,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": 0,
+                  "sound": "kick",
+                  "steps": [
+                    0,
+                    0,
+                    124,
+                    0,
+                    0,
+                    0,
+                    109,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -16,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -9,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 15360
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "52535cc4-5d14-49d8-8d45-6033fc3995d7",
+            "length_ticks": 15360,
+            "media": "d5631125-52e9-42a8-a84d-e035eba37568",
+            "name": "Drop 9",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      101,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": 0,
+                  "sound": "kick",
+                  "steps": [
+                    0,
+                    0,
+                    124,
+                    0,
+                    0,
+                    0,
+                    109,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -16,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -9,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 30720
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "dc1aef22-3c50-46f9-8841-966b96ee9556",
+            "length_ticks": 15360,
+            "media": "d5631125-52e9-42a8-a84d-e035eba37568",
+            "name": "Drop 13",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      101,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": 0,
+                  "sound": "kick",
+                  "steps": [
+                    0,
+                    0,
+                    124,
+                    0,
+                    0,
+                    0,
+                    109,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -16,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -9,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 46080
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "4755da36-3cf7-44a2-afcb-1e20a50d2e1b",
+            "length_ticks": 15360,
+            "media": "d5631125-52e9-42a8-a84d-e035eba37568",
+            "name": "Drop 17",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      101,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": 0,
+                  "sound": "kick",
+                  "steps": [
+                    0,
+                    0,
+                    124,
+                    0,
+                    0,
+                    0,
+                    109,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -16,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -9,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 61440
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "8261e8ec-3036-43ce-aba8-16282ae0c09c",
+            "length_ticks": 15360,
+            "media": "d5631125-52e9-42a8-a84d-e035eba37568",
+            "name": "Drop 21",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      101,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": 0,
+                  "sound": "kick",
+                  "steps": [
+                    0,
+                    0,
+                    124,
+                    0,
+                    0,
+                    0,
+                    109,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -16,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -9,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 76800
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "3c339e91-1310-434e-aab3-066afda0faa4",
+            "length_ticks": 15360,
+            "media": "d5631125-52e9-42a8-a84d-e035eba37568",
+            "name": "Drop 25",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      101,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": 0,
+                  "sound": "kick",
+                  "steps": [
+                    0,
+                    0,
+                    124,
+                    0,
+                    0,
+                    0,
+                    109,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -16,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -9,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 92160
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "1d26b1c3-bad3-47e1-9b98-0f1b1470c361",
+            "length_ticks": 15360,
+            "media": "d5631125-52e9-42a8-a84d-e035eba37568",
+            "name": "Drop 29",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      101,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      124,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      109,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": 0,
+                  "sound": "kick",
+                  "steps": [
+                    0,
+                    0,
+                    124,
+                    0,
+                    0,
+                    0,
+                    109,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -16,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -9,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 107520
+          }
+        ],
+        "color": "#5FAFC9",
+        "devices": [
+          {
+            "enabled": true,
+            "id": "989cfcf8-3a43-472e-bced-3e9ae2467629",
+            "params": {
+              "attack_ms": 0.20000000298023224,
+              "hold_ms": 0.0,
+              "hysteresis_db": 1.0,
+              "range_db": 60.0,
+              "release_ms": 5.0,
+              "threshold_db": -6.0
+            },
+            "type": "builtin.gate"
+          }
+        ],
+        "id": "4e981fb6-abf6-4632-8cd6-b82cf6650a60",
+        "kind": "audio",
+        "mute": false,
+        "name": "kick",
+        "pan": 0.0,
+        "solo": false,
+        "volume_db": -2.0
+      },
+      {
+        "clips": [
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "d7099073-7c2a-4ad6-899f-3ac4e0cb4f35",
+            "length_ticks": 15360,
+            "media": "b9e95d69-3a25-4664-8c05-8f457dab718a",
+            "name": "Drop 1",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": 0,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    127,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "sound": "clap",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    110,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 32,
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      35,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      40,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": -11,
+                  "pitch": 3,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 0
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "fc5895ca-0c12-4299-8363-866956bc8abb",
+            "length_ticks": 15360,
+            "media": "b9e95d69-3a25-4664-8c05-8f457dab718a",
+            "name": "Drop 5",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": 0,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    127,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "sound": "clap",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    110,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 32,
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      35,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      40,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": -11,
+                  "pitch": 3,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 15360
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "89555eb9-f3c7-4af0-8788-478109b29d1b",
+            "length_ticks": 15360,
+            "media": "b9e95d69-3a25-4664-8c05-8f457dab718a",
+            "name": "Drop 9",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": 0,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    127,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "sound": "clap",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    110,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 32,
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      35,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      40,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": -11,
+                  "pitch": 3,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 30720
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "0030b92c-115d-4255-9331-13b0f42ac8ed",
+            "length_ticks": 15360,
+            "media": "b9e95d69-3a25-4664-8c05-8f457dab718a",
+            "name": "Drop 13",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": 0,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    127,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "sound": "clap",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    110,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 32,
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      35,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      40,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": -11,
+                  "pitch": 3,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 46080
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "512bf12d-6c7f-45f5-aacb-0bb1dbd2bdee",
+            "length_ticks": 15360,
+            "media": "b9e95d69-3a25-4664-8c05-8f457dab718a",
+            "name": "Drop 17",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": 0,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    127,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "sound": "clap",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    110,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 32,
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      35,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      40,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": -11,
+                  "pitch": 3,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 61440
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "475a5955-1bd7-4291-95be-2df08f622728",
+            "length_ticks": 15360,
+            "media": "b9e95d69-3a25-4664-8c05-8f457dab718a",
+            "name": "Drop 21",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": 0,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    127,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "sound": "clap",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    110,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 32,
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      35,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      40,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": -11,
+                  "pitch": 3,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 76800
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "db1c16a8-c219-427a-a6b1-5a50a3385cc0",
+            "length_ticks": 15360,
+            "media": "b9e95d69-3a25-4664-8c05-8f457dab718a",
+            "name": "Drop 25",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": 0,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    127,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "sound": "clap",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    110,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 32,
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      35,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      40,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": -11,
+                  "pitch": 3,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 92160
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "e3187db3-98d2-4328-95bc-124c0f0df761",
+            "length_ticks": 15360,
+            "media": "b9e95d69-3a25-4664-8c05-8f457dab718a",
+            "name": "Drop 29",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": 0,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    127,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "sound": "clap",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    110,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 32,
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      35,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      40,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "gain_db": -11,
+                  "pitch": 3,
+                  "sound": "snare",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "gain_db": -12,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 0,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 107520
+          }
+        ],
+        "color": "#5FAFC9",
+        "devices": [
+          {
+            "enabled": true,
+            "id": "ad73343f-932e-4a21-97ea-1d8e32a455fe",
+            "params": {
+              "freq_hz": 205.0,
+              "mode": "high_pass",
+              "slope": "db_24"
+            },
+            "type": "builtin.filter"
+          }
+        ],
+        "id": "1632ffbe-a2be-444c-bd21-37dfd5b2ce62",
+        "kind": "audio",
+        "mute": false,
+        "name": "snare",
+        "pan": 0.0,
+        "solo": false,
+        "volume_db": -2.0
+      },
+      {
+        "clips": [
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "7dae2135-80c3-475b-b8ec-8bc95b0b7e87",
+            "length_ticks": 15360,
+            "media": "97227162-343d-4809-99f7-599b6bccea16",
+            "name": "Drop 1",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": -2,
+                  "sound": "hat",
+                  "steps": [
+                    124,
+                    0,
+                    78,
+                    34,
+                    118,
+                    0,
+                    71,
+                    0,
+                    0,
+                    36,
+                    80,
+                    0,
+                    120,
+                    0,
+                    79,
+                    31
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -6,
+                  "pan": 24,
+                  "pitch": 5,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    29,
+                    0,
+                    0,
+                    0,
+                    41,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    38,
+                    0,
+                    34,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "pan": -24,
+                  "pitch": 7,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    64,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      73,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      54,
+                      62,
+                      75,
+                      88
+                    ]
+                  ],
+                  "gain_db": -5,
+                  "pitch": -4,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 18,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 0
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "0c9a99a3-b396-4320-a3d5-dc861b418103",
+            "length_ticks": 15360,
+            "media": "97227162-343d-4809-99f7-599b6bccea16",
+            "name": "Drop 5",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": -2,
+                  "sound": "hat",
+                  "steps": [
+                    124,
+                    0,
+                    78,
+                    34,
+                    118,
+                    0,
+                    71,
+                    0,
+                    0,
+                    36,
+                    80,
+                    0,
+                    120,
+                    0,
+                    79,
+                    31
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -6,
+                  "pan": 24,
+                  "pitch": 5,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    29,
+                    0,
+                    0,
+                    0,
+                    41,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    38,
+                    0,
+                    34,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "pan": -24,
+                  "pitch": 7,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    64,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      73,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      54,
+                      62,
+                      75,
+                      88
+                    ]
+                  ],
+                  "gain_db": -5,
+                  "pitch": -4,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 18,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 15360
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "e6324379-c578-4331-aa2f-0885b98dcd84",
+            "length_ticks": 15360,
+            "media": "97227162-343d-4809-99f7-599b6bccea16",
+            "name": "Drop 9",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": -2,
+                  "sound": "hat",
+                  "steps": [
+                    124,
+                    0,
+                    78,
+                    34,
+                    118,
+                    0,
+                    71,
+                    0,
+                    0,
+                    36,
+                    80,
+                    0,
+                    120,
+                    0,
+                    79,
+                    31
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -6,
+                  "pan": 24,
+                  "pitch": 5,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    29,
+                    0,
+                    0,
+                    0,
+                    41,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    38,
+                    0,
+                    34,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "pan": -24,
+                  "pitch": 7,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    64,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      73,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      54,
+                      62,
+                      75,
+                      88
+                    ]
+                  ],
+                  "gain_db": -5,
+                  "pitch": -4,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 18,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 30720
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "80527fd7-b8c6-479c-8e24-1145ff228934",
+            "length_ticks": 15360,
+            "media": "97227162-343d-4809-99f7-599b6bccea16",
+            "name": "Drop 13",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": -2,
+                  "sound": "hat",
+                  "steps": [
+                    124,
+                    0,
+                    78,
+                    34,
+                    118,
+                    0,
+                    71,
+                    0,
+                    0,
+                    36,
+                    80,
+                    0,
+                    120,
+                    0,
+                    79,
+                    31
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -6,
+                  "pan": 24,
+                  "pitch": 5,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    29,
+                    0,
+                    0,
+                    0,
+                    41,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    38,
+                    0,
+                    34,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "pan": -24,
+                  "pitch": 7,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    64,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      73,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      54,
+                      62,
+                      75,
+                      88
+                    ]
+                  ],
+                  "gain_db": -5,
+                  "pitch": -4,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 18,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 46080
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "f48608d3-5004-42e9-9a24-e2064e094c39",
+            "length_ticks": 15360,
+            "media": "97227162-343d-4809-99f7-599b6bccea16",
+            "name": "Drop 17",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": -2,
+                  "sound": "hat",
+                  "steps": [
+                    124,
+                    0,
+                    78,
+                    34,
+                    118,
+                    0,
+                    71,
+                    0,
+                    0,
+                    36,
+                    80,
+                    0,
+                    120,
+                    0,
+                    79,
+                    31
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -6,
+                  "pan": 24,
+                  "pitch": 5,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    29,
+                    0,
+                    0,
+                    0,
+                    41,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    38,
+                    0,
+                    34,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "pan": -24,
+                  "pitch": 7,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    64,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      73,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      54,
+                      62,
+                      75,
+                      88
+                    ]
+                  ],
+                  "gain_db": -5,
+                  "pitch": -4,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 18,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 61440
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "c1dfdf17-85cc-4ec9-84e6-dddf582bd0af",
+            "length_ticks": 15360,
+            "media": "97227162-343d-4809-99f7-599b6bccea16",
+            "name": "Drop 21",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": -2,
+                  "sound": "hat",
+                  "steps": [
+                    124,
+                    0,
+                    78,
+                    34,
+                    118,
+                    0,
+                    71,
+                    0,
+                    0,
+                    36,
+                    80,
+                    0,
+                    120,
+                    0,
+                    79,
+                    31
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -6,
+                  "pan": 24,
+                  "pitch": 5,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    29,
+                    0,
+                    0,
+                    0,
+                    41,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    38,
+                    0,
+                    34,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "pan": -24,
+                  "pitch": 7,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    64,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      73,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      54,
+                      62,
+                      75,
+                      88
+                    ]
+                  ],
+                  "gain_db": -5,
+                  "pitch": -4,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 18,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 76800
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "624e0828-165d-4ad8-8ff4-a7696e2ccb43",
+            "length_ticks": 15360,
+            "media": "97227162-343d-4809-99f7-599b6bccea16",
+            "name": "Drop 25",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": -2,
+                  "sound": "hat",
+                  "steps": [
+                    124,
+                    0,
+                    78,
+                    34,
+                    118,
+                    0,
+                    71,
+                    0,
+                    0,
+                    36,
+                    80,
+                    0,
+                    120,
+                    0,
+                    79,
+                    31
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -6,
+                  "pan": 24,
+                  "pitch": 5,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    29,
+                    0,
+                    0,
+                    0,
+                    41,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    38,
+                    0,
+                    34,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "pan": -24,
+                  "pitch": 7,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    64,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      73,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      54,
+                      62,
+                      75,
+                      88
+                    ]
+                  ],
+                  "gain_db": -5,
+                  "pitch": -4,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 18,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 92160
+          },
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "229480b3-40db-4468-a10f-963a59ba3682",
+            "length_ticks": 15360,
+            "media": "97227162-343d-4809-99f7-599b6bccea16",
+            "name": "Drop 29",
+            "org.rizzdaw.rack": {
+              "length": 64,
+              "pads": [
+                {
+                  "cycle": 16,
+                  "gain_db": -2,
+                  "sound": "hat",
+                  "steps": [
+                    124,
+                    0,
+                    78,
+                    34,
+                    118,
+                    0,
+                    71,
+                    0,
+                    0,
+                    36,
+                    80,
+                    0,
+                    120,
+                    0,
+                    79,
+                    31
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -6,
+                  "pan": 24,
+                  "pitch": 5,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    29,
+                    0,
+                    0,
+                    0,
+                    41,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    38,
+                    0,
+                    34,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "cycle": 16,
+                  "gain_db": -8,
+                  "pan": -24,
+                  "pitch": 7,
+                  "sound": "perc",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    64,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "extra": [
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      73,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      54,
+                      62,
+                      75,
+                      88
+                    ]
+                  ],
+                  "gain_db": -5,
+                  "pitch": -4,
+                  "sound": "hat",
+                  "steps": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "swing": 18,
+              "version": 2
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 107520
+          }
+        ],
+        "color": "#5FAFC9",
+        "devices": [],
+        "id": "da14fc8e-a4f3-415a-9bb8-4c4a3471027f",
+        "kind": "audio",
+        "mute": false,
+        "name": "hats",
+        "pan": 0.0,
+        "solo": false,
+        "volume_db": -8.0
+      },
+      {
+        "clips": [
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "439f66b5-99c4-4919-8677-81b6a94519a4",
+            "length_ticks": 189696,
+            "media": "0764e419-4480-4adc-ae02-792a9a8b0d6b",
+            "org.rizzdaw.forge-score": {
+              "clips": [
+                {
+                  "color": null,
+                  "fadeIn": 0,
+                  "fadeOut": 0,
+                  "fadeShape": "equal_power",
+                  "gainDb": 0.0,
+                  "id": "26acc643-d5be-470d-bd37-bdbc4750ed9f",
+                  "length": 61440,
+                  "media": "c1326d2d-da60-43f3-83c9-0ad97894d9ab",
+                  "name": "Drop 1",
+                  "nativeRate": 48000,
+                  "passthrough": {
+                    "org.rizzdaw.pattern": {
+                      "instrument": "synth",
+                      "midi": {
+                        "bars": 16,
+                        "notes": [
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 0,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 0,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 0,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 3840,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 3840,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 3840,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 55,
+                            "start": 7680,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 58,
+                            "start": 7680,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 61,
+                            "start": 7680,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 11520,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 11520,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 11520,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 15360,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 15360,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 15360,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 55,
+                            "start": 19200,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 58,
+                            "start": 19200,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 61,
+                            "start": 19200,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 23040,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 23040,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 23040,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 26880,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 26880,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 26880,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 30720,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 30720,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 30720,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 34560,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 34560,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 34560,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 55,
+                            "start": 38400,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 58,
+                            "start": 38400,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 61,
+                            "start": 38400,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 42240,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 42240,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 42240,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 46080,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 46080,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 46080,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 55,
+                            "start": 49920,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 58,
+                            "start": 49920,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 61,
+                            "start": 49920,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 53760,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 53760,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 53760,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 57600,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 57600,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 57600,
+                            "velocity": 84
+                          }
+                        ],
+                        "root": 5,
+                        "scale": "Minor",
+                        "step": 480,
+                        "tone": "Prism",
+                        "version": 1
+                      },
+                      "version": 1
+                    }
+                  },
+                  "sourceOffset": 0,
+                  "start": 0
+                },
+                {
+                  "color": null,
+                  "fadeIn": 0,
+                  "fadeOut": 0,
+                  "fadeShape": "equal_power",
+                  "gainDb": 0.0,
+                  "id": "15c33aba-7f30-43b8-9f48-04c2e21c8a32",
+                  "length": 61440,
+                  "media": "c9ffb5d5-3afa-4cf6-a530-37c95093687f",
+                  "name": "Drop 17",
+                  "nativeRate": 48000,
+                  "passthrough": {
+                    "org.rizzdaw.pattern": {
+                      "instrument": "synth",
+                      "midi": {
+                        "bars": 16,
+                        "notes": [
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 0,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 0,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 0,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 3840,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 3840,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 3840,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 55,
+                            "start": 7680,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 58,
+                            "start": 7680,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 61,
+                            "start": 7680,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 11520,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 11520,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 11520,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 15360,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 15360,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 15360,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 55,
+                            "start": 19200,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 58,
+                            "start": 19200,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 61,
+                            "start": 19200,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 23040,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 23040,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 23040,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 26880,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 26880,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 26880,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 30720,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 30720,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 30720,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 34560,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 34560,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 34560,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 55,
+                            "start": 38400,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 58,
+                            "start": 38400,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 61,
+                            "start": 38400,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 42240,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 42240,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 42240,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 46080,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 46080,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 46080,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 55,
+                            "start": 49920,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 58,
+                            "start": 49920,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 61,
+                            "start": 49920,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 53760,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 53760,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 53760,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 53,
+                            "start": 57600,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 56,
+                            "start": 57600,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 60,
+                            "start": 57600,
+                            "velocity": 84
+                          }
+                        ],
+                        "root": 5,
+                        "scale": "Minor",
+                        "step": 480,
+                        "tone": "Prism",
+                        "version": 1
+                      },
+                      "version": 1
+                    }
+                  },
+                  "sourceOffset": 0,
+                  "start": 61440
+                }
+              ],
+              "device": "01e3931b-2022-468a-8ee1-9fa37125ab3d",
+              "renderKey": "2606200cde6e54e6a7c4ffa66141cad8c430a34a71c5c9be9a94ab096bf05227",
+              "version": 1
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 0
+          }
+        ],
+        "color": "#5FAFC9",
+        "devices": [
+          {
+            "enabled": true,
+            "id": "86fc6015-44f1-4817-bc7d-36ed00ac6caf",
+            "params": {
+              "depth": 32.0
+            },
+            "type": "builtin.squash"
+          },
+          {
+            "enabled": true,
+            "id": "494d4a89-9b94-498b-849f-e852da7053c4",
+            "params": {
+              "drive_db": 9.0,
+              "output_db": -5.0
+            },
+            "type": "builtin.shaper"
+          },
+          {
+            "enabled": true,
+            "id": "90f11d62-2331-4524-9ab2-2246cdaacbaa",
+            "params": {
+              "freq_hz": 170.0,
+              "mode": "high_pass",
+              "slope": "db_24"
+            },
+            "type": "builtin.filter"
+          }
+        ],
+        "id": "0ef3749e-e222-4f79-b762-eed185fe6bf7",
+        "kind": "audio",
+        "mute": false,
+        "name": "bass",
+        "org.rizzdaw.forge": {
+          "enabled": true,
+          "id": "01e3931b-2022-468a-8ee1-9fa37125ab3d",
+          "patch": {
+            "preset": "Crosswalk",
+            "route": [
+              {
+                "depth": 0.3,
+                "dest": "filter1.cutoff",
+                "slot": 1,
+                "source": "lfo1"
+              },
+              {
+                "depth": 0.12,
+                "dest": "osc1.pos",
+                "slot": 2,
+                "source": "lfo1"
+              },
+              {
+                "depth": 0.22,
+                "dest": "osc1.level",
+                "slot": 3,
+                "source": "lfo1"
+              }
+            ],
+            "set": {
+              "env1.attack": 0.0003,
+              "env1.release": 0.81,
+              "env1.sustain": 1,
+              "filter1.cutoff": 0.5,
+              "filter1.drive": 0.08,
+              "filter1.mode": "low",
+              "filter1.resonance": 0.17,
+              "lfo1.bipolar": true,
+              "lfo1.global": true,
+              "lfo1.origin": "transport",
+              "lfo1.pattern": {
+                "mode": "reset",
+                "steps": [
+                  {
+                    "length": "1/4",
+                    "rate": "1/4"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/4"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/4"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/4"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/8"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/8"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/8"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/8"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/8T"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/8T"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/8T"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/8T"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/16"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/16"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/16"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/16"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/8T"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/16"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/8T"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/16"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/16"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/8T"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/16"
+                  },
+                  {
+                    "length": "1/4",
+                    "rate": "1/8T"
+                  }
+                ]
+              },
+              "lfo1.phase": 0.75,
+              "lfo1.shape": "sine",
+              "lfo1.sync": "1/4",
+              "mode": "mono",
+              "osc1.level": 0.72,
+              "osc1.pos": 0.54,
+              "osc1.table": "Basic",
+              "osc1.unison": 1
+            },
+            "version": 1
+          },
+          "version": 1
+        },
+        "org.rizzdaw.mix": {
+          "duck_db": 7.800000190734863,
+          "duck_from": "4e981fb6-abf6-4632-8cd6-b82cf6650a60",
+          "output": null,
+          "pan": [],
+          "position": null,
+          "role": "Track",
+          "send": null,
+          "send_db": -12.0,
+          "version": 1,
+          "volume": []
+        },
+        "org.rizzdaw.modulators": {
+          "modulators": [
+            {
+              "slot": 0,
+              "source": {
+                "retrigger": "transport",
+                "shape": "triangle",
+                "sync": "1/1",
+                "type": "lfo"
+              },
+              "targets": [
+                {
+                  "depth": 0.075,
+                  "param": "forge.osc1.pos",
+                  "polarity": "bipolar"
+                }
+              ]
+            }
+          ],
+          "version": 1
+        },
+        "pan": 0.0,
+        "solo": false,
+        "volume_db": 1.0
+      },
+      {
+        "clips": [
+          {
+            "fade_in_ticks": 0,
+            "fade_out_ticks": 0,
+            "fade_shape": "equal_power",
+            "gain_db": 0.0,
+            "id": "e70725e6-4a7a-475f-86e3-c3ac6d893f69",
+            "length_ticks": 189696,
+            "media": "6a6f13df-1298-48da-b071-ff42e57faec2",
+            "org.rizzdaw.forge-score": {
+              "clips": [
+                {
+                  "color": null,
+                  "fadeIn": 0,
+                  "fadeOut": 0,
+                  "fadeShape": "equal_power",
+                  "gainDb": 0.0,
+                  "id": "6f9506c2-ccea-4fbe-b6b4-118c1be08218",
+                  "length": 61440,
+                  "media": "6852cf64-4aa8-45b0-80fc-5b5810edd7d0",
+                  "name": "Drop 1",
+                  "nativeRate": 48000,
+                  "passthrough": {
+                    "org.rizzdaw.pattern": {
+                      "instrument": "synth",
+                      "midi": {
+                        "bars": 16,
+                        "notes": [
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 0,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 0,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 0,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 3840,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 3840,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 3840,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 31,
+                            "start": 7680,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 34,
+                            "start": 7680,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 37,
+                            "start": 7680,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 11520,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 11520,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 11520,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 15360,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 15360,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 15360,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 31,
+                            "start": 19200,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 34,
+                            "start": 19200,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 37,
+                            "start": 19200,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 23040,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 23040,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 23040,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 26880,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 26880,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 26880,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 30720,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 30720,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 30720,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 34560,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 34560,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 34560,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 31,
+                            "start": 38400,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 34,
+                            "start": 38400,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 37,
+                            "start": 38400,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 42240,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 42240,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 42240,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 46080,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 46080,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 46080,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 31,
+                            "start": 49920,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 34,
+                            "start": 49920,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 37,
+                            "start": 49920,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 53760,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 53760,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 53760,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 57600,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 57600,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 57600,
+                            "velocity": 84
+                          }
+                        ],
+                        "root": 5,
+                        "scale": "Minor",
+                        "step": 480,
+                        "tone": "Hollow",
+                        "version": 1
+                      },
+                      "version": 1
+                    }
+                  },
+                  "sourceOffset": 0,
+                  "start": 0
+                },
+                {
+                  "color": null,
+                  "fadeIn": 0,
+                  "fadeOut": 0,
+                  "fadeShape": "equal_power",
+                  "gainDb": 0.0,
+                  "id": "7bad0193-21ae-464a-b6d9-1c94b2f55d52",
+                  "length": 61440,
+                  "media": "433a5452-0c7c-434e-ba4e-3508f2aa4473",
+                  "name": "Drop 17",
+                  "nativeRate": 48000,
+                  "passthrough": {
+                    "org.rizzdaw.pattern": {
+                      "instrument": "synth",
+                      "midi": {
+                        "bars": 16,
+                        "notes": [
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 0,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 0,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 0,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 3840,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 3840,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 3840,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 31,
+                            "start": 7680,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 34,
+                            "start": 7680,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 37,
+                            "start": 7680,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 11520,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 11520,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 11520,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 15360,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 15360,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 15360,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 31,
+                            "start": 19200,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 34,
+                            "start": 19200,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 37,
+                            "start": 19200,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 23040,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 23040,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 23040,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 26880,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 26880,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 26880,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 30720,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 30720,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 30720,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 34560,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 34560,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 34560,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 31,
+                            "start": 38400,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 34,
+                            "start": 38400,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 37,
+                            "start": 38400,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 42240,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 42240,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 42240,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 46080,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 46080,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 46080,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 31,
+                            "start": 49920,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 34,
+                            "start": 49920,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 37,
+                            "start": 49920,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 53760,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 53760,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 53760,
+                            "velocity": 84
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 29,
+                            "start": 57600,
+                            "velocity": 92
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 32,
+                            "start": 57600,
+                            "velocity": 78
+                          },
+                          {
+                            "duration": 3456,
+                            "key": 36,
+                            "start": 57600,
+                            "velocity": 84
+                          }
+                        ],
+                        "root": 5,
+                        "scale": "Minor",
+                        "step": 480,
+                        "tone": "Hollow",
+                        "version": 1
+                      },
+                      "version": 1
+                    }
+                  },
+                  "sourceOffset": 0,
+                  "start": 61440
+                }
+              ],
+              "device": "528fc4e6-9a3e-4341-b076-09dbe73c779f",
+              "renderKey": "bc23613df23490d33d190f0c9c9b29cc3e94ce146561bf4cb1a4acddae88eed0",
+              "version": 1
+            },
+            "source_offset_frames": 0,
+            "start_ticks": 0
+          }
+        ],
+        "color": "#5FAFC9",
+        "devices": [
+          {
+            "enabled": true,
+            "id": "b6200b26-6543-4cc4-9e05-a0c1f47c7ca3",
+            "params": {
+              "division": "eighth",
+              "feedback": 0.0,
+              "mix": 100.0,
+              "sync": "on"
+            },
+            "type": "builtin.delay"
+          }
+        ],
+        "id": "e719ccba-420c-4a88-8cfc-c01cabc2a676",
+        "kind": "audio",
+        "mute": false,
+        "name": "sub",
+        "org.rizzdaw.forge": {
+          "enabled": true,
+          "id": "528fc4e6-9a3e-4341-b076-09dbe73c779f",
+          "patch": {
+            "preset": "Floor Pillow",
+            "route": [],
+            "set": {
+              "env1.attack": 0.002,
+              "env1.release": 0.87,
+              "env1.sustain": 1,
+              "filter1.cutoff": 0.22,
+              "filter1.mode": "low",
+              "filter1.resonance": 0,
+              "lfo1.bipolar": true,
+              "lfo1.global": true,
+              "lfo1.origin": "transport",
+              "lfo1.shape": "sine",
+              "lfo1.sync": "1/4",
+              "mode": "mono",
+              "osc1.level": 0.98,
+              "osc1.pos": 0,
+              "osc1.table": "Basic",
+              "osc1.unison": 1,
+              "osc2.level": 0
+            },
+            "version": 1
+          },
+          "version": 1
+        },
+        "org.rizzdaw.mix": {
+          "duck_db": 5.0,
+          "duck_from": "4e981fb6-abf6-4632-8cd6-b82cf6650a60",
+          "output": null,
+          "pan": [],
+          "position": null,
+          "role": "Track",
+          "send": null,
+          "send_db": -12.0,
+          "version": 1,
+          "volume": []
+        },
+        "pan": 0.0,
+        "solo": false,
+        "volume_db": 4.0
+      }
+    ]
+  },
+  "rizz": "project",
+  "schema_version": 1
+}
