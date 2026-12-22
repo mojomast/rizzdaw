@@ -124,6 +124,98 @@ fn enter(rt: &mut Runtime<Studio>, path: &Path) {
 }
 
 #[test]
+fn new_path_retries_before_the_dirty_prompt_and_retires_old_requests() -> anyhow::Result<()> {
+    let scratch = Scratch::new()?;
+    let source = Controller::create(&scratch.0.join("Original.rizz"))?;
+    let original = fs::read(&source)?;
+    let target = scratch.0.join("Next.rizz");
+    let mut rt = runtime(&source)?;
+    rename(&mut rt.state, "Not saved")?;
+    rt.state.pending_template = crate::templates::by_id("electronic");
+    rt.update(|s, tx| save_dialog(s, tx, true));
+    rt.resolve_file_dialog(None).unwrap();
+    settle(&mut rt);
+    assert!(rt.state.prompt.is_none() && !rt.state.project_path.active());
+    assert!(rt.state.pending_template.is_none());
+
+    // Even if the portal reported Cancel, a blank project can be named
+    // explicitly. The abandoned template must not follow this request.
+    rt.click("project-open-path");
+    settle(&mut rt);
+    rt.click("project-new-path");
+    settle(&mut rt);
+    assert!(rt.file_dialog().is_none());
+    for invalid in [
+        source.clone(),
+        scratch.0.join("Next.wav"),
+        scratch.0.join("missing/Next.rizz"),
+        scratch.0.join("Rune Backup Next.rizz"),
+    ] {
+        enter(&mut rt, &invalid);
+        assert!(rt.state.project_path.active() && rt.state.prompt.is_none());
+    }
+    enter(&mut rt, &target);
+    assert!(matches!(&rt.state.prompt, Some(Transition::New(p, None)) if p == &target));
+    assert!(!target.exists());
+    rt.click("cancel-discard");
+    settle(&mut rt);
+    assert!(rt.state.prompt.is_none() && rt.state.dirty());
+
+    // A native answer must not survive edit + undo in another window.
+    rt.update(|s, tx| save_dialog(s, tx, true));
+    rename(&mut rt.state, "Transient")?;
+    assert!(rt.state.song.ctl.undo()?);
+    answer(&mut rt, &target);
+    assert!(rt.state.prompt.is_none() && rt.state.notice.contains("retry New"));
+    assert!(!target.exists());
+    assert_eq!(fs::read(source)?, original);
+    Ok(())
+}
+
+#[test]
+fn collect_names_the_actual_copy_and_save_still_updates_the_original() -> anyhow::Result<()> {
+    let scratch = Scratch::new()?;
+    let source = Controller::create(&scratch.0.join("Original.rizz"))?;
+    let original = fs::read(&source)?;
+    let parent = scratch.0.join("Portable");
+    fs::create_dir_all(parent.join("Original Collected"))?;
+    let mut rt = runtime(&source)?;
+    rename(&mut rt.state, "Snapshot")?;
+    rt.update(crate::collect::start_path);
+    settle(&mut rt);
+    enter(&mut rt, &parent);
+    let copy = rizz_persist::paths::canonical_path(&parent)?
+        .join("Original Collected 2")
+        .join("Original.rizz");
+    let snapshot = fs::read(&copy)?;
+    assert!(
+        rt.state
+            .notice
+            .starts_with("Collected copy · Original Collected 2")
+    );
+    assert!(rt.state.notice.contains("unsaved"));
+    assert!(rt.state.notice.contains(copy.to_str().unwrap()));
+    assert!(rt.state.dirty());
+    assert_eq!(fs::read(&source)?, original);
+    rename(&mut rt.state, "Later edit")?;
+    rt.update(Studio::save_current);
+    assert!(!rt.state.dirty(), "{}", rt.state.notice);
+    assert_eq!(fs::read(&copy)?, snapshot);
+    assert_eq!(
+        Controller::open_preserving(&copy, true)?.project().tracks()[0].name(),
+        "Snapshot"
+    );
+    assert_eq!(
+        Controller::open_preserving(&source, true)?
+            .project()
+            .tracks()[0]
+            .name(),
+        "Later edit"
+    );
+    Ok(())
+}
+
+#[test]
 fn failed_picker_retries_open_and_ignores_superseded_reply() -> anyhow::Result<()> {
     let scratch = Scratch::new()?;
     let source = Controller::create(&scratch.0.join("Original.rizz"))?;
