@@ -5,6 +5,82 @@ use rizzdaw_rune::controller::export::{WavDepth, WavRange};
 use rune::{Env, Key, KeyEvent, Runtime};
 use std::{path::Path, time::Instant};
 
+fn score_key(rt: &mut Runtime<Studio>, key: Key) {
+    let event = KeyEvent::from(key);
+    rt.key(event.clone());
+    rt.key_up(event);
+    rt.frame(0.016);
+}
+
+#[test]
+fn strings_score_roves_one_stop_and_activates_notes_and_lanes() -> anyhow::Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = Controller::create(&dir.path().join("Steps.rizz"))?;
+    let mut s = Studio::new(Score::load(&path, true)?);
+    s.switch(Page::Tracks);
+    add(&mut s);
+    let mut rt = Runtime::new(s, crate::view, (1920., 1080.), Env::new(true, 1.));
+    rt.frame(0.016);
+    let elements = rt.elements();
+    let mut cells = elements.iter().filter(|e| {
+        e.role == "gridcell" && e.key.as_deref().is_some_and(|k| k.starts_with("part-"))
+    });
+    assert_eq!(cells.clone().count(), 240);
+    assert!(cells.all(|e| !e.focusable));
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.key.as_deref() == Some("part-score") && e.focusable)
+    );
+    let description = |rt: &Runtime<Studio>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap()
+            .label
+            .clone()
+            .unwrap()
+    };
+    assert!(description(&rt, "part-0-0").contains("C5, step 1, empty"));
+    let before = rt.state.song.doc().clone();
+    rt.update(|_, tx| tx.focus("part-score", true));
+    rt.frame(0.016);
+    for key in [Key::Left, Key::Up, Key::Right, Key::Down] {
+        score_key(&mut rt, key);
+    }
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    score_key(&mut rt, Key::Enter);
+    let score = selected(&rt.state).unwrap().1;
+    assert_eq!(score.notes().len(), 1);
+    assert_eq!((score.notes()[0].key, score.notes()[0].start), (71, 240));
+    assert!(description(&rt, "part-1-1").contains("B4, step 2, note on"));
+    assert_eq!(rt.presented_focus_key(), Some("part-score"));
+    score_key(&mut rt, Key::Enter);
+    assert!(selected(&rt.state).unwrap().1.notes().is_empty());
+    rt.click("part-12-3");
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("part-score"));
+    score_key(&mut rt, Key::Down);
+    score_key(&mut rt, Key::Enter);
+    let score = selected(&rt.state).unwrap().1;
+    assert_eq!(score.notes()[0].key, 60);
+    assert_eq!(score.lanes().brightness[0].tick, 720);
+    assert!(description(&rt, "part-13-3").contains("Brightness, step 4, value 0.12"));
+    rt.click("part-tone");
+    rt.frame(0.016);
+    rt.click("manifold-preset-1");
+    rt.frame(0.016);
+    assert!(draft_pending(&rt.state));
+    rt.click("part-grid");
+    rt.frame(0.016);
+    rt.update(|_, tx| tx.focus("part-score", true));
+    rt.frame(0.016);
+    score_key(&mut rt, Key::Enter);
+    assert_eq!(selected(&rt.state).unwrap().1, score);
+    assert!(draft_pending(&rt.state));
+    Ok(())
+}
+
 #[cfg(feature = "workspace-experimental")]
 #[test]
 fn compose_piano_roll_edits_the_new_strings_score_without_a_synth_clip() -> anyhow::Result<()> {
@@ -229,6 +305,12 @@ fn strings_retained_restore_preserves_print_and_redo_after_undo() -> anyhow::Res
     rt.frame(0.016);
     assert!(rt.find("part-restore").is_some(), "{}", rt.state.notice);
     let printed = rt.state.song.doc().clone();
+    rt.update(|_, tx| tx.focus("part-score", true));
+    rt.frame(0.016);
+    score_key(&mut rt, Key::Right);
+    score_key(&mut rt, Key::Enter);
+    assert_eq!(rt.presented_focus_key(), Some("part-score"));
+    assert!(std::sync::Arc::ptr_eq(&printed, rt.state.song.doc()));
     let old = PartTarget::capture(&rt.state, id, owner);
     let index = rt.state.track;
     rt.state.select_track(0);
