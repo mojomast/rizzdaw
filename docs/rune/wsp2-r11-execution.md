@@ -1,5 +1,7 @@
 # Rune Studio · Round 11 development and qualification
 
+**Current dispatch and evidence matrix:** [Round 11 convergence](wsp2-r11-convergence.md). Its conditional handoffs supersede earlier queue proposals here. Preserve all admitted work.
+
 ## Fixed lanes
 
 * C = `d39538b44cc913beba730eb5e9d3db0e0bec5e92`. [Round 10](wsp2-r10-findings.md) remains 77.5 core, 67.5 workspace, listening unassessed. [Engineering qualification](wsp2-qualification-d39538b44.md) and owner first-play stay on their admitted source. Preserve all existing sessions, media, artifacts and private receipts.
