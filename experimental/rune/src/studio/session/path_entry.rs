@@ -581,6 +581,17 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
         };
     };
     let id = draft.ticket.id;
+    // At 200% the minimum Studio client area is 320 × 200 logical points.
+    // Keep both action rows in view even for smaller embedded viewports.
+    let fitted;
+    let p = if w < 320. * p.scale || h < 200. * p.scale {
+        let mut small = Palette::new(s.style, w, h, 1.);
+        small.scale = (w / 320.).min(h / 200.).max(0.01);
+        fitted = small;
+        &fitted
+    } else {
+        p
+    };
     let u = p.scale;
     let (title, hint, action) = match &draft.action {
         Action::Midi(request) if request.exporting() => (
@@ -624,6 +635,12 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
     };
     let width = (w - 24. * u).min(680. * u);
     let inner = width - 40. * u;
+    // Reserve Copy's own row before the first press. A repeated press at
+    // Save must never land on the newly offered confirmation action.
+    let compact = width < 448. * u || h < 240. * u;
+    let height = if compact { 192. } else { 232. } * u;
+    let actions = if compact { 158. } else { 186. } * u;
+    let tools = if compact { 26. } else { 12. } * u;
     let message = if draft.feedback_current() {
         draft.message.as_str()
     } else {
@@ -634,19 +651,29 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
         .role("dialog")
         .label(title)
         .modal_tx(false, move |s: &mut Studio, tx| cancel(s, tx, id))
-        .size(width, 232. * u)
+        .size(width, height)
         .fill(p.panel)
         .radius(8. * u)
         .border(1., p.dim)
         .child(
-            p.label(title, 19., 700., p.accent)
-                .absolute(20. * u, 16. * u),
+            p.label(title, if compact { 15. } else { 19. }, 700., p.accent)
+                .absolute(20. * u, if compact { 3. } else { 16. } * u),
         )
         .child(
-            p.label(hint, 13., 500., p.ink)
-                .w(inner)
-                .max_lines(2)
-                .absolute(20. * u, 46. * u),
+            p.label(
+                if compact && !message.is_empty() {
+                    ""
+                } else {
+                    hint
+                },
+                13.,
+                500.,
+                p.ink,
+            )
+            .w(inner)
+            .max_lines(2)
+            .help(hint)
+            .absolute(20. * u, if compact { 94. } else { 46. } * u),
         )
         .child(
             text_input(&draft.edit, TextStyle::new(14. * u, 500.))
@@ -667,25 +694,25 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
                         .map(|d| &mut d.edit)
                 })
                 .on_submit(move |s: &mut Studio, tx| submit(s, tx, id))
-                .absolute(20. * u, 84. * u),
+                .absolute(20. * u, if compact { 58. } else { 84. } * u),
         )
         .child(
             p.label(message, 13., 550., p.accent)
                 .key("project-path-message")
                 .w(inner)
-                .max_lines(3)
+                .max_lines(if compact { 2 } else { 3 })
                 .help(message.to_owned())
-                .absolute(20. * u, 126. * u),
+                .absolute(20. * u, if compact { 94. } else { 126. } * u),
         )
         .child(
             p.control("project-path-confirm", action, 138., true, |_| {})
                 .on_press(move |s: &mut Studio, tx: &mut Tx| submit(s, tx, id))
-                .absolute(width - 262. * u, 186. * u),
+                .absolute(width - 262. * u, actions),
         )
         .child(
             p.control("project-path-cancel", "Cancel · Esc", 96., false, |_| {})
                 .on_press(move |s: &mut Studio, tx: &mut Tx| cancel(s, tx, id))
-                .absolute(width - 116. * u, 186. * u),
+                .absolute(width - 116. * u, actions),
         );
     let dialog = if matches!(draft.action, Action::Save) {
         let dialog = dialog
@@ -699,7 +726,7 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
                 )
                 .press_on_return()
                 .on_press(move |s: &mut Studio, tx: &mut Tx| select_path(s, tx, id, true))
-                .absolute(width - 252. * u, 12. * u),
+                .absolute(width - 252. * u, tools),
             )
             .child(
                 p.control(
@@ -711,7 +738,7 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
                 )
                 .press_on_return()
                 .on_press(move |s: &mut Studio, tx: &mut Tx| select_path(s, tx, id, false))
-                .absolute(width - 132. * u, 12. * u),
+                .absolute(width - 132. * u, tools),
             );
         if draft.confirm_copy && draft.feedback_current() {
             dialog.child(
@@ -728,7 +755,7 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
                 )
                 .press_on_return()
                 .on_press(move |s: &mut Studio, tx: &mut Tx| use_copy(s, tx, id))
-                .absolute(20. * u, 186. * u),
+                .absolute(20. * u, if compact { 126. * u } else { actions }),
             )
         } else {
             dialog
@@ -738,7 +765,7 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
             p.control("recovery-browse", "Browse…", 96., false, |_| {})
                 .press_on_return()
                 .on_press(move |s: &mut Studio, tx: &mut Tx| browse_original(s, tx, id))
-                .absolute(width - 116. * u, 12. * u),
+                .absolute(width - 116. * u, tools),
         )
     } else {
         dialog
@@ -755,7 +782,7 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
             el().absolute(0., 0.)
                 .size(w, h)
                 .fill(p.bg.alpha(0.72))
-                .child(dialog.absolute((w - width) * 0.5, ((h - 232. * u) * 0.5).max(0.))),
+                .child(dialog.absolute((w - width) * 0.5, ((h - height) * 0.5).max(0.))),
         )
 }
 
