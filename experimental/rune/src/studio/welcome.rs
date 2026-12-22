@@ -3138,7 +3138,6 @@ mod tests {
         let (_, row3_before) = rt
             .find("welcome-recover-row-3")
             .expect("row 3 exists in layout");
-        let mut row3_after = row3_before;
         let body = rt
             .elements()
             .into_iter()
@@ -3146,20 +3145,21 @@ mod tests {
             .unwrap()
             .rect;
         let bottom = body[1] + body[3];
-        for step in 0..30 {
-            rt.wheel_event(rune::WheelEvent::new(0., -1.).at(512., 140.));
-            rt.frame(0.016 + step as f64 * 0.016);
-            row3_after = rt
-                .find("welcome-recover-row-3")
-                .expect("row stays mounted")
-                .1;
-            if row3_after + 14. <= bottom {
-                break;
-            }
+        assert!(row3_before > bottom, "the final row must start clipped");
+        // With the guide and notice, 212 units of content share a 116-unit
+        // viewport. Thirty one-unit deltas only scroll partway down. Wheel
+        // over the mounted body and present the settled scroll before picking.
+        let (x, y) = rt.find("welcome-recovery-body").unwrap();
+        for _ in 0..4 {
+            rt.wheel_event(rune::WheelEvent::new(0., -40.).at(x, y));
+            rt.frame(0.016);
         }
+        rt.settle_all();
+        rt.frame(0.016);
+        let (_, row3_after) = rt.find("welcome-recover-row-3").expect("row stays mounted");
         assert!(
             row3_after + 14. <= bottom,
-            "the final row must scroll fully into view"
+            "the final row must scroll fully into view: before={row3_before} after={row3_after} body={body:?}"
         );
         assert!(
             row3_after < row3_before - 20.,
@@ -3172,6 +3172,18 @@ mod tests {
         );
         // And the once-clipped row's Recover now clicks through the
         // production recovery flow.
+        for key in ["welcome-recover-row-3", "welcome-recover-open-3"] {
+            let rect = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap()
+                .rect;
+            assert!(
+                rect[1] >= body[1] && rect[1] + rect[3] <= bottom,
+                "{key} clipped after wheel: rect={rect:?} body={body:?}"
+            );
+        }
         rt.click("welcome-recover-open-3");
         rt.frame(0.2);
         assert_eq!(rt.state.song.doc().tempo().get(), 150.);
