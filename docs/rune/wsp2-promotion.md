@@ -8,6 +8,23 @@ Use the [acceptance matrix](wsp2-qualification-d39538b44.md) for results and [de
 
 Against `0c8c38715`, 16 linear successors. `7ee50b175` corrects mounted Ensemble test invalidation; `f28485d9b`, `efdaf9f93`, `ebee7312d`, `56c585cb6`, `ad7440cb2` documentation; `b88d36a26` docs + Rust whitespace. `e5eb627e9` regression, `d3f61fcde` program delay carry through compatible unavailable inserts; `fb3da12f6` regression, `a61bd185d` retained score and MIDI edit guards; `5f112d239` tests, fixture teardown observations, stricter external driver and instructions. `020daeab0`, `459ec3496` docs; `8fb07a548` regression and `d39538b44` Forge integrity correction. Production delta since 5f112d239 is five Rune controller files. Historical accounting and lock identities carry forward. Runtime receipts do not.
 
+## One corrective successor · construction record, not a build instruction for admitted sessions
+
+Keep all current qualification and musician work at C. Base the eventual isolated construction on **C itself**, not a ledger descendant or contributor head. Wait for R10 material findings, exact-tip independent checks and a decision on remaining timing risk. Record disposition for each red test before assembling the one candidate. No rolling candidate changes. Keep the separate [future backlog](wsp2-post-wsp2.md) out of this tree.
+
+|Order|Selective units, oldest first|Evidence required before inclusion|
+|---|---|---|
+|1|`784e97bfa` **only**, relative to `6fb0e2832`|Test-only Classic preset selection. [RE1 lib](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7967744527) 14/14 including `controller::notes::group_tests::staccato_gates_playable_tails_without_reordering_doubles_or_touching_archives`.|
+|2|`feddd5e04` → `ca3cf6169`|Layout flush on approved exits. Preserve pending-edit guards and dirty Close cancellation. Test failed Save, immediate relaunch and grouped windows.|
+|3|`1e43149e9` → `ff2206cd0` → `bcbdfb21e`|Final commit corrects the Off boundary test, not the implementation. Exercise focus loss, replacement, inactive lanes and quarter wheel packets; independent LFO stepping is outside this fix.|
+|4|`ffb1797f3` → `ec86fd32c`|Release start direction in host only. Check both signs and cancel; ENV1/3, Apply/reopen and physical input remain separate.|
+|5|`6db7ea392` → `da55d43ef` → `a353f3d68`|[R10 Drum Rack collision](wsp2-r10-findings.md) reproduced. Require independent `drums::tests::` and compact dock/float checks. Full five-unit applicability dry run passed.|
+|6|Additional independently reproduced R10 corrections only, paired with regressions|First resolve any unintended writes or edits. Require unchanged project/media on refusal and verified publication on success. No broad treatment of intentional restrictions as regressions. Exclude investigative tests asserting current limitations.|
+
+[Local red/green receipts](wsp2-pr/corrections.md). Independent source review found no blocking conflict in 1–4. On clean C, `git diff --full-index <base> <tip>` piped to `git apply --cached --check -` succeeded for each net delta and their concatenation in order, leaving the index unchanged. The fixture base is its parent, the other three use C. `studio/forge/editor.rs` carries two distinct test hunks. This checks applicability only. RE1 [acknowledged independent serial verification](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7969288993) for 2–4. Await actual results.
+
+At construction, review the staged union against this allowlist and exact source deltas including test-only edits, verify unchanged locks and protected roots, record final HEAD/tree/parent and clean status and renew the ancestry check below with the **selected** pin. Issue one coordinated build assignment only after the new pin is fixed. Verify the four exact primary filters, additional tests in the receipt, new R10 controls, complete feature and platform gates, old-project preservation and independent musician confirmation on that tree. Never reuse individual-branch results as a combined verdict. Keep Kyle's working copy and earlier launchable binaries intact.
+
 ## Later preflight in a clean, full integrator checkout
 
 ```bash
