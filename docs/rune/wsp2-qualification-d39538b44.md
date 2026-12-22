@@ -24,7 +24,7 @@ Before and after each stage, from the actual build/test cwd, check `git rev-pars
 | Repeat Tidemarks delivery | RE1 | PASS | Same-pin repeated delivery reported successful. |
 | Interactive Tidemarks | RE1 | PASS within scope | [Genuine Studio](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7968375228), sibling project with non-silent imported media, original reported untouched. Clip gain 0→−1 dB, key 61 velocity 66→76 undo/redo, semitone drag undone, Save → exit 0 → fresh profile reopen, 7 tracks/30 clips and exact edits confirmed. Insertion inconclusive; no evidence for relocation of all backing files or listening. |
 | Timing and resources | RE1 | BLOCKED | [Protocol](rw26-callback.md). Two sweeps and RSS reported. Bound contention, retirement and shutdown or explicitly document unresolved risk for owner disposition. |
-| Strict journey | RE2 | NOT RUN at admission | [C admitted](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7969919572). Interrupted recovery and genuinely live distinct reopen through delivery, rejected then valid edits, Grains gate/signal/cue/meter/retrigger/release/print and Northbound same-source 127/512. |
+| Strict journey | RE2 | PASS within scope | [C admitted](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7969919572) · [independent C receipt](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7971212876). Interrupted recovery and genuine live distinct reopen through delivery, rejected then valid edits, Grains and Northbound same-source 127/512. See below. |
 | Windows native | Windows Integrator | PASS for synthetic custody | [Clean pre/post](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7969916771), private destination, C release build reported. Remaining: artifact identity, operator-coordinated local mic take/commit/play/reopen, [installed VST3](installed-vst3.md), automation, Mixer, workspace, UIA, physical keyboard, floats and DPI, recovery, relocation and export. |
 | Physical MIDI / installed CLAP | Windows Integrator | DEFERRED WITH REASON | Unavailable on laptop. |
 | First-play setup | Windows Integrator | PASS within reported scope | [Local launch card tested](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7970075720), independent Tidemarks, intact reference, advancing transport/meter, note/undo/redo/save/cold reopen and blank Forge prepared. Note saved in document; restored rectangle not yet visually confirmed. |
@@ -84,6 +84,22 @@ Ordinary 256 ×5: 19 strict misses outside edge blocks, status counts match. Rep
 The cached engine (`592dad75d3854a929f905d79e84329b31fabae903727a968adaf4eba752e3285`) accepts a default pattern and rejects the fixture's Silk + attack 137 with `Invalid synth patch`. The pinned `crates/rizz-engine/src/inspire.rs` defines Silk as a Classic tone with `patch: None`; the decoder requires a patch-bearing preset for object-form edits. This fails before the staccato operation. No production decoder change indicated.
 
 Isolated `784e97bfa91a2728c92beabf47c5cef5d70e8ccf`, tree `97a78decf5a5b309a721e9510c890c1db0925124`, parent `6fb0e2832e5177fe014169c7e5422dd2c9ec4134`: changed only `#[cfg(test)]` fixture selection to require a patch-capable tone with a different default attack. Original sparse edit and assertions retained. Same cached externs and guards, test executable `d74f0081696b8dc21224f31b85fee6632445903b288d7b47bce6898a65bedfa2` (80398952 B), `--test-threads=1 controller::notes::group_tests::` 14 passed, 0 failed, 468 filtered. This is a separate harness result; C still contains the invalid fixture. Resolve the test gate and verify any changed promotion target before integration.
+
+### RE2 C closeout · 2026-12-22 23:07 UTC
+
+[RW27 independent receipt](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7971212876). Exact C triple and final tracked clean reported, Linux Rust 1.100.1 locked feature pair. The genuine application stayed live through reopened delivery after forced interruption and checkpoint recovery. Recovered file matched the checkpoint, validated and preserved the expected notes, mix and pan points. Master and two stems each stereo PCM24 48 kHz, 768000 frames (16 s), no invalid or clipped samples. Muted/stopped silence, positive playback and pan reversal were measured virtually. No monitored listening or physical latency claim.
+
+* Retained-print delete, move and gain edits rejected; separate live note, undo, redo, save and cold reopen passed. Hidden retained score edits covered by controller only (3/3 focused of 482 discovered).
+* Studio 955 discovered. Grains instrument 24/24; five mounted repeats reported median 76.666 ms first cue and 451.548 ms automatic release after press. Separate stable native matrix 34/34 (2 print, 6 parity, 15 sends, 11 routing). First copy-race run invalidated. Genuine scripted Strings and Grains printed non-silent, unclipped audio.
+* Northbound Static same project debug/release × 127/512 all byte-identical, SHA-256 `0235dcffa297151fdb61484796f31debf254bb49f5415fb835a93e7fe9a3c46b`, 23783292 bytes.
+
+| RE2 C artifact | SHA-256 | Bytes |
+|---|---|---:|
+|Studio release|`99d9e6841275bffa50504f3b32e212e7a1cde3e7e8d11adc74b7916581f890cf`|98012528|
+|Studio tests|`f9f4794824c3cd60fc9eea095d96e0ac0bba369d8c540ca94f88a75be8011e9c`|84041288|
+|Rune lib tests|`02a17a03b021e6f1a2527f6ee2bcaecba9d7cae656ddffc05b6ca384b3ae6ceb`|27766472|
+|CLI debug|`93ee0512b91e223207fd8c31516884c7117afc4f6058afc817345ac8b7c0595f`|185123792|
+|CLI release|`7c975b6bb4f47c7e4746c06bffd7a3dd0be1162e1171ee2d8cb021dbbadb2f69`|74651376|
 
 ### Windows custody and transport
 
