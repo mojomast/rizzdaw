@@ -1440,6 +1440,43 @@ mod tests {
     }
 
     #[test]
+    fn approved_exit_persists_the_last_layout_change() -> anyhow::Result<()> {
+        for close in [false, true] {
+            let root = std::env::temp_dir().join(format!("exit-{}", rizz_core::ProjectId::new()));
+            std::fs::create_dir(&root)?;
+            let path = Controller::create(&root.join("Session.rizz"))?;
+            let mut s = Studio::new(Score::load(&path, true)?);
+            let config = root.join("config");
+            s.paths.local = config.clone();
+            let mut rt = Runtime::new(s, dirty_close_view, (200., 40.), Env::new(true, 1.));
+            rt.frame(0.);
+            rt.state.layout.browser_open = false;
+            rt.state.layout.mark();
+            rt.state.layout.flush(&config);
+            assert!(config.join("layout.json").is_file());
+            rt.state.layout.browser_open = true;
+            rt.state.layout.mark();
+            if close {
+                let track = rt.state.song.doc().tracks()[0].id();
+                rt.state.run(|c| c.rename_track(track, "Draft").map(drop));
+                rt.update(|s, tx| s.request(Transition::Close, tx));
+                assert!(!rt.state.allow_close);
+                assert!(!crate::layout::Layout::load(&config).browser_open);
+                // Confirm Don't save: discard song edits, not workspace preferences.
+                rt.update(|s, tx| {
+                    let action = s.prompt.take().expect("dirty-close prompt");
+                    s.proceed(action, tx);
+                });
+            } else {
+                rt.update(|s, tx| s.request(Transition::Quit, tx));
+            }
+            assert!(rt.state.allow_close);
+            assert!(crate::layout::Layout::load(&config).browser_open);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn dirty_close_save_as_completes_and_continues() -> anyhow::Result<()> {
         let root = recents_scratch("dirty-close");
         let _ = std::fs::remove_dir_all(&root);
