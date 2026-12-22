@@ -212,7 +212,7 @@ fn menu_mnemonics_add_strings_and_reopen_both_tools() -> anyhow::Result<()> {
     rt.click("menu-edit");
     key(&mut rt, Key::Text("p".into()));
     assert!(rt.state.page == Page::Notes);
-    assert_eq!(rt.presented_focus_key(), Some("part-grid"));
+    assert_eq!(rt.presented_focus_key(), Some("part-score"));
     let track = rt.state.track;
     assert!(crate::typing::native_candidate(
         &rt.state.song.doc().tracks()[track]

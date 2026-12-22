@@ -430,7 +430,7 @@ fn focus_instrument(s: &Studio, tx: &mut Tx, page: Page) {
     let grid = match page {
         Page::Drums => "drum-steps",
         #[cfg(feature = "manifold-experimental")]
-        Page::Notes if track.is_some_and(|t| crate::typing::native_candidate(t)) => "part-grid",
+        Page::Notes if track.is_some_and(|t| crate::typing::native_candidate(t)) => "part-score",
         _ => "notes-grid",
     };
     tx.focus(grid, tx.focus_visible());
