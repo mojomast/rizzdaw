@@ -4016,6 +4016,121 @@ mod tests {
         }
     }
 
+    fn search_studio(page: crate::Page) -> anyhow::Result<Studio> {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut s = Studio::new(crate::Score::load(&path, true)?);
+        s.browser.mode = Mode::Project;
+        s.layout.browser_open = page == crate::Page::Arrange;
+        s.layout.float_browser = false;
+        s.switch(page);
+        Ok(s)
+    }
+
+    fn search_runtime(page: crate::Page) -> anyhow::Result<Runtime<Studio>> {
+        let size = (1280., 720.);
+        let mut rt = rune::AppSpec {
+            on_key: Some(crate::studio_key),
+            ..rune::AppSpec::without_init("Studio", size, crate::view)
+        }
+        .with_state(search_studio(page)?)
+        .on_key_capture(crate::studio_key_capture)
+        .headless_runtime(size, Env::new(true, 1.));
+        rt.frame(0.);
+        rt.settle_all();
+        Ok(rt)
+    }
+
+    #[test]
+    fn search_help_leads_from_text_to_commands_in_dock_and_page() -> anyhow::Result<()> {
+        use rune::{Key, KeyEvent, Mods};
+        let shortcut = if cfg!(target_os = "macos") {
+            "Cmd+K"
+        } else {
+            "Ctrl+K"
+        };
+        let commands = KeyEvent {
+            key: Key::Command('k'),
+            mods: Mods {
+                cmd: true,
+                ctrl: !cfg!(target_os = "macos"),
+                ..Default::default()
+            },
+        };
+        for page in [crate::Page::Arrange, crate::Page::Browser] {
+            let mut rt = search_runtime(page)?;
+            let (x, y) = rt.find("browser-search").unwrap();
+            rt.pointer_move(x, y);
+            rt.frame(0.2);
+            rt.frame(0.7);
+            let (hint, _) = rt.help_tooltip().expect("search command guidance");
+            assert!(
+                hint.contains("Tab") && hint.contains(shortcut) && hint.contains("commands"),
+                "{hint}"
+            );
+            let tree = rt.accessibility_tree();
+            let (_, input) = tree
+                .nodes
+                .iter()
+                .find(|(_, n)| n.author_id() == Some("browser-search"))
+                .unwrap();
+            assert_eq!(input.description(), Some(hint));
+            rt.click("browser-search");
+            type_text(&mut rt, "lead");
+            rt.key(commands.clone());
+            rt.key_up(commands.clone());
+            rt.frame(0.016);
+            assert!(!rt.state.commands.is_open());
+            assert_eq!(rt.presented_focus_key(), Some("browser-search"));
+            key(&mut rt, Key::Tab);
+            rt.update(|_, tx| assert!(!tx.text_focused()));
+            rt.key(commands.clone());
+            rt.key_up(commands.clone());
+            rt.frame(0.016);
+            assert!(rt.state.commands.is_open());
+            assert!(rt.state.page == page);
+            assert_eq!(rt.state.browser.search.text, "lead");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn search_escape_returns_to_arrange_but_only_blurs_in_browser_alone() -> anyhow::Result<()> {
+        for page in [crate::Page::Arrange, crate::Page::Browser] {
+            let mut rt = search_runtime(page)?;
+            rt.click("browser-search");
+            type_text(&mut rt, "lead");
+            key(&mut rt, rune::Key::Escape);
+            rt.frame(0.016);
+            assert!(rt.state.page == crate::Page::Arrange);
+            assert_eq!(rt.presented_focus_key(), Some("arrangement"));
+            assert_eq!(
+                rt.find("browser-search").is_some(),
+                page == crate::Page::Arrange
+            );
+            assert_eq!(rt.state.browser.search.text, "lead");
+        }
+        // A detached Browser mounts the same content without Studio's
+        // root Escape preview. Its field must not navigate the main page.
+        let mut browser = Runtime::new(
+            search_studio(crate::Page::Browser)?,
+            |s: &Studio, _: &mut rune::Cx<Studio>| {
+                let p = Palette::new(s.style, 1280., 720., 1.);
+                super::view(s, &p, 1280., 720.)
+            },
+            (1280., 720.),
+            Env::new(true, 1.),
+        );
+        browser.frame(0.);
+        browser.click("browser-search");
+        type_text(&mut browser, "lead");
+        key(&mut browser, rune::Key::Escape);
+        browser.update(|_, tx| assert!(!tx.text_focused()));
+        assert!(browser.state.page == crate::Page::Browser);
+        assert_eq!(browser.state.browser.search.text, "lead");
+        Ok(())
+    }
+
     #[test]
     fn empty_filtered_list_offers_reachable_clear_and_first_result_focus() -> anyhow::Result<()> {
         // WI-FIND-09: a filter combination that matches nothing used to leave
