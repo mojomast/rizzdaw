@@ -6556,6 +6556,143 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn r11_compact_routes_edit_a_hidden_send_and_show_its_return() -> anyhow::Result<()> {
+        let (mut rt, source, returns) = routing_runtime(3)?;
+        rt.set_viewport((1100., 220.), 1.);
+        rt.frame(0.);
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let fader = format!("mix-volume-{source}");
+        let position = rt.find(&fader).unwrap();
+        assert!(rt.find(&send_target_key(source, 0)).is_none());
+        let summary = detail_text(&rt, "mix-route-summary");
+        assert!(summary.contains("3 sends") && summary.contains("Return 1"));
+        rt.click("mix-route-open");
+        rt.frame(0.016);
+        let third = detail_text(&rt, "mix-route-slot-2");
+        assert!(third.contains("Return 3") && third.contains("Post") && third.contains("-12"));
+        rt.click("mix-route-edit-2");
+        rt.frame(0.016);
+        assert_eq!(focused_key(&rt).as_deref(), Some("mix-send-search"));
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.click(&format!("mix-send-tap-pre-{source}"));
+        rt.frame(0.016);
+        key(&mut rt, Key::Escape);
+        key(&mut rt, Key::Escape);
+        let strip = routing_strip(&rt.state, source).unwrap();
+        assert!(!strip.sends[0].pre && !strip.sends[1].pre && strip.sends[2].pre);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        assert_eq!(rt.find(&fader), Some(position));
+        assert!(detail_text(&rt, "mix-route-summary").contains("Pre"));
+        rt.update(move |s, tx| move_mixer_cursor(s, MixerStrip::Track(returns[2]), tx));
+        rt.frame(0.016);
+        let summary = detail_text(&rt, "mix-route-summary");
+        assert!(summary.contains("Carbon break") && summary.contains("Pre"));
+        assert!(rt.state.song.ctl.undo()?);
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert!(detail_text(&rt, "mix-route-summary").contains("Post"));
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn r11_wet_return_reviews_the_new_destination_before_a_separate_send() -> anyhow::Result<()> {
+        let (mut rt, source, _) = routing_runtime(1)?;
+        rt.set_viewport((680., 220.), 1.);
+        rt.frame(0.);
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        rt.click(&format!("mix-select-{source}"));
+        rt.frame(0.016);
+        key(&mut rt, Key::Text("r".into()));
+        rt.click("mix-route-reverb");
+        rt.frame(0.016);
+        let added = rt.state.song.doc().clone();
+        let bus = added.tracks().last().unwrap();
+        assert_eq!(bus.devices()[0].params().get("mix"), Some(100.));
+        assert_eq!(routing_strip(&rt.state, source).unwrap().sends.len(), 1);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        assert_eq!(focused_key(&rt).as_deref(), Some("mix-send-search"));
+        let preview = detail_text(&rt, "mix-send-preview");
+        assert!(preview.contains("Post") && preview.contains("-12 dB"));
+        key(&mut rt, Key::Enter);
+        let strip = routing_strip(&rt.state, source).unwrap();
+        assert_eq!(strip.sends[1].target, bus.id());
+        assert_eq!(strip.sends[1].db, -12.);
+        assert!(!strip.sends[1].pre);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 2);
+        assert_eq!(focused_key(&rt).as_deref(), Some("mix-bank"));
+        assert!(rt.state.song.ctl.undo()?);
+        assert!(Arc::ptr_eq(&added, rt.state.song.doc()));
+        assert!(rt.state.song.ctl.undo()?);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn r11_routes_refuse_held_creation_after_undo_and_a_ninth_send() -> anyhow::Result<()> {
+        let (mut rt, source, _) = routing_runtime(0)?;
+        rt.frame(0.);
+        rt.click("mix-route-open");
+        rt.frame(0.016);
+        let (x, y) = rt.find("mix-route-delay").unwrap();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(0.016);
+        let before = rt.state.song.doc().clone();
+        rt.state.song.ctl.set_pan(source, 0.25)?;
+        assert!(rt.state.song.ctl.undo()?);
+        rt.frame(0.016);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert!(rt.state.song.ctl.redo()?);
+
+        let (mut rt, _, _) = routing_runtime(8)?;
+        rt.frame(0.);
+        rt.click("mix-route-open");
+        rt.frame(0.016);
+        assert!(rt.find("mix-route-edit-7").is_some());
+        assert!(rt.find("mix-route-add").is_none());
+        assert!(rt.find("mix-route-delay").is_none());
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn r11_point_feedback_follows_stored_lanes_and_undo() -> anyhow::Result<()> {
+        let (mut rt, source, _) = routing_runtime(1)?;
+        rt.set_viewport((1100., 220.), 1.);
+        rt.frame(0.);
+        let before = rt.state.song.doc().clone();
+        rt.click("mix-point-open");
+        rt.frame(0.016);
+        rt.paste("+2 dB");
+        key(&mut rt, Key::Enter);
+        let label = |rt: &Runtime<Studio>| {
+            accessibility_node(&rt.accessibility_json(), "mix-point-open").unwrap()["name"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        assert!(label(&rt).contains("Gain 1 · Pan 0 · Low-pass 0"));
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("Auto 1 · P"))
+        );
+        assert_eq!(routing_strip(&rt.state, source).unwrap().sends.len(), 1);
+        assert!(rt.state.song.ctl.undo()?);
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert!(!label(&rt).contains("Gain 1"));
+        Ok(())
+    }
+
     #[test]
     fn send_rows_scroll_without_moving_pinned_controls() -> anyhow::Result<()> {
         let (mut rt, source, _) = routing_runtime(4)?;
