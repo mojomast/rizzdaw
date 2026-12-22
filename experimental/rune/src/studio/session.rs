@@ -11,6 +11,9 @@ mod r10_modal;
 #[cfg(test)]
 #[path = "session/recovery_flow.rs"]
 mod recovery_flow;
+#[cfg(all(test, feature = "manifold-experimental"))]
+#[path = "session/strings_pending_tests.rs"]
+mod strings_pending_tests;
 pub(crate) use path_entry::{PathState, find_recovery, path_button, project_overlay};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -207,9 +210,33 @@ impl Studio {
             self.proceed(action, tx)
         }
     }
+    // A Strings draft has no document revision yet. A rendered print is
+    // likewise not in history until the UI polls its receiver. Don't consume
+    // an existing dirty decision or grant permission to close in either case.
+    #[cfg(feature = "manifold-experimental")]
+    fn strings_pending(&mut self) -> bool {
+        let message = if crate::native_part::printing(self) {
+            "Wait for the Strings print to finish, then retry"
+        } else if crate::native_part::draft_pending(self) {
+            "Strings: Apply the draft or choose Cancel to discard it, then retry"
+        } else {
+            return false;
+        };
+        self.allow_close = false;
+        self.notice = if self.prompt.is_some() {
+            format!("Esc to go back · {message}")
+        } else {
+            message.into()
+        };
+        true
+    }
     fn take_pending(&mut self) -> bool {
         // Both request and proceed (including confirmed Discard) check here,
         // as do native close/quit callbacks before honoring allow_close.
+        #[cfg(feature = "manifold-experimental")]
+        if self.strings_pending() {
+            return true;
+        }
         if crate::forge::pending(self) {
             self.allow_close = false;
             self.prompt = None;
@@ -737,6 +764,11 @@ fn check_destination(source: &Path, path: &Path) -> anyhow::Result<()> {
 }
 
 fn publish_as(s: &mut Studio, tx: &mut Tx, path: &Path, continuing: bool) -> bool {
+    // A draft can have started in another window while the picker was open.
+    #[cfg(feature = "manifold-experimental")]
+    if continuing && s.strings_pending() {
+        return false;
+    }
     match check_destination(s.song.ctl.source(), path)
         .and_then(|()| s.song.ctl.save_as_verified(path))
     {
@@ -807,6 +839,10 @@ pub(crate) fn save_and_continue(s: &mut Studio, tx: &mut Tx) {
     if s.prompt.is_none() || s.project_path.active() {
         return;
     }
+    #[cfg(feature = "manifold-experimental")]
+    if s.strings_pending() {
+        return;
+    }
     if s.target.is_none() {
         choose_project(s, tx, SaveIntent::SaveAndContinue);
     } else if s.save_in_place()
@@ -857,6 +893,10 @@ pub fn confirmation(p: &Palette, w: f32, h: f32) -> El {
             tooltip(
                 p.control("discard", "Don't save", 96., false, |_| {})
                     .on_press(|s: &mut Studio, tx: &mut Tx| {
+                        #[cfg(feature = "manifold-experimental")]
+                        if s.strings_pending() {
+                            return;
+                        }
                         if let Some(action) = s.prompt.take() {
                             s.proceed(action, tx);
                         }
