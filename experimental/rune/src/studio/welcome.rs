@@ -24,6 +24,9 @@ use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 
 #[cfg(feature = "workspace-experimental")]
+#[path = "welcome/examples.rs"]
+mod examples;
+#[cfg(feature = "workspace-experimental")]
 #[path = "welcome/review.rs"]
 mod review;
 
@@ -81,6 +84,8 @@ impl ScanFailure {
 #[derive(Default)]
 pub struct State {
     #[cfg(feature = "workspace-experimental")]
+    examples: Option<examples::Browser>,
+    #[cfg(feature = "workspace-experimental")]
     review: review::State,
     #[cfg(feature = "workspace-experimental")]
     pins: Vec<Option<review::Pin>>,
@@ -119,7 +124,7 @@ impl State {
     /// rather than guessing how many frames the queue needs.
     pub fn idle(&self) -> bool {
         #[cfg(feature = "workspace-experimental")]
-        if self.review.busy() {
+        if self.review.busy() || self.examples.as_ref().is_some_and(examples::Browser::busy) {
             return false;
         }
         self.queue.is_empty() && self.scan.is_none()
@@ -849,10 +854,21 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
     );
 
     let demos = demo_projects();
-    root = root.child(
-        p.label("EXPLORE DEMOS", 12., 700., p.dim)
-            .absolute(margin, strip_y),
-    );
+    if !cfg!(feature = "workspace-experimental") || col_w >= 264. * u {
+        root = root.child(
+            p.label("EXPLORE DEMOS", 12., 700., p.dim)
+                .absolute(margin, strip_y),
+        );
+    }
+    #[cfg(feature = "workspace-experimental")]
+    {
+        let (x, y) = if strip_y < top {
+            (w - 144. * u, 6. * u)
+        } else {
+            (margin + (col_w - 132. * u).max(0.), strip_y - 6. * u)
+        };
+        root = root.child(examples::button(s, p).absolute(x, y));
+    }
     for (i, (name, path, blurb)) in demos.iter().enumerate() {
         let path = path.clone();
         let card = el()
@@ -1288,6 +1304,10 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
         );
     }
 
+    #[cfg(feature = "workspace-experimental")]
+    if let Some(dialog) = examples::view(s, p, w, h) {
+        root = root.child(dialog);
+    }
     root
 }
 
@@ -1334,6 +1354,7 @@ pub fn poll(s: &mut Studio) -> bool {
     #[cfg(feature = "workspace-experimental")]
     {
         dirty |= interrupted | welcome.review.poll();
+        dirty |= examples::poll(s);
     }
     dirty
 }

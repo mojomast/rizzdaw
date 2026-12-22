@@ -2,7 +2,7 @@
 //! or plug-in is opened by inspection. Opening still uses the session guards.
 use super::{Palette, RecentOffer, Studio, Transition, recovery_activation_key, request_open};
 #[path = "review/guard.rs"]
-mod guard;
+pub(super) mod guard;
 #[cfg(test)]
 #[path = "review/tests.rs"]
 mod tests;
@@ -295,7 +295,7 @@ impl RecoveryReviewHost for Studio {
     }
 }
 
-fn action(
+pub(super) fn action(
     p: &Palette,
     key: &str,
     label: &str,

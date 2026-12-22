@@ -15,7 +15,7 @@ const PROJECT_LIMIT: u64 = 16 << 20;
 const CHANGED: &str =
     "Project or checkpoint changed. Go back, dismiss offers, then use Find recovery.";
 
-fn plain(meta: &Metadata) -> bool {
+pub(in crate::welcome) fn plain(meta: &Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -56,7 +56,7 @@ fn regular(path: &Path, limit: u64) -> Result<(File, Metadata)> {
     Ok((file, opened))
 }
 
-fn project(path: &Path) -> Result<(Vec<u8>, SystemTime)> {
+pub(in crate::welcome) fn project(path: &Path) -> Result<(Vec<u8>, SystemTime)> {
     let (mut file, meta) = regular(path, PROJECT_LIMIT)?;
     // Use the checked length, even if a concurrent writer grows the file.
     let mut bytes = vec![0; meta.len() as usize];
@@ -154,7 +154,7 @@ pub(super) fn generation(source: &Path, checkpoint: &Path) -> Option<(ProjectId,
     fields.next().is_none().then_some((id, time))
 }
 
-pub(super) enum Link {
+pub(in crate::welcome) enum Link {
     Verified,
     Missing,
     Changed,
@@ -187,7 +187,7 @@ fn local_path(folder: &Path, relative: &str) -> Option<PathBuf> {
     Some(path)
 }
 
-pub(super) fn audio(
+pub(in crate::welcome) fn audio(
     folder: &Path,
     relative: Option<&str>,
     expected: &str,
