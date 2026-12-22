@@ -46,6 +46,66 @@ fn split(dir: &Staging) -> Result<Runtime<Studio>> {
 }
 
 #[test]
+fn mounted_split_strings_plays_applied_keys_only_with_preview_focus() -> Result<()> {
+    use crate::typing;
+    use std::time::{Duration, Instant};
+
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut rt = split(&dir)?;
+    assert!(rt.state.page == crate::Page::Arrange);
+    let before = rt.state.song.doc().clone();
+    let a = KeyEvent::from(Key::Text("a".into()));
+    rt.update(|s, tx| assert!(!crate::studio_key_capture(s, &a, tx)));
+    let [left, top, width, height] = rt.presented("compose-pane-strings").unwrap().0;
+    let [x, y, w, h] = rt.presented("strings-keys").unwrap().0;
+    assert!(x >= left && x + w <= left + width && y >= top && y + h <= top + height);
+    assert!(label(&rt, "strings-keys-map").contains("A W S E D F T G Y H U J K"));
+    assert!(label(&rt, "strings-route").contains("track FX"));
+    click(&mut rt, "strings-keys");
+    rt.update(|s, tx| {
+        assert!(tx.focus_within("strings-keys"));
+        let mut chord = a.clone();
+        chord.mods.ctrl = true;
+        assert!(!crate::studio_key_capture(s, &chord, tx));
+        assert!(crate::studio_key_capture(s, &a, tx));
+    });
+    let until = Instant::now() + Duration::from_secs(15);
+    while !typing::ready(&rt.state) {
+        assert!(Instant::now() < until, "{}", rt.state.notice);
+        rt.update(|s, tx| {
+            typing::poll(s, tx);
+        });
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    rt.frame(0.016);
+    assert!(label(&rt, "strings-keys-map").contains("held A"));
+    rt.update(|s, tx| {
+        assert!(typing::up(s, &a, tx));
+        assert!(!typing::up(s, &a, tx));
+    });
+    let key = current(&rt.state).unwrap().0.key.clone();
+    click(&mut rt, &format!("wui-strings-{key}-presets"));
+    click(&mut rt, "strings-preset-3");
+    assert!(label(&rt, "strings-route").contains("Apply"));
+    assert!(label(&rt, "strings-applied-attack").contains("Pluck"));
+    assert!(label(&rt, "strings-draft-attack").contains("Bow"));
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    click(&mut rt, "strings-keys");
+    rt.update(|s, tx| {
+        assert!(crate::studio_key_capture(s, &a, tx));
+        tx.focus("strings-pressure", true);
+    });
+    rt.frame(0.016);
+    rt.update(|s, tx| {
+        typing::poll(s, tx);
+        assert!(!typing::up(s, &a, tx));
+        assert!(!crate::studio_key_capture(s, &a, tx));
+    });
+    assert!(draft_pending(&rt.state));
+    Ok(())
+}
+
+#[test]
 fn compact_strings_presets_fit_default_split_and_keyboard_stages_last() -> Result<()> {
     let dir = Staging::new(&std::env::temp_dir())?;
     let mut rt = split(&dir)?;
@@ -387,6 +447,8 @@ fn mounted_native_part_status_print_keyboard_restore_and_stale_undo() -> Result<
     }
     rt.frame(0.016);
     assert_eq!(label(&rt, &format!("{root}-identity")), "printed");
+    assert!(label(&rt, "strings-printed-route").contains("track FX"));
+    assert!(rt.find("strings-keys").is_none());
     assert!(rt.find("strings-print").is_none());
     assert!(rt.find("part-restore").is_none());
     let printed = rt.state.song.doc().clone();
@@ -401,6 +463,7 @@ fn mounted_native_part_status_print_keyboard_restore_and_stale_undo() -> Result<
     assert_eq!(rt.state.song.ctl.document_revision(), revision + 1);
     assert_eq!(selected(&rt.state).unwrap().1, score);
     assert!(rt.find("strings-print").is_some());
+    assert!(rt.find("strings-keys").is_some());
     rt.update(|s, tx| {
         s.run(|c| c.undo().map(drop));
         workspace_sync(s);

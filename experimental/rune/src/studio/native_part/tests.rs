@@ -27,6 +27,13 @@ fn compose_piano_roll_edits_the_new_strings_score_without_a_synth_clip() -> anyh
     rt.frame(0.016);
     assert!(rt.find("notes-new").is_none());
     assert!(rt.find("part-restore").is_none());
+    rt.click("part-keys");
+    rt.frame(0.016);
+    let key = KeyEvent::from(Key::Text("k".into()));
+    rt.update(|s, tx| {
+        assert!(crate::studio_key_capture(s, &key, tx));
+        assert!(crate::typing::up(s, &key, tx));
+    });
     rt.click("part-0-0");
     rt.frame(0.016);
     let (_, part) = selected(&rt.state).unwrap();
@@ -52,8 +59,11 @@ fn compose_piano_roll_edits_the_new_strings_score_without_a_synth_clip() -> anyh
         "{}",
         rt.state.notice
     );
+    assert!(rt.find("part-keys").is_none());
+    assert!(rt.find("part-bow").is_none());
     rt.click("part-restore");
     rt.frame(0.016);
+    assert!(rt.find("part-keys").is_some());
     assert_eq!(selected(&rt.state).unwrap().1, part);
     Ok(())
 }
