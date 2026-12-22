@@ -62,7 +62,7 @@ impl Panel {
             Self::Oscillator => (510., 250.),
             Self::Audio => (680., 260.),
             Self::Sounds => (520., 240.),
-            Self::Drums => (1060. * u, 500. * u),
+            Self::Drums => crate::drums::minimum(u),
         }
     }
 
