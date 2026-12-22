@@ -828,6 +828,37 @@ mod save_as_tests {
     }
 
     #[test]
+    fn extensionless_copy_still_needs_confirmation_and_a_current_ticket() -> anyhow::Result<()> {
+        let (_dir, mut rt) = mounted()?;
+        let source = rt.state.song.ctl.source().to_owned();
+        rt.click(SAVE);
+        settle(&mut rt);
+        let copy = PathBuf::from(input(&rt));
+        let without_extension = copy.with_extension("");
+        rt.click("project-path-select-all");
+        settle(&mut rt);
+        rt.paste(without_extension.to_str().unwrap());
+        settle(&mut rt);
+        enter(&mut rt);
+        assert!(!copy.exists() && rt.state.dirty());
+        assert_eq!(Path::new(input(&rt)), without_extension);
+        rt.click("project-path-confirm");
+        settle(&mut rt);
+        assert!(rt.find("project-path-use-copy").is_some());
+        assert!(!copy.exists());
+
+        // An edit in another window invalidates even an explicit approval.
+        rt.state.song.ctl.set_tempo(143.)?;
+        assert!(rt.state.song.ctl.undo()?);
+        rt.click("project-path-use-copy");
+        settle(&mut rt);
+        assert!(rt.state.notice.contains("retry Save"));
+        assert!(!copy.exists() && rt.state.dirty() && !rt.state.project_path.active());
+        assert_eq!(rt.state.song.ctl.source(), source);
+        Ok(())
+    }
+
+    #[test]
     fn replace_path_then_retry_with_only_the_filename_and_show_file_identity() -> anyhow::Result<()>
     {
         let (_dir, mut rt) = mounted()?;
@@ -903,7 +934,7 @@ mod save_as_tests {
             let name = text(&rt, &format!("welcome-recent-name-{i}"));
             assert!(name.trim().starts_with(*filename), "{name}");
         }
-        assert!(text(&rt, "welcome-recent-name-0").contains("Title: Original"));
+        assert!(text(&rt, "welcome-recent-details-0").contains("Title: Original"));
         Ok(())
     }
 
@@ -925,6 +956,33 @@ mod save_as_tests {
         let (_, options) = rt.file_dialog().unwrap();
         assert_eq!(options.directory.as_deref(), source.parent());
         assert_eq!(options.file_name.as_deref(), Some("Mix 夜.rizz"));
+        Ok(())
+    }
+
+    #[test]
+    fn failed_native_retry_carries_only_the_leaf_into_manual_entry() -> anyhow::Result<()> {
+        let (_dir, mut rt) = mounted()?;
+        let source = rt.state.song.ctl.source().to_owned();
+        let sibling = source.with_file_name("Retake 夜.rizz");
+        let rejected = source.with_file_name("Missing").join("Retake 夜.rizz");
+        rt.update(|s, tx| save_dialog(s, tx, false));
+        settle(&mut rt);
+        rt.resolve_file_dialog(Some(rejected.clone())).unwrap();
+        settle(&mut rt);
+        assert!(rt.state.notice.contains("Collect"));
+
+        // A second request with a chooser outstanding produces a real Err.
+        rt.update(crate::session::open);
+        settle(&mut rt);
+        rt.update(|s, tx| save_dialog(s, tx, false));
+        settle(&mut rt);
+        assert_eq!(Path::new(input(&rt)), sibling);
+        rt.resolve_file_dialog(None).unwrap();
+        settle(&mut rt);
+        assert!(rt.state.dirty() && !sibling.exists());
+        enter(&mut rt);
+        assert_eq!(rt.state.song.ctl.source(), sibling);
+        assert!(!rejected.exists() && !rt.state.dirty());
         Ok(())
     }
 }
