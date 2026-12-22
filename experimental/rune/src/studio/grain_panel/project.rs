@@ -257,6 +257,96 @@ mod tests {
     }
 
     #[test]
+    fn grains_empty_opens_existing_import_then_verifies_the_imported_selection()
+    -> anyhow::Result<()> {
+        use rune::{Env, Runtime};
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("Empty.rizz"))?;
+        let mut s = Studio::new(crate::Score::load(&path, true)?);
+        s.switch(crate::Page::Arrange);
+        s.layout = Default::default();
+        crate::commands::open_grains(&mut s);
+        let before = s.song.doc().clone();
+        let mut rt = Runtime::new(s, crate::view, (1600., 920.), Env::new(true, 1.));
+        rt.frame(0.);
+        assert!(rt.find("grain-selected-clip").is_some());
+        assert!(rt.find("wui-cloud-f19-surface").is_none());
+        assert!(rt.find("grain-prepare").is_none());
+        rt.click("grain-import");
+        rt.frame(0.016);
+        rt.frame(0.016);
+        assert_eq!(rt.presented_focus_key(), Some("import-path"));
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        let audio =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow/break.wav");
+        rt.paste(audio.to_str().unwrap());
+        rt.frame(0.016);
+        rt.click("confirm-import");
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while rt.state.song.ctl.browser_import_active() {
+            rt.update(|s, tx| {
+                crate::browser::poll(s, tx);
+            });
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rt.frame(0.016);
+        assert!(rt.state.page == crate::Page::Arrange, "{}", rt.state.notice);
+        let imported = rt.state.song.doc().clone();
+        assert_eq!(imported.tracks().len(), before.tracks().len());
+        assert!(rt.state.grain_panel.capture.is_none());
+        rt.click("grain-selected-clip");
+        rt.update(|s, tx| {
+            settle(s);
+            tx.instant();
+        });
+        rt.frame(0.016);
+        let capture = rt.state.grain_panel.capture.as_ref().unwrap();
+        assert!(capture.current(&rt.state));
+        assert!(matches!(capture.origin, Origin::Clip { .. }));
+        assert!(capture.preview.peaks.iter().any(|(lo, hi)| lo < hi));
+        assert!(
+            rt.find(&format!("wui-cloud-{}-surface", capture.preview.key))
+                .is_some()
+        );
+        assert_eq!(
+            rt.find("grain-prepare").is_some(),
+            cfg!(feature = "manifold-experimental")
+        );
+        assert!(Arc::ptr_eq(&imported, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[test]
+    fn grains_project_choice_uses_arrange_selection_and_reference_stays_silent()
+    -> anyhow::Result<()> {
+        use rune::{Cx, Env, Runtime};
+        let mut rt = Runtime::new(
+            fixture()?,
+            |s, cx: &mut Cx<Studio>| super::super::view(s, cx, 760., 320.),
+            (760., 320.),
+            Env::new(true, 1.),
+        );
+        let before = rt.state.song.doc().clone();
+        rt.frame(0.);
+        rt.click("grain-project-0-1");
+        assert_eq!((rt.state.track, rt.state.clip), (0, 1));
+        rt.update(|s, tx| {
+            settle(s);
+            tx.instant();
+        });
+        rt.frame(0.016);
+        let c = rt.state.grain_panel.capture.as_ref().unwrap();
+        assert!(c.current(&rt.state) && c.preview.voices.is_empty());
+        rt.click("grain-reference");
+        rt.frame(0.016);
+        assert!(rt.find("wui-cloud-f19-surface").is_some());
+        assert!(rt.find("grain-prepare").is_none() && rt.find("grain-print").is_none());
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[test]
     fn verified_clip_matches_native_pcm_and_never_inherits_reference_grains() -> anyhow::Result<()>
     {
         let mut s = fixture()?;

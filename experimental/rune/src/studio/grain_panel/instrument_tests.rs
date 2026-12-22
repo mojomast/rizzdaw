@@ -449,6 +449,63 @@ fn texture_compact_controls_support_drag_exact_entry_and_reset() -> Result<()> {
 }
 
 #[test]
+fn grains_example_phrase_is_explicit_and_print_reopens_as_audio() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    s.grain_panel.instrument.phrase = TextEdit::default();
+    s.position = 1920;
+    let before = s.song.doc().clone();
+    let mut rt = rune::Runtime::new(
+        s,
+        |s, cx: &mut rune::Cx<Studio>| super::super::view(s, cx, 760., 320.),
+        (760., 320.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(0.016);
+    rt.click("grain-use-phrase");
+    rt.frame(0.016);
+    assert_eq!(
+        rt.state.grain_panel.instrument.phrase.text,
+        "60:48 60:112 - 67"
+    );
+    assert!(!rt.state.grain_panel.instrument.busy() && !ready(&rt.state));
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    rt.click("grain-print");
+    assert!(rt.state.grain_panel.instrument.busy());
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while rt.state.grain_panel.instrument.busy() || rt.state.song.ctl.browser_import_active() {
+        rt.update(|s, tx| {
+            super::super::sync(s, tx);
+            browser::poll(s, tx);
+        });
+        assert!(Instant::now() < deadline, "{}", rt.state.notice);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        rt.state.song.doc().tracks().len(),
+        before.tracks().len() + 1
+    );
+    let id = rt.state.selected().context("Expected printed clip")?.id();
+    let saved = folder.path().join("Printed.rizz");
+    rt.state.song.ctl.save_as(&saved)?;
+    drop(rt);
+    let reopened = crate::Score::load(&saved, true)?;
+    let clip = reopened
+        .doc()
+        .tracks()
+        .iter()
+        .find_map(|t| t.clip(id))
+        .context("Missing print")?;
+    assert_eq!(clip.start().get(), 1920);
+    let pcm = reopened
+        .ctl
+        .native_audio(clip.media())
+        .context("Offline print")?;
+    assert!(pcm.channel(0).iter().any(|v| v.abs() > 0.001));
+    Ok(())
+}
+
+#[test]
 fn printed_wav_imports_from_family_folder_at_captured_playhead() -> Result<()> {
     use rizzdaw_rune::controller::BrowserImportPoll;
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
