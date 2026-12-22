@@ -950,9 +950,11 @@ mod tests {
                 vy + vh
             );
             rt.update(|_, tx| tx.scroll_into_view("drum-step-3-0"));
+            rt.frame(0.016);
             rt.settle_all();
+            rt.frame(0.016);
             let (x, y) = rt.find("drum-step-3-0").expect("visible fourth row");
-            assert!(x > 0. && x < w && y > 36. && y < h);
+            assert!(x > 0. && x < w && y > 36. && y < h, "{w}×{h}: {x}, {y}");
         }
         Ok(())
     }
