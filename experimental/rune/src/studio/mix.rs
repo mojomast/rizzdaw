@@ -6523,7 +6523,7 @@ mod tests {
         rt.frame(0.016);
         key(&mut rt, Key::Escape);
         assert!(name(&rt).contains("Pre-fader"));
-        assert!(rt.state.song.ctl.undo()?);
+        rt.update(|s, _| assert!(s.song.ctl.undo().unwrap()));
         rt.frame(0.016);
         assert!(name(&rt).contains("Post-fader"));
         Ok(())
