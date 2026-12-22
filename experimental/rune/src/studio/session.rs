@@ -855,6 +855,10 @@ pub fn confirmation(p: &Palette, w: f32, h: f32) -> El {
 mod interruption_tests;
 
 #[cfg(test)]
+#[path = "session/open_path_tests.rs"]
+mod open_path_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use rune::{Cx, Env, Runtime};

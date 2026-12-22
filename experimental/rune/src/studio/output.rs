@@ -889,14 +889,71 @@ mod tests {
     use crate::{Page, Score};
     use rune::{Env, Runtime};
 
-    pub(super) fn runtime() -> anyhow::Result<Runtime<Studio>> {
+    fn studio() -> anyhow::Result<Studio> {
         let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/afterglow/Afterglow.rizz.json");
         let mut studio = Studio::new(Score::load(&source, true)?);
         studio.switch(Page::Output);
-        let mut rt = Runtime::new(studio, crate::view, (1280., 720.), Env::new(true, 1.));
+        Ok(studio)
+    }
+
+    pub(super) fn runtime() -> anyhow::Result<Runtime<Studio>> {
+        let mut rt = Runtime::new(studio()?, crate::view, (1280., 720.), Env::new(true, 1.));
         rt.frame(0.);
         Ok(rt)
+    }
+
+    #[test]
+    fn mounted_export_ctrl_a_replaces_edited_path() -> anyhow::Result<()> {
+        use rune::{AppSpec, Key, KeyEvent, Mods};
+
+        let size = (1280., 720.);
+        let mut rt = AppSpec {
+            on_key: Some(crate::studio_key),
+            ..AppSpec::without_init("Studio", size, crate::view)
+        }
+        .with_state(studio()?)
+        .on_key_capture(crate::studio_key_capture)
+        .modifier_keys()
+        .headless_runtime(size, Env::new(true, 1.));
+        rt.frame(0.);
+        rt.click("render-path");
+        rt.frame(0.016);
+        rt.frame(0.016);
+        assert_eq!(rt.presented_focus_key(), Some("export-path"));
+
+        // Consume the initial select-all first. The replacement must depend
+        // on the primary chord reaching the editor through both Studio hooks.
+        let press = |rt: &mut Runtime<Studio>, event: KeyEvent| {
+            rt.key(event.clone());
+            rt.key_up(event);
+            rt.frame(0.016);
+        };
+        press(&mut rt, KeyEvent::from(Key::Text("Old mix.wav".into())));
+        assert_eq!(
+            rt.state.output.manual.as_ref().unwrap().path.text,
+            "Old mix.wav"
+        );
+        rt.click("export-path");
+        press(
+            &mut rt,
+            KeyEvent {
+                key: Key::Command('a'),
+                mods: Mods {
+                    cmd: true,
+                    ctrl: !cfg!(target_os = "macos"),
+                    logo: cfg!(target_os = "macos"),
+                    ..Default::default()
+                },
+            },
+        );
+        let replacement = std::env::temp_dir().join("New mix 曲.wav");
+        let text = replacement.to_str().unwrap();
+        press(&mut rt, KeyEvent::from(Key::Text(text.into())));
+        assert_eq!(rt.state.output.manual.as_ref().unwrap().path.text, text);
+        assert_eq!(rt.presented_focus_key(), Some("export-path"));
+        assert!(!rt.state.output.busy());
+        Ok(())
     }
 
     #[test]
