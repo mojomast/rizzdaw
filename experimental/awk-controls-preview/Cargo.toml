@@ -1,0 +1,33 @@
+[workspace]
+
+[package]
+name = "awk-controls-preview"
+version = "0.1.0"
+# Same edition as rizzdaw-rune, which will compile the shared module once the
+# integrator registers it; the preview must not accept code Studio rejects.
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+# Exact Rune pin and feature set of experimental/rune and
+# experimental/workspace-ui-preview.
+rune = { git = "https://github.com/anomalyco/rune.git", rev = "be411453add75cc6c9fae62d627a54d7a4e9a8a3", default-features = false, features = [
+    "embedded-fonts", "png", "tooling", "wayland-csd-title", "x11", "native-file-dialog",
+] }
+# Required by the shared design-token source (`experimental/rune/src/design.rs`).
+serde = { version = "=1.0.228", features = ["derive"] }
+
+# Cargo only applies patches declared by the active workspace root; mirror
+# the Rune pin's vendored patches so this standalone crate builds the same
+# Rune dependency graph as the Studio binary.
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/anomalyco/rune.git", rev = "be411453add75cc6c9fae62d627a54d7a4e9a8a3" }
+naga = { git = "https://github.com/anomalyco/rune.git", rev = "be411453add75cc6c9fae62d627a54d7a4e9a8a3" }
+winit = { git = "https://github.com/anomalyco/rune.git", rev = "be411453add75cc6c9fae62d627a54d7a4e9a8a3" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune.git", rev = "be411453add75cc6c9fae62d627a54d7a4e9a8a3" }
+parley_engine = { git = "https://github.com/anomalyco/rune.git", rev = "be411453add75cc6c9fae62d627a54d7a4e9a8a3" }
+
+[profile.dev]
+debug = 0
+incremental = false
