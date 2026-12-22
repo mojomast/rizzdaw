@@ -3854,7 +3854,11 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 } else if tiers.slim {
                     format!("{} · Tick {} · Vel {}", pitch(n.key), n.start, n.velocity)
                 } else if s.notes.batch.multiple() {
-                    format!("{} selected · Ctrl+Shift+L Legato", s.notes.batch.count())
+                    super::commands::shortcut(&format!(
+                        "{} selected · Ctrl+Shift+L Legato",
+                        s.notes.batch.count()
+                    ))
+                    .into_owned()
                 } else {
                     format!(
                         "#{}    ·    {}    ·    Tick {}    ·    Length {}    ·    Velocity {}",
@@ -3981,9 +3985,11 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     } else if !cramped {
         panel = panel.child(
             p.label(
-                if tiers.slim { "Shift-click notes to select · Ctrl+C / V / D" } else {
+                super::commands::shortcut(if tiers.slim {
+                    "Shift-click notes to select · Ctrl+C / V / D"
+                } else {
                     "Shift-click notes to select   ·   Shift-drag empty cells to select or a note to resize   ·   Ctrl+C / V / D   ·   Drag Vel to paint"
-                },
+                }),
                 12.,
                 550.,
                 p.dim,

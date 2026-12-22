@@ -129,13 +129,18 @@ fn shortcuts(mut dialog: El, p: &Palette) -> El {
             el().size(406. * u, 28. * u)
                 .fill(p.bg)
                 .absolute(x * u, y * u)
-                .child(p.label(keys, 13., 650., p.accent).absolute(10. * u, 5. * u))
+                .child(
+                    p.label(super::commands::shortcut(keys), 13., 650., p.accent)
+                        .absolute(10. * u, 5. * u),
+                )
                 .child(p.label(action, 13., 550., p.dim).absolute(176. * u, 5. * u)),
         );
     }
     dialog.child(
         p.label(
-            "Arrange shortcuts apply outside text fields. The File, Edit, View, Transport and Help menus list every action with its shortcut; Ctrl+K searches them.",
+            super::commands::shortcut(
+                "Arrange shortcuts apply outside text fields. The File, Edit, View, Transport and Help menus list every action with its shortcut; Ctrl+K searches them.",
+            ),
             12.,
             500.,
             p.dim,

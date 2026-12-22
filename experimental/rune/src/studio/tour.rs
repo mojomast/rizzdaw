@@ -143,13 +143,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
                 .absolute(18. * u, 34. * u),
         )
         .child(
-            p.label(step.body, 13.5, 500., p.ink)
+            p.label(super::commands::shortcut(step.body), 13.5, 500., p.ink)
                 .absolute(18. * u, 66. * u),
         );
 
     if !step.keys.is_empty() {
         card = card.child(
-            p.label(step.keys, 12., 600., p.dim)
+            p.label(super::commands::shortcut(step.keys), 12., 600., p.dim)
                 .absolute(18. * u, card_h - 66. * u),
         );
     }

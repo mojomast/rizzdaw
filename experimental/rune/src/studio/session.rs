@@ -383,13 +383,8 @@ pub fn import_dialog(s: &mut Studio, tx: &mut Tx) {
 /// read-only in real deployments) happens to live in. Save-as keeps the
 /// session's own directory, matching the sibling-save media constraint.
 fn dialog_directory(new: bool, session_parent: Option<&Path>) -> PathBuf {
-    // Bundled demos run in Application Support, not a user-facing location.
-    #[cfg(target_os = "macos")]
-    if let Some(root) = super::macos::DEMOS.get()
-        && session_parent.is_some_and(|p| p.starts_with(root))
-    {
-        return crate::projects_dir();
-    }
+    // The Mac demo is already a writable copy. Its relative media still
+    // requires a sibling for both Save As and Save before continuing.
     if new {
         crate::projects_dir()
     } else {
@@ -503,9 +498,7 @@ fn choose_project(s: &mut Studio, tx: &mut Tx, intent: SaveIntent) {
     };
     super::link::before_chooser(s);
     let options = save_options(s.song.ctl.source(), intent);
-    if (intent == SaveIntent::New
-        || (cfg!(target_os = "macos")
-            && options.directory.as_ref() == Some(&crate::projects_dir())))
+    if intent == SaveIntent::New
         && let Some(home) = options.directory.as_deref()
         && let Err(msg) = prepare_project_home(home)
     {

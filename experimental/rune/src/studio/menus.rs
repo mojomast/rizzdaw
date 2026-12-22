@@ -50,11 +50,15 @@ const MENUS: [(Menu, &str); 5] = [
 /// Trigger widths in unscaled points, in [`MENUS`] order.
 const TRIGGER_W: [f32; 5] = [46., 44., 50., 80., 48.];
 
+/// Leading menu-bar inset in unscaled points. On macOS, leave room for the
+/// window traffic-light buttons in the unified titlebar.
+const BAR_INSET: f32 = if cfg!(target_os = "macos") { 76. } else { 8. };
+
 /// Trigger rectangles `[x0, y0, x1, y1]` in scaled window points, sharing the
 /// bar's layout math with the scrim's press hit-test so a press landing on a
 /// trigger while a menu is open switches instead of merely dismissing.
 fn trigger_rects(u: f32) -> [(Menu, [f32; 4]); 5] {
-    let mut x = 8. * u;
+    let mut x = BAR_INSET * u;
     let mut out = [(Menu::File, [0.; 4]); 5];
     for (i, (menu, _)) in MENUS.into_iter().enumerate() {
         let w = TRIGGER_W[i] * u;

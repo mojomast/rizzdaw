@@ -659,8 +659,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .absolute(600. * u, 263. * u),
         )
         .child(
-            p.label("Ctrl+K   Search tools and shortcuts", 13., 500., p.dim)
-                .absolute(600. * u, 291. * u),
+            p.label(
+                super::commands::shortcut("Ctrl+K   Search tools and shortcuts"),
+                13.,
+                500.,
+                p.dim,
+            )
+            .absolute(600. * u, 291. * u),
         );
     if s.lost || s.null {
         // The offline guidance is a second line, not a longer first one: a
