@@ -215,7 +215,7 @@ impl Studio {
     // an existing dirty decision or grant permission to close in either case.
     #[cfg(feature = "manifold-experimental")]
     fn strings_pending(&mut self) -> bool {
-        let message = if crate::native_part::printing(self) {
+        let message = if crate::native_part::print_pending(self) {
             "Wait for the Strings print to finish, then retry"
         } else if crate::native_part::draft_pending(self) {
             "Strings: Apply the draft or choose Cancel to discard it, then retry"

@@ -102,11 +102,11 @@ fn strings_print_survives_exit_requests_until_the_clip_commits() -> anyhow::Resu
     let track = rt.state.track;
     rt.update(Studio::save_current);
     click(&mut rt, "part-print");
-    assert!(native_part::printing(&rt.state) && !rt.state.dirty());
+    assert!(native_part::print_pending(&rt.state) && !rt.state.dirty());
     blocked(&mut rt, &dir);
     assert!(rt.state.notice.contains("Strings print"));
     let deadline = Instant::now() + Duration::from_secs(15);
-    while native_part::printing(&rt.state) {
+    while native_part::print_pending(&rt.state) {
         anyhow::ensure!(Instant::now() < deadline, "{}", rt.state.notice);
         rt.update(|s, tx| {
             native_part::poll(s, tx);
