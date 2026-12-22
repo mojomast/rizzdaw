@@ -41,13 +41,77 @@ impl Drop for Sandbox {
     }
 }
 
+#[test]
+fn r10_sibling_scope_after_save_and_quit() -> Result<()> {
+    journey("r10_sibling_scope_after_save_and_quit", true)
+}
+
+fn sibling_scope(root: &Path, writer: bool) -> Result<()> {
+    use rizzdaw_rune::controller::recovery::recent_offers;
+    let backdrop = root.join("Backdrop.rizz");
+    let song = root.join("Song.rizz");
+    let copy = root.join("Song - Copy.rizz");
+    let take = root.join("Final.rizz");
+    if writer {
+        Controller::create(&backdrop)?;
+        Controller::create(&song)?;
+        let mut rt = runtime(Studio::new(Score::load(&backdrop, true)?));
+        rt.update(|s, tx| s.request(Transition::Open(song.clone()), tx));
+        settle(&mut rt)?;
+        let track = rt.state.song.doc().tracks()[0].id();
+        for (source, name, next) in [
+            (&song, "Original edit", Some(&copy)),
+            (&copy, "Copy edit", Some(&take)),
+            (&take, "Final edit", None),
+        ] {
+            ensure!(rt.state.song.ctl.source() == source);
+            rt.update(|s, _| s.run(|ctl| ctl.rename_track(track, name)));
+            settle(&mut rt)?;
+            ensure!(rt.state.dirty());
+            ensure!(recent_offers(std::slice::from_ref(source)).len() == 1);
+            if let Some(path) = next {
+                rt.update(|s, tx| assert!(super::publish_as(s, tx, path, false)));
+            } else {
+                rt.update(Studio::save_current);
+            }
+            settle(&mut rt)?;
+            ensure!(!rt.state.dirty());
+        }
+        rt.update(|s, tx| s.request(Transition::Quit, tx));
+        ensure!(rt.state.prompt.is_none());
+        return Ok(());
+    }
+    let mut state = Studio::new(Score::load(&backdrop, true)?);
+    state.layout = Layout::load(&state.paths.local);
+    ensure!(state.layout.recents.entries.len() == 3);
+    state.welcome = Some(welcome::State::default());
+    let mut rt = runtime(state);
+    settle(&mut rt)?;
+    let offers = rt.state.welcome.as_ref().unwrap().offers();
+    ensure!(offers.len() == 2, "{} offers", offers.len());
+    for (source, name) in [(&song, "Original edit"), (&copy, "Copy edit")] {
+        let offer = offers.iter().find(|o| o.source == *source).context(name)?;
+        let ctl = Controller::open_preserving(&offer.checkpoint, true)?;
+        ensure!(ctl.project().tracks()[0].name() == name);
+    }
+    ensure!(recent_offers(std::slice::from_ref(&take)).is_empty());
+    let ctl = Controller::open_preserving(&take, true)?;
+    ensure!(ctl.project().tracks()[0].name() == "Final edit");
+    Ok(())
+}
+
 fn journey(test: &str, save: bool) -> Result<()> {
+    let siblings = test == "r10_sibling_scope_after_save_and_quit";
     if let Some(phase) = env::var_os(PHASE) {
         let root = env::current_dir()?;
         // Studio::new resolves AppPaths again on every transition. Check the
         // actual profile before constructing even the first Studio instance.
         ensure!(crate::link::AppPaths::local().local == root.join("RizzDAW-Rune"));
         ensure!(env::temp_dir() == root.join("tmp"));
+        if siblings {
+            ensure!(phase == "writer" || phase == "reader");
+            return sibling_scope(&root, phase == "writer");
+        }
         let song = root.join("Song.rizz");
         if phase == "writer" {
             return write_and_interrupt(&root, &song, save);
@@ -64,7 +128,8 @@ fn journey(test: &str, save: bool) -> Result<()> {
     // *beside* the song without changing environment in the parent test runner.
     let tmp = root.join("tmp");
     fs::create_dir(&tmp)?;
-    for (phase, expected) in [("writer", INTERRUPTED), ("reader", 0)] {
+    let writer_status = if siblings { 0 } else { INTERRUPTED };
+    for (phase, expected) in [("writer", writer_status), ("reader", 0)] {
         let mut child = Command::new(env::current_exe()?)
             .current_dir(&root)
             .arg("--exact")
