@@ -270,10 +270,11 @@ mod tests {
         let mut s = Studio::new(crate::Score::load(&path, true)?);
         s.switch(crate::Page::Arrange);
         s.layout = Default::default();
-        crate::commands::open_grains(&mut s);
         let before = s.song.doc().clone();
         let mut rt = Runtime::new(s, crate::view, (1600., 920.), Env::new(true, 1.));
         rt.frame(0.);
+        rt.update(crate::commands::open_grains);
+        rt.frame(0.016);
         assert!(rt.find("grain-selected-clip").is_some());
         assert!(rt.find("wui-cloud-f19-surface").is_none());
         assert!(rt.find("grain-prepare").is_none());
