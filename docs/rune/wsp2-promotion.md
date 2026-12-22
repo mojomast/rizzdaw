@@ -1,5 +1,7 @@
 # WSP2 promotion plan · proposed only
 
+**Rehearsal assembled:** see [R10 execution and final local checks](wsp2-r10-execution.md). `5804d1973` is the single proposed source for independent successor qualification. The historical construction design and preflight examples below are not authority to promote C, the isolated rehearsal or a ledger branch. Always re-pin after any future source change.
+
 Use the [acceptance matrix](wsp2-qualification-d39538b44.md) for results and [delivery inventory](wsp2-deliveries.md) for exclusions. No main operation, package or release authorized.
 
 ## Provenance and scope

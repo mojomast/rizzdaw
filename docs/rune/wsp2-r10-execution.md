@@ -20,6 +20,45 @@ Kyle's focused authorization covers demonstrated issues and access to existing f
 |R10-N · Native part specialist|Presets inside split, keyboard, existing native score companion, retain explicit Forge and prior drafts.|`426961d1d` → `d4d65e804`. Two red controls for clipping and orphaned panel.|
 |R10-P · Product planning|Six concrete connection plans with independent contributors and tests.|[Plans reviewed](wsp2-next-connections.md); separate from production tree.|
 
+## Combined rehearsal · exact pin
+
+`task/astra093-r10-i` [5804d1973c7de7504c5e8b3ac64ac98c86ad8da5](https://github.com/mojomast/rizzdaw/tree/5804d1973c7de7504c5e8b3ac64ac98c86ad8da5), tree `8227081326c430b30cd446daab0c9f9f9ec1a6ab`, parent `39c5678e90e7e42ce10708cde84428d6fe33ec08`. Only this source is proposed for consolidated verification. `git log --reverse --format=full d39538b44..5804d1973` retains original commit trailers. Scope 32 files (+3714/−579), all `experimental/rune/src/`. Both lock blobs unchanged (`bc7a96fb21e969c8891bba3010840453467cffcd`, `8c4a4d0f1a9d40b72b5c8bfbf3d4febbd304febc`). Protected paths, `git diff --check d39538b44 HEAD` and `rustfmt --edition 2024 --config skip_children=true --check` on all changed Rust files passed. Separate [red branch](https://github.com/mojomast/rizzdaw/tree/bb275efe310c21c0c381e0a9a6507064e0be9f1b) is excluded.
+
+### Local verification ledger · Astra
+
+Linux Rust 1.100.1, guarded actual cwd triple and clean tracked tree before/after stages. Serial direct `rustc --edition=2024 -Cdebuginfo=0` with cached dependency paths, both feature cfgs and `--test` for tests. Existing dual-feature library `f2f86ff85a755a8ed59f82a3d983aa5277ac1d963b75f5633aff42788dfde823` for Studio; Rune library production unchanged. Separate private temporary profiles. `--list` → nonzero substring selection → `--exact <resolved names> --test-threads=1`. Rustc emitted existing warnings. Initial sparse omissions of coach source and Forge fixtures were resolved by materializing tracked inputs. No credit for missing-input attempts. Superseded runs retain diagnostic value only.
+
+|Revision|Artifact SHA-256 · bytes|Result|
+|---|---|---|
+|H `88dbf944f` lib|`be2bdd2e06f7245cb62aa74e090e8f4ac9ff5ae401ec56f7b91b4e4040d6cb31` · 73014368|14/14 `controller::notes::group_tests::`|
+|H Studio tests|`e9153f4a5a5e295be69b0e0a3cbf858a96a32ca03067fda61efbaf0eaf7c2739` · 218175576|16/16 compact drums, exit, failed save, wheel and envelope tests|
+|H non-test Studio|`be00dc779e215b7ea6b80cf0dd03d2e74149360e35e48d21b7140a6c7b1283f4` · 281924064|X11 original command creation, dirty, undo, redo and quit passed|
+|Red `ffb495e68`|`dc716da8545c3661cd3ae692c4613251f92ac00e4608f0ac0e5e3f491405972f` · 137380176|12 passed / 18 failed before A–F; all five G controls passed. Includes missing affordances and test setup, not a count of production defects.|
+|Red `bb275efe3`|`6b09eb5e077a3df14553aa24d59fd32ef957cd9e4f9798b23725e93a39acc73c` · 137138000|4 passed / 5 failed: compact Strings ×2, hidden sends, Browser and tempo guidance.|
+|`46c4b0ff6`|`bb1f0e8b012159e1c210d14db6e043612b19dbd51c56a58cf7b812916f235ce8` · 137142352|34/37; View menu compact reach, insufficient wheel travel in test, send undo missing view invalidation.|
+|`a547b811d`|`a627d5c03faf232699d3e4fabbffb8aa138bc469b502f746281cc91fb7fab86a` · 137227600|63/63 including the three above. Library + Studio metadata compile passed base, each single feature and pair using cached externs.|
+|`39c5678e9`|`e9c7f1b6b2a3027440a9b20a18a2f2d29a778b0af1b51b9c3843dc859facfae0` · 137237712|FAIL exit 101. Independent combined review found compact Save and Copy hitboxes could overlap. Confirmed intersection in 400×300 logical viewport. No assertion of a completed unintended write.|
+|`5804d1973` tests|`4651e00227c401587edddcfeee6d3ddfb41dd0d5558c6623ab84f3ba31cf8396` · 137241936|28/28 Save As, modal, MIDI, Open, interruptions and Save journeys. Explicit Copy separated at 320×200, 400×300 and 640×400. Two identical Save clicks cannot authorize publication.|
+|`5804d1973` non-test Studio|`d63444574d2d79794272c19235615470463f73e1f780fffaf1ce343e92e09387` · 169996584|PASS real application in isolated 1920×1200 Xvfb, XTest keyboard events, silent driver. Open independent Afterglow with backing, primary+K → add strings → Return, dirty title, undo clean, redo dirty, Save As via typed absolute sibling path, original digest unchanged, new title clean, Quit, second process opens 1473-byte saved project and quits cleanly. No listening claim.|
+
+### Final local result and reproduction
+
+Three disjoint lists **28 + 56 + 9 = 93 passed**, zero failed, on the same `5804d1973` Studio test executable above (992 tests discovered overall). Count only the top-level tests, never the nested subprocess output. The 56 include all the original Studio corrective units together with instrument access, recovery geometry, pan and compact routing, keyboard and signal presentation. The nine compatibility checks exercise remembered output, deliberate silence, footer, Agent Link scope, routing and guarded session adoption. Base, workspace-only, manifold-only and paired library + Studio `rustc --emit=metadata` checks all exited 0 again on this exact final revision. These cfg checks used cached dependencies, not freshly resolved Cargo graphs.
+
+Filter manifest below: one line per local invocation. For a Cargo reproduction build `cargo test -j1 --release --locked --manifest-path experimental/rune/Cargo.toml -p rizzdaw-rune --features workspace-experimental,manifold-experimental --bin studio --no-run --message-format=json`, locate the actual Studio test executable, and expand each substring against `--list` entries ending `: test`. Require a nonempty selection for **each** substring, deduplicate, run `--exact <names> --test-threads=1` and compare selected vs passed. Use isolated profiles and a writable private temporary directory outside Git. Check source triple and tracked status each side. Include the lib group on that same revision separately.
+
+```text
+session::path_entry::save_as_tests session::r10_modal:: notes::midi_paths:: mounted_open_clicks session::interruption_tests:: journey::save_as journey::failed_save_as journey::immediate_close_after_save_as
+commands::create_in_place:: welcome::tests::recovery_modal_ playback_status_ mix::pan_tests::r10_pan_ mounted_export_ctrl_a compact_mixer_points transport_tempo_help search_help_leads search_escape_returns tools_bank_and_palette_share_the_session native_part::strings::parity mounted_pad_fader menus::tests::keyboard_walks_items_wraps_and_runs_enter edit_menu_starts_an_editable_instrument_from_blank_in_one_step pointer_steps_choice_and_toggle_lanes_docked approved_exit_persists_the_last_layout_change envelope_points_drag_to_new_times_and_cancel_restores drums::tests:: forge_access_wheel_retargets_docked_keys_and_resize_anchor voice_inactive_lanes_are_inert_across_every_input_modality adsr1_section_curve_edits_cancel_reopen dirty_close_save_as_completes_and_continues session::recovery_flow::
+remembered_output_survives_project_open_and_new explicit_silence_survives_project_open_untouched narrow_footer_lanes_do_not_overlap loopback_scope_busy_and_generation_guards compact_bottom_slot_hides_routing_instead_of_overlapping_fader send_picker_pre_toggle_and_disconnect_write_targeted_intents mounted_send_strip_edits_undo_redo_and_reopen save_choosers_suggest_the_same_project_name open_adopts_save_target_and_saves_in_place
+```
+
+### Independent qualification sequence
+
+1. [RE2 requested](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7970586109) after C obligations, fresh target and checkout. Keep predecessor binaries and projects. Locked release dual-feature Cargo identities, counts and genuine musician actions. RE1 [exact wheel 5/5](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7970451240) on `bcbdfb21e` only, Studio test `bf7955ae862c8c8c17d2ca4466c804fec4ad11abf888ec996098dc4026ef8c0b`, 83941592 B. Other independent checks remain serialized.
+2. Treat C engine, plugin, persistence and musician results as prior evidence. Repeat feature gates, relevant root suites, guarded callback and rollback checks on the chosen pin. The controlled-load misses on C remain unresolved. Do not infer hardware reliability from a silent driver.
+3. After protected first play, capacity and explicit scheduling: fresh native build, physical pointer/release, text and shortcuts, compact/mixed DPI, UIA actions, installed effects, save/recovery/relocation and output. Preserve existing private card. Full Windows `scripts/check.ps1`, monitored owner acceptance and independent musician re-evaluation still required. No main or distribution authorization.
+
 ## External dependencies
 
 - [Windows PASS](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7969916771) on the native synthetic gate, clean pre/post and local-only destination reported; isolated corrected release binaries built. Private first play in progress. Microphone requires deliberate operator start.
