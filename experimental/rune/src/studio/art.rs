@@ -773,14 +773,24 @@ impl Palette {
         // left into the freed space, ending ahead of w-158 at the floor.
         let narrow = w < 1000. * u;
         if !narrow {
+            let source = s.song.ctl.source();
+            let file = source.file_name().unwrap_or_default().to_string_lossy();
+            let title = &s.song.doc().meta().title;
+            let show_title = !title.is_empty()
+                && source.file_stem().and_then(|n| n.to_str()) != Some(title.as_str());
+            let help = format!("File: {}\nTitle: {title}", source.display());
             head = head
                 .child(
                     self.label("RizzDAW", 20., 780., self.ink)
                         .absolute(55. * u, 45. * u),
                 )
                 .child(
-                    self.label(short(&s.song.doc().meta().title, 21), 16., 600., self.ink)
-                        .absolute(180. * u, 48. * u),
+                    self.label(file, 16., 600., self.ink)
+                        .key("transport-project-file")
+                        .size(198. * u, 21. * u)
+                        .truncate()
+                        .help(help.clone())
+                        .absolute(180. * u, if show_title { 40. * u } else { 48. * u }),
                 )
                 .child(
                     self.label(
@@ -793,6 +803,16 @@ impl Palette {
                     .on_press(super::edit::begin_tempo)
                     .absolute(390. * u, 50. * u),
                 );
+            if show_title {
+                head = head.child(
+                    self.label(format!("Title: {title}"), 11., 500., self.dim)
+                        .key("transport-project-title")
+                        .size(198. * u, 15. * u)
+                        .truncate()
+                        .help(help)
+                        .absolute(180. * u, 61. * u),
+                );
+            }
         }
         let (play_x, pos_x) = if narrow { (180., 321.) } else { (530., 671.) };
         let [stop_x, stop_y, _, _] = stop_bounds(w, u);

@@ -12,6 +12,7 @@ pub(crate) struct PathState {
     chooser: Option<ProjectId>,
     draft: Option<Draft>,
     footer_save: bool,
+    pub(super) retry_name: Option<String>,
 }
 
 impl PathState {
@@ -95,6 +96,17 @@ struct Draft {
     action: Action,
     edit: TextEdit,
     message: String,
+    copy_suggestion: Option<PathBuf>,
+    rejected: Option<String>,
+    confirm_copy: bool,
+}
+
+impl Draft {
+    fn feedback_current(&self) -> bool {
+        self.rejected
+            .as_ref()
+            .is_none_or(|text| text == &self.edit.text)
+    }
 }
 
 const FIELD: &str = "project-path";
@@ -136,6 +148,13 @@ pub(super) fn fallback(s: &mut Studio, tx: &mut Tx, ticket: Ticket, action: Acti
     };
     s.project_path.draft = Some(Draft {
         ticket,
+        copy_suggestion: if matches!(action, Action::Save) {
+            suggested
+        } else {
+            None
+        },
+        rejected: None,
+        confirm_copy: false,
         action,
         edit,
         message,
@@ -327,21 +346,48 @@ fn checked_path(text: &str, action: &Action) -> Result<PathBuf, &'static str> {
         }
         Action::Save => {}
     }
+    if !super::local_destination(&path) {
+        return Err("Enter a full local path beside this project.");
+    }
     if path.is_dir() {
         return Err("Enter a new filename inside the folder.");
     }
-    let path = chosen_project_path(path).ok_or("Enter a project name before .rizz.")?;
-    if !path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("rizz"))
-    {
-        return Err("Use a new .rizz filename.");
-    }
-    Ok(path)
+    chosen_project_path(path).ok_or("Enter a project name before .rizz.")
 }
 
 fn submit(s: &mut Studio, tx: &mut Tx, id: ProjectId) {
     submit_path(s, tx, id, None);
+}
+
+fn select_path(s: &mut Studio, tx: &mut Tx, id: ProjectId, name_only: bool) {
+    let Some(draft) = s.project_path.draft.as_mut().filter(|d| d.ticket.id == id) else {
+        return;
+    };
+    let text = &draft.edit.text;
+    let start = if name_only {
+        // Rune selection offsets are bytes. Keep the exact directory prefix,
+        // including its original spelling, even for a non-ASCII filename.
+        text.rfind(std::path::is_separator).map_or(0, |i| i + 1)
+    } else {
+        0
+    };
+    let end = text.len();
+    draft.edit.set_selection(start, end);
+    tx.focus(FIELD, false);
+    tx.instant();
+}
+
+// Only the separate confirmation can accept the suggestion. A repeated
+// Return or double click on Save As must not approve it, even during Close.
+fn use_copy(s: &mut Studio, tx: &mut Tx, id: ProjectId) {
+    if let Some(draft) = &s.project_path.draft
+        && draft.ticket.id == id
+        && draft.confirm_copy
+        && draft.feedback_current()
+    {
+        let chosen = draft.copy_suggestion.clone();
+        submit_path(s, tx, id, chosen);
+    }
 }
 
 fn submit_path(s: &mut Studio, tx: &mut Tx, id: ProjectId, chosen: Option<PathBuf>) {
@@ -357,8 +403,19 @@ fn submit_path(s: &mut Studio, tx: &mut Tx, id: ProjectId, chosen: Option<PathBu
     if !ticket.current_for(s, &draft.action) {
         return;
     }
+    draft.confirm_copy = false;
     let path = match (&draft.action, chosen) {
         (Action::Recovery, Some(path)) => Ok(path),
+        (Action::Save, None)
+            if draft.copy_suggestion.as_deref() == Some(Path::new(&draft.edit.text)) =>
+        {
+            draft.confirm_copy = true;
+            Err(if ticket.pending.is_some() {
+                "Edit the filename, or choose Use Copy & continue to save the suggested name and continue."
+            } else {
+                "Edit the filename, or choose Use Copy name to save the suggested name."
+            })
+        }
         _ => checked_path(&draft.edit.text, &draft.action),
     };
     match path {
@@ -408,6 +465,9 @@ fn submit_path(s: &mut Studio, tx: &mut Tx, id: ProjectId, chosen: Option<PathBu
             }
             draft.message.clone_from(&s.notice);
         }
+    }
+    if matches!(draft.action, Action::Save) {
+        draft.rejected = Some(draft.edit.text.clone());
     }
     s.project_path.draft = Some(draft);
     tx.focus(FIELD, false);
@@ -533,7 +593,7 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
         ),
         Action::Save => (
             "Save project as",
-            "New .rizz file beside this project. Existing files are never replaced.",
+            "Full local path to a new .rizz beside this project. No overwrite. To copy media to another folder, use File → Collect and save.",
             if draft.ticket.pending.is_some() {
                 "Save & continue"
             } else {
@@ -543,6 +603,11 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
     };
     let width = (w - 24. * u).min(680. * u);
     let inner = width - 40. * u;
+    let message = if draft.feedback_current() {
+        draft.message.as_str()
+    } else {
+        ""
+    };
     let dialog = el()
         .key("project-path-dialog")
         .role("dialog")
@@ -584,11 +649,11 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
                 .absolute(20. * u, 84. * u),
         )
         .child(
-            p.label(&draft.message, 13., 550., p.accent)
+            p.label(message, 13., 550., p.accent)
                 .key("project-path-message")
                 .w(inner)
                 .max_lines(3)
-                .help(draft.message.clone())
+                .help(message.to_owned())
                 .absolute(20. * u, 126. * u),
         )
         .child(
@@ -601,7 +666,53 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
                 .on_press(move |s: &mut Studio, tx: &mut Tx| cancel(s, tx, id))
                 .absolute(width - 116. * u, 186. * u),
         );
-    let dialog = if matches!(draft.action, Action::Recovery) {
+    let dialog = if matches!(draft.action, Action::Save) {
+        let dialog = dialog
+            .child(
+                p.control(
+                    "project-path-select-name",
+                    "Edit filename",
+                    112.,
+                    false,
+                    |_| {},
+                )
+                .press_on_return()
+                .on_press(move |s: &mut Studio, tx: &mut Tx| select_path(s, tx, id, true))
+                .absolute(width - 252. * u, 12. * u),
+            )
+            .child(
+                p.control(
+                    "project-path-select-all",
+                    "Select full path",
+                    112.,
+                    false,
+                    |_| {},
+                )
+                .press_on_return()
+                .on_press(move |s: &mut Studio, tx: &mut Tx| select_path(s, tx, id, false))
+                .absolute(width - 132. * u, 12. * u),
+            );
+        if draft.confirm_copy && draft.feedback_current() {
+            dialog.child(
+                p.control(
+                    "project-path-use-copy",
+                    if draft.ticket.pending.is_some() {
+                        "Use Copy & continue"
+                    } else {
+                        "Use Copy name"
+                    },
+                    154.,
+                    false,
+                    |_| {},
+                )
+                .press_on_return()
+                .on_press(move |s: &mut Studio, tx: &mut Tx| use_copy(s, tx, id))
+                .absolute(20. * u, 186. * u),
+            )
+        } else {
+            dialog
+        }
+    } else if matches!(draft.action, Action::Recovery) {
         dialog.child(
             p.control("recovery-browse", "Browse…", 96., false, |_| {})
                 .press_on_return()
@@ -771,6 +882,7 @@ mod save_as_tests {
         // Temp paths deliberately don't enter history. Mount both siblings
         // with genuine metadata, as after a cold Welcome peek.
         let mut welcome = crate::welcome::State::default();
+        rt.state.layout.recents.entries.clear();
         for path in [saved, source] {
             welcome.queue(path.clone());
             assert!(welcome.tick());
@@ -784,10 +896,8 @@ mod save_as_tests {
                     last_used_utc: String::new(),
                 });
         }
-        rt.update(move |s, tx| {
-            s.welcome = Some(welcome);
-            tx.instant();
-        });
+        rt.state.welcome = Some(welcome);
+        rt.update(|_, tx| tx.instant());
         settle(&mut rt);
         for (i, filename) in ["Mix 夜.rizz", "Original.rizz"].iter().enumerate() {
             let name = text(&rt, &format!("welcome-recent-name-{i}"));

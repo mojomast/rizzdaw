@@ -590,7 +590,14 @@ fn choose_project(s: &mut Studio, tx: &mut Tx, intent: SaveIntent) {
         None
     };
     super::link::before_chooser(s);
-    let options = save_options(s.song.ctl.source(), intent);
+    let mut options = save_options(s.song.ctl.source(), intent);
+    // A rejected native choice is only a one-shot filename suggestion.
+    // Keep Save As anchored beside the source, and never seed New with it.
+    if intent != SaveIntent::New
+        && let Some(name) = s.project_path.retry_name.take()
+    {
+        options.file_name = Some(name);
+    }
     if intent == SaveIntent::New
         && let Some(home) = options.directory.as_deref()
         && let Err(msg) = prepare_project_home(home)
@@ -652,15 +659,59 @@ fn choose_project(s: &mut Studio, tx: &mut Tx, intent: SaveIntent) {
         // A chooser can outlive edits in another window. Undo can restore
         // the same snapshot; a successful Save As can change just the source.
         // Neither lets an old reply retarget this project or approve closing it.
-        if ticket.current(s, true) {
-            publish_as(s, tx, &path, continuing);
+        if ticket.current(s, true) && !publish_as(s, tx, &path, continuing) {
+            s.project_path.retry_name =
+                path.file_name().and_then(|n| n.to_str()).map(str::to_owned);
         }
     });
 }
 
+fn local_destination(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        if !matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+        {
+            return false;
+        }
+    }
+    path.is_absolute()
+}
+
+/// Preflight only for feedback. Publication still checks the canonical
+/// parent and atomically creates a new file, even if a competitor races us.
+fn check_destination(source: &Path, path: &Path) -> anyhow::Result<()> {
+    use anyhow::ensure;
+    use rizz_persist::paths::canonical_path;
+
+    ensure!(
+        local_destination(path),
+        "Enter a full local path beside this project."
+    );
+    ensure!(
+        path.extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("rizz")),
+        "Use a new .rizz filename."
+    );
+    let parent = |file: &Path| file.parent().and_then(|dir| canonical_path(dir).ok());
+    let here = parent(source);
+    ensure!(
+        here.is_some() && here == parent(path),
+        "Save As needs a new file in this project's folder. For another folder, use File → Collect and save to copy the project and media."
+    );
+    ensure!(
+        path.file_name() != source.file_name() && std::fs::symlink_metadata(path).is_err(),
+        "That name already exists. Choose a new filename; Save As never replaces files."
+    );
+    Ok(())
+}
+
 fn publish_as(s: &mut Studio, tx: &mut Tx, path: &Path, continuing: bool) -> bool {
-    match s.song.ctl.save_as_verified(path) {
+    match check_destination(s.song.ctl.source(), path)
+        .and_then(|()| s.song.ctl.save_as_verified(path))
+    {
         Ok(target) => {
+            s.project_path.retry_name = None;
             // The menu reads candidate() directly, before the next poll
             // binds recovery to the new source. Retire only the old offer
             // and scan; its checkpoint remains recoverable on disk.

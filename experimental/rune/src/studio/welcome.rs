@@ -322,18 +322,23 @@ fn recent_rows(
     for (i, entry) in entries.iter().enumerate() {
         let y = y0 + row_h * i as f32;
         let exists = entry.path.is_file();
-        let file_name = entry
+        // Save As keeps the embedded title. Never replace a sibling's
+        // filename when its metadata arrives, even if both titles match.
+        let peek = welcome.and_then(|w| w.peeked(&entry.path));
+        let mut name = entry
             .path
-            .file_stem()
+            .file_name()
             .unwrap_or_default()
             .to_string_lossy()
-            .trim_end_matches(".rizz")
-            .to_string();
-        let name = welcome
-            .and_then(|w| w.peeked(&entry.path))
-            .map(|p| p.title.clone())
-            .filter(|t| !t.is_empty())
-            .unwrap_or(file_name);
+            .into_owned();
+        if let Some(title) = peek.map(|meta| meta.title.as_str())
+            && !title.is_empty()
+            && entry.path.file_stem().and_then(|n| n.to_str()) != Some(title)
+        {
+            name.push_str("  ·  Title: ");
+            name.push_str(title);
+        }
+        let text_w = (width - 84. * u).max(0.);
         let ink = if exists { p.ink } else { p.dim };
         let mut row = el()
             .key(card_key("welcome-recent", i))
@@ -344,6 +349,7 @@ fn recent_rows(
                 if exists { "" } else { " (file missing)" },
                 entry.path.to_string_lossy()
             ))
+            .help(format!("{name}\n{}", entry.path.display()))
             .size(width, row_h - 6. * u)
             .radius(6. * u)
             .fill(p.panel)
@@ -355,9 +361,12 @@ fn recent_rows(
                     620.,
                     ink,
                 )
+                .key(card_key("welcome-recent-name", i))
+                .size(text_w, 20. * u)
+                .truncate()
                 .absolute(12. * u, 8. * u),
             );
-        if let Some(peek) = welcome.and_then(|w| w.peeked(&entry.path)) {
+        if let Some(peek) = peek.filter(|_| exists) {
             let modified = crate::projmeta::display_modified(&entry.path, &peek.modified_utc);
             let facts = format!(
                 "{:.0} BPM · {} tracks · {} bars{}{}",
@@ -375,21 +384,25 @@ fn recent_rows(
                     ""
                 },
             );
-            row = row.child(p.label(facts, 12., 500., p.dim).absolute(12. * u, 30. * u));
-        }
-        let path_text = if exists {
-            // Two lines fit the row: name + facts. The full path stays in the
-            // row's tooltip for orientation without crowding.
-            String::new()
+            row = row.child(
+                p.label(facts, 12., 500., p.dim)
+                    .size(text_w, 17. * u)
+                    .truncate()
+                    .absolute(12. * u, 30. * u),
+            );
         } else {
-            format!("Missing — {}", entry.path.to_string_lossy())
-        };
-        row = row.child(
-            p.label(path_text, 11., 450., p.dim)
-                .size(width - 84. * u, 14. * u)
-                .truncate()
-                .absolute(12. * u, (row_h - 24.) * u),
-        );
+            let path_text = if exists {
+                entry.path.display().to_string()
+            } else {
+                format!("Missing — {}", entry.path.display())
+            };
+            row = row.child(
+                p.label(path_text, 11., 450., p.dim)
+                    .size(text_w, 14. * u)
+                    .truncate()
+                    .absolute(12. * u, 30. * u),
+            );
+        }
         let path = entry.path.clone();
         row = row.on_press(move |s: &mut Studio, tx: &mut Tx| {
             if path.is_file() {
