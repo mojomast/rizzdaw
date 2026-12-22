@@ -26,18 +26,28 @@ fn session(dir: &rizzdaw_cli::Staging) -> anyhow::Result<Runtime<Studio>> {
     Ok(rt)
 }
 
+fn key(rt: &mut Runtime<Studio>, k: Key) {
+    let ev = KeyEvent::from(k);
+    rt.key(ev.clone());
+    rt.key_up(ev);
+    rt.frame(0.016);
+}
+
 fn command(rt: &mut Runtime<Studio>, query: &str) {
-    let key = |rt: &mut Runtime<Studio>, k| {
-        let ev = KeyEvent::from(k);
-        rt.key(ev.clone());
-        rt.key_up(ev);
-        rt.frame(0.016);
-    };
+    choose(rt, query, 0, 1);
+}
+
+fn choose(rt: &mut Runtime<Studio>, query: &str, row: usize, count: usize) {
     key(rt, Key::Command('k'));
     assert!(rt.find("command-search").is_some());
-    key(rt, Key::Text(query.into()));
+    for c in query.chars() {
+        key(rt, Key::Text(c.to_string()));
+    }
     assert_eq!(rt.state.commands.query.text, query);
-    assert_eq!(rt.state.commands.results().len(), 1, "{query}");
+    assert_eq!(rt.state.commands.results().len(), count, "{query}");
+    for _ in 0..row {
+        key(rt, Key::Down);
+    }
     key(rt, Key::Enter);
     assert!(!rt.state.commands.is_open());
 }
@@ -92,7 +102,7 @@ fn ctrl_k_strings_opens_and_plucked_creates_one_editable_instrument() -> anyhow:
     let mut rt = session(&dir)?;
     let before = rt.state.song.doc().clone();
     let depth = rt.state.song.ctl.undo_stack().undo_len();
-    command(&mut rt, "strings");
+    choose(&mut rt, "strings", 0, 2);
     docked(&rt.state, Panel::Strings);
     assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
     command(&mut rt, "plucked");
@@ -102,6 +112,87 @@ fn ctrl_k_strings_opens_and_plucked_creates_one_editable_instrument() -> anyhow:
     assert!(crate::typing::native_candidate(selected));
     assert!(selected.clips().is_empty());
     assert!(rt.find("strings-workspace").is_some());
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    Ok(())
+}
+
+#[cfg(feature = "manifold-experimental")]
+#[test]
+fn bow_search_distinguishes_open_from_add_and_undo() -> anyhow::Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut rt = session(&dir)?;
+    let blank = rt.state.song.doc().clone();
+    choose(&mut rt, "bow", 0, 2);
+    docked(&rt.state, Panel::Strings);
+    assert!(Arc::ptr_eq(&blank, rt.state.song.doc()));
+    assert!(rt.state.notice.contains("Add Strings"));
+    choose(&mut rt, "strings", 1, 2);
+    let part = rt.state.song.doc().clone();
+    let track = rt.state.track;
+    assert!(crate::typing::native_candidate(&part.tracks()[track]));
+    command(&mut rt, "grain");
+    choose(&mut rt, "bow", 0, 2);
+    docked(&rt.state, Panel::Strings);
+    assert_eq!(rt.state.track, track);
+    assert!(Arc::ptr_eq(&part, rt.state.song.doc()));
+    command(&mut rt, "undo");
+    assert!(Arc::ptr_eq(&blank, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn grain_aliases_show_audio_guidance_and_preserve_forge_selection() -> anyhow::Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut rt = session(&dir)?;
+    command(&mut rt, "grain");
+    assert!(rt.elements().iter().any(|e| {
+        e.text
+            .as_deref()
+            .is_some_and(|t| t.contains("audio clip") && t.contains("Selected clip"))
+    }));
+    command(&mut rt, "forge");
+    let before = rt.state.song.doc().clone();
+    let selection = (rt.state.track, rt.state.clip, rt.state.edit.group.clone());
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    for query in ["grains", "Granular"] {
+        command(&mut rt, query);
+        docked(&rt.state, Panel::Grains);
+        assert!(rt.find("grain-selected-clip").is_some());
+        assert!(rt.find("grain-prepare").is_none());
+    }
+    choose(&mut rt, "sample", 0, 2);
+    assert!(rt.state.page == Page::Sampler);
+    choose(&mut rt, "sample", 1, 2);
+    docked(&rt.state, Panel::Grains);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    assert_eq!(
+        (rt.state.track, rt.state.clip, rt.state.edit.group.clone()),
+        selection
+    );
+    Ok(())
+}
+
+#[cfg(feature = "manifold-experimental")]
+#[test]
+fn menu_mnemonics_add_strings_and_reopen_both_tools() -> anyhow::Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut rt = session(&dir)?;
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    rt.click("menu-edit");
+    key(&mut rt, Key::Text("p".into()));
+    assert!(rt.state.page == Page::Notes);
+    let track = rt.state.track;
+    assert!(crate::typing::native_candidate(
+        &rt.state.song.doc().tracks()[track]
+    ));
+    for (letter, panel) in [("l", Panel::Grains), ("w", Panel::Strings)] {
+        rt.click("menu-view");
+        key(&mut rt, Key::Text(letter.into()));
+        assert!(!rt.state.menus.is_open());
+        docked(&rt.state, panel);
+        assert_eq!(rt.state.track, track);
+    }
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
     Ok(())
 }
