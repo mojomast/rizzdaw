@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail, ensure};
 use rizz_core::edit::{DeviceTarget, EditCommand};
 use rizz_core::params::find_param;
-use rizz_core::{BuiltinKind, DeviceId, DeviceKind, DeviceSlot, Document};
+use rizz_core::{BuiltinKind, DeviceId, DeviceKind, DeviceSlot, Document, TrackId};
 use rizz_dsp::builtin_params;
 use rizz_engine::{automation::Lanes, freeze, mix::v2, mix::validate_graph};
 
@@ -319,6 +319,63 @@ impl DocumentController {
             key: key.into(),
             value,
         })
+    }
+
+    /// The fixed detector choice, not a reading of its input. Pump has no
+    /// selector. Never substitute a descriptor default for an opaque value or
+    /// present an automated base as the current choice.
+    pub fn external_key_setting(&self, owner: TrackId, device: DeviceId) -> Option<bool> {
+        let (_, slot, kind) = self.builtin_slot(DeviceTarget::Track(owner), device).ok()?;
+        let (_, desc) = find_param(builtin_params(kind), "key")?;
+        let plan = &self.audio.plan;
+        if desc.choices != ["internal", "external"]
+            || !slot.enabled()
+            || plan.device_available(device) != Some(true)
+            || plan.builtin_param_automated(device, "key") != Some(false)
+            || self.builtin_modulation_range(device, "key").is_some()
+            || self
+                .extensions()
+                .params
+                .get(&device)
+                .is_some_and(|raw| raw.contains_key("key"))
+        {
+            return None;
+        }
+        match slot.params().get("key").unwrap_or(desc.default) {
+            0. => Some(false),
+            1. => Some(true),
+            _ => None,
+        }
+    }
+
+    /// Change only the detector on an existing assignment. Routing and its tap
+    /// stay intact, including when the musician switches back to Internal.
+    pub fn set_key_detector(
+        &mut self,
+        revision: u64,
+        owner: TrackId,
+        device: DeviceId,
+        external: bool,
+    ) -> Result<()> {
+        ensure!(revision == self.document_revision(), "Key routing changed");
+        let target = DeviceTarget::Track(owner);
+        let (_, slot, _) = self.builtin_slot(target, device)?;
+        self.guard_device_key(owner, slot)?;
+        let doc = self.project();
+        let patch = v2::Patch::read(doc.track(owner).context("Missing channel")?)
+            .map_err(anyhow::Error::msg)?;
+        ensure!(
+            patch
+                .device_keys
+                .iter()
+                .any(|k| k.device == device && k.source != owner && doc.track(k.source).is_some()),
+            "Choose a key source first"
+        );
+        ensure!(
+            self.external_key_setting(owner, device).is_some(),
+            "Detector setting unavailable"
+        );
+        self.set_builtin_param(target, device, "key", if external { 1. } else { 0. })
     }
 
     /// Real normalized modulation travel `[low, applied base, high]` from the

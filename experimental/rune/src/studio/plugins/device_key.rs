@@ -96,6 +96,37 @@ fn tap_name(tap: Tap) -> &'static str {
     }
 }
 
+// Bus width only describes topology. It cannot confirm what the plugin
+// detects, or that a saved route (rather than the draft) has a signal.
+fn key_status(
+    saved: Option<DeviceKey>,
+    channels: Option<usize>,
+    enabled: bool,
+    source_name: impl FnOnce(DeviceKey) -> String,
+) -> Option<String> {
+    let width = match channels {
+        Some(1) => "Mono",
+        Some(2) => "Stereo",
+        _ if saved.is_some() => "Input unavailable",
+        _ => return None,
+    };
+    Some(match saved {
+        None => format!("Key off · {width}"),
+        Some(key) => {
+            let detector = if enabled {
+                "Detector unknown"
+            } else {
+                "Bypassed"
+            };
+            format!(
+                "Assigned · {} · {} · {width} · {detector} · Level unavailable",
+                tap_name(key.tap),
+                source_name(key)
+            )
+        }
+    })
+}
+
 pub(crate) fn view(s: &Studio, slot: &DeviceSlot, locked: bool, w: f32) -> Option<El> {
     if !w.is_finite() || w < 310. || s.page == crate::Page::Plugins {
         return None;
@@ -133,17 +164,7 @@ pub(crate) fn view(s: &Studio, slot: &DeviceSlot, locked: bool, w: f32) -> Optio
                 |(i, t)| format!("{:02} {}", i + 1, t.name()),
             )
     };
-    let width = match target.channels {
-        Some(1) => "Mono",
-        Some(2) => "Stereo",
-        _ if saved.is_some() => "Input unavailable",
-        _ => return None,
-    };
-    let route = saved.map_or_else(
-        || "Off".into(),
-        |key| format!("{} · {}", tap_name(key.tap), source_name(key)),
-    );
-    let status = format!("Key {route} · {width}");
+    let status = key_status(saved, target.channels, slot.enabled(), source_name)?;
     let p = Palette::new(s.style, w, 34., 1.);
     let id = format!(
         "plugin-key-{}-{}-{}-{}",
@@ -277,6 +298,7 @@ pub(crate) fn view(s: &Studio, slot: &DeviceSlot, locked: bool, w: f32) -> Optio
                     tap_name(tap),
                     tap_name(other)
                 ))
+                .help("Pre takes the key before the fader and mute. Post follows both. Choose Connect to apply.")
                 .press_on_return()
                 .disabled(!editable)
                 .absolute(x + 64., 3.),
@@ -324,4 +346,28 @@ pub(crate) fn view(s: &Studio, slot: &DeviceSlot, locked: bool, w: f32) -> Optio
                 .absolute(w - remove, 3.),
             ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosted_key_width_does_not_imply_detector_or_level() {
+        let saved = DeviceKey {
+            device: DeviceId::new(),
+            source: TrackId::new(),
+            tap: Tap::PreFader,
+        };
+        let name = |key: DeviceKey| {
+            assert_eq!(key, saved);
+            "01 Kick".to_owned()
+        };
+        let mono = key_status(Some(saved), Some(1), true, name).unwrap();
+        assert!(mono.contains("Assigned · Pre · 01 Kick · Mono"));
+        assert!(mono.contains("Detector unknown · Level unavailable"));
+        let offline = key_status(Some(saved), None, false, name).unwrap();
+        assert!(offline.contains("01 Kick · Input unavailable · Bypassed"));
+        assert!(key_status(None, None, true, name).is_none());
+    }
 }

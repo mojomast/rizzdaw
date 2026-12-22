@@ -8,6 +8,7 @@ use std::sync::Arc;
 use rizz_core::edit::DeviceTarget;
 use rizz_core::params::{ParamDesc, ParamUnit};
 use rizz_core::{BuiltinKind, DeviceId, DeviceKind, DeviceSlot, Document};
+use rizz_engine::mix::v2::{Patch, Tap};
 use rizzdaw_rune::design::{CAPTION, Direction, LABEL, NUMBER, SECTION, Tokens};
 use rizzdaw_rune::mixer::{Action as MixerAction, Strip as MixerStrip};
 use rune::{
@@ -119,22 +120,72 @@ fn key_strip(s: &Studio, target: DeviceTarget) -> Option<MixerStrip> {
         .find(|strip| strip.track == track)
 }
 
+// Assignment only: device_key_peak returns source + level, without the
+// compiled tap or a rolling transport receipt. A strip peak cannot fill in.
+struct KeyAssignment<'a> {
+    source: &'a str,
+    tap: &'static str,
+    detector: &'static str,
+    external: Option<bool>,
+}
+
+fn key_assignment<'a>(
+    s: &'a Studio,
+    owner: rizz_core::TrackId,
+    slot: &DeviceSlot,
+) -> Option<KeyAssignment<'a>> {
+    let doc = s.song.doc();
+    let key = Patch::read(doc.track(owner)?)
+        .ok()?
+        .device_keys
+        .into_iter()
+        .find(|k| k.device == slot.id())?;
+    let source = doc.track(key.source);
+    let external = source.and_then(|_| s.song.ctl.external_key_setting(owner, slot.id()));
+    let detector = match external {
+        Some(false) => "Internal detector",
+        Some(true) => "External detector",
+        None if !slot.enabled() => "Bypassed",
+        None if source.is_some()
+            && matches!(slot.kind(), DeviceKind::Builtin(BuiltinKind::Pump)) =>
+        {
+            "Key trigger"
+        }
+        None => "Detector unknown",
+    };
+    Some(KeyAssignment {
+        source: source.map_or("Missing source", |track| track.name()),
+        tap: match key.tap {
+            Tap::PreFader => "Pre",
+            Tap::PostFader => "Post",
+        },
+        detector,
+        external,
+    })
+}
+
 fn key_badge(
     colors: PedalColors,
     device: DeviceId,
     device_name: &str,
-    source: Option<&str>,
+    assignment: Option<&KeyAssignment<'_>>,
     locked: bool,
     compact: bool,
 ) -> El {
-    let assigned = source.is_some();
+    let assigned = assignment.is_some();
     let (w, h) = if compact { (49.0, 22.0) } else { (58.0, 25.0) };
     let jack_size = if compact { 11.0 } else { 13.0 };
     let center_size = jack_size * 0.42;
     let center_inset = (jack_size - center_size) / 2.0;
-    let state = source.map_or("unassigned".to_owned(), |name| {
-        format!("assigned to {name}")
-    });
+    let state = assignment.map_or_else(
+        || "unassigned".to_owned(),
+        |a| {
+            format!(
+                "assigned to {} · {} · {} · Level unavailable",
+                a.source, a.tap, a.detector
+            )
+        },
+    );
     let mut face = row()
         .key(key_badge_key(device))
         .role("button")
@@ -281,11 +332,21 @@ fn key_choice(
         .focus_ring(1.5, 0.5, t.text)
         .hover_fill(t.raised)
         .help(help)
+        .press_on_return()
         .on_press(move |s: &mut Studio, tx: &mut rune::Tx| action(s, tx))
 }
 
-fn key_popup(strip: &MixerStrip, device: DeviceId, device_name: &str, t: Tokens) -> El {
+fn key_popup(
+    s: &Studio,
+    strip: &MixerStrip,
+    slot: &DeviceSlot,
+    device_name: &str,
+    t: Tokens,
+) -> El {
+    let device = slot.id();
     let owner = strip.track;
+    let assignment = key_assignment(s, owner, slot);
+    let tap = assignment.as_ref().map_or("Post", |a| a.tap);
     let current = strip
         .keys
         .iter()
@@ -297,7 +358,7 @@ fn key_popup(strip: &MixerStrip, device: DeviceId, device_name: &str, t: Tokens)
         .filter(|(id, _)| *id != strip.track)
         .cloned()
         .collect();
-    let width = 232.0;
+    let width = 258.0;
     let inner = width - 20.0;
     let row_h = 22.0;
     let row_step = 24.0;
@@ -334,11 +395,14 @@ fn key_popup(strip: &MixerStrip, device: DeviceId, device_name: &str, t: Tokens)
                 .a11y_hidden(),
         )
         .child(
-            text("CONTROL INPUT")
-                .font(COMPACT_CAPTION)
-                .color(t.accent)
-                .absolute(10.0, 24.0)
-                .a11y_hidden(),
+            text(assignment.as_ref().map_or_else(
+                || "CONTROL INPUT · Post".to_owned(),
+                |a| format!("{} · {} · Level unavailable", a.tap, a.detector),
+            ))
+            .font(COMPACT_CAPTION)
+            .color(t.accent)
+            .absolute(10.0, 24.0)
+            .a11y_hidden(),
         );
 
     if choices.is_empty() {
@@ -363,7 +427,7 @@ fn key_popup(strip: &MixerStrip, device: DeviceId, device_name: &str, t: Tokens)
                         selected,
                         size: [inner, row_h],
                         help: format!(
-                            "Route the post-fader signal from {name} into this control input."
+                            "Assign {name} · {tap}-fader. This preserves the detector setting."
                         ),
                     },
                     move |s: &mut Studio, tx: &mut rune::Tx| {
@@ -384,6 +448,45 @@ fn key_popup(strip: &MixerStrip, device: DeviceId, device_name: &str, t: Tokens)
     }
 
     if current.is_some() {
+        let external = assignment.and_then(|a| a.external);
+        if let Some(external) = external {
+            let revision = strip.revision;
+            let session = s.session_id;
+            let caption = if external {
+                "Use internal detector"
+            } else {
+                "Use external detector"
+            };
+            popup = popup.child(
+                key_choice(
+                    t,
+                    KeyChoiceSpec {
+                        key: format!("fx-key-detector-{device}"),
+                        name: format!("{caption} for {device_name}"),
+                        caption: caption.to_owned(),
+                        selected: false,
+                        size: [inner - 88., 21.],
+                        help: "Internal uses the main input. External uses the assigned source. Both keep the route.".to_owned(),
+                    },
+                    move |s, tx| {
+                        if s.session_id == session
+                            && s.fx.key_menu == Some(device)
+                            && !s.fx.master
+                            && let Some(track) = s.song.doc().tracks().get(s.track)
+                            && track.id() == owner
+                            && track.devices().iter()
+                                .find(|d| Some(d.id()) == s.fx.device)
+                                .or_else(|| track.devices().first())
+                                .is_some_and(|selected| selected.id() == device)
+                        {
+                            s.run(|c| c.set_key_detector(revision, owner, device, !external));
+                            close_key_menu(s, tx, true);
+                        }
+                    },
+                )
+                .absolute(98., list_y + list_h + 5.),
+            );
+        }
         popup = popup.child(
             key_choice(
                 t,
@@ -392,7 +495,7 @@ fn key_popup(strip: &MixerStrip, device: DeviceId, device_name: &str, t: Tokens)
                     name: format!("Disconnect the {device_name} key input"),
                     caption: "Disconnect".to_owned(),
                     selected: false,
-                    size: [inner, 21.0],
+                    size: [if external.is_some() { 84. } else { inner }, 21.0],
                     help: "Remove this sidechain assignment.".to_owned(),
                 },
                 move |s: &mut Studio, tx: &mut rune::Tx| {
@@ -444,7 +547,7 @@ fn key_overlay(s: &Studio, w: f32, h: f32, t: Tokens) -> El {
         .absolute(0.0, 0.0)
         .size(w, h)
         .child(scrim)
-        .child(key_popup(&strip, device, kind.label(), t))
+        .child(key_popup(s, &strip, slot, kind.label(), t))
 }
 
 const LIBRARY: f32 = 286.;
@@ -4144,20 +4247,12 @@ impl Rack<'_> {
             .h(24.0),
         );
 
-        let mut key_visible = false;
-        let mut key_source = None;
-        if let Some(strip) = key_strip(s, target)
-            && let Some((_, source)) = strip.keys.iter().find(|(id, _)| *id == device)
-        {
-            key_visible = true;
-            key_source = source.and_then(|source| {
-                strip
-                    .sources
-                    .iter()
-                    .find(|(id, _)| *id == source)
-                    .map(|(_, name)| name.clone())
-            });
-        }
+        let key_visible =
+            matches!(target, DeviceTarget::Track(_)) && rizz_dsp::key::supports_key(*kind);
+        let assignment = match target {
+            DeviceTarget::Track(owner) if key_visible => key_assignment(s, owner, slot),
+            _ => None,
+        };
 
         let mut header = row()
             .h(header_h)
@@ -4179,7 +4274,7 @@ impl Rack<'_> {
                 colors,
                 device,
                 kind.label(),
-                key_source.as_deref(),
+                assignment.as_ref(),
                 self.locked,
                 compact,
             ));
@@ -4201,9 +4296,13 @@ impl Rack<'_> {
             )
             .child(spacer())
             .child(
-                text(format!("{} parameters", params.len()))
-                    .font(CAPTION)
-                    .color(colors.ink.mix(colors.enclosure, 0.25)),
+                text(assignment.as_ref().map_or_else(
+                    || format!("{} parameters", params.len()),
+                    |a| format!("Key assigned · {} · {}", a.tap, a.detector),
+                ))
+                .max_lines(1)
+                .font(CAPTION)
+                .color(colors.ink.mix(colors.enclosure, 0.25)),
             )
             .child(footswitch(
                 t, colors, target, device, bypass, movable, compact,
