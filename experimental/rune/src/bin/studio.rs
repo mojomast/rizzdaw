@@ -990,6 +990,9 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
     }
     let was = s.playing;
     s.playing = info.status.playing;
+    // Resolve the footer's unknown transport once at boot or after a driver
+    // change, even if the first valid snapshot takes the stopped idle path.
+    finished |= s.frame.is_none();
     // The Record header reads the acknowledged device position, not the
     // optimistic editor cursor. A stopped seek can arrive after pending drains.
     // Publish this last change even on the idle path; don't redraw on silence.

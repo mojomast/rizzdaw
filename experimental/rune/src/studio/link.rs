@@ -296,8 +296,15 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let u = p.scale;
     let width = (w / u - 16.).clamp(300., 560.);
     let stack = width < 536.;
-    let action_y = 194.;
-    let close_y = if stack { action_y + 76. } else { action_y };
+    // At 200% zoom the minimum window has only 320 × 200 logical points.
+    // Move Close beside the title before sacrificing any pairing action.
+    let normal_h = if stack { 314. } else { 238. };
+    let short = h / u < normal_h + 16.;
+    let (height, close_y, action_y, line_y, spacing) = if short {
+        (184., 8., 114., 37., 15.)
+    } else {
+        (normal_h, normal_h - 44., 194., 46., 27.)
+    };
     let scope = match &s.link.server {
         None => "Optional · local access only",
         Some(server) if server.allow => "Paused here · transport allowed",
@@ -308,7 +315,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .role("dialog")
         .label("Agent Link")
         .modal(true, close)
-        .size(width * u, (close_y + 44.) * u)
+        .size(width * u, height * u)
         .fill(p.panel)
         .radius(10. * u)
         .border(1., p.dim)
@@ -335,11 +342,11 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     .enumerate()
     {
         modal = modal.child(
-            p.label(line, 13., 550., p.ink)
+            p.label(line, if short { 12. } else { 13. }, 550., p.ink)
                 .max_w((width - 32.) * u)
                 .truncate()
                 .help_when_truncated(line)
-                .absolute(16. * u, (46. + 27. * i as f32) * u),
+                .absolute(16. * u, (line_y + spacing * i as f32) * u),
         );
     }
     if s.link.active() {
@@ -436,8 +443,9 @@ mod tests {
         show(&mut s);
         let mut rt = Runtime::new(
             s,
-            |s, _: &mut Cx<Studio>| view(s, &Palette::new(s.style, 380., 500., 1.), 380., 500.),
-            (380., 500.),
+            // 640 × 400 at 200% interface zoom.
+            |s, _: &mut Cx<Studio>| view(s, &Palette::new(s.style, 320., 200., 1.), 320., 200.),
+            (320., 200.),
             Env::new(true, 1.),
         );
         rt.frame(0.);
@@ -459,7 +467,7 @@ mod tests {
                 .unwrap()
                 .rect;
             assert!(
-                x >= 0. && y >= 0. && x + w <= 380. && y + h <= 500.,
+                x >= 0. && y >= 0. && x + w <= 320. && y + h <= 200.,
                 "{key}"
             );
         }

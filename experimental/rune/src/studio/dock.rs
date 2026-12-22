@@ -58,7 +58,7 @@ pub fn overlay(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let (width, height) = if mode == Modal::Diagnostics {
         (
             (w / u - 16.).clamp(300., 880.),
-            (h / u - 16.).clamp(220., 540.),
+            (h / u - 16.).clamp(184., 540.),
         )
     } else {
         (880., 476.)
@@ -73,7 +73,7 @@ pub fn overlay(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .radius(8. * u)
         .border(1., p.dim)
         .child(
-            p.label(title, 20., 700., p.accent)
+            p.label(title, if width < 340. { 17. } else { 20. }, 700., p.accent)
                 .absolute(24. * u, 19. * u),
         )
         .child(
@@ -412,6 +412,60 @@ mod tests {
             .unwrap_or_else(|| panic!("missing {key}"));
         assert_eq!(element.role, "status");
         element.label.expect("accessible status")
+    }
+
+    #[test]
+    fn playback_status_first_idle_frame_resolves_unknown_once() -> anyhow::Result<()> {
+        let mut s = studio()?;
+        // Keep asynchronous browser discovery out of the main window poll.
+        s.layout.float_browser = true;
+        s.ui_zoom = 1.;
+        let mut rt = Runtime::new(s, crate::view, (1200., 700.), Env::new(true, 1.));
+        rt.frame(0.);
+        assert!(status(&rt, "footer-status").contains("Transport: Unknown"));
+        rt.update(|s, tx| {
+            assert!(crate::poll(s, 0., tx), "first idle snapshot must repaint");
+            assert!(
+                !crate::poll(s, 0., tx),
+                "idle snapshots must not keep repainting"
+            );
+        });
+        rt.frame(0.016);
+        assert!(status(&rt, "footer-status").contains("Transport: Stopped"));
+        Ok(())
+    }
+
+    #[test]
+    fn playback_status_diagnostics_keeps_scroll_and_actions_in_zoomed_window() -> anyhow::Result<()>
+    {
+        let mut s = studio()?;
+        diagnostics(&mut s);
+        let mut rt = Runtime::new(
+            s,
+            |s, _: &mut Cx<Studio>| overlay(s, &Palette::new(s.style, 320., 200., 1.), 320., 200.),
+            (320., 200.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        let elements = rt.elements();
+        let bounds = |key: &str| {
+            let [x, y, w, h] = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap()
+                .rect;
+            assert!(
+                x >= 0. && y >= 0. && x + w <= 320. && y + h <= 200.,
+                "{key}"
+            );
+            (y, y + h)
+        };
+        bounds("dock-dialog");
+        let (top, bottom) = bounds("diag-scroll");
+        assert!(
+            bounds("dock-dismiss").1 <= top && top < bottom && bottom <= bounds("dock-refresh").0
+        );
+        Ok(())
     }
 
     #[test]
