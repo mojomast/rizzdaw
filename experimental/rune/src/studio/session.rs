@@ -438,7 +438,7 @@ fn choose_open(s: &mut Studio, tx: &mut Tx, missing: Option<PathBuf>) {
     tx.open_file(opts, move |s: &mut Studio, answer, tx| match answer {
         _ if !ticket.accept(s) => {}
         Ok(Some(chosen)) => {
-            if ticket.current(s, false) {
+            if ticket.current_for(s, &path_entry::Action::Open(None)) {
                 open_chosen(s, tx, chosen, missing);
             }
         }
@@ -533,6 +533,8 @@ fn suggested_name(source: &Path) -> Option<String> {
     }
 }
 
+const UNTITLED: &str = "Untitled.rizz";
+
 fn save_options(source: &Path, intent: SaveIntent) -> FileDialogOptions {
     let (title, name) = match intent {
         SaveIntent::New => ("New project", None),
@@ -543,7 +545,7 @@ fn save_options(source: &Path, intent: SaveIntent) -> FileDialogOptions {
     FileDialogOptions {
         title: title.into(),
         directory: Some(dialog_directory(intent == SaveIntent::New, source.parent())),
-        file_name: Some(name.unwrap_or_else(|| "Untitled.rizz".into())),
+        file_name: Some(name.unwrap_or_else(|| UNTITLED.into())),
         ..Default::default()
     }
     .filter("RizzDAW project", &["rizz"])
@@ -616,53 +618,35 @@ fn choose_project(s: &mut Studio, tx: &mut Tx, intent: SaveIntent) {
         if intent != SaveIntent::New && answer.is_ok() {
             s.project_path.retry_name = None;
         }
+        let action = if intent == SaveIntent::New {
+            path_entry::Action::New(template)
+        } else {
+            path_entry::Action::Save
+        };
         let path = match answer {
             Ok(Some(path)) => path,
             Ok(None) => return,
-            // Linux without an XDG portal: only New can use the normal blank
-            // startup directory. Save As must never guess a destination.
-            #[cfg(target_os = "linux")]
-            Err(_) if intent == SaveIntent::New => {
-                let path = crate::blank_project_path();
-                let Some(parent) = path.parent() else {
-                    return;
-                };
-                if let Err(err) = std::fs::create_dir_all(parent) {
-                    s.notice = format!("Cannot create {}: {err}", parent.display());
-                    return;
-                }
-                let unique = path.with_file_name(format!(
-                    "{}-{}.rizz",
-                    path.file_stem().unwrap_or_default().to_string_lossy(),
-                    rizz_core::ProjectId::new()
-                ));
-                s.request(Transition::New(unique.clone(), template), tx);
-                if s.session_id != ticket.session && s.notice.is_empty() {
-                    s.notice = format!("File chooser unavailable · created {}", unique.display());
-                }
-                return;
-            }
-            Err(e) if intent != SaveIntent::New => {
-                path_entry::fallback(s, tx, ticket, path_entry::Action::Save, e.to_string());
-                return;
-            }
             Err(e) => {
-                s.notice = format!("Save: {e}");
+                // An unavailable picker is not permission to create a file.
+                // Keep the selected template only for this naming request.
+                path_entry::fallback(s, tx, ticket, action, e.to_string());
                 return;
             }
         };
+        // A chooser can outlive edits in another window. Undo can restore
+        // the same snapshot; Save As can change just the source.
+        if !ticket.current_for(s, &action) {
+            return;
+        }
         let Some(path) = chosen_project_path(path) else {
             s.notice = "Enter a project name before .rizz".into();
             return;
         };
         if intent == SaveIntent::New {
-            s.request(Transition::New(path, template), tx);
+            request_new(s, tx, path, template);
             return;
         }
-        // A chooser can outlive edits in another window. Undo can restore
-        // the same snapshot; a successful Save As can change just the source.
-        // Neither lets an old reply retarget this project or approve closing it.
-        if ticket.current(s, true) && !publish_as(s, tx, &path, continuing) {
+        if !publish_as(s, tx, &path, continuing) {
             s.project_path.retry_name = path
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -673,6 +657,37 @@ fn choose_project(s: &mut Studio, tx: &mut Tx, intent: SaveIntent) {
                 .map(str::to_owned);
         }
     });
+}
+
+/// Refuse known-bad names before asking to discard the current project.
+/// Controller::create still publishes exclusively after the dirty decision.
+fn request_new(s: &mut Studio, tx: &mut Tx, path: PathBuf, template: Option<&'static str>) {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    let lower = name.to_ascii_lowercase();
+    let reason = if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("rizz"))
+    {
+        "Use a new .rizz filename."
+    } else if lower.starts_with("rune backup ")
+        || lower.starts_with("rune copy ")
+        || lower.starts_with("autosave-")
+        || lower.starts_with(".rune-")
+        || lower.contains(".rune_")
+    {
+        "Choose a project name outside the reserved recovery and backup names."
+    } else if !path.parent().is_some_and(Path::is_dir) {
+        "Choose an existing folder for the new project."
+    } else if std::fs::symlink_metadata(&path).is_ok() {
+        "That name already exists. Choose a new filename."
+    } else {
+        s.request(Transition::New(path, template), tx);
+        return;
+    };
+    s.notice = format!("New: {reason}");
 }
 
 fn local_destination(path: &Path) -> bool {
@@ -712,7 +727,7 @@ fn check_destination(source: &Path, path: &Path) -> anyhow::Result<()> {
     );
     ensure!(
         same_folder(source, path),
-        "Save As needs a new file in this project's folder. For another folder, use File → Collect and save to copy the project and media."
+        "Save As needs a new file in this project's folder. File → Collect to folder path makes a separate copy with media; it doesn't switch projects."
     );
     ensure!(
         path.file_name() != source.file_name() && std::fs::symlink_metadata(path).is_err(),

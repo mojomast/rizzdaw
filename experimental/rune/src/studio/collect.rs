@@ -8,7 +8,7 @@ mod tests;
 
 pub fn start(s: &mut Studio, tx: &mut Tx) {
     let options = FileDialogOptions {
-        title: "Collect project and media in a new subfolder".into(),
+        title: "Choose a parent folder for a copy · Active project stays open".into(),
         directory: s.song.ctl.source().parent().map(Into::into),
         ..Default::default()
     };
@@ -24,9 +24,19 @@ pub fn start_path(s: &mut Studio, tx: &mut Tx) {
 pub(crate) fn collect_into(s: &mut Studio, parent: &Path) -> bool {
     match s.song.ctl.collect_copy(parent) {
         Ok(path) => {
+            // The controller can skip incomplete folders. Show its actual
+            // destination before the footer truncates the absolute path.
+            let folder = path.parent().and_then(Path::file_name).unwrap_or_default();
+            let status = if s.song.ctl.undo_stack().is_dirty() {
+                " · Active edits still unsaved"
+            } else {
+                ""
+            };
             s.notice = format!(
-                "Collected copy · Current session stays open. Move the whole folder with {}",
-                path.display()
+                "Collected copy · {}{status} · Move the whole folder with {} · Current session stays open: {}",
+                folder.to_string_lossy(),
+                path.display(),
+                s.song.ctl.source().display()
             );
             true
         }

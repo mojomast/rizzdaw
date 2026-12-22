@@ -54,14 +54,11 @@ impl Ticket {
         s.prompt == self.pending
     }
 
-    pub(super) fn current(&self, s: &mut Studio, save: bool) -> bool {
-        self.current_for(s, &Action::project_file(save))
-    }
-
-    fn current_for(&self, s: &mut Studio, action: &Action) -> bool {
+    pub(super) fn current_for(&self, s: &mut Studio, action: &Action) -> bool {
         if self.revision != s.song.ctl.document_revision() || self.source != s.song.ctl.source() {
             s.notice = match action {
                 Action::Open(_) => "Project changed while choosing a file · retry Open",
+                Action::New(_) => "Project changed while choosing a name · retry New",
                 Action::Recovery => "Project changed · retry Find recovery",
                 Action::Save => "Project changed while choosing a destination · retry Save",
                 Action::Collect => "Project changed while choosing a folder · retry Collect",
@@ -79,6 +76,7 @@ impl Ticket {
 
 pub(super) enum Action {
     Midi(MidiFile),
+    New(Option<&'static str>),
     Open(Option<PathBuf>),
     Recovery,
     Save,
@@ -127,6 +125,7 @@ pub(super) fn fallback(s: &mut Studio, tx: &mut Tx, ticket: Ticket, action: Acti
     }
     let suggested = match &action {
         Action::Open(missing) => missing.clone(),
+        Action::New(_) => Some(crate::projects_dir().join(super::UNTITLED)),
         Action::Recovery | Action::Midi(_) => None,
         Action::Collect => ticket.source.parent().map(Path::to_owned),
         Action::Save => ticket.source.parent().map(|dir| {
@@ -160,9 +159,12 @@ pub(super) fn fallback(s: &mut Studio, tx: &mut Tx, ticket: Ticket, action: Acti
         .filter(|s| !s.contains(['\n', '\r']))
         .unwrap_or_default();
     let mut edit = TextEdit::new(text);
-    edit.set_selection(0, text.len());
+    let new = matches!(action, Action::New(_));
+    edit.set_selection(if new { filename_start(text) } else { 0 }, text.len());
     let message = if error.is_empty() {
         error
+    } else if new {
+        "File chooser unavailable. Type a name or select the full path.".into()
     } else {
         format!("File chooser unavailable. Enter the path below. {error}")
     };
@@ -173,7 +175,7 @@ pub(super) fn fallback(s: &mut Studio, tx: &mut Tx, ticket: Ticket, action: Acti
         } else {
             None
         },
-        rejected: None,
+        rejected: (new && !message.is_empty()).then(|| edit.text.clone()),
         confirm_copy: false,
         action,
         edit,
@@ -191,6 +193,29 @@ fn begin_manual(s: &mut Studio, tx: &mut Tx, action: Action, continuing: bool) {
     let ticket = Ticket::begin(s);
     s.project_path.invalidate();
     fallback(s, tx, ticket, action, String::new());
+}
+
+// A portal can report Cancel or never reply. Allow explicit creation from
+// Open path without reinterpreting Cancel or reviving an abandoned template.
+fn new_instead(s: &mut Studio, tx: &mut Tx, id: ProjectId) {
+    let Some(draft) = s
+        .project_path
+        .draft
+        .take_if(|d| d.ticket.id == id && matches!(d.action, Action::Open(None)))
+    else {
+        return;
+    };
+    if draft.ticket.session != s.session_id
+        || draft.ticket.pending != s.prompt
+        || !draft.ticket.current_for(s, &Action::New(None))
+    {
+        return;
+    }
+    if let Err(message) = super::prepare_project_home(&crate::projects_dir()) {
+        s.notice = message;
+        return;
+    }
+    begin_manual(s, tx, Action::New(None), false);
 }
 
 pub(crate) fn find_recovery(s: &mut Studio, tx: &mut Tx) {
@@ -364,10 +389,10 @@ fn checked_path(text: &str, action: &Action) -> Result<PathBuf, &'static str> {
             }
             return Ok(path);
         }
-        Action::Save => {}
+        Action::Save | Action::New(_) => {}
     }
     if !super::local_destination(&path) {
-        return Err("Enter a full local path beside this project.");
+        return Err("Enter a full local project path.");
     }
     if path.is_dir() {
         return Err("Enter a new filename inside the folder.");
@@ -379,18 +404,17 @@ fn submit(s: &mut Studio, tx: &mut Tx, id: ProjectId) {
     submit_path(s, tx, id, None);
 }
 
+fn filename_start(text: &str) -> usize {
+    // Rune selection offsets are bytes. Preserve the exact directory prefix.
+    text.rfind(std::path::is_separator).map_or(0, |i| i + 1)
+}
+
 fn select_path(s: &mut Studio, tx: &mut Tx, id: ProjectId, name_only: bool) {
     let Some(draft) = s.project_path.draft.as_mut().filter(|d| d.ticket.id == id) else {
         return;
     };
     let text = &draft.edit.text;
-    let start = if name_only {
-        // Rune selection offsets are bytes. Keep the exact directory prefix,
-        // including its original spelling, even for a non-ASCII filename.
-        text.rfind(std::path::is_separator).map_or(0, |i| i + 1)
-    } else {
-        0
-    };
+    let start = if name_only { filename_start(text) } else { 0 };
     let end = text.len();
     draft.edit.set_selection(start, end);
     tx.focus(FIELD, false);
@@ -476,6 +500,13 @@ fn submit_path(s: &mut Studio, tx: &mut Tx, id: ProjectId, chosen: Option<PathBu
                         return;
                     }
                 }
+                Action::New(template) => {
+                    let page = s.page;
+                    super::request_new(s, tx, path, *template);
+                    if ticket.session != s.session_id || s.prompt.is_some() || page != s.page {
+                        return;
+                    }
+                }
                 Action::Open(missing) => {
                     let page = s.page;
                     open_chosen(s, tx, path, missing.clone());
@@ -487,7 +518,10 @@ fn submit_path(s: &mut Studio, tx: &mut Tx, id: ProjectId, chosen: Option<PathBu
             draft.message.clone_from(&s.notice);
         }
     }
-    if matches!(draft.action, Action::Save) {
+    if matches!(
+        draft.action,
+        Action::Save | Action::New(_) | Action::Collect
+    ) {
         draft.rejected = Some(draft.edit.text.clone());
     }
     s.project_path.draft = Some(draft);
@@ -554,7 +588,13 @@ pub(crate) fn path_button(p: &Palette, save: bool) -> El {
     } else {
         (OPEN, "Open path…")
     };
-    p.control(key, label, 106., false, |_| {})
+    let button = p.control(key, label, 106., false, |_| {});
+    let button = if save {
+        button
+    } else {
+        button.help("Open an existing file or choose New project to create one by path.")
+    };
+    button
         .size(106. * p.scale, 22. * p.scale)
         .on_press(move |s: &mut Studio, tx: &mut Tx| {
             s.project_path.footer_save = save;
@@ -610,9 +650,14 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
             "Find recovery",
         ),
         Action::Collect => (
-            "Collect project and media",
-            "Full path to an existing parent folder. A new subfolder will hold the copy, including unsaved edits.",
-            "Collect",
+            "Collect a copy",
+            "Existing parent folder. Copy edits and media without saving the active project.",
+            "Collect copy",
+        ),
+        Action::New(_) => (
+            "New project",
+            "Type a name or select the full path. Creates a new .rizz file in an existing folder. No overwrite.",
+            "Create project",
         ),
         Action::Open(missing) => (
             if missing.is_some() {
@@ -625,7 +670,7 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
         ),
         Action::Save => (
             "Save project as",
-            "Full local path to a new .rizz beside this project. No overwrite. To copy media to another folder, use File → Collect and save.",
+            "New .rizz beside this project. No overwrite. File → Collect to folder path copies media elsewhere without switching projects.",
             if draft.ticket.pending.is_some() {
                 "Save & continue"
             } else {
@@ -714,7 +759,7 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
                 .on_press(move |s: &mut Studio, tx: &mut Tx| cancel(s, tx, id))
                 .absolute(width - 116. * u, actions),
         );
-    let dialog = if matches!(draft.action, Action::Save) {
+    let dialog = if matches!(draft.action, Action::Save | Action::New(_)) {
         let dialog = dialog
             .child(
                 p.control(
@@ -760,6 +805,13 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
         } else {
             dialog
         }
+    } else if matches!(draft.action, Action::Open(None)) {
+        dialog.child(
+            p.control("project-new-path", "New project…", 112., false, |_| {})
+                .press_on_return()
+                .on_press(move |s: &mut Studio, tx: &mut Tx| new_instead(s, tx, id))
+                .absolute(width - 132. * u, tools),
+        )
     } else if matches!(draft.action, Action::Recovery) {
         dialog.child(
             p.control("recovery-browse", "Browse…", 96., false, |_| {})
