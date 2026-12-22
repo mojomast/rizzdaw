@@ -849,6 +849,38 @@ mod save_as_tests {
     }
 
     #[test]
+    fn compact_save_repeat_click_is_not_copy_consent() -> anyhow::Result<()> {
+        for (w, h) in [(400., 300.), (320., 200.), (640., 400.)] {
+            let (_dir, mut rt) = mounted()?;
+            rt.update(|s, tx| s.request(Transition::Close, tx));
+            settle(&mut rt);
+            rt.click("save-path-continue");
+            rt.set_viewport((w, h), 1.);
+            rt.settle_all();
+            settle(&mut rt);
+            let suggested = PathBuf::from(input(&rt));
+            let (x, y) = rt.find("project-path-confirm").unwrap();
+            assert!(x < w && y < h, "Save must fit {w}x{h}");
+            for _ in 0..2 {
+                rt.pointer_down(x, y);
+                rt.frame(0.016);
+                rt.pointer_up(x, y);
+                rt.settle_all();
+                settle(&mut rt);
+                assert!(!suggested.exists() && !rt.state.allow_close && rt.state.dirty());
+            }
+            let [a, b, c, d] = rt.presented("project-path-use-copy").unwrap().0;
+            let [left, top, width, height] = rt.presented("project-path-confirm").unwrap().0;
+            assert!(a >= 0. && b >= 0. && a + c <= w && b + d <= h);
+            assert!(a + c <= left || left + width <= a || b + d <= top || top + height <= b);
+            rt.click("project-path-use-copy");
+            settle(&mut rt);
+            assert!(suggested.exists() && rt.state.allow_close);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn extensionless_copy_still_needs_confirmation_and_a_current_ticket() -> anyhow::Result<()> {
         let (_dir, mut rt) = mounted()?;
         let source = rt.state.song.ctl.source().to_owned();
