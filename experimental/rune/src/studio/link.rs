@@ -187,13 +187,13 @@ impl State {
     }
     pub fn label(&self) -> &'static str {
         if !self.active() {
-            "LINK OFFLINE"
+            "Agent Link off"
         } else if self.paused {
-            "LINK PAUSED"
+            "Agent Link paused"
         } else if self.server.as_ref().is_some_and(|v| v.allow) {
-            "LINK TRANSPORT"
+            "Agent Link: transport allowed"
         } else {
-            "LINK STATUS"
+            "Agent Link: status only"
         }
     }
 }
@@ -294,40 +294,27 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
 }
 pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let u = p.scale;
+    let width = (w / u - 16.).clamp(300., 560.);
+    let stack = width < 536.;
+    let action_y = 194.;
+    let close_y = if stack { action_y + 76. } else { action_y };
+    let scope = match &s.link.server {
+        None => "Optional · local access only",
+        Some(server) if server.allow => "Paused here · transport allowed",
+        Some(_) => "Paused here · status only",
+    };
     let mut modal = el()
         .key("agent-link")
         .role("dialog")
         .label("Agent Link")
         .modal(true, close)
-        .size(560. * u, 244. * u)
+        .size(width * u, (close_y + 44.) * u)
         .fill(p.panel)
         .radius(10. * u)
         .border(1., p.dim)
         .child(
-            p.label("Agent Link   /   Local playback", 20., 700., p.accent)
-                .absolute(22. * u, 20. * u),
-        )
-        .child(
-            p.label(
-                "Keep the pairing file private. It expires after 30 minutes.",
-                14.,
-                550.,
-                p.dim,
-            )
-            .absolute(22. * u, 67. * u),
-        )
-        .child(
-            p.label(
-                "Arrange only · No proposals, editing or recording",
-                14.,
-                550.,
-                p.dim,
-            )
-            .absolute(22. * u, 94. * u),
-        )
-        .child(
-            p.label("Ctrl+Alt+D   Disconnect", 13., 550., p.dim)
-                .absolute(22. * u, 130. * u),
+            p.label("Agent Link", 20., 700., p.accent)
+                .absolute(16. * u, 12. * u),
         )
         .child(
             tooltip(
@@ -335,8 +322,26 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 "Close Agent Link",
             )
             .autofocus()
-            .absolute(448. * u, 190. * u),
+            .absolute((width - 106.) * u, close_y * u),
         );
+    for (i, line) in [
+        scope,
+        "No audio sent. Playback works without Link.",
+        "Arrange only · no edits, proposals or recording",
+        "Keep the pairing file private · 30 min limit",
+        "Ctrl+Alt+D   Disconnect",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        modal = modal.child(
+            p.label(line, 13., 550., p.ink)
+                .max_w((width - 32.) * u)
+                .truncate()
+                .help_when_truncated(line)
+                .absolute(16. * u, (46. + 27. * i as f32) * u),
+        );
+    }
     if s.link.active() {
         modal = modal.child(
             tooltip_keys(
@@ -350,7 +355,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 "Disconnect the paired agent",
                 ["Ctrl", "Alt", "D"],
             )
-            .absolute(22. * u, 190. * u),
+            .absolute(16. * u, action_y * u),
         );
     } else {
         for (i, name) in ["Pair status only", "Pair with transport"]
@@ -367,7 +372,10 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         "Create a private pairing file with transport control"
                     },
                 )
-                .absolute((22. + 201. * i as f32) * u, 190. * u),
+                .absolute(
+                    if stack { 16. } else { 16. + 200. * i as f32 } * u,
+                    (action_y + if stack { 38. * i as f32 } else { 0. }) * u,
+                ),
             );
         }
     }

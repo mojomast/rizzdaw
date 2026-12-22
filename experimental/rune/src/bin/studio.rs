@@ -437,7 +437,12 @@ pub(crate) fn reapply_remembered_output(s: &mut Studio) {
     }
     s.lost = false;
     s.null = s.song.ctl.telemetry().null_audio;
+    if !s.null && s.notice == SILENT_NOTICE {
+        s.notice.clear();
+    }
 }
+
+const SILENT_NOTICE: &str = "Silent driver · no speaker output — Settings → Retry output";
 
 impl Studio {
     fn new(mut song: Score) -> Self {
@@ -579,9 +584,7 @@ impl Studio {
         // First-launch guidance: the silent driver otherwise surfaces only as
         // a cryptic footer token. Device loss mid-session has its own notice.
         if s.null && s.notice.is_empty() {
-            s.notice =
-                "No audio output device · playback is silent — open Settings to choose a device"
-                    .into();
+            s.notice = SILENT_NOTICE.into();
         }
         s
     }
@@ -979,7 +982,7 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
         s.frame = None;
         s.lost = true;
         s.playing = false;
-        s.notice = "Audio unavailable · open Settings to retry or use the silent driver".into();
+        s.notice = "Audio unavailable · Settings → Retry output or use the silent driver".into();
         for side in &s.master {
             side.set([-512., 0.]);
         }
@@ -1073,6 +1076,69 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
 /// (toggles, tab switches, restore) animate.
 fn zone_spring() -> rune::Spring {
     rune::Spring::new(0.28, 0.0)
+}
+
+/// Presentation only. Never drain meters or infer playback from a pending command.
+struct PlaybackStatus<'a> {
+    frame: Option<&'a rizzdaw_rune::controller::Telemetry>,
+    output: &'a str,
+    output_detail: &'a str,
+    compact: &'static str,
+    transport: &'static str,
+    mix: &'static str,
+}
+
+impl Studio {
+    fn playback_status(&self) -> PlaybackStatus<'_> {
+        let lost = self.lost
+            || self
+                .frame
+                .as_ref()
+                .is_some_and(|f| f.device_lost || f.status.fault_reset);
+        let frame = self.frame.as_ref().filter(|_| !lost);
+        let (output, output_detail, compact) = if lost {
+            (
+                "Unavailable",
+                "Unavailable · Settings → Retry output",
+                "Output lost",
+            )
+        } else if frame.map_or(self.null, |f| f.null_audio) {
+            (
+                "Silent driver",
+                "Silent driver · Settings → Retry output",
+                "NULL AUDIO",
+            )
+        } else {
+            let name = self.song.ctl.output_name();
+            (name, name, "Device")
+        };
+        let transport = match frame {
+            None => "Unknown",
+            Some(f) if f.status.playing => "Playing",
+            Some(_) => "Stopped",
+        };
+        // A solo can keep routed sources and keys open. Only the submitted
+        // gate tells us about exclusion; even an open gate says nothing about level.
+        let mix = match self.song.doc().tracks().get(self.track) {
+            None => "No track selected",
+            Some(t) if t.mute() && t.solo() => "Muted · Solo on",
+            Some(t) if t.mute() => "Muted",
+            Some(t) if t.solo() => "Solo on",
+            Some(t) => match self.song.ctl.track_gate_open(t.id()) {
+                Some(false) => "Excluded by solo",
+                Some(true) => "Gate open",
+                None => "Gate unknown",
+            },
+        };
+        PlaybackStatus {
+            frame,
+            output,
+            output_detail,
+            compact,
+            transport,
+            mix,
+        }
+    }
 }
 
 fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
@@ -1312,32 +1378,21 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
         commands::shortcut("Ctrl+1  Arrange     Ctrl+2  Mixer     Ctrl+3  Devices     Ctrl+4  Edit     Esc  Return to arrangement").into_owned()
     } else {
         format!(
-            "{} tracks    /    {} clips    /    {:.1} kHz    /    {} verified waveforms      ·      Arrows  Select      Enter  Seek      Space  Play / stop      Esc  Arrangement",
+            "{} tracks    /    {} clips    /    {} Hz engine    /    {} verified waveforms      ·      Arrows  Select      Enter  Seek      Space  Play / stop      Esc  Arrangement",
             song.doc().tracks().len(),
             song.clips,
-            song.doc().sample_rate_hint() as f32 / 1000.0,
+            song.ctl.render_rate(),
             song.peaks.len()
         )
-    };
-    let device = if s.lost {
-        "OFFLINE"
-    } else if s.null {
-        "NULL AUDIO"
-    } else {
-        "DEVICE"
     };
     // The footer is one-line chrome, not two absolutely positioned strings
     // racing each other. Reserve the right-hand status lane before truncating
     // the message; at genuinely narrow widths the link half of the status
     // drops away first, then the lane itself.
     let compact_status = w < 850. * scale;
-    let status_text = if compact_status {
-        device.to_owned()
-    } else {
-        format!("{}    /    {}", device, s.link.label())
-    };
     let show_status = w >= 420. * scale;
-    let status_x = w - 205. * scale;
+    let status_w = if compact_status { 195. } else { 400. } * scale;
+    let status_x = w - status_w - 10. * scale;
     let text_right = if show_status {
         status_x - 14. * scale
     } else {
@@ -1364,14 +1419,48 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                 .absolute(16. * scale, 6. * scale),
         );
     if show_status {
-        footer_el = footer_el.child(
-            palette
-                .label(status_text, 10., 650., palette.accent)
-                .key("footer-status")
-                .size(195. * scale, 14. * scale)
-                .truncate()
-                .absolute(status_x, 7. * scale),
+        let playback = s.playback_status();
+        let link = s.link.label();
+        let detail = format!(
+            "Output: {}. Transport: {}. Selected track: {} (Mixer). {link}. F12: engine snapshot and peak levels.",
+            playback.output_detail, playback.transport, playback.mix
         );
+        // Keep transport and Link readable even for long hardware names.
+        let (output_w, output, context) = if compact_status {
+            (
+                78.,
+                playback.compact.to_owned(),
+                format!("{}  /  F12 audio", playback.transport),
+            )
+        } else {
+            (
+                158.,
+                format!("Output: {}", playback.output),
+                format!("{}  /  {link}  /  F12 audio", playback.transport),
+            )
+        };
+        let context_x = (output_w + 4.) * scale;
+        footer_el = footer_el
+            .child(
+                palette
+                    .label(output, 10., 650., palette.accent)
+                    .key("footer-status")
+                    .role("status")
+                    .label(detail.clone())
+                    .help(detail.clone())
+                    .size(output_w * scale, 14. * scale)
+                    .truncate()
+                    .absolute(status_x, 7. * scale),
+            )
+            .child(
+                palette
+                    .label(context, 10., 650., palette.accent)
+                    .key("footer-transport")
+                    .help(detail)
+                    .size(status_w - context_x, 14. * scale)
+                    .truncate()
+                    .absolute(status_x + context_x, 7. * scale),
+            );
     }
     if paths_fit {
         footer_el = footer_el.child(

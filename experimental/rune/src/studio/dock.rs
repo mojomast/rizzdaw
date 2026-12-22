@@ -53,14 +53,22 @@ pub fn overlay(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let title = match mode {
         Modal::Help => "Keyboard shortcuts",
         Modal::Styles => "Style gallery",
-        Modal::Diagnostics => "Developer overlay   /   Engine telemetry",
+        Modal::Diagnostics => "Audio snapshot",
+    };
+    let (width, height) = if mode == Modal::Diagnostics {
+        (
+            (w / u - 16.).clamp(300., 880.),
+            (h / u - 16.).clamp(220., 540.),
+        )
+    } else {
+        (880., 476.)
     };
     let dialog = el()
         .key("dock-dialog")
         .role("dialog")
         .label(title)
         .modal(true, |s: &mut Studio| s.dock.close_modal())
-        .size(880. * u, 476. * u)
+        .size(width * u, height * u)
         .fill(p.panel)
         .radius(8. * u)
         .border(1., p.dim)
@@ -76,12 +84,12 @@ pub fn overlay(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 "Close this dialog",
                 ["Esc"],
             )
-            .absolute(752. * u, 18. * u),
+            .absolute((width - 128.) * u, 18. * u),
         );
     let dialog = match mode {
         Modal::Help => shortcuts(dialog, p),
         Modal::Styles => gallery(dialog, s, p),
-        Modal::Diagnostics => telemetry(dialog, s, p),
+        Modal::Diagnostics => telemetry(dialog, s, p, width, height),
     };
     el().absolute(0., 0.)
         .size(w, h)
@@ -119,7 +127,7 @@ fn shortcuts(mut dialog: El, p: &Palette) -> El {
         ("Ctrl+0", "Fit song"),
         ("I", "Inspector"),
         ("Tab", "Bottom dock"),
-        ("F12", "Developer overlay"),
+        ("F12", "Audio snapshot"),
         ("Esc", "Dismiss / return to Arrange"),
     ];
     for (i, (keys, action)) in rows.into_iter().enumerate() {
@@ -235,76 +243,153 @@ fn gallery(mut dialog: El, s: &Studio, p: &Palette) -> El {
     )
 }
 
-fn telemetry(mut dialog: El, s: &Studio, p: &Palette) -> El {
-    let u = p.scale;
-    let Some(frame) = s.frame.as_ref().filter(|_| !s.lost) else {
-        return dialog.child(
-            p.label(
-                "Audio unavailable   /   Open Settings to retry",
-                16.,
-                600.,
-                p.dim,
-            )
-            .absolute(24. * u, 90. * u),
-        );
+fn peak_reading(meter: Option<&rizz_core::engine_api::MeterFrame>) -> String {
+    let Some(m) = meter.filter(|m| {
+        m.peak_l.is_finite() && m.peak_r.is_finite() && m.peak_l >= 0. && m.peak_r >= 0.
+    }) else {
+        return "Unknown".into();
     };
-    let a = frame.status;
-    let driver = if frame.device_lost || a.fault_reset {
-        "Offline"
-    } else if frame.null_audio {
-        "Null audio"
+    let peak = m.peak_l.max(m.peak_r);
+    if peak == 0. {
+        "Silence".into()
     } else {
-        "Device"
+        format!("Signal · {:.1} dBFS", 20. * peak.log10())
+    }
+}
+
+fn telemetry(dialog: El, s: &Studio, p: &Palette, width: f32, height: f32) -> El {
+    let u = p.scale;
+    let playback = s.playback_status();
+    let frame = playback.frame;
+    let track = s.song.doc().tracks().get(s.track);
+    let track_meter = track.and_then(|t| frame?.tracks.get(&t.id()));
+    let mix = match track {
+        Some(t) => format!("{} · {}", playback.mix, t.name()),
+        None => playback.mix.to_owned(),
     };
-    let rows = [
-        ("Driver", driver.to_owned()),
-        ("Sample rate", format!("{} Hz", a.sample_rate)),
-        ("Block size", format!("{} frames", a.block_size)),
+    // MeterWindow retains readings across empty drains; neither peak is a
+    // claim about the current block or sound reaching a physical speaker.
+    let mut rows = vec![
         (
-            "Transport",
-            if a.playing { "Playing" } else { "Stopped" }.to_owned(),
+            "diag-output",
+            "Audio output",
+            playback.output_detail.to_owned(),
         ),
-        ("Position", format!("{} samples", a.position_samples)),
-        ("Musical time", format!("{} ticks", frame.position_ticks)),
+        ("diag-transport", "Transport", playback.transport.to_owned()),
+        ("diag-mix", "Selected track · Mixer", mix),
         (
-            "Callback load · average",
-            format!("{:.2}%", a.callback_load_pct_avg),
+            "diag-link",
+            "Optional local pairing",
+            s.link.label().to_owned(),
         ),
+        ("diag-track", "Last track peak", peak_reading(track_meter)),
         (
-            "Callback load · peak",
-            format!("{:.2}%", a.callback_load_pct_max_recent),
+            "diag-master",
+            "Last master peak",
+            peak_reading(frame.and_then(|f| f.master.as_ref())),
         ),
-        ("Xruns", a.xrun_count.to_string()),
-        ("Missed plans", a.missed_plan_count.to_string()),
-        ("Clipped samples", a.master_clip_count.to_string()),
-        ("Offline inserts", s.song.ctl.offline_inserts().to_string()),
     ];
-    for (i, (name, value)) in rows.into_iter().enumerate() {
-        dialog = dialog.child(
-            el().size(406. * u, 48. * u)
+    if let Some(frame) = frame {
+        let a = frame.status;
+        rows.extend([
+            ("diag-rate", "Sample rate", format!("{} Hz", a.sample_rate)),
+            (
+                "diag-block",
+                "Block size",
+                format!("{} frames", a.block_size),
+            ),
+            (
+                "diag-position",
+                "Position",
+                format!("{} samples", a.position_samples),
+            ),
+            (
+                "diag-time",
+                "Musical time",
+                format!("{} ticks", frame.position_ticks),
+            ),
+            (
+                "diag-avg",
+                "Callback load · average",
+                format!("{:.2}%", a.callback_load_pct_avg),
+            ),
+            (
+                "diag-peak",
+                "Callback load · peak",
+                format!("{:.2}%", a.callback_load_pct_max_recent),
+            ),
+            ("diag-xruns", "Xruns", a.xrun_count.to_string()),
+            (
+                "diag-missed",
+                "Missed plans",
+                a.missed_plan_count.to_string(),
+            ),
+            (
+                "diag-clipped",
+                "Clipped samples",
+                a.master_clip_count.to_string(),
+            ),
+        ]);
+    }
+    rows.push((
+        "diag-offline",
+        "Offline inserts",
+        s.song.ctl.offline_inserts().to_string(),
+    ));
+    let columns = if width < 640. { 1 } else { 2 };
+    let stride = (width - 48.) / columns as f32;
+    let mut grid = el().size(
+        (width - 48.) * u,
+        rows.len().div_ceil(columns) as f32 * 53. * u,
+    );
+    for (i, (key, name, value)) in rows.into_iter().enumerate() {
+        let detail = format!("{name}: {value}");
+        grid = grid.child(
+            el().size((stride - 8.) * u, 48. * u)
                 .fill(p.bg)
                 .absolute(
-                    (24. + 426. * (i / 6) as f32) * u,
-                    (70. + 55. * (i % 6) as f32) * u,
+                    (i % columns) as f32 * stride * u,
+                    (i / columns) as f32 * 53. * u,
                 )
-                .child(p.label(name, 14., 550., p.dim).absolute(12. * u, 14. * u))
+                .child(p.label(name, 12., 550., p.dim).absolute(10. * u, 3. * u))
                 .child(
                     p.label(value, 14., 650., p.accent)
-                        .absolute(212. * u, 14. * u),
+                        .key(key)
+                        .role("status")
+                        .label(detail.clone())
+                        .max_w((stride - 28.) * u)
+                        .truncate()
+                        .help_when_truncated(detail)
+                        .absolute(10. * u, 22. * u),
                 ),
         );
     }
     dialog
         .child(
-            p.label("Latest engine snapshot", 13., 500., p.dim)
-                .absolute(24. * u, 425. * u),
+            el().key("diag-scroll")
+                .absolute(24. * u, 60. * u)
+                .size((width - 48.) * u, (height - 116.) * u)
+                .scroll(rune::ScrollSpec::default())
+                .child(grid),
+        )
+        .child(
+            p.label(
+                "Engine peaks do not confirm speaker output.",
+                13.,
+                500.,
+                p.dim,
+            )
+            .max_w((width - 168.) * u)
+            .truncate()
+            .help_when_truncated("Engine peaks do not confirm speaker output.")
+            .absolute(24. * u, (height - 41.) * u),
         )
         .child(
             tooltip(
                 p.control("dock-refresh", "Refresh", 104., false, refresh),
                 "Read the latest engine telemetry snapshot",
             )
-            .absolute(752. * u, 420. * u),
+            .absolute((width - 128.) * u, (height - 46.) * u),
         )
 }
 
@@ -372,6 +457,7 @@ mod tests {
             );
             frame.master.as_mut().unwrap().peak_l = f32::NAN;
         });
+        rt.frame(0.016);
         assert!(status(&rt, "diag-transport").contains("Stopped"));
         assert!(status(&rt, "diag-track").contains("Silence"));
         assert!(status(&rt, "diag-master").contains("Unknown"));
@@ -380,8 +466,10 @@ mod tests {
             peak.peak_l = 0.000001;
             peak.peak_r = 0.;
         });
+        rt.frame(0.016);
         assert!(status(&rt, "diag-master").contains("Signal · -120.0 dBFS"));
         rt.update(|s, _| s.lost = true);
+        rt.frame(0.016);
         assert!(status(&rt, "diag-output").contains("Unavailable"));
         for key in ["diag-transport", "diag-track", "diag-master"] {
             assert!(status(&rt, key).contains("Unknown"), "stale {key}");
@@ -411,6 +499,7 @@ mod tests {
             s.song.ctl.set_solo(id, true).unwrap();
             s.song.ctl.set_mute(id, true).unwrap();
         });
+        rt.frame(0.016);
         let detail = status(&rt, "footer-status");
         assert!(
             detail.contains("Muted") && detail.contains("Solo"),
