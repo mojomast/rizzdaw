@@ -4088,12 +4088,19 @@ mod tests {
 
         // A different input modality supersedes a partial wheel step, even
         // when that input is a no-op at the lower bound.
+        rt.click("forge-deep-filter1.mode-back");
+        rt.frame(0.016);
+        let off = serde_json::json!("off");
+        assert_eq!(plain(&rt, "filter1.mode").unwrap(), off);
         rt.wheel_event(rune::WheelEvent::new(0., -30.).at(x, y));
         rt.frame(0.016);
-        assert_eq!(plain(&rt, "filter1.mode").unwrap(), mode0);
+        assert_eq!(plain(&rt, "filter1.mode").unwrap(), off);
         rt.click("forge-deep-filter1.mode-back");
         rt.frame(0.016);
         rt.wheel_event(rune::WheelEvent::new(0., -10.).at(x, y));
+        rt.frame(0.016);
+        assert_eq!(plain(&rt, "filter1.mode").unwrap(), off);
+        rt.click("forge-deep-filter1.mode-forward");
         rt.frame(0.016);
         assert_eq!(plain(&rt, "filter1.mode").unwrap(), mode0);
 
