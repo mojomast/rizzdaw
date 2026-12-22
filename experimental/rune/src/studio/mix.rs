@@ -60,6 +60,9 @@ const SMALL_NUMBER: TextStyle = TextStyle::new(11.0, 600.0).mono().lh(14.0);
 const HEADER_H: f32 = 52.0;
 const PAN_Y: f32 = 55.0;
 const PAN_H: f32 = 44.0;
+const PAN_DRAG: &str = "Drag vertically: up for right, down for left. Shift for fine control. Wheel with Mixer focused. Double-click or Ctrl-click to reset. Page Up/Down to step; Enter to type.";
+const PAN_TYPE: &str = "Click or press Enter to type pan: -0.25 = 25L, +0.25 = 25R, 0 to reset. Page Up/Down to adjust; Shift for fine steps.";
+const PAN_OFFLINE: &str = "Pan unavailable · reconnect audio in Settings";
 const BUTTON_Y: f32 = 103.0;
 const BUTTON_H: f32 = 24.0;
 const BOTTOM_H: f32 = 68.0;
@@ -937,7 +940,25 @@ fn handle_change(
     }
 }
 
+fn pan_unavailable(s: &Studio) -> bool {
+    s.lost
+        || s.frame
+            .as_ref()
+            .is_some_and(|f| f.device_lost || f.status.fault_reset)
+}
+
 fn dispatch_input(s: &mut Studio, target: Target, input: Input, tx: &mut Tx) {
+    let existing = s.mix.controls.borrow().get(&target).cloned();
+    // Roving keys and assistive actions bypass pointer hit testing. If audio
+    // disappears mid-gesture, let its existing owner restore the preview.
+    let input = if matches!(target, Target::Pan(_)) && pan_unavailable(s) {
+        if !existing.as_ref().is_some_and(Control::active) {
+            return;
+        }
+        Input::Cancel
+    } else {
+        input
+    };
     // The console contract uses double-click as reset on both faders and pan.
     // Exact fader entry remains available from Enter or the numeric readout.
     let input = if target.parameter() == Parameter::Volume && matches!(input, Input::DoubleClick) {
@@ -945,7 +966,6 @@ fn dispatch_input(s: &mut Studio, target: Target, input: Input, tx: &mut Tx) {
     } else {
         input
     };
-    let existing = s.mix.controls.borrow().get(&target).cloned();
     if matches!(input, Input::Poll(_)) && !existing.as_ref().is_some_and(Control::active) {
         return;
     }
@@ -1083,6 +1103,12 @@ fn submit_entry(s: &mut Studio, target: Target, tx: &mut Tx) {
         precision::discard_stale(s, tx);
         return;
     }
+    if matches!(target, Target::Pan(_)) && pan_unavailable(s) {
+        s.mix.entry = Some(entry);
+        s.notice = PAN_OFFLINE.into();
+        tx.focus(entry_key(target), false);
+        return;
+    }
     let mut control = input_control(s, target);
     let mut changes = Vec::new();
     let result = control.submit(&entry.edit.text, |change| changes.push(change));
@@ -1096,6 +1122,11 @@ fn submit_entry(s: &mut Studio, target: Target, tx: &mut Tx) {
         }
         Err(error) => {
             s.notice = match error {
+                EntryError::Invalid | EntryError::OutsideRange
+                    if matches!(target, Target::Pan(_)) =>
+                {
+                    "Pan: enter -1 to +1, 25L, 25R or C for centre".into()
+                }
                 EntryError::Invalid => "Enter a number with an optional unit".into(),
                 EntryError::OutsideRange => "Value is outside the control range".into(),
                 EntryError::Busy => "Finish the active adjustment first".into(),
@@ -2163,7 +2194,9 @@ fn entry_field(
         .radius(3.0)
         .border(1.0, if error { t.danger } else { t.accent })
         .focus_ring(2.0, 1.0, if error { t.danger } else { t.text })
-        .help(if error {
+        .help(if matches!(target, Target::Pan(_)) {
+            "Pan: -1 (left) to +1 (right), 0 or C for centre. 25L and 25R also work. Enter applies; Escape cancels."
+        } else if error {
             "Invalid or out-of-range value. Correct it, or press Escape to cancel."
         } else {
             "Type a value and press Enter. Examples: -6.5 dB, C, 25L, 25R, -inf."
@@ -2241,6 +2274,8 @@ fn value_control(
         return field.absolute(place[0], place[1]);
     }
     let readout = control.readout();
+    let pan = matches!(target, Target::Pan(_));
+    let offline = pan && pan_unavailable(s);
     let face = el()
         .key(format!("mix-readout-{}", target.key()))
         .role("button")
@@ -2252,24 +2287,27 @@ fn value_control(
         .border(HAIRLINE, t.stroke.alpha(0.6))
         .hover_border(t.text)
         .focus_ring(2.0, 1.0, t.text)
-        .help("Type an exact value. Enter accepts it; Escape cancels.")
+        .help(if offline {
+            PAN_OFFLINE
+        } else if pan {
+            PAN_TYPE
+        } else {
+            "Type an exact value. Enter accepts it; Escape cancels."
+        })
         .child(
             text(readout)
                 .font(if compact { SMALL_NUMBER } else { NUMBER })
                 .color(t.text),
         );
-    roving_item(
-        s,
+    let face = if offline {
+        face.disabled(true).opacity(0.55)
+    } else {
         t.interactive_roving(face)
             .on_press(move |s: &mut Studio, tx: &mut Tx| {
                 dispatch_input(s, target, Input::Enter, tx)
-            }),
-        row,
-        item,
-        roving,
-        t,
-    )
-    .absolute(rect[0], rect[1])
+            })
+    };
+    roving_item(s, face, row, item, roving, t).absolute(rect[0], rect[1])
 }
 
 fn open_routing_popup(s: &mut Studio, popup: RoutingPopup, tx: &mut Tx) {
@@ -3465,6 +3503,11 @@ fn strip(
         let target = Target::Pan(track.id());
         (target, display_control(s, target, track.pan()), track)
     });
+    let editing_pan = s
+        .mix
+        .entry
+        .as_ref()
+        .is_some_and(|entry| matches!(entry.target, Target::Pan(track) if Some(track) == id));
     #[cfg(feature = "workspace-experimental")]
     if pairs && let Some((index, track)) = channel {
         return detail::pair(s, track, index, &roving, g, h, t);
@@ -3475,7 +3518,10 @@ fn strip(
         g,
         color,
         selected,
-        pan_control.as_ref().map(|(_, control, _)| control.value()),
+        pan_control
+            .as_ref()
+            .filter(|_| !editing_pan)
+            .map(|(_, control, _)| control.value()),
         channel.map(|(_, track)| (track.mute(), track.solo())),
         master,
         t,
@@ -3748,14 +3794,68 @@ fn strip(
     }
 
     if let Some((target, pan, track)) = pan_control.filter(|_| g.sections.pan_visible) {
+        let offline = pan_unavailable(s);
+        let active = pan.active();
+        let readout_x = if width < 120.0 { 49.0 } else { 57.0 };
+        let caption_x = if editing_pan { 9. } else { readout_x };
+        let caption = if offline {
+            "OFFLINE"
+        } else if editing_pan {
+            "L -1   0   +1 R"
+        } else if width >= 145. {
+            "PAN · DRAG ↑↓"
+        } else {
+            "PAN ↑↓"
+        };
+        // Keep both the drag surface and the numeric target distinct even at
+        // the 104-point pitch. Only the active text draft spans the whole row.
+        body = body.child(
+            el().absolute(caption_x, PAN_Y + 1.)
+                .size(width - caption_x - 9., 12.)
+                .center()
+                .a11y_hidden()
+                .child(
+                    text(caption)
+                        .key(format!("mix-pan-cue-{key}"))
+                        .font(MICRO)
+                        .color(if offline {
+                            t.warning
+                        } else if active || editing_pan {
+                            t.accent
+                        } else {
+                            t.secondary
+                        }),
+                ),
+        );
         let pan_face = el()
             .size(if width < 120.0 { 40.0 } else { 48.0 }, PAN_H)
-            .fill(Color::TRANSPARENT)
-            .hover_fill(t.text.alpha(0.025))
-            .focus_ring(2.0, 1.0, t.text)
-            .help(
-                "Drag vertically. Shift for fine adjustment. Focused wheel steps. Double-click or Ctrl-click to centre.",
-            );
+            .radius(4.)
+            .focus_ring(2.0, 1.0, t.text);
+        let pan_face = if offline || editing_pan {
+            pan_face
+                .fill(if offline {
+                    t.background.alpha(0.55)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .help(if offline { PAN_OFFLINE } else { PAN_TYPE })
+        } else {
+            pan_face
+                .cursor(rune::Cursor::ResizeNs)
+                .fill(if active {
+                    t.accent.alpha(0.18)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .border(HAIRLINE, if active { t.accent } else { Color::TRANSPARENT })
+                .hover_fill(if active {
+                    t.accent.alpha(0.18)
+                } else {
+                    t.text.alpha(0.08)
+                })
+                .hover_border(if active { t.accent } else { t.secondary })
+                .help(PAN_DRAG)
+        };
         body = body.child(
             roving_item(
                 s,
@@ -3769,7 +3869,8 @@ fn strip(
                         dispatch_input(s, target, input, tx)
                     },
                     "mix-bank"
-                ),
+                )
+                .disabled(offline || editing_pan),
                 MixerControlRow::Pan,
                 MixerControlItem::Pan {
                     target,
@@ -3780,13 +3881,12 @@ fn strip(
             )
             .absolute(5.0, PAN_Y),
         );
-        let readout_x = if width < 120.0 { 49.0 } else { 57.0 };
         body = body.child(value_control(
             s,
             target,
             &pan,
             ValueControlSpec {
-                rect: [readout_x, PAN_Y + 10.0, width - readout_x - 9.0, 24.0],
+                rect: [readout_x, PAN_Y + 16.0, width - readout_x - 9.0, 24.0],
                 label: format!("{} pan", track.name()),
                 compact: width < 135.0,
                 row: MixerControlRow::Pan,
@@ -3794,7 +3894,7 @@ fn strip(
                     target,
                     readout: true,
                 },
-                entry_rect: Some([9.0, PAN_Y + 10.0, width - 18.0, 24.0]),
+                entry_rect: Some([9.0, PAN_Y + 16.0, width - 18.0, 24.0]),
             },
             &roving,
             t,
@@ -4537,12 +4637,21 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         .child(bus_strips);
     let hint = if count > 0 {
         "X toggle mark · G adjust gain and pan · Esc clear marks"
+    } else if pan_unavailable(s) {
+        PAN_OFFLINE
+    } else if !Sections::for_height(strip_h).pan_visible {
+        "Pan: select a channel, then ↓ · Enter to type · Page Up/Down to adjust · Shift fine"
+    } else if active_control
+        .as_ref()
+        .is_some_and(|c| c.row == MixerControlRow::Pan)
+    {
+        "Pan: Enter to type -1 to +1 · 0 resets · Page Up/Down to adjust · Shift fine · Double-click knob to reset"
     } else if WORKSPACE && w >= 920.0 {
-        "X mark · G group mix · Gain dB / Meter dBFS · bright RMS · line holds peak · M mute · S solo · Shift fine"
+        "Pan: drag up/down · click value for -1 to +1 · double-click knob to reset · X mark · G group mix · M mute · S solo · Gain dB / Meter dBFS · bright RMS · line holds peak"
     } else if WORKSPACE {
-        "Gain dB  /  Meter dBFS · bright RMS · line holds peak"
+        "Pan: drag ↑↓ · click value to type · Gain dB / Meter dBFS · bright RMS · line holds peak"
     } else {
-        "X mark · G group mix · M mute · S solo · ←/→ channel · Shift fine · double-click reset · click a value to type"
+        "Pan: drag up/down · click value for -1 to +1 · double-click knob to reset · X mark · G group mix · M mute · S solo · ←/→ channel · Shift fine"
     };
     let bus_present = !bus_indices.is_empty();
     let bus_x = t.inset + bank_w + bus_gap;
@@ -4702,6 +4811,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                 text(hint)
                     .font(CAPTION)
                     .color(t.secondary)
+                    .help_when_truncated(hint)
                     .w((console_w - 210.0 - title_space).max(0.0))
                     .truncate_fade()
                     .absolute(t.inset + 210.0, if compact { 10.0 } else { 20.0 }),

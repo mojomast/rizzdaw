@@ -70,8 +70,34 @@ pub(super) fn header(s: &Studio, target: Target, width: f32, t: Tokens) -> El {
     };
     let label = format!("{name} {kind}");
     let field_w = width.min(116.);
+    let pan = matches!(target, Target::Pan(_));
+    let offline = pan && pan_unavailable(s);
     let mut panel = el().key("mix-precision").size(width, 24.);
-    if width >= 176. {
+    if pan && width >= 224. {
+        let hint = if offline {
+            "Audio offline"
+        } else if width >= 320. {
+            "PgUp/Dn · Enter: -1…+1 · 0 resets"
+        } else {
+            "Enter: -1…+1"
+        };
+        panel = panel
+            .child(
+                text(label.clone())
+                    .font(MICRO)
+                    .color(t.text)
+                    .w(width - field_w - 10.)
+                    .truncate_fade()
+                    .help_when_truncated(label.clone())
+                    .absolute(0., 0.),
+            )
+            .child(
+                text(hint)
+                    .font(MICRO)
+                    .color(if offline { t.warning } else { t.secondary })
+                    .absolute(0., 12.),
+            );
+    } else if width >= 176. {
         panel = panel.child(
             text(label.clone())
                 .font(LABEL)
@@ -92,26 +118,35 @@ pub(super) fn header(s: &Studio, target: Target, width: f32, t: Tokens) -> El {
         );
         // Rune resolves held presses by path. An undo returning the same Arc
         // must not transfer a pending press to the new document generation.
-        el().key(owner).size(field_w, 24.).child(
-            route_text_button(
-                key(target),
-                format!("Edit {label}: {readout}"),
-                format!("{kind}  {readout}"),
-                true,
-                [field_w, 24.],
+        let button = route_text_button(
+            key(target),
+            format!("Edit {label}: {readout}"),
+            format!("{kind}  {readout}"),
+            true,
+            [field_w, 24.],
+            if offline {
+                PAN_OFFLINE
+            } else if pan {
+                PAN_TYPE
+            } else {
                 "Enter to type an exact value · Page Up/Down to adjust · Shift for fine steps"
-                    .into(),
-                t,
-            )
-            .focusable(false)
-            .focus_selected(true)
-            .focus_ring_for("mix-bank", 2., 1., t.accent)
-            .on_press(move |s: &mut Studio, tx: &mut Tx| {
+            }
+            .into(),
+            t,
+        )
+        .focusable(false)
+        .focus_selected(true)
+        .focus_ring_for("mix-bank", 2., 1., t.accent);
+        let button = if offline {
+            button.disabled(true).opacity(0.55)
+        } else {
+            button.on_press(move |s: &mut Studio, tx: &mut Tx| {
                 if binding.current(s) && s.mix.entry.is_none() {
                     dispatch_input(s, target, Input::Enter, tx);
                 }
-            }),
-        )
+            })
+        };
+        el().key(owner).size(field_w, 24.).child(button)
     });
     panel.child(field.absolute(width - field_w, 0.))
 }
