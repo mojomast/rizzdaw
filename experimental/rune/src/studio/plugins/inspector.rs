@@ -523,6 +523,10 @@ impl Gesture {
 }
 
 #[cfg(test)]
+#[path = "bridge_qualification.rs"]
+mod bridge_qualification;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -590,7 +594,7 @@ mod tests {
         assert!(point_bank(&right, other).is_none());
     }
 
-    fn gain(id: u32) -> GenericParam {
+    pub(super) fn gain(id: u32) -> GenericParam {
         GenericParam {
             info: rizz_core::plugin_api::PluginParamInfo {
                 id,
