@@ -68,6 +68,10 @@ impl State {
                 if matches!(name, PLAY_STOP | PLAY_PAUSE) {
                     text.push_str(" playback");
                 }
+                #[cfg(feature = "manifold-experimental")]
+                if matches!(COMMANDS[i].2, Add(Create::Strings)) {
+                    text.push_str(" strings bowed instrument");
+                }
                 query
                     .split_whitespace()
                     .all(|word| text.contains(word))
@@ -142,14 +146,9 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     ("Open Compose workspace", "", Run(|s, _| open_compose(s))),
     #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
     (
-        "Open Strings editor",
+        "Open Strings editor · Bow pressure",
         "",
-        Run(|s, _| {
-            open_compose(s);
-            if crate::workspace::active(s) && !s.automation.active() {
-                crate::native_part::open_editor(s);
-            }
-        }),
+        Run(|s, _| open_strings(s)),
     ),
     ("Mixer", "Ctrl+2", Show(Page::Mixer)),
     ("Devices / effects", "Ctrl+3", Show(Page::Devices)),
@@ -184,7 +183,17 @@ const COMMANDS: &[(&str, &str, Action)] = &[
         }),
     ),
     ("Routing", "", Show(Page::Routing)),
-    ("Sampler", "", Show(Page::Sampler)),
+    (
+        "Sampler · slice an audio clip",
+        "Alt+3",
+        Show(Page::Sampler),
+    ),
+    #[cfg(feature = "workspace-experimental")]
+    (
+        "Open Grains · granular sample tool · needs an audio clip",
+        "",
+        Run(|s, _| open_grains(s)),
+    ),
     (
         "Crossfade selected overlap",
         "",
@@ -260,7 +269,11 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     ("Add instrument track · Forge", "", Add(Create::Forge)),
     ("Add Drum Rack track", "", Add(Create::Drums)),
     #[cfg(feature = "manifold-experimental")]
-    ("Add Plucked String track", "", Add(Create::Strings)),
+    (
+        "Add Plucked String track · editable native part · Pluck / Bow",
+        "",
+        Add(Create::Strings),
+    ),
     ("Move track up", "", Edit("track-up")),
     ("Move track down", "", Edit("track-down")),
     ("Freeze track", "", Run(|s, _| s.freeze_track())),
@@ -337,6 +350,22 @@ const COMMANDS: &[(&str, &str, Action)] = &[
         }),
     ),
 ];
+
+#[cfg(feature = "workspace-experimental")]
+pub(super) fn open_grains(s: &mut Studio) {
+    open_compose(s);
+    if crate::workspace::active(s) && !s.automation.active() {
+        crate::workspace::activate_editor(s, crate::workspace::Panel::Grains);
+    }
+}
+
+#[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+pub(super) fn open_strings(s: &mut Studio) {
+    open_compose(s);
+    if crate::workspace::active(s) && !s.automation.active() {
+        crate::native_part::open_editor(s);
+    }
+}
 
 #[cfg(feature = "workspace-experimental")]
 fn open_compose(s: &mut Studio) {

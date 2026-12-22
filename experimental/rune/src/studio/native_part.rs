@@ -92,13 +92,11 @@ pub fn add(s: &mut Studio) {
 pub(super) fn open_editor(s: &mut Studio) {
     #[cfg(feature = "workspace-experimental")]
     if crate::workspace::active(s) {
-        crate::workspace_ui::Host::emit(
-            s,
-            crate::workspace_ui::Intent::ActivateTab {
-                tab: crate::workspace::Panel::Strings.key().into(),
-            },
-        );
-        s.pending = s.pending.max(1);
+        crate::workspace::activate_editor(s, crate::workspace::Panel::Strings);
+        let track = s.song.doc().tracks().get(s.track);
+        if !discovery::busy(s) && !track.is_some_and(|t| crate::typing::native_candidate(t)) {
+            s.notice = "Select a Strings track or use Edit → Add Strings for a new part".into();
+        }
         return;
     }
     s.switch(Page::Notes);

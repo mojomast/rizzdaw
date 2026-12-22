@@ -421,9 +421,13 @@ pub fn route_editor(s: &mut Studio, page: crate::Page) -> bool {
         crate::Page::Drums => Panel::Drums,
         _ => return false,
     };
+    activate_editor(s, panel);
+    true
+}
+
+pub(super) fn activate_editor(s: &mut Studio, panel: Panel) {
     show(s, panel, false);
     s.pending = s.pending.max(1);
-    true
 }
 
 /// The main poll is the only owner of visual jobs. Leave inactive editors

@@ -636,7 +636,7 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
             };
             (
                 format!(
-                    "F19 reference · Generated source · {} Hz · {} frames",
+                    "F19 example only · Choose an audio clip in Arrange, then press Selected clip · {} Hz · {} frames",
                     c.sample_rate, m.frame_count
                 ),
                 format!("{} grains captured · {status}", c.original.voices.len()),

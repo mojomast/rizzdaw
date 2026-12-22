@@ -588,6 +588,8 @@ fn entries(s: &Studio, menu: Menu) -> Vec<Entry> {
                 item("menu-consolidate", "Consolidate clips", "Ctrl+J", true),
                 Sep,
                 item("menu-add-forge", "Add Forge instrument track", "", true),
+                #[cfg(feature = "manifold-experimental")]
+                item("menu-add-strings", "Add Strings · Pluck / Bow", "", true),
             ]
         }
         Menu::View => {
@@ -610,6 +612,23 @@ fn entries(s: &Studio, menu: Menu) -> Vec<Entry> {
                 "",
                 true,
             ));
+            #[cfg(feature = "workspace-experimental")]
+            {
+                list.push(Sep);
+                #[cfg(feature = "manifold-experimental")]
+                list.push(item(
+                    "menu-strings",
+                    "Strings editor · Bow pressure",
+                    "",
+                    true,
+                ));
+                list.push(item(
+                    "menu-grains",
+                    "Grains · needs an audio clip",
+                    "",
+                    true,
+                ));
+            }
             list.push(Sep);
             for (key, page) in [
                 ("automation", Page::Automation),
@@ -822,6 +841,12 @@ fn execute(s: &mut Studio, tx: &mut Tx, key: &str) {
         "menu-split" => edit_action(s, "split"),
         "menu-consolidate" => super::bounce::consolidate(s),
         "menu-add-forge" => super::tracks::create(s, super::tracks::Create::Forge),
+        #[cfg(feature = "manifold-experimental")]
+        "menu-add-strings" => super::tracks::create(s, super::tracks::Create::Strings),
+        #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+        "menu-strings" => super::commands::open_strings(s),
+        #[cfg(feature = "workspace-experimental")]
+        "menu-grains" => super::commands::open_grains(s),
         "menu-zoom-in" => {
             s.switch(Page::Arrange);
             s.zoom_at(true, None);
@@ -981,6 +1006,9 @@ fn item_mnemonic(item: &Item) -> Option<char> {
         "menu-split" => 's',
         "menu-consolidate" => 'j',
         "menu-add-forge" => 'f',
+        "menu-add-strings" => 'p',
+        "menu-strings" => 'w',
+        "menu-grains" => 'l',
         "arrange" => 'a',
         "mixer" => 'm',
         "devices" => 'd',
