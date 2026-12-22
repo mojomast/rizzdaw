@@ -17,7 +17,7 @@ use super::{Palette, Studio};
 use crate::session::Transition;
 use rizzdaw_rune::controller::recovery::{RecentOffer, recent_offers};
 use rizzdaw_rune::design::tooltip_keys;
-use rune::{Cx, El, ScrollSpec, Tx, col, el};
+use rune::{Cx, El, ScrollSpec, Tx, el};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -449,46 +449,6 @@ fn recent_rows(
     rows
 }
 
-/// One row of the recovery surface: a verified offer with presentation data
-/// resolved (project name, age, location) — never fabricated scan output.
-struct RecoveryRow {
-    name: String,
-    checkpoint: PathBuf,
-    age: String,
-    dir: String,
-}
-
-/// Collect every verified recovery offer from the worker scan, in the scan's
-/// delivery order — newest checkpoint first. The scan order is the contract:
-/// the consumer must never re-sort or second-guess it.
-fn recovery_rows(s: &Studio) -> Vec<RecoveryRow> {
-    fn row(offer: &RecentOffer) -> RecoveryRow {
-        RecoveryRow {
-            name: offer
-                .source
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .trim_end_matches(".rizz")
-                .to_string(),
-            checkpoint: offer.checkpoint.clone(),
-            age: age_label(offer.modified),
-            dir: elide_middle(
-                &offer
-                    .source
-                    .parent()
-                    .map(|d| d.display().to_string())
-                    .unwrap_or_default(),
-                34,
-            ),
-        }
-    }
-    s.welcome
-        .as_ref()
-        .map(|w| w.offers().iter().map(row).collect())
-        .unwrap_or_default()
-}
-
 /// Middle-elide a display path to fit the card: enough of the tail to
 /// recognize the folder, never a bleed past the Recover action.
 fn elide_middle(text: &str, max_chars: usize) -> String {
@@ -509,10 +469,12 @@ fn elide_middle(text: &str, max_chars: usize) -> String {
     format!("{head}…{tail}")
 }
 
-/// Relative age of a checkpoint, the way a musician thinks about it —
-/// precision matters more than timezone locality here.
+/// File modification age, not the capture time or the duration of lost work.
 fn age_label(modified: std::time::SystemTime) -> String {
-    let secs = modified.elapsed().map(|e| e.as_secs()).unwrap_or(0);
+    let Ok(elapsed) = modified.elapsed() else {
+        return "future date".into();
+    };
+    let secs = elapsed.as_secs();
     if secs < 90 {
         return "just now".into();
     }
@@ -530,9 +492,32 @@ fn age_label(modified: std::time::SystemTime) -> String {
     }
     let days = hours / 24;
     if days == 1 {
-        return "yesterday".into();
+        "1 day ago".into()
+    } else {
+        format!("{days} days ago")
     }
-    format!("{days} days ago")
+}
+
+// Keep the two halves of each line independently readable at narrow widths.
+// Save As preserves project identity, but the scan compares each checkpoint
+// only with its own source file. A later save elsewhere can be perfectly fine.
+const RECOVERY_GUIDE: [(&str, &str); 3] = [
+    (
+        "Checkpoint edits differ from the source file.",
+        "After Save As, it may be an earlier file.",
+    ),
+    (
+        "Recover opens the checkpoint.",
+        "The source stays unchanged. Use Save As to keep edits.",
+    ),
+    (
+        "Dismiss keeps checkpoints on disk.",
+        "Rune Backup files hold previous saves.",
+    ),
+];
+
+fn narrow_recovery(modal_w: f32, u: f32) -> bool {
+    modal_w < 576. * u
 }
 
 /// Recovery surface metrics: width and height of the bounded modal. The
@@ -558,31 +543,33 @@ fn recovery_layout(count: usize, notice_active: bool, w: f32, h: f32, u: f32) ->
     if count == 0 {
         return (0., 0.);
     }
-    let modal_w = (w - 48. * u).min(720. * u);
-    let chrome = RECOVERY_CHROME_U + if notice_active { RECOVERY_NOTICE_U } else { 0. };
-    let content = if count == 1 {
+    let modal_w = (w - 48. * u).clamp(0., 720. * u);
+    let narrow = narrow_recovery(modal_w, u);
+    let chrome = RECOVERY_CHROME_U
+        + if notice_active { RECOVERY_NOTICE_U } else { 0. }
+        + if narrow { RECOVERY_GUIDE_U } else { 0. };
+    let pitch = if count == 1 || narrow {
         RECOVERY_SINGLE_U
     } else {
-        count as f32 * RECOVERY_ROW_PITCH_U
+        RECOVERY_ROW_PITCH_U
     };
-    let natural = (chrome + content) * u;
+    let natural = (chrome + count as f32 * pitch) * u;
     let max_h = (h - 32. * u).max(0.);
     (modal_w, natural.min(max_h))
 }
 
-/// Vertical chrome of the recovery modal in unscaled units: outer padding,
-/// the fixed header band carrying the title and dismiss control, and the
-/// bottom breathing room. Everything below the header — the optional
-/// restated notice, the single-offer presentation or the offer rows —
-/// lives in the content area, which scrolls only when the viewport is too
-/// short for every offer; the header never scrolls away.
-const RECOVERY_CHROME_U: f32 = 18. + 28. + 8. + 16.;
+/// Only the header stays fixed. Guidance, notices and actions scroll together.
+/// With a notice and eight rows the full surface still fits in 394 logical units.
+const RECOVERY_HEADER_U: f32 = 40.;
+const RECOVERY_BOTTOM_U: f32 = 12.;
+const RECOVERY_GUIDE_U: f32 = RECOVERY_GUIDE.len() as f32 * 16.;
+const RECOVERY_CHROME_U: f32 = RECOVERY_HEADER_U + RECOVERY_GUIDE_U + 6. + RECOVERY_BOTTOM_U;
 /// Additional height the restated notice needs inside the modal when one
 /// is active: two bounded lines at the notice band's own pitch.
 const RECOVERY_NOTICE_U: f32 = 30.;
-/// The single-offer presentation: name line, checkpoint age/location line
-/// and the always-visible Recover action row.
-const RECOVERY_SINGLE_U: f32 = 18. + 16. + 8. + 30.;
+/// Stacked offers: two lines of text, controls and bottom spacing.
+const RECOVERY_ACTION_TOP_U: f32 = 36.;
+const RECOVERY_SINGLE_U: f32 = RECOVERY_ACTION_TOP_U + 28. + 8.;
 /// Vertical pitch of one offer row in a multi-offer list.
 const RECOVERY_ROW_PITCH_U: f32 = 32.;
 
@@ -663,7 +650,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
     let u = p.scale;
     let margin = 56. * u;
     let col_w = (w - margin * 3.) / 2.;
-    let rows_data = recovery_rows(s);
+    // Preserve scan order and exact per-file identity, even for Save As siblings.
+    let rows_data = s.welcome.as_ref().map(State::offers).unwrap_or_default();
     // The recovery surface is a deliberate modal overlay painted above all
     // of this — the ordinary Welcome layout below never moves for it. The
     // notice band owns its slot under the header and the columns keep their
@@ -1034,11 +1022,12 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
         let single = count == 1;
         let (modal_w, modal_h) = recovery_layout(count, notice_active, w, h, u);
         let pad = 18. * u;
-        let content_top = 54. * u;
-        let body_h = (modal_h - content_top - 16. * u).max(0.);
-        let body_w = modal_w - pad * 2.;
+        let content_top = RECOVERY_HEADER_U * u;
+        let body_h = (modal_h - content_top - RECOVERY_BOTTOM_U * u).max(0.);
+        let body_w = (modal_w - pad * 2.).max(0.);
+        let narrow = narrow_recovery(modal_w, u);
 
-        // Shared dismissal path for the × control and the modal's own
+        // Shared dismissal path for the Dismiss control and the modal's own
         // Escape handling: session-scoped (checkpoints untouched) with
         // explicit focus restoration to the Enter Studio control — the
         // modal machinery's automatic return covers the focused case, this
@@ -1056,14 +1045,15 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
             tx.focus("welcome-enter", true);
         }
 
+        let title = if single {
+            "Recovery · 1 autosave checkpoint".to_owned()
+        } else {
+            format!("Recovery · {count} autosave checkpoints")
+        };
         let mut dialog = el()
             .key("welcome-recovery")
             .role("dialog")
-            .label(if single {
-                format!("Recovery checkpoint available for {}", rows_data[0].name)
-            } else {
-                format!("Recovery checkpoints available for {count} projects")
-            })
+            .label(title.clone())
             .modal_tx(false, dismiss_recovery)
             .size(modal_w, modal_h)
             .fill(p.panel)
@@ -1072,35 +1062,26 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
 
         // Fixed header: title and the always-visible dismiss control. Neither
         // ever scrolls — the body below them carries everything variable.
-        // The title is hard-bounded short of the dismiss slot and ellipsizes
-        // like every other over-long label in the app: a verbose project name
-        // can never crowd the dismissal target out of the header.
-        let title_w = (modal_w - pad * 2. - 22. * u - 8. * u).max(0.);
+        let dismiss_w = (82. * u).min(body_w);
+        let title_w = (body_w - dismiss_w - 8. * u).max(0.);
         dialog = dialog.child(
-            p.label(
-                if single {
-                    format!("Recovery checkpoint available for {}", rows_data[0].name)
-                } else {
-                    format!("Checkpoints for {count} projects — choose what to recover")
-                },
-                14.5,
-                650.,
-                p.accent,
-            )
-            .key("welcome-recovery-title")
-            .size(title_w, 18. * u)
-            .truncate()
-            .absolute(pad, 16. * u),
+            p.label(title, 14.5, 650., p.accent)
+                .key("welcome-recovery-title")
+                .size(title_w, 18. * u)
+                .truncate()
+                .absolute(pad, 11. * u),
         );
         dialog = dialog.child(
             el().key("welcome-recovery-dismiss")
                 .role("button")
                 .label("Dismiss recovery offers for this session")
+                .help("Escape hides these offers without deleting any files. Use Find recovery to check a source again.")
                 .focusable(true)
                 .focus_ring(2., 1., p.accent)
-                .size(22. * u, 22. * u)
+                .size(dismiss_w, 24. * u)
                 .center()
                 .radius(4. * u)
+                .fill(p.grid)
                 .hover_fill(p.bg)
                 .on_press(dismiss_recovery)
                 .on_key(|s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx| {
@@ -1110,8 +1091,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
                     dismiss_recovery(s, tx);
                     true
                 })
-                .child(p.label("×", 14., 600., p.dim))
-                .absolute(modal_w - pad - 22. * u, 14. * u),
+                .child(p.label("Dismiss", 12., 600., p.ink))
+                .absolute(modal_w - pad - dismiss_w, 8. * u),
         );
 
         // The body: everything below the fixed header in one scroll viewport.
@@ -1123,136 +1104,161 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
             .size(body_w, body_h)
             .scroll(ScrollSpec::default());
         let mut body_y = 0.;
+        let text_w = (body_w - 8. * u).max(0.);
+        for (i, (first, second)) in RECOVERY_GUIDE.into_iter().enumerate() {
+            let lines = if narrow {
+                [Some(first.into()), Some(second.into())]
+            } else {
+                [Some(format!("{first} {second}")), None]
+            };
+            for (j, line) in lines.into_iter().flatten().enumerate() {
+                body = body.child(
+                    p.label(line, 12., 500., p.ink)
+                        .key(format!("welcome-recovery-guide-{i}-{j}"))
+                        .size(text_w, 16. * u)
+                        .truncate()
+                        .absolute(0., body_y),
+                );
+                body_y += 16. * u;
+            }
+        }
+        body_y += 6. * u;
         // An active notice is restated inside the surface with the same
         // bounded two-line wrap as the band behind it — the warning stays
         // accessible while the modal is up instead of being hidden by it.
         if notice_active {
             let budget = ((body_w - 8. * u) / (12. * 0.62 * u)).max(12.) as usize;
             let (first, second) = wrap_notice(&notice, budget);
-            body = body.child(p.label(first, 12., 550., p.dim).absolute(0., body_y));
+            body = body.child(
+                p.label(first, 12., 550., p.dim)
+                    .size(text_w, 14. * u)
+                    .truncate()
+                    .absolute(0., body_y),
+            );
             if let Some(rest) = second {
                 body = body.child(
                     p.label(rest, 12., 550., p.dim)
-                        .absolute(0., body_y + 13. * u),
+                        .size(text_w, 14. * u)
+                        .truncate()
+                        .absolute(0., body_y + 14. * u),
                 );
             }
-            body_y += 30. * u;
+            body_y += RECOVERY_NOTICE_U * u;
         }
 
-        if single {
-            let row = &rows_data[0];
-            body = body.child(
-                p.label(
-                    format!(
-                        "Autosaved {} · {} — the original stays untouched.",
-                        row.age, row.dir
-                    ),
-                    12.,
-                    500.,
-                    p.dim,
-                )
-                .size(body_w, 14. * u)
-                .truncate()
-                .absolute(0., body_y),
-            );
+        // A compact list reserves the action column before eliding either
+        // label. Stack controls below the text for a solo or narrow offer.
+        let stacked = single || narrow;
+        let row_pitch = if stacked {
+            RECOVERY_SINGLE_U
+        } else {
+            RECOVERY_ROW_PITCH_U
+        } * u;
+        let action_y = if stacked { RECOVERY_ACTION_TOP_U } else { 1. } * u;
+        let action_x = if stacked { 8. * u } else { body_w - 104. * u };
+        let detail_w = if stacked {
+            (body_w - 16. * u).max(0.)
+        } else {
+            action_x
+                - if cfg!(feature = "workspace-experimental") {
+                    122.
+                } else {
+                    16.
+                } * u
+        };
+        let mut list = el()
+            .key("welcome-recover-list")
+            .size(body_w, count as f32 * row_pitch);
+        for (i, row) in rows_data.iter().enumerate() {
+            // Keep the extension and the identifying tail (e.g. "- Copy.rizz").
+            // Both paths remain unabridged on the keyboard-accessible action.
+            let file = row.source.file_name().unwrap_or_default().to_string_lossy();
+            let name = elide_middle(&file, ((detail_w / u - 64.) / 13.).max(0.) as usize);
+            let age = age_label(row.modified);
+            let mut detail = format!("Checkpoint modified · {age}");
+            if let Some(dir) = row.source.parent().filter(|d| !d.as_os_str().is_empty()) {
+                let budget = ((detail_w / u - 210.) / 10.).max(0.) as usize;
+                if budget > 0 {
+                    detail.push_str(" · ");
+                    detail.push_str(&elide_middle(&dir.display().to_string(), budget));
+                }
+            }
+            let key = if single {
+                "welcome-recover-open".to_owned()
+            } else {
+                format!("welcome-recover-open-{i}")
+            };
             let checkpoint = row.checkpoint.clone();
             let key_checkpoint = checkpoint.clone();
-            body = body.child(
-                el().key("welcome-recover-open")
-                    .role("button")
-                    .label(format!("Recover checkpoint for {}", row.name))
-                    .focusable(true)
-                    .focus_ring(2., 1., p.accent)
-                    .autofocus()
-                    .size(170. * u, 30. * u)
-                    .center()
-                    .radius(4. * u)
-                    .fill(p.accent)
-                    .hover_fill(p.accent)
-                    .on_press(move |s: &mut Studio, tx: &mut Tx| {
-                        recover(s, tx, 0, &checkpoint);
-                    })
-                    .on_key(move |s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx| {
-                        if !recovery_activation_key(event, tx) {
-                            return false;
-                        }
-                        recover(s, tx, 0, &key_checkpoint);
-                        true
-                    })
-                    .child(p.label("Recover", 13., 650., p.bg))
-                    .absolute(0., body_y + 24. * u),
-            );
-            #[cfg(feature = "workspace-experimental")]
-            {
-                body = body.child(review::button(s, p, 0).absolute(182. * u, body_y + 26. * u));
+            let mut open = el()
+                .key(key)
+                .role("button")
+                .label(format!(
+                    "Recover checkpoint for source {}. Checkpoint modified: {age}.",
+                    row.source.display()
+                ))
+                .help(format!(
+                    "Open checkpoint: {}. Use Save As to keep the edits in a new file.",
+                    checkpoint.display()
+                ))
+                .focusable(true)
+                .focus_ring(2., 1., p.accent)
+                .size(96. * u, 28. * u)
+                .center()
+                .radius(4. * u)
+                .fill(p.accent)
+                .hover_fill(p.ink)
+                .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                    recover(s, tx, i, &checkpoint);
+                })
+                .on_key(move |s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx| {
+                    if !recovery_activation_key(event, tx) {
+                        return false;
+                    }
+                    recover(s, tx, i, &key_checkpoint);
+                    true
+                })
+                .child(p.label("Recover", 12., 650., p.bg));
+            if i == 0 {
+                open = open.autofocus();
             }
-        } else {
-            let row_pitch = RECOVERY_ROW_PITCH_U * u;
-            let name_width = (body_w - 220. * u).max(120. * u);
-            let mut list = col()
-                .key("welcome-recover-list")
-                .size(body_w, count as f32 * row_pitch);
-            for (i, row) in rows_data.iter().enumerate() {
-                let checkpoint = row.checkpoint.clone();
-                let key_checkpoint = checkpoint.clone();
-                let mut recover = el()
-                    .key(format!("welcome-recover-open-{i}"))
-                    .role("button")
-                    .label(format!("Recover checkpoint for {}", row.name))
-                    .focusable(true)
-                    .focus_ring(2., 1., p.accent)
-                    .size(96. * u, 24. * u)
-                    .center()
+            list = list.child(
+                el().key(format!("welcome-recover-row-{i}"))
+                    .size(body_w, row_pitch - 2. * u)
                     .radius(4. * u)
-                    .fill(p.accent)
-                    .on_press(move |s: &mut Studio, tx: &mut Tx| {
-                        recover(s, tx, i, &checkpoint);
-                    })
-                    .on_key(move |s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx| {
-                        if !recovery_activation_key(event, tx) {
-                            return false;
-                        }
-                        recover(s, tx, i, &key_checkpoint);
-                        true
-                    })
-                    .child(p.label("Recover", 12., 650., p.bg));
-                if i == 0 {
-                    recover = recover.autofocus();
-                }
-                list = list.child(
-                    el().key(format!("welcome-recover-row-{i}"))
-                        .size(body_w, row_pitch - 4. * u)
-                        .radius(4. * u)
-                        .hover_fill(p.bg)
-                        .child(
-                            p.label(row.name.clone(), 13., 600., p.ink)
-                                .size(name_width, 15. * u)
-                                .truncate()
-                                .absolute(8. * u, 0.),
-                        )
-                        .child(
-                            p.label(
-                                format!("autosaved {} · {}", row.age, row.dir),
-                                11.5,
-                                500.,
-                                p.dim,
-                            )
-                            .size(name_width, 14. * u)
+                    .hover_fill(p.bg)
+                    .child(
+                        p.label(format!("Source: {name}"), 13., 600., p.ink)
+                            .key(format!("welcome-recovery-source-{i}"))
+                            .help(row.source.display().to_string())
+                            .size(detail_w, 15. * u)
+                            .truncate()
+                            .absolute(8. * u, 0.),
+                    )
+                    .child(
+                        p.label(detail, 11.5, 500., p.dim)
+                            .key(format!("welcome-recovery-checkpoint-{i}"))
+                            .help(row.checkpoint.display().to_string())
+                            .size(detail_w, 14. * u)
                             .truncate()
                             .absolute(8. * u, 15. * u),
-                        )
-                        .child(recover.absolute(body_w - 96. * u - 8. * u, 2. * u)),
-                );
-            }
-            body = body.child(list.absolute(0., body_y));
-            // Keep all direct Recover actions consecutive in the Tab ring.
-            #[cfg(feature = "workspace-experimental")]
-            for i in 0..count {
-                body = body.child(
-                    review::button(s, p, i)
-                        .absolute(body_w - 210. * u, body_y + i as f32 * row_pitch + 2. * u),
-                );
-            }
+                    )
+                    .child(open.absolute(action_x, action_y))
+                    .absolute(0., i as f32 * row_pitch),
+            );
+        }
+        body = body.child(list.absolute(0., body_y));
+        // Keep all direct Recover actions consecutive in the Tab ring.
+        #[cfg(feature = "workspace-experimental")]
+        for i in 0..count {
+            let x = if stacked {
+                action_x + 104. * u
+            } else {
+                action_x - 106. * u
+            };
+            body = body.child(
+                review::button(s, p, i).absolute(x, body_y + i as f32 * row_pitch + action_y),
+            );
         }
         dialog = dialog.child(body.absolute(pad, content_top));
 
