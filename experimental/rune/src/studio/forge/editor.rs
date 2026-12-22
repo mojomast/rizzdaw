@@ -3010,6 +3010,32 @@ mod tests {
             sustain1 > sustain0,
             "dragging up raised the sustain: {sustain0} -> {sustain1}"
         );
+
+        // The right edge is fixed. Pulling the start of the release left
+        // extends the tail; moving it right again shortens it.
+        let release = "forge-adsr-handle-release-time";
+        let before = plain(&rt, "env2.release");
+        let (x, y) = rt.find(release).expect("release handle present");
+        rt.pointer_down(x, y);
+        rt.pointer_move(x - 32., y);
+        rt.frame(0.016);
+        rt.pointer_up(x - 32., y);
+        rt.frame(0.016);
+        let longer = plain(&rt, "env2.release");
+        let (left, y) = rt.find(release).unwrap();
+        assert!(
+            longer > before && left < x,
+            "left drag: {before} → {longer}"
+        );
+        rt.pointer_down(left, y);
+        rt.pointer_move(left + 16., y);
+        rt.frame(0.016);
+        assert!(plain(&rt, "env2.release") < longer);
+        assert!(rt.find(release).unwrap().0 > left);
+        rt.cancel_pointer();
+        rt.frame(0.016);
+        assert_eq!(plain(&rt, "env2.release"), longer);
+        assert_eq!(plain(&rt, "env2.sustain"), sustain1);
         Ok(())
     }
 
