@@ -246,7 +246,36 @@ fn insert_beat(s: &mut Studio, source: Option<ClipId>) -> bool {
     false
 }
 
+pub(super) fn minimum(scale: f32) -> (f32, f32) {
+    (1060. * scale, 500. * scale)
+}
+
 pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
+    // Keep the velocity tools, four pad rows and sound controls disjoint
+    // even in a shallow dock or narrow floating editor.
+    let (mw, mh) = minimum(p.scale);
+    if w >= mw && h >= mh {
+        return grid_view(s, p, w, h);
+    }
+    let (width, height) = (w.max(mw), h.max(mh));
+    let mut body = grid_view(s, p, width, height).min_w(width).min_h(height);
+    if width > w {
+        body = rune::row()
+            .size(w, height)
+            .min_h(height)
+            .scroll_x()
+            .child(body);
+    }
+    if height > h {
+        body = rune::col()
+            .size(w, h)
+            .scroll(rune::ScrollSpec::default())
+            .child(body);
+    }
+    body
+}
+
+fn grid_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let u = p.scale;
     let doc = s.song.doc();
     let mut panel = el().key("drum-grid").size(w, h).fill(p.panel);
