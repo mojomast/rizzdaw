@@ -420,6 +420,45 @@ mod tests {
         Ok(serde_json::from_slice(&response.join().unwrap()?)?)
     }
     #[test]
+    fn playback_status_link_is_optional_and_fits_compact_dialog() -> anyhow::Result<()> {
+        use rune::{Cx, Env, Runtime};
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut s = Studio::new(crate::Score::load(&path, true)?);
+        show(&mut s);
+        let mut rt = Runtime::new(
+            s,
+            |s, _: &mut Cx<Studio>| view(s, &Palette::new(s.style, 380., 500., 1.), 380., 500.),
+            (380., 500.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        let elements = rt.elements();
+        let text = elements
+            .iter()
+            .filter_map(|e| e.text.as_deref())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            text.contains("No audio") && text.contains("private"),
+            "{text}"
+        );
+        assert!(!text.contains("Afterglow"));
+        for key in ["agent-link", "link-pair-0", "link-pair-1", "link-close"] {
+            let [x, y, w, h] = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap()
+                .rect;
+            assert!(
+                x >= 0. && y >= 0. && x + w <= 380. && y + h <= 500.,
+                "{key}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn loopback_scope_busy_and_generation_guards() -> anyhow::Result<()> {
         let tmp = Temp(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

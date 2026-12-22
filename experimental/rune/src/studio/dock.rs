@@ -319,6 +319,107 @@ mod tests {
         Ok(Studio::new(crate::Score::load(&path, true)?))
     }
 
+    fn status(rt: &Runtime<Studio>, key: &str) -> String {
+        let element = rt
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"));
+        assert_eq!(element.role, "status");
+        element.label.expect("accessible status")
+    }
+
+    #[test]
+    fn playback_status_separates_engine_peaks_from_output_and_transport() -> anyhow::Result<()> {
+        use rizz_core::engine_api::{MeterFrame, MeterTarget};
+        let mut s = studio()?;
+        diagnostics(&mut s);
+        let id = s.song.doc().tracks()[0].id();
+        let frame = s.frame.as_mut().unwrap();
+        frame.status.playing = true;
+        frame.tracks.clear();
+        frame.master = Some(MeterFrame {
+            target: MeterTarget::Master,
+            peak_l: 0.,
+            peak_r: 0.5,
+            rms_l: 0.,
+            rms_r: 0.,
+        });
+        let mut rt = Runtime::new(
+            s,
+            |s, _: &mut Cx<Studio>| overlay(s, &Palette::new(s.style, 700., 620., 1.), 700., 620.),
+            (700., 620.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        assert!(status(&rt, "diag-output").contains("Silent driver"));
+        assert!(status(&rt, "diag-output").contains("Settings → Retry output"));
+        assert!(status(&rt, "diag-transport").contains("Playing"));
+        assert!(status(&rt, "diag-master").contains("Signal · -6.0 dBFS"));
+        assert!(status(&rt, "diag-track").contains("Unknown"));
+        rt.update(|s, _| {
+            let frame = s.frame.as_mut().unwrap();
+            frame.status.playing = false;
+            frame.tracks.insert(
+                id,
+                MeterFrame {
+                    target: MeterTarget::Track(id),
+                    peak_l: 0.,
+                    peak_r: 0.,
+                    rms_l: 0.,
+                    rms_r: 0.,
+                },
+            );
+            frame.master.as_mut().unwrap().peak_l = f32::NAN;
+        });
+        assert!(status(&rt, "diag-transport").contains("Stopped"));
+        assert!(status(&rt, "diag-track").contains("Silence"));
+        assert!(status(&rt, "diag-master").contains("Unknown"));
+        rt.update(|s, _| {
+            let peak = s.frame.as_mut().unwrap().master.as_mut().unwrap();
+            peak.peak_l = 0.000001;
+            peak.peak_r = 0.;
+        });
+        assert!(status(&rt, "diag-master").contains("Signal · -120.0 dBFS"));
+        rt.update(|s, _| s.lost = true);
+        assert!(status(&rt, "diag-output").contains("Unavailable"));
+        for key in ["diag-transport", "diag-track", "diag-master"] {
+            assert!(status(&rt, key).contains("Unknown"), "stale {key}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn playback_status_footer_tracks_mix_without_claiming_audibility() -> anyhow::Result<()> {
+        let mut s = studio()?;
+        s.notice.clear();
+        let id = s.song.doc().tracks()[0].id();
+        let other = s.song.doc().tracks()[1].id();
+        s.song.ctl.set_solo(other, true)?;
+        let mut rt = Runtime::new(s, crate::view, (1200., 700.), Env::new(true, 1.));
+        rt.frame(0.);
+        let detail = status(&rt, "footer-status");
+        for fact in [
+            "Silent driver",
+            "Agent Link off",
+            "Excluded by solo",
+            "Settings → Retry output",
+        ] {
+            assert!(detail.contains(fact), "{detail}");
+        }
+        rt.update(|s, _| {
+            s.song.ctl.set_solo(id, true).unwrap();
+            s.song.ctl.set_mute(id, true).unwrap();
+        });
+        let detail = status(&rt, "footer-status");
+        assert!(
+            detail.contains("Muted") && detail.contains("Solo"),
+            "{detail}"
+        );
+        assert!(!detail.contains("Excluded"));
+        Ok(())
+    }
+
     #[test]
     fn modals_do_not_edit_the_session() -> anyhow::Result<()> {
         let mut s = studio()?;
