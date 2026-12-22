@@ -2159,6 +2159,14 @@ fn preview_panel(s: &Studio, p: &Palette, x: f32, width: f32, height: f32) -> El
     panel
 }
 
+// Escape can also leave the Browser page or cancel an import. Tab leaves
+// text entry without changing the current page, including in the dock.
+const SEARCH_HELP: &str = if cfg!(target_os = "macos") {
+    "Press Tab to leave search, then Cmd+K in the main window to open commands."
+} else {
+    "Press Tab to leave search, then Ctrl+K in the main window to open commands."
+};
+
 pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     if let Some(entry) = &s.browser.import {
         let bar = 68. * p.scale;
@@ -2252,6 +2260,7 @@ fn contents(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         text_input(&s.browser.search, TextStyle::new(13. * u, 500.))
             .key("browser-search")
             .label("Search browser files")
+            .help(SEARCH_HELP)
             .single_line()
             .placeholder("Search name, path, BPM or key", p.dim)
             .size(list_w, 34. * u)
@@ -2672,6 +2681,7 @@ pub fn dock_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         text_input(&s.browser.search, TextStyle::new(12.5 * u, 500.))
             .key("browser-search")
             .label("Search browser files")
+            .help(SEARCH_HELP)
             .single_line()
             .placeholder("Search name, BPM or key", p.dim)
             .size(w - 16. * u, 30. * u)

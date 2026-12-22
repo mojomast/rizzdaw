@@ -885,7 +885,7 @@ pub fn transport(s: &Studio, p: &Palette) -> El {
         .key("tempo")
         .role("slider")
         .label("Tempo in BPM")
-        .help("Enter to type a tempo; arrows adjust by one BPM")
+        .help("Up and Down adjust tempo by 1 BPM. Press Enter to type a tempo.")
         .on_key_preview(|s: &mut Studio, ev, tx| {
             if ev.key != Key::Enter {
                 return false;
@@ -903,12 +903,24 @@ pub fn transport(s: &Studio, p: &Palette) -> El {
             s.run(|c| c.set_tempo(next));
         })
         .on_set_value(|s: &mut Studio, value, _| s.run(|c| c.set_tempo(value)));
-    for (i, (cmd, text)) in [("tempo-down", "−"), ("tempo-up", "+")]
-        .into_iter()
-        .enumerate()
+    for (i, (cmd, text, help)) in [
+        (
+            "tempo-down",
+            "−",
+            "Decrease tempo by 1 BPM. With tempo focused, press Down.",
+        ),
+        (
+            "tempo-up",
+            "+",
+            "Increase tempo by 1 BPM. With tempo focused, press Up.",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
     {
         tempo = tempo.child(
             p.control(cmd, text, 34., false, move |s| s.apply_action(cmd))
+                .help(help)
                 .role("presentation")
                 .focusable(false)
                 .absolute(i as f32 * 39. * u, 0.),
