@@ -4068,6 +4068,24 @@ mod tests {
             "wheel down must reverse the step"
         );
 
+        // Four high-resolution wheel packets should land at the same mode
+        // as one full detent. Partial packets must not change the draft.
+        for _ in 0..3 {
+            rt.wheel_event(rune::WheelEvent::new(0., -10.).at(x, y));
+            rt.frame(0.016);
+            assert_eq!(plain(&rt, "filter1.mode").unwrap(), mode0);
+        }
+        rt.wheel_event(rune::WheelEvent::new(0., -10.).at(x, y));
+        rt.frame(0.016);
+        assert_eq!(
+            plain(&rt, "filter1.mode").unwrap(),
+            wheeled,
+            "four quarter-detents must equal one full detent"
+        );
+        rt.wheel_event(rune::WheelEvent::new(0., 40.).at(x, y));
+        rt.frame(0.016);
+        assert_eq!(plain(&rt, "filter1.mode").unwrap(), mode0);
+
         // Boolean lane: canonical stepping clamps at both ends exactly like
         // the keyboard arrows, so the forward zone turns feedback on and
         // the back zone turns it off — one press, one step, never a double.
