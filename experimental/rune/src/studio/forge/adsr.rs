@@ -141,7 +141,13 @@ fn handle(target: Target, which: EnvelopeHandle, n: usize, geom: HandleGeom, t: 
                     // the full strip width is the preview's total seconds and
                     // the full strip height is normalized amplitude. The
                     // shared transaction saturates at descriptor range ends.
-                    let seconds = d.dx / width.max(1.) * total_s.max(0.05);
+                    // Release starts at the junction and ends at the fixed
+                    // right edge. Moving that junction right shortens it.
+                    let travel = match which {
+                        EnvelopeHandle::ReleaseStart => -d.dx,
+                        _ => d.dx,
+                    };
+                    let seconds = travel / width.max(1.) * total_s.max(0.05);
                     let level = -d.dy / strip_h.max(1.);
                     let seconds = if seconds.is_finite() { seconds } else { 0. } as f64;
                     let level = if level.is_finite() { level } else { 0. } as f64;
