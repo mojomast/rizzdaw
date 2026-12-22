@@ -4,7 +4,81 @@ use super::{
     Capture, Origin, Studio, Tokens, button, button_tx, load, project, reference, request_clip,
 };
 use crate::design::{CAPTION, LABEL, SECTION};
-use rune::{El, ScrollSpec, col, row, text};
+use rune::{El, FileDialogOptions, ScrollSpec, Tx, col, row, text};
+
+// A live Strings part needs a clear lane to print. Preserve opaque instrument
+// slots too, including when this build cannot open their editor.
+fn instrument_lane(track: &rizz_core::Track) -> bool {
+    type Fields = std::collections::BTreeMap<String, serde::de::IgnoredAny>;
+    track.native_instrument().is_some()
+        || track.passthrough().as_json().is_some_and(|raw| {
+            // Inspect only top-level keys, never decode an instrument patch.
+            let Ok(fields) = serde_json::from_str::<Fields>(raw) else {
+                return true;
+            };
+            fields.contains_key(rizzdaw_rune::controller::forge::FORGE_KEY)
+                || fields.contains_key("org.rizzdaw.experimental.manifold")
+        })
+}
+
+fn import_blocked(s: &Studio) -> bool {
+    #[cfg(feature = "manifold-experimental")]
+    if crate::native_part::discovery::busy(s) {
+        return true;
+    }
+    s.prompt.is_some()
+        || s.record.active()
+        || s.midiin.active()
+        || s.automation.active()
+        || crate::forge::pending(s)
+        || s.song.ctl.undo_stack().in_gesture()
+        || s.song.ctl.browser_import_active()
+        || s.grain_panel.loader.waiting()
+}
+
+fn import_new_track(s: &mut Studio, tx: &mut Tx) {
+    if import_blocked(s) {
+        s.notice = "Finish the current edit, take or import first".into();
+        return;
+    }
+    let session = s.session_id;
+    let revision = s.song.ctl.document_revision();
+    let track = s.track;
+    let tick = s.position;
+    crate::link::before_chooser(s);
+    let options = FileDialogOptions {
+        title: "Import audio onto a new track at the playhead".into(),
+        ..Default::default()
+    }
+    .filter("WAV, FLAC or MP3", &["wav", "flac", "mp3"]);
+    tx.open_file(options, move |s: &mut Studio, answer, tx| {
+        if session != s.session_id || !crate::workspace::mounted(s, crate::workspace::Panel::Grains)
+        {
+            return;
+        }
+        if revision != s.song.ctl.document_revision() || track != s.track || import_blocked(s) {
+            s.notice = "Import cancelled · finish edits and choose audio again".into();
+            return;
+        }
+        match answer {
+            // This is Browser's explicit “Import onto new track” transaction.
+            // No lane is created until verification and decode succeed.
+            Ok(Some(path)) => crate::browser::start_file_import(
+                s,
+                &path,
+                None,
+                tick,
+                crate::browser::ImportDestination::Arrange,
+            ),
+            Ok(None) => s.notice = "File selection cancelled".into(),
+            Err(_) => {
+                s.notice =
+                    "Chooser unavailable · select or add an audio track and use Import audio".into()
+            }
+        }
+        tx.instant();
+    });
+}
 
 fn example(t: Tokens) -> El {
     button(
@@ -66,7 +140,9 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
     let revision = s.song.ctl.document_revision();
     let selected_id = s.selected().map(|c| c.id());
     let audio = s.selected().filter(|c| !project::generated(c));
-    let has_track = s.song.doc().tracks().get(s.track).is_some();
+    let target = s.song.doc().tracks().get(s.track);
+    let lane = s.track;
+    let new_track = target.is_none_or(|track| instrument_lane(track));
     let selection = match audio {
         None if selected_id.is_some() => {
             "Pattern selected · choose recorded or imported audio".into()
@@ -86,25 +162,55 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
             .w(width)
             .wrap()
     };
+    let guidance = if new_track {
+        "Import onto a new audio track, then press Selected clip. For Files or a pasted path, select or add an audio track first."
+    } else {
+        "Import WAV, FLAC or MP3 at the playhead on the selected track, then press Selected clip."
+    };
     let import = button_tx(
         t,
         "grain-import",
-        "Import audio…",
-        "Import audio at the playhead on the selected track",
+        if new_track {
+            "Import → new…"
+        } else {
+            "Import audio…"
+        },
+        if new_track {
+            "Import audio at the playhead on a new track"
+        } else {
+            "Import audio at the playhead on the selected track"
+        },
         124.,
-        crate::browser::import::open,
+        move |s, tx| {
+            if s.session_id != session
+                || s.song.ctl.document_revision() != revision
+                || s.track != lane
+            {
+                return;
+            }
+            if new_track {
+                import_new_track(s, tx);
+            } else if s
+                .song
+                .doc()
+                .tracks()
+                .get(lane)
+                .is_some_and(|track| !instrument_lane(track))
+            {
+                crate::browser::import::open(s, tx);
+            }
+        },
     )
     .press_on_return()
-    .help(
-        "Choose a WAV, FLAC or MP3 in Files or paste its path. Then press Selected clip in Grains.",
-    )
-    .disabled(!has_track || s.grain_panel.loader.waiting() || s.song.ctl.browser_import_active());
+    .help(guidance)
+    .disabled(s.grain_panel.loader.waiting() || s.song.ctl.browser_import_active());
     // Keep held clicks from transferring to a replacement project or selection.
     let mut body = col()
         .gap(7.)
         .w(width)
         .key(format!(
-            "grain-choices-{session}-{revision}-{}-{selected_id:?}", s.track
+            "grain-choices-{session}-{revision}-{}-{selected_id:?}",
+            s.track
         ))
         .child(text("Grains · Choose a source").font(SECTION).color(t.text))
         .child(
@@ -117,11 +223,7 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
         )
         .child(row().gap(6.).child(selected(s, t, audio)).child(import))
         .child(note(s.grain_panel.loader.status()).key("grain-source-status"))
-        .child(note(if has_track {
-            "Import WAV, FLAC or MP3 at the playhead on the selected track, then press Selected clip."
-        } else {
-            "Add or select an audio track in Arrange before importing."
-        }));
+        .child(note(guidance));
     // A bounded set of shortcuts; the full arrangement remains selectable.
     let candidates = s
         .song
@@ -188,4 +290,106 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
         .padding(12.)
         .scroll(ScrollSpec::default())
         .child(body.child(example(t)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::{self, Panel};
+    use rune::{Cx, Env, Runtime};
+    use std::{
+        path::Path,
+        sync::Arc,
+        time::{Duration, Instant},
+    };
+
+    fn check_import(
+        add: impl FnOnce(&mut crate::Score) -> anyhow::Result<rizz_core::TrackId>,
+    ) -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("Instrument.rizz"))?;
+        let mut song = crate::Score::load(&path, true)?;
+        let instrument = add(&mut song)?;
+        song.reindex();
+        let before = song.doc().clone();
+        let index = before
+            .tracks()
+            .iter()
+            .position(|t| t.id() == instrument)
+            .unwrap();
+        let mut s = Studio::new(song);
+        s.switch(crate::Page::Arrange);
+        s.layout = Default::default();
+        s.select_track(index);
+        workspace::open(&mut s);
+        workspace::activate_editor(&mut s, Panel::Grains);
+        assert!(workspace::mounted(&s, Panel::Grains));
+        let mut rt = Runtime::new(
+            s,
+            |s, cx: &mut Cx<Studio>| super::super::view(s, cx, 760., 320.),
+            (760., 320.),
+            Env::new(true, 1.),
+        );
+        let audio =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow/break.wav");
+        rt.frame(0.);
+        rt.click("grain-import");
+        rt.resolve_file_dialog(None).unwrap();
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.frame(0.016);
+        rt.click("grain-import");
+        rt.state.select_track(usize::from(index == 0));
+        rt.resolve_file_dialog(Some(audio.clone())).unwrap();
+        assert!(!rt.state.song.ctl.browser_import_active());
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+
+        rt.update(|s, tx| {
+            s.select_track(index);
+            s.position = 1920;
+            tx.instant();
+        });
+        rt.frame(0.016);
+        rt.click("grain-import");
+        rt.resolve_file_dialog(Some(audio)).unwrap();
+        assert!(
+            rt.state.song.ctl.browser_import_active(),
+            "{}",
+            rt.state.notice
+        );
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while rt.state.song.ctl.browser_import_active() {
+            rt.update(|s, tx| {
+                crate::browser::poll(s, tx);
+            });
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let doc = rt.state.song.doc();
+        assert_eq!(
+            doc.tracks().len(),
+            before.tracks().len() + 1,
+            "{}",
+            rt.state.notice
+        );
+        assert!(Arc::ptr_eq(&doc.tracks()[index], &before.tracks()[index]));
+        assert!(before.track(doc.tracks()[rt.state.track].id()).is_none());
+        assert_eq!(rt.state.selected().unwrap().start().get(), 1920);
+        assert!(rt.state.song.ctl.undo()?);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[test]
+    fn grain_import_preserves_forge_and_its_pattern() -> anyhow::Result<()> {
+        check_import(|song| song.ctl.add_forge_track("Gold Finch"))
+    }
+
+    #[cfg(feature = "manifold-experimental")]
+    #[test]
+    fn grain_import_keeps_strings_lane_clear_for_print() -> anyhow::Result<()> {
+        check_import(|song| {
+            let snapshot = song.doc().clone();
+            song.ctl.add_manifold_track(&snapshot)
+        })
+    }
 }
