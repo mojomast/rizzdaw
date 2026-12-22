@@ -82,7 +82,11 @@ fn working_copy(root: &Path) -> Result<()> {
     let audio = include_bytes!("../../../../../examples/afterglow/break.wav");
     fs::write(&wav, audio)?;
     {
-        let mut ctl = Controller::open(&seed, true)?;
+        // The active backdrop is outside Reference. Author the offline
+        // study beside its WAV so Save As remains sibling-only and the
+        // relative media link resolves within the reference folder.
+        let fixture = Controller::create(&source.join("Seed.rizz"))?;
+        let mut ctl = Controller::open(&fixture, true)?;
         ctl.set_tempo(96.)?;
         let track = ctl.project().tracks()[0].id();
         ctl.import_audio(&wav, track, 0)?;
