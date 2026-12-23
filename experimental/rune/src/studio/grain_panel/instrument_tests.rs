@@ -791,6 +791,32 @@ fn collected_grain_print_moves_with_source_but_not_live_recipe() -> Result<()> {
     adjust(&mut s, Field::Pitch, 7.);
     s.grain_panel.instrument.phrase.text = "60:48 - 67:112".into();
     s.position = 1920;
+    // Test-only memory round trip. No project format or sidecar is written.
+    let snapshot = {
+        let c = s.grain_panel.capture.as_ref().unwrap();
+        let Origin::Clip {
+            crop,
+            texture,
+            selection,
+            ..
+        } = &c.origin
+        else {
+            anyhow::bail!("Missing grain selection");
+        };
+        let source = GrainSource::new(
+            &s.song.doc().media()[&selection.media],
+            crop.current.start..crop.current.end,
+        )?;
+        serde_json::to_vec(&(
+            source,
+            *texture,
+            c.preview.position,
+            c.preview.spray,
+            &s.grain_panel.instrument.phrase.text,
+            s.song.ctl.render_rate(),
+            s.song.doc().tempo().get(),
+        ))?
+    };
     let job = print_job(&mut s)?;
     let done = finish_print_import(&mut s, job)?;
     let expected = [
@@ -851,7 +877,7 @@ fn collected_grain_print_moves_with_source_but_not_live_recipe() -> Result<()> {
     }
 
     // Reloading the verified source starts a fresh edit, not the printed recipe.
-    let fresh = mount(reopened)?;
+    let mut fresh = mount(reopened)?;
     assert!(fresh.grain_panel.instrument.phrase.text.is_empty());
     assert!(!ready(&fresh));
     let capture = fresh
@@ -870,6 +896,66 @@ fn collected_grain_print_moves_with_source_but_not_live_recipe() -> Result<()> {
         }
     );
     assert_eq!(*texture, Texture::default());
+    // Simulate explicit recall only after observing the real cold-open state.
+    let (request, sound, position, spray, phrase, render_rate, tempo): (
+        GrainSource,
+        Texture,
+        f32,
+        f32,
+        String,
+        u32,
+        f64,
+    ) = serde_json::from_slice(&snapshot)?;
+    assert!(sound.valid() && (0.0..=1.).contains(&position) && (0.0..=1.).contains(&spray));
+    assert_eq!(render_rate, fresh.song.ctl.render_rate());
+    assert_eq!(tempo, fresh.song.doc().tempo().get());
+    assert_eq!(notes(&phrase, render_rate, tempo)?.len(), 2);
+    let span = request.region();
+    assert!(span.start >= crop.bounds.start && span.end <= crop.bounds.end);
+    request.read_stereo(fresh.song.doc(), fresh.song.ctl.source(), project::BUDGET)?;
+    let c = fresh.grain_panel.capture.as_mut().unwrap();
+    let Origin::Clip {
+        crop,
+        texture,
+        selection,
+        ..
+    } = &mut c.origin
+    else {
+        anyhow::bail!("Missing moved selection");
+    };
+    assert_eq!(request.media_id(), selection.media);
+    crop.current = Span {
+        start: span.start,
+        end: span.end,
+    };
+    *texture = sound;
+    c.preview.position = position;
+    c.preview.spray = spray;
+    fresh.grain_panel.instrument.phrase.text = phrase;
+    fresh.position = 1920;
+    let before = fresh.song.doc().clone();
+    let next = print_job(&mut fresh)?;
+    let take = finish_print_import(&mut fresh, next)?;
+    assert_ne!(take.clip, done.clip);
+    let printed = fresh
+        .song
+        .doc()
+        .track(take.track)
+        .unwrap()
+        .clip(take.clip)
+        .unwrap();
+    let pcm = fresh
+        .song
+        .ctl
+        .native_audio(printed.media())
+        .context("Offline reprint")?;
+    assert_eq!(pcm.sample_rate(), rate);
+    assert!(
+        pcm.channels() == channels.as_slice(),
+        "Recalled recipe changed printed PCM"
+    );
+    assert!(fresh.song.ctl.undo()?);
+    assert!(std::sync::Arc::ptr_eq(&before, fresh.song.doc()));
     Ok(())
 }
 
