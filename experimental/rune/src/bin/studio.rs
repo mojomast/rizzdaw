@@ -1593,22 +1593,20 @@ pub(crate) fn studio_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) ->
         rune::Key::Command('j') if matches!(s.page, Page::Arrange | Page::Edit | Page::Bounce) => {
             bounce::consolidate(s)
         }
-        rune::Key::Text(k) if event.mods.alt && k == "4" => s.switch(Page::Record),
-        rune::Key::Command('1') => s.switch(Page::Arrange),
         rune::Key::Command('2') => bottom::select(s, layout::BottomTab::Mixer),
         rune::Key::Command('3') => bottom::select(s, layout::BottomTab::Devices),
-        rune::Key::Command('4') => s.switch(Page::Edit),
-        rune::Key::Command('5') => commands::show(s, tx, Page::Notes),
-        rune::Key::Command('6') => commands::show(s, tx, Page::Drums),
         rune::Key::Command('7') => s.toggle_browser(tx),
         rune::Key::Command('9') => s.switch(Page::Routing),
-        rune::Key::Text(k) if event.mods.alt && k == "3" => s.switch(Page::Sampler),
         rune::Key::Text(k) if event.mods.alt && k == "5" => s.switch(Page::Routing),
-        rune::Key::Text(k) if event.mods.alt && k == "6" => s.switch(Page::Ideas),
-        rune::Key::Text(k) if event.mods.alt && k == "1" => commands::show(s, tx, Page::Notes),
-        rune::Key::Text(k) if event.mods.alt && k == "2" => commands::show(s, tx, Page::Drums),
+        rune::Key::Command('1'..='9') | rune::Key::Text(_)
+            if event.mods.alt || matches!(event.key, rune::Key::Command(_)) =>
+        {
+            let Some(page) = s.commands.navigation(event, tx) else {
+                return false;
+            };
+            commands::show(s, tx, page);
+        }
         rune::Key::Command('e') => s.edit_selected(),
-        rune::Key::Command('8') => s.switch(Page::Output),
         rune::Key::Command('z') if !event.mods.shift => s.undo(),
         rune::Key::Command('z' | 'y') => s.redo(),
         rune::Key::Text(_) | rune::Key::Delete if !event.mods.is_empty() => return false,

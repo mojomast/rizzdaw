@@ -1,6 +1,6 @@
 //! Main-window navigation only. Page is the command ID, never the translated
 //! label or the feature-dependent row index. Studio still owns all dispatch;
-//! only the default profile is installed until those routes can migrate too.
+//! the active profile supplies both the palette and fallback navigation.
 use super::{Action, COMMANDS, Cow, Navigate, Page};
 use std::fmt::Write;
 
@@ -43,6 +43,50 @@ impl Default for Profile {
 }
 
 impl Profile {
+    pub(super) fn producer() -> Self {
+        Self::build(&[
+            (Page::Notes, &[Chord::Primary(5), Chord::Alt(2)]),
+            (Page::Drums, &[Chord::Primary(6), Chord::Alt(1)]),
+        ])
+        .expect("Producer navigation must be conflict-free")
+    }
+
+    /// Called only at Studio fallback, after capture and local owners declined.
+    pub(super) fn destination(&self, event: &rune::KeyEvent, floating: bool) -> Option<Page> {
+        use rune::Key;
+        let m = event.mods;
+        if m.shift {
+            return None;
+        }
+        let chord = match &event.key {
+            Key::Command(c)
+                if !m.alt
+                    && !(if cfg!(target_os = "macos") {
+                        m.ctrl
+                    } else {
+                        m.logo
+                    }) =>
+            {
+                Chord::Primary(c.to_digit(10)? as u8)
+            }
+            Key::Text(k) if m.alt && !m.cmd && !m.ctrl && !m.logo => {
+                let &[digit @ b'0'..=b'9'] = k.as_bytes() else {
+                    return None;
+                };
+                Chord::Alt(digit - b'0')
+            }
+            _ => return None,
+        };
+        self.resolve(
+            chord,
+            Owners {
+                floating,
+                ..Default::default()
+            },
+        )
+        .map(|(page, _)| page)
+    }
+
     /// Replace complete rows (including aliases), checking only the final
     /// mapping so swaps are atomic. An empty row explicitly unbinds a page.
     fn build(overrides: &[(Page, &[Chord])]) -> Result<Self, Conflict> {

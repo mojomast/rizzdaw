@@ -90,6 +90,30 @@ fn navigation_chord_is_searchable_but_cannot_escape_the_palette() -> anyhow::Res
 }
 
 #[test]
+fn session_profile_changes_dispatch_and_palette_search_together() -> anyhow::Result<()> {
+    fn run(rt: &mut Runtime<Studio>, query: &str) {
+        press(rt, Key::Command('k'), primary());
+        press(rt, Key::Text(query.into()), Mods::NONE);
+        press(rt, Key::Enter, Mods::NONE);
+        assert!(!rt.state.commands.is_open());
+    }
+    let (_dir, mut rt) = mount(Page::Arrange)?;
+    run(&mut rt, "profile producer");
+    press(&mut rt, Key::Command('5'), primary() | Mods::ALT);
+    assert!(rt.state.page == Page::Arrange);
+    press(&mut rt, Key::Text("1".into()), Mods::ALT);
+    assert!(rt.state.page == Page::Drums);
+    run(&mut rt, "Alt+2");
+    assert!(rt.state.page == Page::Notes);
+    press(&mut rt, Key::Command('6'), primary());
+    assert!(rt.state.page == Page::Drums);
+    run(&mut rt, "profile factory");
+    press(&mut rt, Key::Text("1".into()), Mods::ALT);
+    assert!(rt.state.page == Page::Notes);
+    Ok(())
+}
+
+#[test]
 fn path_select_all_from_field_and_button_never_selects_clips() -> anyhow::Result<()> {
     let (_dir, mut rt) = mount(Page::Arrange)?;
     let before = rt.state.song.doc().clone();

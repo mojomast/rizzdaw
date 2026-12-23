@@ -57,6 +57,13 @@ pub fn open(s: &mut Studio) {
 }
 
 impl State {
+    pub(super) fn navigation(&self, event: &rune::KeyEvent, tx: &Tx) -> Option<Page> {
+        self.profile.destination(
+            event,
+            crate::float::Panel::from_window_key(tx.window_key()).is_some(),
+        )
+    }
+
     pub fn is_open(&self) -> bool {
         self.open
     }
@@ -375,6 +382,22 @@ const COMMANDS: &[(&str, &str, Action)] = &[
             s.switch(Page::Arrange);
             s.zoom = 1;
             s.left = 0.;
+        }),
+    ),
+    (
+        "Keyboard profile: Producer (session)",
+        "",
+        Run(|s, _| {
+            s.commands.profile = Profile::producer();
+            s.notice = "Producer: Alt+1 Drums · Alt+2 Notes".into();
+        }),
+    ),
+    (
+        "Keyboard profile: Factory (session)",
+        "",
+        Run(|s, _| {
+            s.commands.profile = Profile::default();
+            s.notice = "Factory: Alt+1 Notes · Alt+2 Drums".into();
         }),
     ),
 ];
