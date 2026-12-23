@@ -172,9 +172,10 @@ fn pre_post_tap_change_follows_volume_automation_across_swap() {
         let post_late = l[2300];
         let tap_ratio = post_early / pre_at_post_early;
         assert!(pre_level > 0.2 && pre_level < 0.5, "{pre_level}");
+        let expected_ratio = 10f32.powf(-12. / 20.) * std::f32::consts::FRAC_1_SQRT_2;
         assert!(
-            (tap_ratio - 10f32.powf(-12. / 20.)).abs() < 0.02,
-            "post tap did not apply the -12 dB fader under automation: ratio {tap_ratio}"
+            (tap_ratio - expected_ratio).abs() < 0.02,
+            "post tap did not apply the -12 dB fader and centre pan under automation: ratio {tap_ratio}"
         );
         assert!(
             post_late < post_early * 0.5,
