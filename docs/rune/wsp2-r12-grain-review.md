@@ -10,7 +10,21 @@ The take binds schema and renderer revisions, clip ID, media ID, WAV content has
 - Size in milliseconds, density, pitch, position and spray. A phrase retains the original spelling including trailing rests, or a MIDI donor retains track/clip identity and a digest of the scheduled performance. Both retain the scheduled event snapshot, rate, exact tempo bits and tick. No physical device binding is restored.
 - Recall is explicit. The worker verifies source identity before restoring the editor. New prints use a new clip at the current playhead, with provenance attached during import. The source take remains intact. Unchanged phrase spelling recalls its stored clock, while edited text follows current tempo. A saved-rate mismatch requires explicit resolution rather than a silent resample.
 
-## Review boundaries
+## Compatibility result · 77/77 selected cases
+
+Review branch `task/astra093-r12-grain-v1d`, HEAD `1f3381e9e83cfad897537c1b3a5fb330f7f160b3`, tree `562cebf022e6626159651db3a03af8521fc5df62`, parent `d436e925befde20209d89b601672bab61deda16f`. [Schema code](https://github.com/mojomast/rizzdaw/blob/1f3381e9e/experimental/rune/src/controller/manifold/grain_voice/print/recipe.rs) · [mounted and persistence tests](https://github.com/mojomast/rizzdaw/blob/1f3381e9e/experimental/rune/src/studio/grain_panel/instrument_tests.rs). Isolated for owner review before adoption.
+
+Rust 1.100.1, locked offline, `-j1`, `workspace-experimental,manifold-experimental`, `--lib --bin studio` on the Rune manifest. `check --tests` and `test --no-run` exited 0; Cargo JSON SHA-256 `92606ae2f31e0f0f82b35c5e5d5f547f08b268bee1d4c11d5c882514e9eb300b` and `0d6b5281d7e5894f7f33ecc987043f8530ae378e2585b9d102607bdc887f05a9`. Source, lock and clean guards passed. The harness copies and receipts were rehashed and 77 distinct exact names reconciled against discovery.
+
+|Selection|Passed|Receipt SHA-256|
+|---|---:|---|
+|Studio `grain_panel::` and `relink::`, regular|57/57|`fe9d46dcb833a24bc8428440c3361c4f040d16a43c7c766751b9dbcbdb9080ac`|
+|Explicit `--ignored` legacy reader crossover|1/1|`e437a36847255703be88caa9d7b572f2952fd47dfb761c62c6c2350e894b0c6e`|
+|Library `controller::manifold::grain_voice::` and `controller::relink::`|19/19|`73d5089570e2eb883dbaadd912e396e50991706554113961349bb2e6809ae671`|
+
+Studio listed 1,133 tests (9 ignored by default), 225,235,888 bytes, SHA-256 `a94f22d4878a10892debfade6b02f240298f02cc849ba2d921905d1b4afba2f2`. Library listed 516 (21 ignored by default), 74,245,024 bytes, SHA-256 `6a44f9374bf7e8965867ce39dfaf582ec36c27adb50b9fde861ef3f9b5584fea`. Use `--exact --test-threads=1 --nocapture` on the selected names. For the opt-in crossover only, point `RIZZ_TEST_LEGACY_READER` at the hash-verified executable described above and run `grain_panel::instrument::tests::grain_recipe_survives_legacy_reader_edit` with `--ignored`.
+
+The older process edited and resaved one opaque take with unchanged metadata and audio. The new reader restored the phrase, crop and controls, then regenerated identical PCM after a legal tempo change. A distinct take was undone and redone. The missing-source case rejected substituted bytes, refused publication after the located source disappeared, and recovered via verified sibling repair without changing the original project. MIDI donor deletion, legacy clips and unknown/corrupt recipe round trips passed. These results cover generated fixtures on Linux. Native application first use, interrupted save and full repository checks remain separate.
 
 ### Revision record
 
