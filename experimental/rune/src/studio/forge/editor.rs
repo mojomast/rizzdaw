@@ -1800,6 +1800,94 @@ mod tests {
         pedal_keyboard((1280., 720.), true)
     }
 
+    #[test]
+    fn forge_bypass_owns_space_after_return_and_pointer_in_studio_dispatch() -> anyhow::Result<()> {
+        use rune::{AppSpec, Key, KeyEvent, Mods};
+        use std::time::{Duration, Instant};
+        let (_folder, mut s, track) = instrument()?;
+        s.switch(crate::Page::Devices);
+        let size = (1440., 900.);
+        let mut rt = crate::studio_input(AppSpec::without_init("Studio", size, crate::view), s)
+            .headless_runtime(size, Env::new(true, 1.));
+        rt.window_focus(true);
+        rt.frame(0.);
+        rt.frame(0.016);
+        let enabled = |rt: &Runtime<Studio>| {
+            rt.state
+                .song
+                .doc()
+                .track(track)
+                .unwrap()
+                .native_instrument()
+                .unwrap()
+                .enabled
+        };
+        let space = || Key::Text(" ".into());
+        let before = rt.state.song.ctl.undo_stack().undo_len();
+        let position = rt.state.song.ctl.telemetry().status.position_samples;
+        rt.update(|_, tx| tx.focus("forge-enabled", true));
+        rt.frame(0.016);
+        for (i, action) in [Some(Key::Enter), Some(space()), None, Some(space())]
+            .into_iter()
+            .enumerate()
+        {
+            if let Some(k) = action {
+                assert_eq!(rt.presented_focus_key(), Some("forge-enabled"));
+                let event = KeyEvent::from(k);
+                rt.key(event.clone());
+                rt.frame(0.016);
+                rt.repeat_key(event.clone());
+                rt.key_up(event);
+                rt.frame(0.016);
+            } else {
+                key(&mut rt, Key::Tab);
+                assert_ne!(rt.presented_focus_key(), Some("forge-enabled"));
+                let (x, y) = rt.find("forge-enabled").unwrap();
+                rt.pointer_move(x, y);
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                rt.frame(0.016);
+            }
+            assert_eq!(rt.presented_focus_key(), Some("forge-enabled"));
+            assert_eq!(enabled(&rt), i % 2 == 1);
+            assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), before + i + 1);
+            let status = rt.state.song.ctl.telemetry().status;
+            assert!(!status.playing);
+            assert_eq!(status.position_samples, position);
+        }
+        let primary = Mods::CMD
+            | if cfg!(target_os = "macos") {
+                Mods::LOGO
+            } else {
+                Mods::CTRL
+            };
+        for (mods, expected) in [(primary, false), (primary | Mods::SHIFT, true)] {
+            let event = KeyEvent {
+                key: Key::Command('z'),
+                mods,
+            };
+            rt.key(event.clone());
+            rt.key_up(event);
+            rt.frame(0.016);
+            assert_eq!(enabled(&rt), expected);
+        }
+        rt.update(|_, tx| tx.focus("forge-edit", true));
+        rt.frame(0.016);
+        assert_eq!(rt.presented_focus_key(), Some("forge-edit"));
+        key(&mut rt, space());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !rt.state.song.ctl.telemetry().status.playing {
+            assert!(
+                Instant::now() < deadline,
+                "global Space did not start playback"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(enabled(&rt));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), before + 4);
+        Ok(())
+    }
+
     fn pedal_keyboard(size: (f32, f32), docked: bool) -> anyhow::Result<()> {
         use rune::Key;
         let (_folder, mut s, track) = instrument()?;
@@ -1813,15 +1901,12 @@ mod tests {
         }
         let mut rt = Runtime::new(s, crate::view, size, Env::new(true, 1.));
         rt.frame(0.016);
-        let revision = rt.state.song.ctl.document_revision();
         rt.update(|_, tx| tx.focus("forge-enabled", true));
         rt.frame(0.016);
         assert_eq!(rt.presented_focus_key(), Some("forge-enabled"));
-        assert!(captured_key(&mut rt, Key::Text(" ".into())));
-        assert_eq!(rt.state.song.ctl.document_revision(), revision);
-        for enabled in [false, true] {
+        for (action, enabled) in [(Key::Enter, false), (Key::Text(" ".into()), true)] {
             let before = rt.state.song.ctl.undo_stack().undo_len();
-            assert!(!captured_key(&mut rt, Key::Enter));
+            assert!(!captured_key(&mut rt, action));
             assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), before + 1);
             let t = rt.state.song.doc().track(track).unwrap();
             assert_eq!(t.native_instrument().unwrap().enabled, enabled);
