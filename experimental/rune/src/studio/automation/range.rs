@@ -704,7 +704,10 @@ impl Editor {
                         .color(p.accent)
                         .border(1., p.dim)
                         .on_edit_opt(move |s: &mut Studio| {
-                            s.automation.range.as_mut().map(|r| &mut r.fields[i])
+                            s.automation.range.as_mut().map(|r| {
+                                r.status.clear();
+                                &mut r.fields[i]
+                            })
                         })
                         .absolute(x, 130. * u),
                 );
@@ -867,8 +870,8 @@ pub(crate) fn button(
     } else {
         (w / u - 134., 20.)
     };
-    p.control("auto-range", "Edit range", 104., false, move |s| {
-        if !Arc::ptr_eq(&snapshot, s.song.doc())
+    let open_editor = move |s: &mut Studio, snapshot: &Arc<Document>| {
+        if !Arc::ptr_eq(snapshot, s.song.doc())
             || revision != s.song.ctl.document_revision()
             || s.automation.active()
             || s.lost
@@ -901,7 +904,7 @@ pub(crate) fn button(
         s.automation.range = Some(Editor {
             owner,
             rate: s.song.ctl.render_rate(),
-            scale: Scale::for_owner(owner, &snapshot),
+            scale: Scale::for_owner(owner, snapshot),
             snapshot: snapshot.clone(),
             revision,
             source,
@@ -909,6 +912,24 @@ pub(crate) fn button(
             status: "Select a time range, or edit a single point by entering its exact value."
                 .into(),
         });
+    };
+    let snap_click = snapshot.clone();
+    let snap_key = snapshot;
+    p.control("auto-range", "Edit range", 104., false, move |s| {
+        open_editor(s, &snap_click);
+    })
+    .on_key(move |s: &mut Studio, event, tx| {
+        if matches!(event.key, rune::Key::Enter)
+            && !event.mods.ctrl
+            && !event.mods.alt
+            && !event.mods.meta
+            && !event.mods.shift
+        {
+            open_editor(s, &snap_key);
+            tx.instant();
+            return true;
+        }
+        false
     })
     .disabled(s.automation.active() || s.lost || s.automation.drag.is_some())
     .absolute(x * u, y * u)
@@ -1299,9 +1320,13 @@ mod tests {
             assert!(!crate::studio_key(s, &KeyEvent::from(Key::Delete), tx));
         });
 
-        // Overlapping destination 480 stays refused; disjoint 1920 enables live preview.
+        // Overlapping destination 480 stays refused; correcting to disjoint 1920
+        // clears any prior refusal status and enables the live preview.
         set_field(&mut rt, "range-field-2", "480");
         assert!(find_el(&rt, "range-copy-to").unwrap().disabled);
+        rt.click("range-copy-to");
+        rt.settle_all();
+        rt.frame(0.016);
         assert!(
             find_el(&rt, "range-copy-preview")
                 .unwrap()
@@ -1312,6 +1337,10 @@ mod tests {
 
         set_field(&mut rt, "range-field-2", "1920");
         assert!(!find_el(&rt, "range-copy-to").unwrap().disabled);
+        assert_eq!(
+            find_el(&rt, "range-status").unwrap().text.as_deref(),
+            Some("")
+        );
         assert_eq!(
             find_el(&rt, "range-copy-preview").unwrap().text.as_deref(),
             Some("Copy 2 points · ticks 2040 → 2400 · 1.3+120 → 1.3+480")
@@ -1329,10 +1358,13 @@ mod tests {
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
 
-        // Reopen, enter disjoint interval, and commit Copy to tick.
-        rt.click("auto-range");
+        // Reopen via Enter on the focused Edit range button, enter disjoint interval, and commit Copy to tick.
+        let enter = KeyEvent::from(Key::Enter);
+        rt.key(enter.clone());
+        rt.key_up(enter);
         rt.settle_all();
         rt.frame(0.016);
+        assert!(find_el(&rt, "range-editor").is_some());
         set_field(&mut rt, "range-field-1", "960");
         set_field(&mut rt, "range-field-2", "1920");
         rt.click("range-copy-to");
