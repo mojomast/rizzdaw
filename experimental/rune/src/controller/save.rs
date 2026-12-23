@@ -124,6 +124,16 @@ mod guarded {
         pin: Option<File>,
     }
 
+    // The disk owner must never borrow a Controller or a live plugin. The
+    // history pointer can differ from the serialized live-plugin snapshot.
+    struct CapturedSave {
+        history: Arc<Document>,
+        serialized: Arc<Document>,
+        extensions: rizz_persist::Extensions,
+        rate: u32,
+        dirty: bool,
+    }
+
     struct Generation {
         // Pin the inode: deleting and recreating identical bytes must not pass
         // even if the filesystem would otherwise recycle its inode number.
@@ -278,9 +288,7 @@ mod guarded {
             })
         }
 
-        pub fn save(&mut self, ctl: &mut Controller) -> Result<()> {
-            ctl.commit_plugin_changes()?;
-            project::admission(ctl.project(), ctl.render_rate(), ctl.source())?;
+        fn check_owner(&self, ctl: &Controller) -> Result<()> {
             ensure!(
                 self.path == ctl.source()
                     && self
@@ -288,20 +296,60 @@ mod guarded {
                         .ptr_eq(&Arc::downgrade(&ctl.history.save_session)),
                 STALE
             );
+            Ok(())
+        }
+
+        fn capture(&self, ctl: &mut Controller) -> Result<CapturedSave> {
+            self.check_owner(ctl)?;
+            ctl.commit_plugin_changes()?;
+            Ok(CapturedSave {
+                history: ctl.project().clone(),
+                serialized: ctl.captured_project()?,
+                extensions: ctl.extensions().clone(),
+                rate: ctl.render_rate(),
+                dirty: ctl.undo_stack().is_dirty(),
+            })
+        }
+
+        pub fn save(&mut self, ctl: &mut Controller) -> Result<()> {
+            let capture = self.capture(ctl)?;
+            let committed = self.publish(capture)?;
+            self.acknowledge(ctl, &committed)
+        }
+
+        fn acknowledge(&self, ctl: &mut Controller, committed: &Arc<Document>) -> Result<()> {
+            self.check_owner(ctl)?;
+            ctl.history.inner.mark_saved_snapshot(committed);
+            Ok(())
+        }
+
+        // Exclusive access to the target serializes disk generations. Return
+        // the committed history identity only after all verification succeeds.
+        fn publish(&mut self, capture: CapturedSave) -> Result<Arc<Document>> {
+            let CapturedSave {
+                history,
+                serialized: saved,
+                extensions,
+                rate,
+                dirty,
+            } = capture;
             let path = &self.path;
+            project::admission(&history, rate, path)?;
             self.generation.check(path).context(STALE)?;
-            let saved = ctl.captured_project()?;
-            if !ctl.undo_stack().is_dirty() && saved == self.saved {
-                return Ok(());
+            if !dirty && saved == self.saved {
+                return Ok(history);
             }
 
             // Both generations are verified and published create-new as
             // siblings so relative media still resolves.
             let backup = backup_path(path, self.saved.meta().id, std::time::SystemTime::now());
             self.backup(&backup)?;
-            let staged = ctl.publish_snapshot(
+            project::admission(&history, rate, path)?;
+            let staged = project::publish(
+                path,
                 &path.with_file_name(format!(".rune-save-{}.rizz", ProjectId::new())),
                 &saved,
+                &extensions,
             )?;
             #[cfg(windows)]
             let staged_pin = pin(&staged)?;
@@ -344,9 +392,44 @@ mod guarded {
             }
             self.generation = next;
             self.saved = saved;
-            ctl.history.mark_saved();
-            Ok(())
+            Ok(history)
         }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn worker_commit_keeps_later_edit_dirty_and_refuses_another_session() -> Result<()> {
+        use std::sync::mpsc;
+        let dir = super::tests::Folder::new()?;
+        let path = Controller::create(&dir.0.join("song.rizz"))?;
+        let mut ctl = Controller::open_preserving(&path, true)?;
+        let mut target = SaveTarget::adopt(&ctl)?;
+        ctl.set_tempo(147.)?;
+        let snapshot = target.capture(&mut ctl)?;
+        let (allow, wait) = mpsc::sync_channel(0);
+        let worker = std::thread::spawn(move || -> Result<_> {
+            wait.recv()?;
+            let committed = target.publish(snapshot)?;
+            Ok((target, committed))
+        });
+        ctl.set_tempo(151.)?;
+        allow.send(())?;
+        let (mut target, committed) = worker.join().expect("save worker")?;
+        let mut other = Controller::open_preserving(&path, true)?;
+        assert_eq!(other.project().tempo().get(), 147.);
+        other.set_tempo(162.)?;
+        assert!(target.acknowledge(&mut other, &committed).is_err());
+        assert!(other.undo_stack().is_dirty());
+        drop(other);
+        target.acknowledge(&mut ctl, &committed)?;
+        assert_eq!(ctl.project().tempo().get(), 151.);
+        assert!(ctl.undo_stack().is_dirty());
+        assert!(ctl.undo()? && !ctl.undo_stack().is_dirty());
+        assert!(ctl.redo()? && ctl.undo_stack().is_dirty());
+        target.save(&mut ctl)?;
+        assert!(!ctl.undo_stack().is_dirty());
+        assert_eq!(Controller::open(&path, true)?.project().tempo().get(), 151.);
+        Ok(())
     }
 }
 
@@ -359,10 +442,10 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    struct Folder(PathBuf);
+    pub(super) struct Folder(pub(super) PathBuf);
 
     impl Folder {
-        fn new() -> Result<Self> {
+        pub(super) fn new() -> Result<Self> {
             let dir = std::env::temp_dir().join(format!("rune-save-{}", ProjectId::new()));
             fs::create_dir(&dir)?;
             Ok(Self(dir))
