@@ -879,7 +879,8 @@ fn show(s: &mut Studio, panel: Panel, maximize: bool) {
 }
 
 pub fn view(s: &Studio, cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32) -> El {
-    let t = s.direction().tokens();
+    let chrome = p.preview();
+    let t = chrome.tokens;
     let tools = region::toolbar_width(w, p.scale, s.workspace.solo.is_some());
     let bar = 54.0_f32.max(36. * p.scale);
     let room = w - tools - 112.;
@@ -958,15 +959,15 @@ pub fn view(s: &Studio, cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32) 
     let header = el()
         .key("bottom-slot")
         .size(w, h)
-        .fill(p.panel)
+        .fill(chrome.panel)
         .child(ui::menu::bar(s, t).absolute(4., 4.));
-    let mut tree = content(s, cx, p, w, h, header).child(strip.absolute(start, 0.));
+    let mut tree = content(s, cx, p, &chrome, w, h, header).child(strip.absolute(start, 0.));
     if chooser || s.workspace.add_ui.open || s.workspace.add_session.is_some() {
         tree = tree.child(create_chooser(s, cx, t, chooser).absolute(108., 12.));
     }
     let tree = tree.child(ui::menu::overlay(s, t));
     if let Some(chooser) = s.workspace.docking {
-        tree.child(chooser.view(s, p, w, h, bar))
+        tree.child(chooser.view(s, &chrome, w, h, bar))
     } else if s.workspace.picker.visible() {
         tree.child(recall::picker::overlay(s, cx, w))
     } else {
@@ -974,7 +975,15 @@ pub fn view(s: &Studio, cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32) 
     }
 }
 
-fn content(s: &Studio, cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32, mut tree: El) -> El {
+fn content(
+    s: &Studio,
+    cx: &mut rune::Cx<Studio>,
+    editor: &Palette,
+    p: &Palette,
+    w: f32,
+    h: f32,
+    mut tree: El,
+) -> El {
     let u = p.scale;
     let y = 54.0_f32.max(36. * u);
     let height = (h - y).max(1.);
@@ -1007,7 +1016,7 @@ fn content(s: &Studio, cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32, m
         x += 132. * u;
     }
     if let Some(panel) = solo {
-        return tree.child(panel.render(s, cx, p, w, height).absolute(0., y));
+        return tree.child(panel.render(s, cx, editor, w, height).absolute(0., y));
     }
 
     if w >= 760. + 504. * u {
@@ -1051,5 +1060,5 @@ fn content(s: &Studio, cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32, m
             tree = tree.child(region::grip(s, p, w, height, y));
         }
     }
-    tree.child(region::view(s, cx, p, w, height).absolute(0., y))
+    tree.child(region::view(s, cx, editor, w, height).absolute(0., y))
 }

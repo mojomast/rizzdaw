@@ -12,6 +12,8 @@ pub(crate) mod arrange_mix;
 mod envelopes;
 #[path = "art/fade.rs"]
 mod fade;
+#[path = "art/theme.rs"]
+mod theme;
 
 fn seek_edge(s: &mut Studio, forward: bool, tx: &mut rune::Tx) {
     if s.lost
@@ -70,6 +72,8 @@ pub enum Style {
 }
 
 pub struct Palette {
+    pub(crate) tokens: rizzdaw_rune::design::Tokens,
+    theme: Option<theme::Theme>,
     pub bg: Color,
     pub panel: Color,
     pub accent: Color,
@@ -680,14 +684,10 @@ fn open_clip_menu(
 
 impl Palette {
     pub fn new(style: Style, w: f32, h: f32, device_scale: f32) -> Self {
-        use rizzdaw_rune::design::Direction;
-        let t = match style {
-            Style::Precision => Direction::Precision,
-            Style::Instrument => Direction::Instrument,
-            Style::Minimal => Direction::Technical,
-        }
-        .tokens();
+        let t = crate::session::direction_for_style(style).tokens();
         Self {
+            tokens: t,
+            theme: None,
             bg: t.background,
             panel: t.panel,
             ink: t.text,
@@ -732,7 +732,7 @@ impl Palette {
             .hover_fill(if active {
                 self.ink
             } else {
-                self.grid.mix(self.ink, 0.1)
+                self.control_hover()
             })
             .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
                 let before = (s.first, s.zoom, s.left);
@@ -745,6 +745,10 @@ impl Palette {
     }
 
     pub fn header(&self, s: &Studio, w: f32) -> El {
+        self.preview().render_header(s, w)
+    }
+
+    fn render_header(&self, s: &Studio, w: f32) -> El {
         let u = self.scale;
         let mut logo = Shape::new();
         for (i, height) in [10., 19., 28., 13., 23., 7.].into_iter().enumerate() {
@@ -868,7 +872,11 @@ impl Palette {
                     meter = meter.child(
                         el().size(meter_width, 5. * u)
                             .absolute(0., 0.)
-                            .fill(self.accent)
+                            .fill(if self.theme.is_some() {
+                                self.tokens.ok
+                            } else {
+                                self.accent
+                            })
                             .live_offset(level),
                     );
                 }
@@ -1085,6 +1093,10 @@ impl Palette {
     }
 
     pub fn arrangement(&self, s: &Studio, w: f32, h: f32) -> El {
+        self.preview().render_arrangement(s, w, h, self)
+    }
+
+    fn render_arrangement(&self, s: &Studio, w: f32, h: f32, original: &Palette) -> El {
         let u = self.scale;
         let x = self.sidebar();
         let width = (w - x - 12. * u).max(1.);
@@ -1442,6 +1454,13 @@ impl Palette {
             let color = tint(t);
             let chosen = i == s.track;
             let strips = envelopes::Strips::new(t, drop_metrics, u);
+            // The envelope renderer deliberately lifts track colours for dark
+            // paper. Keep its sidebar and traces together on that paper.
+            let gutter = if self.theme == Some(theme::Theme::LightStudio) && strips.height() > 0. {
+                original
+            } else {
+                self
+            };
             let header_h = rh - strips.label_height();
             let show_mix = header_h >= 38. * u;
             let mut header = el()
@@ -1452,13 +1471,15 @@ impl Palette {
                 .label(t.name().to_owned())
                 .focusable(false)
                 .focus_selected(chosen)
-                .focus_ring(2., -2., self.accent)
-                .fill(if chosen {
-                    self.panel.mix(color, 0.06)
+                .focus_ring(2., -2., gutter.accent)
+                .fill(if chosen && gutter.theme.is_some() {
+                    gutter.tokens.raised
+                } else if chosen {
+                    gutter.panel.mix(color, 0.06)
                 } else {
-                    self.panel
+                    gutter.panel
                 })
-                .hover_fill(self.grid)
+                .hover_fill(gutter.grid)
                 .hover_motion(hover_enter(), hover_exit())
                 .pointer_buttons([rune::PointerButton::Secondary])
                 .on_drag(|_: &mut Studio, _: &mut rune::Drag, _: &mut rune::Tx| {
@@ -1483,10 +1504,19 @@ impl Palette {
                 })
                 .child(el().size(3. * u, rh - 1.).fill(color).absolute(0., 0.))
                 .child(
-                    self.label(format!("{:02}", i + 1), 11., 600., color)
-                        .absolute(12. * u, header_h * 0.5 - 7. * u),
+                    self.label(
+                        format!("{:02}", i + 1),
+                        11.,
+                        600.,
+                        if gutter.theme.is_some() {
+                            gutter.accent
+                        } else {
+                            color
+                        },
+                    )
+                    .absolute(12. * u, header_h * 0.5 - 7. * u),
                 )
-                .child(mix.name(self, t).absolute(
+                .child(mix.name(gutter, t).absolute(
                     39. * u,
                     header_h * 0.5 - if show_mix { 17. } else { 8. } * u,
                 ));
@@ -1496,15 +1526,20 @@ impl Palette {
                         format!("{:+.1} dB", t.volume_db().get()),
                         11.,
                         550.,
-                        if chosen { self.ink } else { self.dim },
+                        if chosen { gutter.ink } else { gutter.dim },
                     )
                     .absolute(39. * u, header_h * 0.5 + 3. * u),
                 );
             }
             if show_mix && self.style != Style::Minimal && !t.devices().is_empty() {
                 header = header.child(
-                    self.label(format!("{:02} FX", t.devices().len()), 10., 600., self.dim)
-                        .absolute(x - 51. * u, header_h * 0.5 + 3. * u),
+                    self.label(
+                        format!("{:02} FX", t.devices().len()),
+                        10.,
+                        600.,
+                        gutter.dim,
+                    )
+                    .absolute(x - 51. * u, header_h * 0.5 + 3. * u),
                 );
             }
             body = body.child(header).child(
@@ -1535,7 +1570,7 @@ impl Palette {
                 };
                 let ch = rh - 6. * u;
                 let selected = (chosen && j == s.clip) || s.edit.group.contains(&c.id());
-                let solid = self.style == Style::Instrument;
+                let solid = self.style == Style::Instrument && self.theme.is_none();
                 let radius = if compact {
                     0.
                 } else {
@@ -1547,9 +1582,19 @@ impl Palette {
                 };
                 // Resolve document colours in linear light. Leave contrast headroom
                 // for 8-bit output and preserve hue even on unusual project colours.
-                let tint = lift(color, 0.32);
+                let tint = if self.theme.is_some() {
+                    self.accent
+                } else {
+                    lift(color, 0.32)
+                };
                 let base = if onset {
                     if selected { self.ink } else { tint }
+                } else if self.theme.is_some() {
+                    if selected {
+                        self.grid
+                    } else {
+                        self.tokens.raised
+                    }
                 } else if solid {
                     lift(
                         self.panel.mix(color, if selected { 0.95 } else { 0.68 }),
@@ -1569,7 +1614,7 @@ impl Palette {
                 };
                 let fg = if solid {
                     self.bg
-                } else if selected {
+                } else if selected || self.theme.is_some() {
                     self.ink
                 } else {
                     lift(color.mix(self.ink, 0.22), 0.34)
@@ -1754,7 +1799,7 @@ impl Palette {
                         .absolute(5. * u, 3. * u),
                     );
                 }
-                if self.style != Style::Instrument {
+                if !solid {
                     item = item.child(el().absolute(0., 0.).size(cw, 1.6 * u).fill(color));
                 }
                 if selected {
@@ -1767,7 +1812,10 @@ impl Palette {
                 }
                 // Reserve ink only: clip, trim and ghost geometry still span the full row.
                 let ch_art = (ch - title - 3. * u - strips.height()).max(2.);
+                let midi = (compact || self.theme.is_some()) && !song.events(c).is_empty();
+                let fg = self.signal(midi, fg);
                 let plot = Plot {
+                    note_alpha_floor: self.note_alpha_floor(),
                     width: cw,
                     height: ch_art,
                     ppt: ppt * cw / span,
@@ -1799,7 +1847,7 @@ impl Palette {
                         .size(cw, ch_art)
                         .absolute(0., title)
                 };
-                let leaf = if compact && song.events(c).is_empty() {
+                let leaf = if compact && !midi {
                     let key = (
                         c.media(),
                         c.source_offset().get(),
@@ -1848,7 +1896,13 @@ impl Palette {
                     let plot_bottom = title + ch_art;
                     let active = preview_fades.is_some();
                     let zone = fg.alpha(0.16);
-                    let slope = if active { self.accent } else { fg.alpha(0.85) };
+                    let slope = if active {
+                        self.accent
+                    } else if self.theme.is_some() {
+                        self.tokens.tracks[2]
+                    } else {
+                        fg.alpha(0.85)
+                    };
                     if fade_in_len > 0 {
                         let x0 = plot.offset;
                         let x1 = fade_in_len as f32 * plot.ppt + plot.offset;
@@ -2096,7 +2150,7 @@ impl Palette {
                         .a11y_hidden(),
                 );
             }
-            body = strips.draw(body, self, t, y);
+            body = strips.draw(body, gutter, t, y);
         }
         for (n, &[gx, gy, gw, gh]) in s.edit.ghost.iter().flatten().enumerate() {
             body = body.child(
@@ -2210,7 +2264,11 @@ impl Palette {
                 el().key("cursor")
                     .absolute(0., 0.)
                     .size(1.5 * u, h)
-                    .fill(self.ink)
+                    .fill(if self.theme.is_some() {
+                        self.tokens.warning
+                    } else {
+                        self.ink
+                    })
                     .live_offset(&s.cursor),
             ),
         )
@@ -2226,6 +2284,10 @@ impl Palette {
     }
 
     pub fn detail(&self, s: &Studio, w: f32, h: f32) -> El {
+        self.preview().render_detail(s, w, h)
+    }
+
+    fn render_detail(&self, s: &Studio, w: f32, h: f32) -> El {
         let u = self.scale;
         let mut panel = el()
             .key("inspector")
@@ -2278,7 +2340,7 @@ impl Palette {
                 .border(
                     1.,
                     if entry.rejected.as_ref() == Some(&entry.edit.text) {
-                        Color::srgb(0xff647e)
+                        self.tokens.danger
                     } else {
                         self.accent
                     },
@@ -2549,12 +2611,13 @@ impl Palette {
             c,
             grid,
             Plot {
+                note_alpha_floor: self.note_alpha_floor(),
                 width: area,
                 height,
                 ppt: area / c.length().get() as f32,
                 offset: 0.,
                 device_scale: self.device_scale,
-                fg: color,
+                fg: self.signal(!notes.is_empty(), color),
             },
             true,
         );
@@ -2623,6 +2686,7 @@ fn lift(color: Color, min: f32) -> Color {
 
 #[derive(Clone, Copy)]
 struct Plot {
+    note_alpha_floor: f32,
     device_scale: f32,
     width: f32,
     height: f32,
@@ -2634,6 +2698,7 @@ struct Plot {
 // A single retained Rune canvas per visible clip, never a UI node per note or sample.
 fn marks(song: &Score, c: &Clip, mut shape: Shape, plot: Plot, detail: bool) -> Shape {
     let Plot {
+        note_alpha_floor,
         device_scale,
         width,
         height,
@@ -2662,7 +2727,7 @@ fn marks(song: &Score, c: &Clip, mut shape: Shape, plot: Plot, detail: bool) -> 
             shape = shape.rounded_rect(
                 [left, y, end - left, h],
                 1.,
-                fg.alpha(0.6 + n.velocity as f32 / 320.),
+                fg.alpha(note_alpha_floor + (1. - note_alpha_floor) * n.velocity as f32 / 128.),
             );
             if detail {
                 let vel = height * 0.11 * n.velocity as f32 / 127.;
@@ -3970,6 +4035,7 @@ mod tests {
         rt.frame(0.016);
         let clip = rt.state.song.doc().tracks()[0].clips()[0].clone();
         let zoomed = Plot {
+            note_alpha_floor: 0.6,
             width: 400.,
             height: 60.,
             ppt: 0.5,
