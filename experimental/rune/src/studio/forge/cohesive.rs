@@ -225,7 +225,7 @@ fn finish_lane(
         }
     });
     dock.bind(face, elem_key, move |s, gesture, tx| match gesture {
-        Gesture::Step(delta) if cursor.active => step_control(s, target, key, f64::from(delta)),
+        Gesture::Step(delta, _) if cursor.active => step_control(s, target, key, f64::from(delta)),
         Gesture::Page(delta) => cursor.move_by(s, tx, delta),
         _ => (),
     })

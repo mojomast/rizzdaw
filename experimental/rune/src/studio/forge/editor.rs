@@ -747,7 +747,7 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
         tabs = tabs.child(
             dock.bind(face, page.key(), move |s, gesture, tx| match gesture {
                 Gesture::Press => select(s, 0, tx),
-                Gesture::Step(delta) => select(s, delta as isize, tx),
+                Gesture::Step(delta, _) => select(s, delta as isize, tx),
                 _ => {}
             }),
         );
@@ -838,6 +838,10 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
         apply_button
     };
     let initial = if dock.enabled() { dock::ROOT } else { entry };
+    let cutoff_selected = e.page == Page::Sound
+        && !comparing
+        && s.forge.dock_cursor.as_deref() == Some("forge-deep-filter1.cutoff")
+        && s.forge.controls.group == rizz_vm::forge::control::ControlSection::Filter1 as usize;
     let bar = tabs
         // Re-enter on a successful browser replacement even if the same
         // editor was already mounted in the Devices panel.
@@ -852,7 +856,18 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
         // content. The panel fill keeps rows scrolling beneath invisible.
         .sticky_top(0.)
         .fill(t.panel)
-        .on_mount(move |_: &mut Studio, tx| tx.focus(initial, true))
+        .on_mount(move |s: &mut Studio, tx| {
+            if cutoff_selected && s.forge.controls.entry_for("filter1.cutoff").is_some() {
+                // An exact-entry field mounted from the pedal owns focus.
+                return;
+            }
+            if cutoff_selected {
+                dock::focus(s, tx, "forge-deep-filter1.cutoff");
+                tx.scroll_into_view("forge-readout-filter1.cutoff");
+            } else {
+                tx.focus(initial, true);
+            }
+        })
         .child(spacer())
         .child(compare_button)
         .child(audition_button)
@@ -900,7 +915,10 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
                 .truncate()
                 .help_when_truncated(identity),
         );
-    let enlarge = (w < 436. || h < 182.) && s.page != crate::Page::Devices;
+    // The pedal fits in some narrow panels where the editor normally shows
+    // only a promotion button. Keep the selected cutoff/entry mounted in the
+    // scrollable viewport instead of leaving an invisible numeric session.
+    let enlarge = (w < 436. || h < 182.) && s.page != crate::Page::Devices && !cutoff_selected;
     if !enlarge
         && e.draft.dirty()
         && let Some(view) = &compare_view
@@ -915,7 +933,7 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
             text(if dock.enabled() {
                 match e.page {
                     Page::Sound if w >= 900. => {
-                        "← → move · ↑ ↓ adjust · Enter select · PgUp/PgDn knob · Delete reset"
+                        "← → move · ↑ ↓ adjust · Shift fine · Enter select/type · Delete reset"
                     }
                     Page::Matrix if w >= 900. => {
                         "← → move · ↑ ↓ adjust · PgUp/PgDn slot · Enter select"
@@ -923,7 +941,7 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
                     _ => "← → move · ↑ ↓ adjust · Enter select",
                 }
             } else {
-                "PgUp / PgDn: control · Delete: reset"
+                "PgUp/PgDn control · Shift fine · Enter type · Delete reset"
             })
             .key("forge-key-hint")
             .font(CAPTION)
@@ -1179,7 +1197,7 @@ fn performance(e: &Editor, t: Tokens, ready: bool, dock: &Dock) -> El {
                         format!("forge-rate-{rate}"),
                         move |s, gesture, tx| match gesture {
                             Gesture::Press => choose(s, tx, index),
-                            Gesture::Step(delta) => step(s, tx, delta < 0),
+                            Gesture::Step(delta, _) => step(s, tx, delta < 0),
                             _ => {}
                         },
                     )

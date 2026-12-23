@@ -320,6 +320,196 @@ fn open_playable(rt: &mut Runtime<Studio>) {
     assert!(rt.find("forge-play-filter1.cutoff").is_some());
 }
 
+fn cutoff_text(rt: &Runtime<Studio>, key: &str) -> String {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .and_then(|e| e.text)
+        .unwrap_or_else(|| panic!("missing readout {key}"))
+}
+
+fn cutoff_wire(rt: &Runtime<Studio>) -> f64 {
+    rt.state
+        .forge
+        .editor
+        .as_ref()
+        .expect("open draft")
+        .draft
+        .value("filter1.cutoff")
+        .unwrap()
+        .as_f64()
+        .unwrap()
+}
+
+/// The production pedal can rebuild several times before release. A release
+/// at the last preview sample must still publish that edit into Filter 1.
+#[test]
+fn cutoff_pedal_drag_publishes_preview_draft_apply_and_undo() -> anyhow::Result<()> {
+    let folder = CopyFolder(
+        std::env::temp_dir().join(format!("forge-cutoff-{}", rizz_core::ProjectId::new())),
+    );
+    fs::create_dir(&folder.0)?;
+    let seed = Controller::create(&folder.0.join("Cutoff.rizz"))?;
+    let mut score = Score::load(&seed, true)?;
+    let target = score.ctl.add_forge_track("Gold Finch")?;
+    score.reindex();
+    let mut s = Studio::new(score);
+    let selected = s
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == target)
+        .unwrap();
+    s.select_track(selected);
+    super::reveal(&mut s);
+    let doc = s.song.doc().clone();
+    let depth = s.song.ctl.undo_stack().undo_len();
+    let mut rt = Runtime::new(s, view, (1920., 1080.), Env::new(true, 1.));
+    rt.frame(0.016);
+    rt.settle_all();
+    let readout = "forge-cutoff-readout";
+    assert_eq!(cutoff_text(&rt, readout), "3.10 kHz");
+    let [left, top, w, h] = rt.presented("forge-cutoff").unwrap().0;
+    assert!(w >= 58. && h >= 58.);
+    // Press inside the visible cap, not via Runtime::click or a semantic action.
+    let (x, y) = (left + w * 0.6, top + h * 0.5);
+    rt.pointer_down(x, y);
+    rt.frame(0.016);
+    rt.pointer_move(x + 2., y - 18.);
+    rt.frame(0.016);
+    assert_eq!(cutoff_text(&rt, readout), "6.18 kHz");
+    rt.cancel_pointer();
+    rt.frame(0.016);
+    assert_eq!(cutoff_text(&rt, readout), "3.10 kHz");
+    assert!(rt.state.forge.editor.is_none());
+
+    rt.pointer_down(x, y);
+    rt.frame(0.016);
+    rt.pointer_move(x + 9., y);
+    rt.frame(0.016);
+    rt.pointer_move(x + 18., y + 2.);
+    rt.frame(0.016);
+    assert_eq!(cutoff_text(&rt, readout), "6.18 kHz");
+    rt.pointer_up(x + 18., y + 2.);
+    rt.frame(0.016);
+    rt.settle_all();
+    assert!((cutoff_wire(&rt) - 0.83).abs() < 1e-6);
+    assert_eq!(
+        cutoff_text(&rt, "forge-readout-filter1.cutoff"),
+        "6.181 kHz"
+    );
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+    // The hand-off lands on the actual Filter 1 knob. A leftward drag
+    // previews into the same draft; capture loss restores the pedal edit.
+    let (dx, dy) = rt.find("forge-deep-filter1.cutoff").unwrap();
+    rt.pointer_down(dx, dy);
+    rt.pointer_move(dx - 18., dy);
+    rt.frame(0.016);
+    assert!((cutoff_wire(&rt) - 0.73).abs() < 1e-6);
+    rt.cancel_pointer();
+    rt.frame(0.016);
+    assert!((cutoff_wire(&rt) - 0.83).abs() < 1e-6);
+    rt.click("forge-apply");
+    rt.frame(0.016);
+    rt.settle_all();
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    assert_eq!(cutoff_text(&rt, readout), "6.18 kHz");
+    assert!(rt.state.song.ctl.undo()?);
+    assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+    rt.update(|s, _| s.song.reindex());
+    rt.frame(0.016);
+    assert_eq!(cutoff_text(&rt, readout), "3.10 kHz");
+
+    rt.click(readout);
+    rt.frame(0.016);
+    rt.settle_all();
+    assert_eq!(rt.presented_focus_key(), Some("forge-entry-filter1.cutoff"));
+    key(&mut rt, rune::Key::Text("995".into()));
+    key(&mut rt, rune::Key::Enter);
+    rt.frame(0.016);
+    assert_eq!(
+        cutoff_text(&rt, "forge-readout-filter1.cutoff"),
+        "995.00 Hz"
+    );
+    rt.click("forge-cancel");
+    rt.frame(0.016);
+    assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+
+    // Rebuilding the same keyed pedal on a new document revision cannot
+    // transfer the held drag to that revision, even on the same track.
+    rt.settle_all();
+    let (x, y) = rt.find("forge-cutoff").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 18., y);
+    rt.frame(0.016);
+    assert_eq!(cutoff_text(&rt, readout), "6.18 kHz");
+    rt.state.song.ctl.add_track("Another track")?;
+    rt.update(|s, _| s.song.reindex());
+    rt.frame(0.016);
+    rt.pointer_up(x + 18., y);
+    rt.frame(0.016);
+    assert!(rt.state.forge.editor.is_none());
+    assert_eq!(cutoff_text(&rt, readout), "3.10 kHz");
+    Ok(())
+}
+
+#[test]
+fn cutoff_playable_dock_drag_fine_wheel_and_entry_share_one_value() -> anyhow::Result<()> {
+    let (_folder, source) = forge_project("cutoff-dock", &["Gold Finch"])?;
+    let mut rt = runtime(&source)?;
+    open_playable(&mut rt);
+    rt.settle_all();
+    let doc = rt.state.song.doc().clone();
+    let key_name = "forge-play-filter1.cutoff";
+    let readout = "forge-play-readout-filter1.cutoff";
+    let (x, y) = rt.find(key_name).unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_move(x, y + 18.);
+    rt.frame(0.016);
+    assert!((cutoff_wire(&rt) - 0.63).abs() < 1e-6);
+    assert_eq!(cutoff_text(&rt, readout), "1.552 kHz");
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    assert!(!rt.state.forge.editor.as_ref().unwrap().draft.dirty());
+    assert_eq!(cutoff_text(&rt, readout), "3.098 kHz");
+
+    let shift = rune::Mods {
+        shift: true,
+        ..Default::default()
+    };
+    rt.physical_input(rune::PhysicalInput::Modifiers(shift));
+    rt.pointer_down(x, y);
+    rt.pointer_move(x, y - 18.);
+    rt.frame(0.016);
+    rt.physical_input(rune::PhysicalInput::Modifiers(Default::default()));
+    rt.pointer_up(x, y - 18.);
+    rt.frame(0.016);
+    assert!((cutoff_wire(&rt) - 0.74).abs() < 1e-6);
+    key(&mut rt, rune::Key::Right);
+    rt.wheel_event(rune::WheelEvent::new(0., 40.).at(x, y));
+    rt.frame(0.016);
+    assert_eq!(rt.state.forge.dock_cursor.as_deref(), Some(key_name));
+    assert!((cutoff_wire(&rt) - 0.73).abs() < 1e-6);
+    let fine = rune::KeyEvent {
+        key: rune::Key::Up,
+        mods: shift,
+    };
+    rt.key(fine.clone());
+    rt.key_up(fine);
+    rt.frame(0.016);
+    assert!((cutoff_wire(&rt) - 0.731).abs() < 1e-6);
+    assert_eq!(cutoff_text(&rt, readout), "3.119 kHz");
+    key(&mut rt, rune::Key::Enter);
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("forge-entry-filter1.cutoff"));
+    key(&mut rt, rune::Key::Escape);
+    assert!((cutoff_wire(&rt) - 0.731).abs() < 1e-6);
+    assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+    Ok(())
+}
+
 /// Unlike compatibility prints, a direct instrument has a wet input on the
 /// selected track. Keep polling disabled initially to exercise cold presses.
 fn cold_keybed() -> anyhow::Result<(CopyFolder, Runtime<Studio>)> {
@@ -990,9 +1180,8 @@ fn playable_exact_entry() -> anyhow::Result<()> {
     let mut rt = runtime(&source)?;
     open_playable(&mut rt);
 
-    // Exact entry is a direct-focus interaction: on the full Devices page
-    // each knob holds its own focus, exactly like the deep editor — the
-    // docked ring deliberately reserves Enter for activation in both views.
+    // Exercise direct focus on the full Devices page, independently of the
+    // docked ring's Enter activation.
     rt.state.switch(crate::Page::Devices);
     for _ in 0..3 {
         rt.frame(0.03);

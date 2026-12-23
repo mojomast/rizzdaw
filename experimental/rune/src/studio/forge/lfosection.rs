@@ -250,7 +250,7 @@ fn finish_choice(
         }
     });
     dock.bind(face, elem_key, move |s, gesture, tx| match gesture {
-        Gesture::Step(delta) => step_choice(s, id.target, id.n, id.suffix, f64::from(delta)),
+        Gesture::Step(delta, _) => step_choice(s, id.target, id.n, id.suffix, f64::from(delta)),
         Gesture::Page(delta) => cursor.move_by(s, tx, delta),
         _ => (),
     })

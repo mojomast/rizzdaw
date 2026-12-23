@@ -9,17 +9,14 @@
 //! performance move means the identical patch change in either host.
 
 use super::{
-    Studio,
+    Studio, controls,
     dock::{self, Dock, Gesture},
     editor, fx,
 };
-use rizz_vm::forge::control::{
-    Gesture as ScalarGesture, ScalarControl, ScalarTransaction, knob_position_delta, parse,
-    position, readout,
-};
+use rizz_vm::forge::control::{Gesture as ScalarGesture, ScalarControl, parse, position, readout};
 use rizz_vm::forge::{Draft, Preset, Target};
 use rizzdaw_rune::design::{CAPTION, LABEL, NUMBER, Tokens};
-use rune::{El, Phase, TextEdit, col, row, spacer, text};
+use rune::{El, Phase, col, row, spacer, text};
 
 /// The canonical continuous scalar prefix, in `forge_node::control_id` order.
 /// These are the seven host-backed parameters of the independent VST3
@@ -133,7 +130,7 @@ fn knob(
         .range_value(x, 0., 1.)
         .a11y_value(label.clone())
         .help(format!(
-            "{} Drag, arrows or wheel adjust; Delete or double-click resets; type a value for exact entry.{}",
+            "{} Drag up/right to increase. Up/Down or wheel adjust; Shift for fine changes. Enter or click the value to type. Delete or double-click resets.{}",
             d.help,
             if modulated { " Modulated." } else { "" }
         ));
@@ -147,6 +144,7 @@ fn knob(
         super::edit(s, target, move |draft| step_scalar(draft, key, delta, fine));
     };
     let face = face
+        .cursor(rune::Cursor::Grab)
         .focus_ring(2., 1., t.text)
         .on_key_preview(move |s: &mut Studio, ev, tx| {
             if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo {
@@ -154,23 +152,13 @@ fn knob(
             }
             match ev.key {
                 rune::Key::Delete => apply_one(s, ScalarGesture::Reset),
-                rune::Key::Up if ev.mods.shift => step_one(s, 1., true),
-                rune::Key::Down if ev.mods.shift => step_one(s, -1., true),
-                rune::Key::Enter => {
-                    if s.forge.controls.entry.is_some() {
-                        return false;
-                    }
-                    s.forge.controls.entry = Some((key, TextEdit::default()));
-                    tx.instant();
-                }
-                rune::Key::Text(ref typed) if typed.chars().count() == 1 => {
-                    if s.forge.controls.entry.is_some() {
-                        return false;
-                    }
-                    let mut edit = TextEdit::default();
-                    edit.replace_text(typed.as_str());
-                    s.forge.controls.entry = Some((key, edit));
-                    tx.instant();
+                rune::Key::Up | rune::Key::Right if ev.mods.shift => step_one(s, 1., true),
+                rune::Key::Down | rune::Key::Left if ev.mods.shift => step_one(s, -1., true),
+                rune::Key::Enter => controls::begin_entry(s, tx, key, ""),
+                rune::Key::Text(ref typed)
+                    if typed.chars().count() == 1 && !typed.contains(char::is_control) =>
+                {
+                    controls::begin_entry(s, tx, key, typed);
                 }
                 _ => return false,
             }
@@ -198,73 +186,24 @@ fn knob(
             if !ticks.is_finite() || ticks == 0. {
                 return false;
             }
+            dock::focus(s, tx, format!("forge-play-{key}"));
             step_one(s, f64::from(ticks), wheel.mods.shift);
             tx.instant();
             true
         })
         .on_drag(move |s: &mut Studio, drag, tx| {
-            match drag.phase {
-                Phase::Down => {
-                    // One canonical transaction per drag: the baseline stays
-                    // the stable origin for every cumulative travel write
-                    // until commit or cancellation.
-                    s.forge.controls.transaction = s
-                        .forge
-                        .editor
-                        .as_ref()
-                        .filter(|e| e.writable(s, target))
-                        .and_then(|e| ScalarTransaction::begin(&e.draft, key));
-                }
-                Phase::Move => {
-                    let Some(delta) =
-                        knob_position_delta(drag.dx, drag.dy, drag.press_mods().shift)
-                    else {
-                        return;
-                    };
-                    if delta == 0. {
-                        return;
-                    }
-                    let Some(mut transaction) = s.forge.controls.transaction.take() else {
-                        return;
-                    };
-                    let pos = transaction.baseline_normalized() + delta;
-                    let mut stale = false;
-                    super::edit(s, target, |draft| {
-                        match transaction.change(draft, ScalarGesture::SetPosition(pos)) {
-                            Ok(_) => Ok(()),
-                            Err(e) => {
-                                stale = true;
-                                Err(e)
-                            }
-                        }
-                    });
-                    // A stale transaction must not keep overwriting a newer
-                    // draft: drop it and let the validation notice surface.
-                    if !stale {
-                        s.forge.controls.transaction = Some(transaction);
-                    }
-                }
-                Phase::Up => {
-                    if let Some(transaction) = s.forge.controls.transaction.take() {
-                        let cancelled = drag.cancelled();
-                        super::edit(s, target, move |draft| {
-                            if cancelled {
-                                transaction.cancel(draft).map(|_| ())
-                            } else {
-                                transaction.commit(draft).map(|_| ())
-                            }
-                        });
-                        tx.instant();
-                    }
-                }
+            if drag.phase == Phase::Down {
+                dock::focus(s, tx, format!("forge-play-{key}"));
             }
+            controls::drag_scalar(s, target, key, drag, tx);
         })
         .focusable(true);
     dock.bind(
         face,
         format!("forge-play-{key}"),
-        move |s, gesture, _tx| match gesture {
-            Gesture::Step(delta) => step_one(s, f64::from(delta), false),
+        move |s, gesture, tx| match gesture {
+            Gesture::Press => controls::begin_entry(s, tx, key, ""),
+            Gesture::Step(delta, fine) => step_one(s, f64::from(delta), fine),
             Gesture::Reset => apply_one(s, ScalarGesture::Reset),
             _ => {}
         },
@@ -346,11 +285,22 @@ fn knob_column(
                 }
             })
     } else {
-        text(label)
+        let readout = text(label)
             .font(NUMBER)
             .color(t.text)
             .max_lines(1)
-            .key(format!("forge-play-readout-{key}"))
+            .key(format!("forge-play-readout-{key}"));
+        if e.writable(s, target) {
+            readout
+                .help("Click to type a value. Enter commits; Escape cancels.")
+                .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
+                    dock::focus(s, tx, format!("forge-play-{key}"));
+                    controls::begin_entry(s, tx, key, "");
+                })
+                .focusable(false)
+        } else {
+            readout
+        }
     };
     let column = col()
         .items_center()

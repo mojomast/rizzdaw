@@ -58,9 +58,11 @@ use editor::edit;
 pub(crate) use editor::prepare_pattern;
 pub(super) use editor::{replace_view, select_for_editor};
 
-use std::rc::Rc;
-
 use rizz_core::TrackId;
+use rizz_vm::forge::{
+    Target,
+    control::{ControlSection, knob_position_delta},
+};
 use rizzdaw_rune::controller::forge::{self as model, ForgeEdit, ForgeEditPoll};
 use rizzdaw_rune::design::{CAPTION, Direction, LABEL, NUMBER, SECTION, Tokens};
 use rune::{Color, El, Phase, col, el, row, spacer, text};
@@ -80,8 +82,7 @@ pub struct State {
     oscillator: oscillator::State,
     controls: controls::State,
     dock_cursor: Option<String>,
-    cutoff_draft: Option<(TrackId, f32)>,
-    macro_draft: Option<(TrackId, usize, f32)>,
+    pedal_drag: Option<(PedalControl, f32)>,
     /// View choice for an open editor session: the playable performance
     /// surface when true, the deep patch editor when false.
     playable: bool,
@@ -104,8 +105,7 @@ impl Default for State {
             oscillator: Default::default(),
             controls: Default::default(),
             dock_cursor: None,
-            cutoff_draft: None,
-            macro_draft: None,
+            pedal_drag: None,
             playable: false,
             picker: None,
             replace: None,
@@ -362,7 +362,7 @@ fn cutoff_readout(normalized: f32) -> String {
     }
 }
 
-fn shell(label: &str, readout: String, face: El, width: f32, ink: Color) -> El {
+fn shell(label: &str, readout: El, face: El, width: f32, ink: Color) -> El {
     col()
         .items_center()
         .justify_center()
@@ -370,11 +370,70 @@ fn shell(label: &str, readout: String, face: El, width: f32, ink: Color) -> El {
         .gap(2.0)
         .child(text(label.to_owned()).font(CAPTION).color(ink).max_lines(1))
         .child(face)
-        .child(text(readout).font(NUMBER).color(ink).max_lines(1))
+        .child(readout)
 }
 
-type DraftCallback = Rc<dyn Fn(&mut Studio, Option<f32>)>;
-type CommitCallback = Rc<dyn Fn(&mut Studio, f32)>;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PedalControl {
+    Cutoff(Target),
+    Macro(Target, usize),
+}
+
+impl PedalControl {
+    fn current(self, s: &Studio) -> bool {
+        let (Self::Cutoff(target) | Self::Macro(target, _)) = self;
+        !s.lost
+            && !editing(s)
+            && !s.song.ctl.forge_edit_active()
+            && s.song.ctl.document_revision() == target.revision
+            && s.song.doc().tracks().get(s.track).is_some_and(|track| {
+                track.id() == target.track
+                    && !rizz_engine::freeze::is_frozen(track)
+                    && track
+                        .native_instrument()
+                        .is_some_and(|slot| slot.enabled && slot.id == target.slot)
+            })
+    }
+
+    fn preview(self, s: &Studio, base: f32) -> f32 {
+        s.forge
+            .pedal_drag
+            .filter(|(owner, _)| *owner == self)
+            .map_or(base, |(_, v)| v)
+    }
+
+    fn commit(self, s: &mut Studio, value: f32) {
+        if !self.current(s) || s.forge.pedal_drag.is_some() {
+            return;
+        }
+        match self {
+            Self::Cutoff(target) => open_cutoff(s, target, Some(value)),
+            Self::Macro(target, index) => {
+                s.run(|c| c.start_forge_edit(target.track, ForgeEdit::SetMacro { index, value }));
+            }
+        }
+    }
+}
+
+// Keep the changed parameter in view after the pedal hands off to the draft.
+// The Sound page otherwise opens at Voice, hiding the result of the gesture.
+fn open_cutoff(s: &mut Studio, target: Target, value: Option<f32>) {
+    editor::open(s, target, value);
+    if editing(s) {
+        s.forge.controls.group = ControlSection::Filter1 as usize;
+        s.forge.dock_cursor = Some("forge-deep-filter1.cutoff".into());
+    }
+}
+
+fn type_cutoff(s: &mut Studio, tx: &mut rune::Tx, target: Target, seed: &str) {
+    if !PedalControl::Cutoff(target).current(s) || s.forge.pedal_drag.is_some() {
+        return;
+    }
+    open_cutoff(s, target, None);
+    if editing(s) {
+        controls::begin_entry(s, tx, "filter1.cutoff", seed);
+    }
+}
 
 struct ControlSpec {
     t: Tokens,
@@ -385,8 +444,7 @@ struct ControlSpec {
     value: f32,
     reset: f32,
     enabled: bool,
-    draft: DraftCallback,
-    commit: CommitCallback,
+    owner: PedalControl,
 }
 
 fn normalized_control(spec: ControlSpec) -> El {
@@ -399,47 +457,73 @@ fn normalized_control(spec: ControlSpec) -> El {
         value,
         reset,
         enabled,
-        draft,
-        commit,
+        owner,
     } = spec;
+    let (spoken, entry) = match owner {
+        PedalControl::Cutoff(_) => (
+            cutoff_readout(value),
+            " Enter or click the value to type Hz. Apply keeps the patch edit.",
+        ),
+        PedalControl::Macro(..) => (format!("{:.0}%", value * 100.0), ""),
+    };
     let control = fx::knob_face(size, value, colors, enabled, None)
         .key(key)
         .role("slider")
         .label(label.clone())
         .range_value(f64::from(value), 0.0, 1.0)
-        .a11y_value(format!("{:.0}%", value * 100.0))
+        .a11y_value(spoken)
         .help(format!(
-            "{label}. Drag vertically or use focused arrows or wheel. Shift for fine changes."
+            "{label}. Drag up or right to increase. Arrows or wheel step. Shift for fine changes. Delete or double-click resets.{entry}"
         ));
     if !enabled {
         return control.disabled(true);
     }
-    let step_commit = commit.clone();
-    let limit_commit = commit.clone();
-    let set_commit = commit.clone();
-    let reset_commit = commit.clone();
-    let wheel_commit = commit.clone();
-    let drag_commit = commit.clone();
+    let step = move |s: &mut Studio, delta: f32, fine: bool| {
+        let next = (value + delta / if fine { 1000. } else { 100. }).clamp(0., 1.);
+        if next != value {
+            owner.commit(s, next);
+        }
+    };
     control
         .focusable(true)
+        .cursor(rune::Cursor::Grab)
         .focus_ring(2., 1., t.text)
-        .on_step(move |s: &mut Studio, delta, _| {
-            let next = (value + delta as f32 / 100.0).clamp(0.0, 1.0);
-            if next != value {
-                step_commit(s, next);
+        .on_key_preview(move |s: &mut Studio, ev, tx| {
+            if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo {
+                return false;
             }
+            match (&ev.key, owner) {
+                (rune::Key::Delete, _) => {
+                    if reset != value {
+                        owner.commit(s, reset);
+                    }
+                }
+                (rune::Key::Up | rune::Key::Right, _) if ev.mods.shift => step(s, 1., true),
+                (rune::Key::Down | rune::Key::Left, _) if ev.mods.shift => step(s, -1., true),
+                (rune::Key::Enter, PedalControl::Cutoff(target)) => type_cutoff(s, tx, target, ""),
+                (rune::Key::Text(seed), PedalControl::Cutoff(target))
+                    if seed.len() == 1
+                        && seed.starts_with(|c: char| c.is_ascii_digit() || c == '.') =>
+                {
+                    type_cutoff(s, tx, target, seed)
+                }
+                _ => return false,
+            }
+            tx.instant();
+            true
         })
+        .on_step(move |s: &mut Studio, delta, _| step(s, delta as f32, false))
         .on_step_limit(move |s: &mut Studio, end, _| {
-            limit_commit(s, if end { 1.0 } else { 0.0 });
+            owner.commit(s, if end { 1.0 } else { 0.0 });
         })
         .on_set_value(move |s: &mut Studio, v, _| {
             if v.is_finite() {
-                set_commit(s, (v as f32).clamp(0.0, 1.0));
+                owner.commit(s, (v as f32).clamp(0.0, 1.0));
             }
         })
         .on_double_press(move |s: &mut Studio, tx: &mut rune::Tx| {
             if reset != value {
-                reset_commit(s, reset);
+                owner.commit(s, reset);
             }
             tx.instant();
         })
@@ -453,35 +537,37 @@ fn normalized_control(spec: ControlSpec) -> El {
             if ticks == 0.0 || !ticks.is_finite() {
                 return false;
             }
-            let amount = ticks / if wheel.mods.shift { 1000.0 } else { 100.0 };
-            let next = (value + amount).clamp(0.0, 1.0);
-            if next != value {
-                wheel_commit(s, next);
-                tx.instant();
-            }
+            step(s, ticks, wheel.mods.shift);
+            tx.instant();
             true
         })
         .on_drag(move |s: &mut Studio, d, tx| {
             if d.phase == Phase::Down {
                 d.data = value;
-                draft(s, Some(value));
+                s.forge.pedal_drag = owner.current(s).then_some((owner, value));
+                tx.instant();
                 return;
             }
-            if d.cancelled() {
-                draft(s, None);
+            // Rune refreshes the handler after each preview frame. `value`
+            // can now equal the final preview, or even belong to another
+            // track. Only the captured owner and press baseline are stable.
+            let Some((held, _)) = s.forge.pedal_drag.take() else {
+                return;
+            };
+            tx.instant();
+            if d.cancelled() || held != owner || !owner.current(s) {
                 return;
             }
-            let dominant = if d.dx.abs() > d.dy.abs() { d.dx } else { -d.dy };
-            let fine = if d.press_mods().shift { 10.0 } else { 1.0 };
-            let next = (d.data + dominant / (180.0 * fine)).clamp(0.0, 1.0);
+            let Some(delta) = knob_position_delta(d.dx, d.dy, d.press_mods().shift) else {
+                return;
+            };
+            let next = (f64::from(d.data) + delta).clamp(0., 1.) as f32;
             if d.phase == Phase::Up {
-                draft(s, None);
-                if next != value {
-                    drag_commit(s, next);
+                if next != d.data {
+                    owner.commit(s, next);
                 }
             } else {
-                draft(s, Some(next));
-                tx.instant();
+                s.forge.pedal_drag = Some((owner, next));
             }
         })
 }
@@ -751,23 +837,29 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                 .normalize(1000.0)
                 .unwrap_or(0.5)
         }) as f32;
-    let cutoff = s
-        .forge
-        .cutoff_draft
-        .filter(|(id, _)| *id == track_id)
-        .map_or(base_cutoff, |(_, value)| value);
-    let cutoff_commit = Rc::new(move |s: &mut Studio, value: f32| {
-        editor::open(s, target, Some(value));
-    });
-    let cutoff_draft = Rc::new(move |s: &mut Studio, value: Option<f32>| {
-        s.forge.cutoff_draft = value.map(|v| (track_id, v));
-    });
+    let owner = PedalControl::Cutoff(target);
+    let cutoff = owner.preview(s, base_cutoff);
+    let readout = text(cutoff_readout(cutoff))
+        .key("forge-cutoff-readout")
+        .font(NUMBER)
+        .color(if editable { colors.accent } else { colors.ink })
+        .max_lines(1);
+    let readout = if editable {
+        readout
+            .role("button")
+            .label("Type filter cutoff in Hz or kHz")
+            .help("Click to type Hz or kHz. Enter commits to the draft; Escape cancels entry.")
+            .on_press(move |s: &mut Studio, tx: &mut rune::Tx| type_cutoff(s, tx, target, ""))
+            .focusable(false)
+    } else {
+        readout
+    };
     let cutoff_reset = descriptor("filter1.cutoff")
         .normalize(1000.0)
         .unwrap_or(0.5) as f32;
     let hero = shell(
         "CUTOFF",
-        cutoff_readout(cutoff),
+        readout,
         normalized_control(ControlSpec {
             t,
             colors,
@@ -777,8 +869,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
             value: cutoff,
             reset: cutoff_reset,
             enabled: editable,
-            draft: cutoff_draft,
-            commit: cutoff_commit,
+            owner,
         }),
         if compact { 78.0 } else { 132.0 },
         colors.ink,
@@ -807,30 +898,29 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                         rack.mapped[index],
                     )
                 });
-        let value = s
-            .forge
-            .macro_draft
-            .filter(|(id, macro_index, _)| *id == track_id && *macro_index == index)
-            .map_or(base, |(_, _, value)| value);
-        let commit = Rc::new(move |s: &mut Studio, value: f32| {
-            s.run(|c| c.start_forge_edit(track_id, ForgeEdit::SetMacro { index, value }));
-        });
-        let draft = Rc::new(move |s: &mut Studio, value: Option<f32>| {
-            s.forge.macro_draft = value.map(|v| (track_id, index, v));
-        });
+        let owner = PedalControl::Macro(target, index);
+        let value = owner.preview(s, base);
         let max_label = if compact { 6 } else { 8 };
         let short = if label.len() > max_label {
             format!("M{}", index + 1)
         } else {
             label.clone()
         };
+        let ink = if mapped {
+            colors.ink
+        } else {
+            colors.ink.alpha(0.34)
+        };
         macros = macros.child(shell(
             &short,
-            if mapped {
+            text(if mapped {
                 format!("{:.0}%", value * 100.0)
             } else {
                 "—".into()
-            },
+            })
+            .font(NUMBER)
+            .color(ink)
+            .max_lines(1),
             normalized_control(ControlSpec {
                 t,
                 colors,
@@ -844,15 +934,10 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                 value,
                 reset: 0.0,
                 enabled: editable && mapped,
-                draft,
-                commit,
+                owner,
             }),
             if compact { 48.0 } else { 68.0 },
-            if mapped {
-                colors.ink
-            } else {
-                colors.ink.alpha(0.34)
-            },
+            ink,
         ));
     }
 
@@ -923,7 +1008,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                 } else if !editable {
                     "EDITING UNAVAILABLE"
                 } else {
-                    "APPLY PATCH / DIRECT MACROS"
+                    "Drag up/right or wheel · Shift fine · Click Hz to type"
                 })
                 .font(CAPTION)
                 .color(colors.ink.mix(colors.enclosure, 0.25)),

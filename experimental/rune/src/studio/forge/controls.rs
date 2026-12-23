@@ -178,7 +178,7 @@ pub(super) fn ordered_items(section: usize) -> Vec<&'static Descriptor> {
 
 /// Both direct focus and the dock's roving stop open the same inline
 /// editor. Enter starts empty; a printable character seeds the field.
-fn begin_entry(s: &mut Studio, tx: &mut rune::Tx, key: &'static str, seed: &str) {
+pub(super) fn begin_entry(s: &mut Studio, tx: &mut rune::Tx, key: &'static str, seed: &str) {
     if s.forge.controls.entry.is_some() {
         return;
     }
@@ -186,6 +186,60 @@ fn begin_entry(s: &mut Studio, tx: &mut rune::Tx, key: &'static str, seed: &str)
     edit.replace_text(seed);
     s.forge.controls.entry = Some((key, edit));
     tx.instant();
+}
+
+/// Both knob surfaces receive cumulative window-point travel. Release may
+/// be the only sample at the final position, including a return to origin.
+pub(super) fn drag_scalar(
+    s: &mut Studio,
+    target: Target,
+    key: &'static str,
+    drag: &rune::Drag,
+    tx: &mut rune::Tx,
+) {
+    if drag.phase == Phase::Down {
+        s.forge.controls.transaction = s
+            .forge
+            .editor
+            .as_ref()
+            .filter(|e| e.writable(s, target))
+            .and_then(|e| ScalarTransaction::begin(&e.draft, key));
+        return;
+    }
+    let Some(mut transaction) = s.forge.controls.transaction.take() else {
+        return;
+    };
+    if transaction.control().key() != key {
+        s.forge.controls.transaction = Some(transaction);
+        return;
+    }
+    let delta = knob_position_delta(drag.dx, drag.dy, drag.press_mods().shift);
+    tx.instant();
+    if drag.phase == Phase::Up {
+        super::edit(s, target, move |draft| {
+            if let Some(delta) = delta.filter(|_| !drag.cancelled()) {
+                let pos = transaction.baseline_normalized() + delta;
+                transaction.change(draft, ScalarGesture::SetPosition(pos))?;
+                transaction.commit(draft).map(|_| ())
+            } else {
+                transaction.cancel(draft).map(|_| ())
+            }
+        });
+        return;
+    }
+    if let Some(delta) = delta {
+        let pos = transaction.baseline_normalized() + delta;
+        super::edit(s, target, |draft| {
+            transaction
+                .change(draft, ScalarGesture::SetPosition(pos))
+                .map(|_| ())
+        });
+        // Never replay a stale transaction over a newer patch.
+        if !s.notice.is_empty() {
+            return;
+        }
+    }
+    s.forge.controls.transaction = Some(transaction);
 }
 
 fn knob(
@@ -217,7 +271,7 @@ fn knob(
         .range_value(x, 0., 1.)
         .a11y_value(label.to_owned())
         .help(format!(
-            "{} Page Up/Down selects a control. {arrows} or wheel step; Delete or double-click resets.{mod_help}",
+            "{} Drag up/right to increase. Page Up/Down selects a control. {arrows} or wheel step. Shift for fine changes. Enter or click the value to type. Delete or double-click resets.{mod_help}",
             d.help,
             mod_help = if modulated.is_empty() {
                 String::new()
@@ -237,6 +291,11 @@ fn knob(
         });
     };
     let face = face
+        .cursor(if cursor.active {
+            rune::Cursor::Grab
+        } else {
+            rune::Cursor::Default
+        })
         .focus_ring(2., 1., t.text)
         .on_key_preview(move |s: &mut Studio, ev, tx| {
             if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo {
@@ -253,8 +312,8 @@ fn knob(
                 // the knob through the focus step handler, so only the fine
                 // variant is intercepted here. Continuous controls scale by
                 // the canonical FINE_STEP_RATIO; discrete still move one item.
-                rune::Key::Up if ev.mods.shift => step_one(s, 1., true),
-                rune::Key::Down if ev.mods.shift => step_one(s, -1., true),
+                rune::Key::Up | rune::Key::Right if ev.mods.shift => step_one(s, 1., true),
+                rune::Key::Down | rune::Key::Left if ev.mods.shift => step_one(s, -1., true),
                 rune::Key::Enter => begin_entry(s, tx, d.key, ""),
                 rune::Key::Text(ref typed)
                     if typed.chars().count() == 1 && !typed.contains(char::is_control) =>
@@ -306,70 +365,11 @@ fn knob(
             true
         })
         .on_drag(move |s: &mut Studio, drag, tx| {
-            if !cursor.active {
-                if drag.phase == Phase::Down {
-                    cursor.move_by(s, tx, 0);
-                }
-                return;
+            if drag.phase == Phase::Down {
+                cursor.move_by(s, tx, 0);
             }
-            match drag.phase {
-                Phase::Down => {
-                    // A scalar drag is one canonical transaction: the baseline
-                    // captured here stays the stable origin for every
-                    // cumulative travel write until commit or cancellation.
-                    s.forge.controls.transaction = s
-                        .forge
-                        .editor
-                        .as_ref()
-                        .filter(|e| e.writable(s, target))
-                        .and_then(|e| ScalarTransaction::begin(&e.draft, d.key));
-                    cursor.move_by(s, tx, 0);
-                }
-                Phase::Move => {
-                    // Rune delivers travel in logical window points already, so
-                    // no host scale conversion applies here; non-finite travel
-                    // is rejected by the canonical conversion itself.
-                    let Some(delta) =
-                        knob_position_delta(drag.dx, drag.dy, drag.press_mods().shift)
-                    else {
-                        return;
-                    };
-                    if delta == 0. {
-                        return;
-                    }
-                    let Some(mut transaction) = s.forge.controls.transaction.take() else {
-                        return;
-                    };
-                    let position = transaction.baseline_normalized() + delta;
-                    let mut stale = false;
-                    super::edit(s, target, |draft| {
-                        match transaction.change(draft, ScalarGesture::SetPosition(position)) {
-                            Ok(_) => Ok(()),
-                            Err(e) => {
-                                stale = true;
-                                Err(e)
-                            }
-                        }
-                    });
-                    // A stale transaction must not keep overwriting a newer
-                    // draft: drop it and let the validation notice surface.
-                    if !stale {
-                        s.forge.controls.transaction = Some(transaction);
-                    }
-                }
-                Phase::Up => {
-                    if let Some(transaction) = s.forge.controls.transaction.take() {
-                        let cancelled = drag.cancelled();
-                        super::edit(s, target, move |draft| {
-                            if cancelled {
-                                transaction.cancel(draft).map(|_| ())
-                            } else {
-                                transaction.commit(draft).map(|_| ())
-                            }
-                        });
-                        tx.instant();
-                    }
-                }
+            if cursor.active {
+                drag_scalar(s, target, d.key, drag, tx);
             }
         })
         .focusable(cursor.selected);
@@ -381,7 +381,7 @@ fn knob(
     });
     dock.bind(face, key, move |s, gesture, tx| match gesture {
         Gesture::Press if cursor.active => begin_entry(s, tx, d.key, ""),
-        Gesture::Step(delta) if cursor.active => step_one(s, f64::from(delta), false),
+        Gesture::Step(delta, fine) if cursor.active => step_one(s, f64::from(delta), fine),
         Gesture::Reset if cursor.active => apply_one(s, ScalarGesture::Reset),
         Gesture::Page(delta) => cursor.move_by(s, tx, delta),
         _ => (),
@@ -539,11 +539,22 @@ pub(super) fn tile(
                     }
                 })
         } else {
-            text(label)
+            let readout = text(label)
                 .font(NUMBER)
                 .color(t.text)
                 .max_lines(1)
-                .key(format!("forge-readout-{}", d.key))
+                .key(format!("forge-readout-{}", d.key));
+            if let Some(cursor) = cursor.filter(|c| c.active) {
+                readout
+                    .help("Click to type a value. Enter commits; Escape cancels.")
+                    .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
+                        cursor.move_by(s, tx, 0);
+                        begin_entry(s, tx, d.key, "");
+                    })
+                    .focusable(false)
+            } else {
+                readout
+            }
         })
 }
 

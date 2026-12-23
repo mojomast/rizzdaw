@@ -257,7 +257,7 @@ impl Row {
         dock.bind(face, key, move |s, gesture, tx| {
             match gesture {
                 Gesture::Press => change(s, false),
-                Gesture::Step(delta) => change(s, delta < 0),
+                Gesture::Step(delta, _) => change(s, delta < 0),
                 Gesture::Page(delta) => self.page(s, tx, field, delta),
                 Gesture::Reset => return,
             }
@@ -422,7 +422,7 @@ impl Row {
             });
         dock.bind(face, control, move |s, gesture, tx| {
             match gesture {
-                Gesture::Step(delta) => set(s, value + f64::from(delta) / 100.),
+                Gesture::Step(delta, _) => set(s, value + f64::from(delta) / 100.),
                 Gesture::Reset => set(s, f64::from(desc.default)),
                 Gesture::Page(delta) => self.page(s, tx, "depth", delta),
                 Gesture::Press => return,

@@ -27,7 +27,7 @@ pub(super) fn focus(s: &mut Studio, tx: &mut Tx, key: impl Into<String>) {
 #[derive(Clone, Copy)]
 pub(super) enum Gesture {
     Press,
-    Step(i32),
+    Step(i32, bool),
     Reset,
     Page(isize),
 }
@@ -66,7 +66,7 @@ impl Ring {
         tx.scroll_into_view(key.clone());
     }
 
-    fn handle(&self, s: &mut Studio, tx: &mut Tx, key: &Key, fallback: usize) -> bool {
+    fn handle(&self, s: &mut Studio, tx: &mut Tx, key: &Key, fine: bool, fallback: usize) -> bool {
         let i = s
             .forge
             .dock_cursor
@@ -86,8 +86,8 @@ impl Ring {
                     (item.act)(s, Gesture::Press, tx);
                 }
             }
-            Key::Up => (item.act)(s, Gesture::Step(1), tx),
-            Key::Down => (item.act)(s, Gesture::Step(-1), tx),
+            Key::Up => (item.act)(s, Gesture::Step(1, fine), tx),
+            Key::Down => (item.act)(s, Gesture::Step(-1, fine), tx),
             Key::Delete => (item.act)(s, Gesture::Reset, tx),
             Key::PageUp | Key::PageDown => {
                 let delta = if *key == Key::PageUp { -1 } else { 1 };
@@ -229,7 +229,7 @@ impl Dock {
             if s.forge.picker.is_some() || tx.text_focused() {
                 return false;
             }
-            ring.handle(s, tx, &ev.key, fallback)
+            ring.handle(s, tx, &ev.key, ev.mods.shift, fallback)
         })
     }
 }
