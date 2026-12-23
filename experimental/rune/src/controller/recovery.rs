@@ -36,6 +36,13 @@ fn checkpoint_parts(path: &Path) -> Option<(PathBuf, ProjectId, u128, ProjectId)
     Some((path.with_file_name(stem.file_stem()?), id, time, tag))
 }
 
+// Also reserve case aliases on output. Keep discovery and digest verification
+// on the original spelling, including the owner's exact filename.
+pub(super) fn reserved_checkpoint(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| checkpoint_parts(Path::new(&name.to_ascii_lowercase())).is_some())
+}
+
 fn generation(path: &Path, id: ProjectId) -> Option<(PathBuf, u128)> {
     let (owner, actual, time, _) = checkpoint_parts(path)?;
     (actual == id).then_some((owner, time))
@@ -569,6 +576,118 @@ mod tests {
     }
 
     #[test]
+    fn ordinary_writes_cannot_claim_a_checkpoint_or_switch_the_dirty_session() -> Result<()> {
+        let folder = Folder::new()?;
+        let source = Controller::create(&folder.0.join("Mix.rizz"))?;
+        let baseline = fs::read(&source)?;
+        let mut ctl = Controller::open_preserving(&source, true)?;
+        let id = ctl.project().meta().id;
+        ctl.set_tempo(142.)?;
+        let edit = ctl.project().clone();
+        let legacy = destination(&source, id, timestamp());
+        let invalid = tagged_path(
+            &source,
+            id,
+            timestamp(),
+            "00000000-0000-8000-8000-000000000000".parse()?,
+        );
+        for path in [legacy.clone(), legacy.with_extension("RIZZ"), invalid] {
+            assert!(ctl.save_as_verified(&path).is_err());
+            assert!(ctl.save_copy_to(&path).is_err());
+            assert!(Controller::create(&path).is_err());
+            assert!(!path.try_exists()?);
+            assert_eq!(ctl.source(), source);
+            assert!(ctl.undo_stack().is_dirty() && Arc::ptr_eq(ctl.project(), &edit));
+        }
+        assert_eq!(fs::read(&source)?, baseline);
+        assert!(recent_offers(std::slice::from_ref(&source)).is_empty());
+        let real = identity::publish(&source, timestamp(), &edit, ctl.extensions())?;
+        assert_eq!(recent_candidate(&[source]), Some(real));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn contested_checkpoint_link_preserves_earlier_take_and_outside_file() -> Result<()> {
+        let folder = Folder::new()?;
+        let outside = Folder::new()?;
+        let source = Controller::create(&folder.0.join("Mix.rizz"))?;
+        let mut ctl = Controller::open(&source, true)?;
+        let original = ctl.project().clone();
+        ctl.set_tempo(144.)?;
+        let first = identity::publish(&source, timestamp(), ctl.project(), ctl.extensions())?;
+        let protected = fs::read(&first)?;
+        ctl.set_tempo(155.)?;
+        let time = timestamp();
+        let latest = identity::publish(&source, time, ctl.project(), ctl.extensions())?;
+        let other = outside.0.join("Other.rizz");
+        fs::rename(&latest, &other)?;
+        let bytes = fs::read(&other)?;
+        // Even a valid checksum at the expected name cannot authorize a link.
+        std::os::unix::fs::symlink(&other, &latest)?;
+        assert!(identity::publish(&source, time, ctl.project(), ctl.extensions()).is_err());
+        assert_eq!(fs::read_link(&latest)?, other);
+        assert_eq!(fs::read(other)?, bytes);
+        assert_eq!(
+            discover(&source, &original, u128::MAX)?.as_ref(),
+            Some(&first)
+        );
+        assert_eq!(recent_candidate(&[source]).as_ref(), Some(&first));
+        assert_eq!(fs::read(first)?, protected);
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(any(unix, windows))]
+    fn moved_backup_keeps_relative_audio_and_its_own_checkpoint_family() -> Result<()> {
+        let folder = Folder::new()?;
+        let dir = folder.0.join("Session");
+        fs::create_dir(&dir)?;
+        let source = Controller::create(&dir.join("Original.rizz"))?;
+        let wav = dir.join("break.wav");
+        fs::write(
+            &wav,
+            include_bytes!("../../../../examples/afterglow/break.wav"),
+        )?;
+        {
+            let mut ctl = Controller::open(&source, true)?;
+            let track = ctl.project().tracks()[0].id();
+            ctl.import_audio(&wav, track, 0)?;
+            let mut target = ctl.save_as_verified(&dir.join("Mix.rizz"))?.unwrap();
+            ctl.set_tempo(139.)?;
+            target.save(&mut ctl)?;
+        }
+        let backup = fs::read_dir(&dir)?
+            .flatten()
+            .find(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("Rune Backup Mix [")
+            })
+            .context("missing Mix backup")?
+            .path();
+        let bytes = fs::read(&backup)?;
+        {
+            let mut ctl = Controller::open(&backup, true)?;
+            ctl.set_tempo(154.)?;
+            identity::publish(&backup, timestamp(), ctl.project(), ctl.extensions())?;
+        }
+        let moved = folder.0.join("Moved");
+        fs::rename(dir, &moved)?;
+        assert!(!wav.exists());
+        let relocated = moved.join(backup.file_name().unwrap());
+        let offers = recent_offers(&[moved.join("Mix.rizz"), relocated.clone()]);
+        assert_eq!(offers.len(), 1);
+        assert_eq!(offers[0].source, relocated);
+        let recovered = Controller::open(&offers[0].checkpoint, true)?;
+        assert_eq!(recovered.project().tempo().get(), 154.);
+        let media = recovered.project().tracks()[0].clips()[0].media();
+        assert_eq!(recovered.native_audio(media).unwrap().frames(), 192_000);
+        assert_eq!(fs::read(relocated)?, bytes);
+        Ok(())
+    }
+
+    #[test]
     fn simultaneous_generations_never_replace_one_another_or_legacy_input() -> Result<()> {
         let folder = Folder::new()?;
         let source = Controller::create(&folder.0.join("Duo.rizz"))?;
@@ -576,7 +695,8 @@ mod tests {
         let id = ctl.project().meta().id;
         ctl.set_tempo(139.)?;
         let legacy = destination(&source, id, timestamp());
-        project::publish(&source, &legacy, ctl.project(), ctl.extensions())?;
+        let copy = ctl.save_copy_to(folder.0.join("Legacy input.rizz"))?;
+        fs::copy(copy, &legacy)?;
         assert_eq!(
             recent_candidate(std::slice::from_ref(&source)).as_ref(),
             Some(&legacy)
@@ -744,7 +864,8 @@ mod tests {
             .as_nanos()
             - 1;
         let path = destination(&source, baseline.meta().id, captured);
-        project::publish(&source, &path, ctl.project(), ctl.extensions())?;
+        let copy = ctl.save_copy_to(folder.0.join("Delayed input.rizz"))?;
+        fs::copy(copy, &path)?;
         assert!(discover(&source, &baseline, u128::MAX)?.is_none());
         assert!(recent_offers(&[source]).is_empty());
         assert_eq!(project::load(&path)?.document.tempo().get(), 181.);
@@ -1004,7 +1125,8 @@ mod tests {
         assert!(recovered.save_copy_to(&first).is_err());
         assert!(ctl.save_copy_to(&second).is_err());
         fs::write(destination(&source, id, state.last_time + 1), b"broken")?;
-        Controller::create(&destination(&source, id, state.last_time + 2))?;
+        let unrelated = Controller::create(&folder.0.join("Unrelated.rizz"))?;
+        fs::copy(unrelated, destination(&source, id, state.last_time + 2))?;
         assert_eq!(discover(&source, &base, u128::MAX)?, Some(second.clone()));
         state.dismiss();
         assert!(second.exists());

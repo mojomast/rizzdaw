@@ -49,6 +49,43 @@ mod guarded {
 
     const STALE: &str = "Project changed, moved or linked; use Save As";
 
+    // Exact backups must stay beside their relative media. Group by the source
+    // filename *and* project (Save As keeps the ID), then sort by capture UTC.
+    // The short fingerprint is a display hint only, never ownership or permission.
+    pub(super) fn backup_path(source: &Path, id: ProjectId, now: std::time::SystemTime) -> PathBuf {
+        let mut family = blake3::Hasher::new();
+        family.update(id.as_uuid().as_bytes());
+        family.update(source.file_name().unwrap_or_default().as_encoded_bytes());
+        let key = family.finalize().to_hex();
+
+        // Leave room in a 255-byte component for a checkpoint of the backup
+        // itself. Never interpolate path separators or control characters.
+        let mut label = String::new();
+        for c in source
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .chars()
+        {
+            let c = if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            };
+            if label.len() + c.len_utf8() > 32 {
+                break;
+            }
+            label.push(c);
+        }
+        let stamp = rizz_persist::autosave::format_utc_compact(now);
+        source.with_file_name(format!(
+            "Rune Backup {} [{}] {stamp} {}.rizz",
+            label.trim(),
+            &key[..12],
+            ProjectId::new()
+        ))
+    }
+
     /// Open the target so it stays verifiable for the session.
     ///
     /// Unix pins the inode: an open handle keeps it from being recycled, and
@@ -260,7 +297,7 @@ mod guarded {
 
             // Both generations are verified and published create-new as
             // siblings so relative media still resolves.
-            let backup = path.with_file_name(format!("Rune Backup {}.rizz", ProjectId::new()));
+            let backup = backup_path(path, self.saved.meta().id, std::time::SystemTime::now());
             self.backup(&backup)?;
             let staged = ctl.publish_snapshot(
                 &path.with_file_name(format!(".rune-save-{}.rizz", ProjectId::new())),
@@ -366,6 +403,34 @@ mod tests {
     }
 
     #[test]
+    fn backup_names_group_long_save_as_siblings_and_leave_checkpoint_room() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let id = ProjectId::new();
+        let stem = format!("Take\n{}", "音".repeat(60));
+        let source = PathBuf::from("Songs").join(format!("{stem}A.rizz"));
+        let other = source.with_file_name(format!("{stem}B.rizz"));
+        let a = guarded::backup_path(&source, id, UNIX_EPOCH);
+        let b = guarded::backup_path(&source, id, UNIX_EPOCH + Duration::from_millis(1));
+        assert_eq!(a.parent(), source.parent());
+        assert!(a < b);
+        assert_ne!(a, guarded::backup_path(&source, id, UNIX_EPOCH));
+        let name = a.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with("Rune Backup Take_音"));
+        assert!(name.contains("19700101T000000000Z"));
+        assert!(format!("{name}.rune_{id}_{}_{id}.rizz", u128::MAX).len() <= 255);
+        let group = |p: &std::path::Path| p.to_str().unwrap().split_once(']').unwrap().0.to_owned();
+        assert_eq!(group(&a), group(&b));
+        assert_ne!(
+            group(&a),
+            group(&guarded::backup_path(&other, id, UNIX_EPOCH))
+        );
+        assert_ne!(
+            group(&a),
+            group(&guarded::backup_path(&source, ProjectId::new(), UNIX_EPOCH))
+        );
+    }
+
+    #[test]
     fn noncanonical_container_saves_with_exact_independent_backup() -> Result<()> {
         let folder = Folder::new()?;
         let path = Controller::create(&folder.0.join("original.rizz"))?;
@@ -393,7 +458,16 @@ mod tests {
         }
         drop(old);
         assert_eq!(fs::read(&backup)?, original);
-        assert_eq!(Controller::open(&backup, true)?.project(), &before);
+        assert!(
+            backup
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("Rune Backup original [")
+        );
+        let recovered = Controller::open(&backup, true)?;
+        assert_eq!(recovered.project(), &before);
+        assert!(SaveTarget::adopt(&recovered).is_err());
         assert_eq!(Controller::open(&path, true)?.project(), ctl.project());
         Ok(())
     }

@@ -194,6 +194,13 @@ pub(super) fn publish_generation(
         "choose a new sibling file"
     );
     let target = dir.join(target.file_name().context("missing project filename")?);
+    // Only recovery::identity may publish a checkpoint, after digesting the
+    // stage. A normal Save As here could impersonate a legacy take, or mark
+    // the session clean with a mismatched token that Open would reject.
+    ensure!(
+        !super::recovery::reserved_checkpoint(&target),
+        "Choose a project filename outside the reserved checkpoint names"
+    );
     ensure!(
         target
             .extension()
