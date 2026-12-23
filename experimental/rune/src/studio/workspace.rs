@@ -8,6 +8,8 @@ mod compose;
 #[cfg(test)]
 #[path = "workspace/create_tests.rs"]
 mod create_tests;
+#[path = "forge/empty.rs"]
+mod instrument_notice;
 #[path = "workspace/placement.rs"]
 mod placement;
 #[path = "workspace/recall.rs"]
@@ -67,26 +69,27 @@ impl Panel {
     }
 
     fn render(self, s: &Studio, cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32) -> El {
-        // This is a presentation of the existing score, not a tab activation.
-        // Explicit Forge maximization and open patch sessions always win.
-        #[cfg(feature = "manifold-experimental")]
-        if self == Self::Forge
-            && s.workspace.solo.is_none()
-            && s.workspace.lower.left() == Self::Strings
-            && !forge::editing(s)
-            && !forge::pending(s)
-            && crate::native_part::score_companion(s)
-        {
-            if let Some(hint) = crate::native_part::score_companion_hint(s) {
-                return el().size(w, h).center().child(
-                    p.label(hint, 13., 550., p.dim)
-                        .role("note")
-                        .label(hint)
-                        .w((w - 32.).max(1.))
-                        .wrap(),
-                );
+        // A bound Forge editor wins even after the selected track changes.
+        // Fit notices to the actual pane, before the pedal's scroll minimum.
+        if self == Self::Forge && !forge::editing(s) {
+            let source = crate::fx::source(s);
+            #[cfg(feature = "manifold-experimental")]
+            if source == crate::fx::Source::Strings
+                && s.workspace.solo.is_none()
+                && s.workspace.lower.left() == Self::Strings
+                && !forge::pending(s)
+                && crate::native_part::score_companion(s)
+            {
+                // Project the existing grid only in the Strings split. An
+                // explicit maximize or another editor never changes tabs.
+                if let Some(hint) = crate::native_part::score_companion_hint(s) {
+                    return instrument_notice::companion(s, hint, w, h);
+                }
+                return Self::Notes.render(s, cx, p, w, h);
             }
-            return Self::Notes.render(s, cx, p, w, h);
+            if source != crate::fx::Source::Forge {
+                return instrument_notice::view(s, source, w, h);
+            }
         }
         let (mw, mh) = self.minimum(p.scale, w);
         let (width, height) = (w.max(mw), h.max(mh));
