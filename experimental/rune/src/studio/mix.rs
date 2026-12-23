@@ -36,12 +36,12 @@ mod group;
 #[cfg(feature = "workspace-experimental")]
 #[path = "mix/history.rs"]
 mod history;
+#[cfg(test)]
+#[path = "mix/mounted_tests.rs"]
+mod mounted_tests;
 #[cfg(feature = "workspace-experimental")]
 #[path = "mix/navigator.rs"]
 mod navigator;
-#[cfg(test)]
-#[path = "mix/pan_tests.rs"]
-mod pan_tests;
 #[cfg(feature = "workspace-experimental")]
 #[path = "mix/point.rs"]
 mod point;
@@ -2386,6 +2386,37 @@ fn route_text_button(
     t: Tokens,
 ) -> El {
     let visible = visible.into();
+    let caption = text(visible)
+        .font(MICRO)
+        .color(if checked { t.accent } else { t.text });
+    route_button(key, label, caption, checked, size, help, t)
+}
+
+// Header and dialog actions have room for full-sized captions even when the
+// strip itself is narrow. Keep the dense inline controls on their own scale.
+fn route_action(
+    key: String,
+    label: String,
+    visible: &str,
+    size: [f32; 2],
+    help: String,
+    t: Tokens,
+) -> El {
+    let caption = text(visible.to_owned())
+        .font(if WORKSPACE { LABEL } else { MICRO })
+        .color(t.text);
+    route_button(key, label, caption, false, size, help, t)
+}
+
+fn route_button(
+    key: String,
+    label: String,
+    caption: El,
+    checked: bool,
+    size: [f32; 2],
+    help: String,
+    t: Tokens,
+) -> El {
     let face = el()
         .key(key)
         .role("button")
@@ -2403,11 +2434,7 @@ fn route_text_button(
         .hover_fill(t.text.alpha(0.055))
         .focus_ring(2.0, 1.0, t.text)
         .help(help)
-        .child(
-            text(visible)
-                .font(MICRO)
-                .color(if checked { t.accent } else { t.text }),
-        );
+        .child(caption);
     t.interactive(face).press_on_return()
 }
 
@@ -3402,11 +3429,10 @@ fn add_return_popup(t: Tokens) -> El {
             }
         );
         popup = popup.child(
-            route_text_button(
+            route_action(
                 key,
                 format!("Add {label}"),
                 label,
-                false,
                 [inner, row_h],
                 help.into(),
                 t,
@@ -3483,7 +3509,7 @@ struct StripSpec {
 fn strip(
     s: &Studio,
     channel: Option<(usize, &Track)>,
-    route_strip: Option<&RoutingStrip>,
+    projection: &bank::Projection,
     spec: StripSpec,
     t: Tokens,
 ) -> El {
@@ -3507,7 +3533,7 @@ fn strip(
     });
     let kind = channel.map_or(ChannelKind::Master, |(_, track)| channel_kind(s, track));
     let master = channel.is_none();
-    let routing = route_strip.filter(|_| !master);
+    let routing = id.and_then(|id| projection.route(id));
     let routing_expanded = routing.is_some_and(|strip| s.mix.expanded_sends.contains(&strip.track));
     let routing_layout = routing.map(|strip| {
         let mut layout = routing_layout(strip, routing_expanded, h);
@@ -3614,25 +3640,19 @@ fn strip(
             kind.tag()
         );
         #[cfg(feature = "workspace-experimental")]
-        let (name_width, select_label, help) = if let Some(strip) = routing
-            && routing_height == 0.
-            && !strip.sends.is_empty()
-        {
-            // Reserve the right edge of the name row, never the clip warning,
-            // group mark or fold control. The whole header still selects.
-            let n = strip.sends.len();
-            body = body.child(
-                text(format!("→{n}"))
-                    .key(format!("mix-route-count-{track_id}"))
-                    .font(SMALL_NUMBER)
-                    .color(t.accent)
-                    .absolute(width - 23., 30.)
-                    .a11y_hidden(),
-            );
+        let badge = routing
+            .filter(|_| routing_height == 0.)
+            .and_then(|strip| routes::badge(s, strip, projection, name, t));
+        #[cfg(feature = "workspace-experimental")]
+        let (name_width, select_label, help) = if routing.is_some() {
             (
-                name_width - 16.,
-                format!("{select_label}. Assigned sends: {n}. R to review routes"),
-                format!("{help}\nAssigned sends: {n} · Select, then R to review"),
+                if badge.is_some() {
+                    width - 48.
+                } else {
+                    name_width
+                },
+                format!("{select_label}. R opens sends and returns"),
+                format!("{help}\nSelect, then R for sends and returns"),
             )
         } else {
             (name_width, select_label, help)
@@ -3673,6 +3693,7 @@ fn strip(
             )
             .child(
                 text(full_name.clone())
+                    .key(format!("mix-channel-name-{key}"))
                     .font(LABEL)
                     .w(name_width)
                     .truncate_fade()
@@ -3703,6 +3724,10 @@ fn strip(
                 .absolute(0.0, 0.0),
             )
             .child(group::mark(s, track, i, t).absolute(title_x, 5.));
+        #[cfg(feature = "workspace-experimental")]
+        if let Some(badge) = badge {
+            body = body.child(badge.absolute(width - 32., 26.));
+        }
         if kind == ChannelKind::Group {
             let folded = s.mix.folded_groups.contains(&track_id);
             body = body.child(
@@ -4578,7 +4603,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     let show_nav = WORKSPACE
         && strip_h >= 88.0
         && w >= 240.0
-        && w - 2. * t.inset >= 166. + group_w + if precision.is_some() { 108. } else { 0. };
+        && w - 2. * t.inset >= 166. + group_w + if precision.is_some() { 108. } else { 88. };
     let offer_detail = show_nav && w - 2. * t.inset >= 552.;
     let detail_w = w - 2.0 * t.inset - 244.0 - group_w;
     #[cfg(feature = "workspace-experimental")]
@@ -4603,11 +4628,10 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
             move |s: &Studio, i| {
                 let doc_index = channel_bank_data.channels[i];
                 let track = &s.song.doc().tracks()[doc_index];
-                let route = channel_bank_data.route(track.id());
                 strip(
                     s,
                     Some((doc_index, track)),
-                    route,
+                    &channel_bank_data,
                     StripSpec {
                         width: strip_w,
                         height: strip_h,
@@ -4650,11 +4674,10 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
             move |s: &Studio, i| {
                 let doc_index = bus_bank_data.returns[i];
                 let track = &s.song.doc().tracks()[doc_index];
-                let route = bus_bank_data.route(track.id());
                 strip(
                     s,
                     Some((doc_index, track)),
-                    route,
+                    &bus_bank_data,
                     StripSpec {
                         width: strip_w,
                         height: strip_h,
@@ -4686,6 +4709,8 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         "X toggle mark · G adjust gain and pan · Esc clear marks"
     } else if pan_unavailable(s) {
         PAN_OFFLINE
+    } else if WORKSPACE && sends_hidden {
+        "Select a channel · R for sends and returns · ↓ then Enter to type pan"
     } else if sends_hidden && !Sections::for_height(strip_h).pan_visible {
         "Make Mixer taller to show + Send rows · Pan: ↓ then Enter to type · Page Up/Down to adjust"
     } else if !Sections::for_height(strip_h).pan_visible {
@@ -4712,7 +4737,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     let master_strip = strip(
         s,
         None,
-        None,
+        &projection,
         StripSpec {
             width: master_w,
             height: strip_h,
@@ -4738,14 +4763,13 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     };
     let add_return = roving_item(
         s,
-        route_text_button(
+        route_action(
             "mix-add-return".into(),
             "Add a return or group".into(),
             "+ Return",
-            false,
-            [76.0, 22.0],
-            if sends_hidden && WORKSPACE {
-                "Add a return or group. On the source, open Routes (R) or make Mixer taller to show + Send."
+            [76.0, if WORKSPACE { 24. } else { 22. }],
+            if WORKSPACE {
+                "Add a return or group. Select the source channel, then open Sends & returns (R) → + Send."
             } else if sends_hidden {
                 "Add a return or group. Make Mixer taller to show + Send on the source channel."
             } else {
@@ -4852,6 +4876,24 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
             group::trigger(s, count, t).absolute(w - t.inset - header_space, (top - 24.) / 2.),
         );
     }
+    // The compact pan/gain readout replaces the title. Keep routing alongside
+    // it when room permits, without shifting the active editor or meter view.
+    #[cfg(feature = "workspace-experimental")]
+    if !show_detail
+        && precision.is_some()
+        && s.mix.entry.is_none()
+        && let MixerStrip::Track(id) = active_strip
+        && let Some(strip) = projection.route(id)
+    {
+        let x = 340. + 10.;
+        let width = (console_w - header_space - x).min(420.);
+        if width >= 88. {
+            root = root.child(
+                routes::trigger(s, strip, &projection, width, t)
+                    .absolute(t.inset + x, (top - 32.) / 2.),
+            );
+        }
+    }
     if !show_detail && precision.is_none() {
         let mut title_space = header_space;
         if WORKSPACE && console_w - header_space >= 300. {
@@ -4881,10 +4923,10 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
             && let Some(strip) = projection.route(id)
             && console_w - title_space >= 88.
         {
-            let width = (console_w - title_space).min(332.);
+            let width = (console_w - title_space).min(420.);
             (
                 routes::trigger(s, strip, &projection, width, t)
-                    .absolute(t.inset, (top - 28.) / 2.),
+                    .absolute(t.inset, (top - 32.) / 2.),
                 width + 10.,
             )
         } else {
@@ -6554,6 +6596,16 @@ mod tests {
         rt.set_viewport((1100., 220.), 1.);
         rt.frame(0.);
         assert!(rt.find(&picker).is_none());
+        #[cfg(feature = "workspace-experimental")]
+        {
+            assert!(detail_text(&rt, "mix-route-summary").contains("+ Send"));
+            assert!(!rt.elements().iter().any(|e| {
+                e.text
+                    .as_deref()
+                    .is_some_and(|s| s.contains("Make Mixer taller"))
+            }));
+        }
+        #[cfg(not(feature = "workspace-experimental"))]
         assert!(
             rt.elements().iter().any(|e| {
                 e.rect[2] > 0.
@@ -6662,6 +6714,9 @@ mod tests {
         assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
         assert_eq!(rt.find(&fader), Some(position));
         assert!(detail_text(&rt, "mix-route-summary").contains("Pre"));
+        key(&mut rt, Key::Text("r".into()));
+        assert_eq!(focused_key(&rt).as_deref(), Some("mix-route-edit-2"));
+        key(&mut rt, Key::Escape);
         rt.update(move |s, tx| move_mixer_cursor(s, MixerStrip::Track(returns[2]), tx));
         rt.frame(0.016);
         let summary = detail_text(&rt, "mix-route-summary");

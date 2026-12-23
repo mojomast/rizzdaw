@@ -48,6 +48,95 @@ fn press(rt: &mut Runtime<Studio>, key: Key) {
     rt.frame(0.016);
 }
 
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn r12_routes_in_default_and_compact_docks_connect_and_undo_without_resize() -> anyhow::Result<()> {
+    for height in [300., 220.] {
+        let mut rt = mounted(Some(height))?;
+        let source = rt.state.song.doc().tracks()[0].id();
+        let select = format!("mix-select-{source}");
+        rt.click(&select);
+        rt.frame(0.016);
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let panel = element(&rt, "mix-panel").rect;
+        let bank = element(&rt, "mix-bank").rect;
+        let fader = format!("mix-volume-{source}");
+        let position = element(&rt, &fader).rect;
+        assert!(rt.find(&send_target_key(source, 0)).is_none());
+        let [x, y, width, h] = element(&rt, "mix-route-open").rect;
+        assert!(x >= panel[0] && y >= panel[1] && y + h <= bank[1] && h >= 24.);
+        assert!(x + width <= element(&rt, "mix-point-open").rect[0]);
+        let label = |rt: &Runtime<Studio>, key: &str| element(rt, key).text.unwrap();
+        assert!(label(&rt, "mix-route-action").contains("Sends & returns"));
+        assert!(label(&rt, "mix-route-channel").contains("01  Carbon break"));
+        assert!(label(&rt, "mix-route-summary").contains("+ Send"));
+
+        // Route through the real Studio keyboard owners, with separate consent
+        // (and separate undo steps) for a new return and the connection.
+        press(&mut rt, Key::Text("r".into()));
+        assert!(label(&rt, "mix-route-title").contains("Carbon break"));
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.click("mix-route-reverb");
+        rt.frame(0.016);
+        let added = rt.state.song.doc().clone();
+        let bus = added.tracks().last().unwrap();
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        assert!(routing_strip(&rt.state, source).unwrap().sends.is_empty());
+        assert!(element(&rt, "mix-send-search").focused);
+        press(&mut rt, Key::Enter);
+        assert!(element(&rt, "mix-bank").focused);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 2);
+        assert_eq!(
+            routing_strip(&rt.state, source).unwrap().sends,
+            vec![SendSlot {
+                target: bus.id(),
+                db: -12.,
+                pre: false
+            }]
+        );
+        let summary = label(&rt, "mix-route-summary");
+        assert!(
+            summary.contains("Post")
+                && summary.contains("-12.00 dB")
+                && summary.contains(bus.name())
+        );
+        assert_eq!(element(&rt, "mix-panel").rect, panel);
+        assert_eq!(element(&rt, &fader).rect, position);
+
+        // Both strip badges must work as independent targets. The return
+        // points back at the real sender, not the arrangement selection.
+        for (id, count) in [(bus.id(), "←1"), (source, "→1")] {
+            let badge = format!("mix-route-badge-{id}");
+            let [bx, by, bw, bh] = element(&rt, &badge).rect;
+            let [nx, _, nw, _] = element(&rt, &format!("mix-channel-name-{id}")).rect;
+            assert!(nx + nw <= bx && bw >= 24. && bh >= 24.);
+            assert!(by + bh <= element(&rt, &format!("mix-mute-{id}")).rect[1]);
+            assert_eq!(label(&rt, &format!("mix-route-count-{id}")), count);
+            rt.click(&badge);
+            rt.frame(0.016);
+            assert_eq!(rt.state.mix.cursor, Some(MixerStrip::Track(id)));
+            if id == bus.id() {
+                assert!(label(&rt, "mix-route-title").contains(bus.name()));
+                assert!(label(&rt, "mix-route-incoming").contains("Carbon break"));
+            } else {
+                assert!(element(&rt, "mix-route-edit-0").focused);
+            }
+            press(&mut rt, Key::Escape);
+            assert!(element(&rt, "mix-bank").focused);
+        }
+        rt.click("mix-route-open");
+        rt.frame(0.016);
+        assert!(label(&rt, "mix-route-slot-0").contains(bus.name()));
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.song.ctl.undo()?);
+        assert!(Arc::ptr_eq(&added, rt.state.song.doc()));
+        assert!(rt.state.song.ctl.undo()?);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    }
+    Ok(())
+}
+
 #[test]
 fn r10_pan_axes_preview_and_one_history_in_page_and_dock() -> anyhow::Result<()> {
     for bottom in [None, Some(520.)] {

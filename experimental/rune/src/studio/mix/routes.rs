@@ -46,6 +46,93 @@ fn incoming(strip: &RoutingStrip, bank: &bank::Projection) -> Option<String> {
     Some(format!("{} in · {} ← {name}", feeds.len(), tap(slot)))
 }
 
+// Match the mark button even when a group moves in the bank or names repeat.
+fn identity(s: &Studio, strip: &RoutingStrip) -> String {
+    s.song
+        .doc()
+        .tracks()
+        .iter()
+        .enumerate()
+        .find(|(_, track)| track.id() == strip.track)
+        .map_or_else(
+            || "Channel".into(),
+            |(i, track)| format!("{:02}  {}", i + 1, track.name()),
+        )
+}
+
+fn selected_send(s: &Studio, strip: &RoutingStrip) -> usize {
+    match s.mix.control_row {
+        MixerControlRow::Send(i) if i < strip.sends.len() => i,
+        _ => 0,
+    }
+}
+
+/// When inline sends are hidden, the count is also a shortcut to this strip.
+pub(super) fn badge(
+    s: &Studio,
+    strip: &RoutingStrip,
+    bank: &bank::Projection,
+    name: &str,
+    t: Tokens,
+) -> Option<El> {
+    let owner = Owner::new(s, strip);
+    let track = strip.track;
+    let (caption, description) = if strip.sends.is_empty() {
+        let n = bank.incoming.get(&track)?.len();
+        (
+            if n > 9 {
+                "←9+".into()
+            } else {
+                format!("←{n}")
+            },
+            format!("Incoming sends: {n}"),
+        )
+    } else {
+        let n = strip.sends.len();
+        (format!("→{n}"), format!("Assigned sends: {n}"))
+    };
+    let label = format!("{name} · {description}. Open sends and returns (R)");
+    let face = el()
+        .key(format!("mix-route-badge-{track}"))
+        .role("button")
+        .label(label.clone())
+        .help(label)
+        .size(28., 24.)
+        .center()
+        .radius(4.)
+        .fill(t.accent.alpha(0.12))
+        .hover_fill(t.accent.alpha(0.22))
+        .child(
+            text(caption)
+                .key(format!("mix-route-count-{track}"))
+                .font(NUMBER)
+                .color(t.accent)
+                .a11y_hidden(),
+        );
+    Some(
+        el().key(format!(
+            "mix-route-badge-owner-{}-{}-{track}",
+            owner.session, owner.revision
+        ))
+        .size(28., 24.)
+        .child(
+            t.interactive_roving(face)
+                .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                    if group::busy(s)
+                        || owner.session != s.session_id
+                        || owner.revision != s.song.ctl.document_revision()
+                    {
+                        return;
+                    }
+                    s.mix.cursor = Some(MixerStrip::Track(track));
+                    s.mix.control_row = MixerControlRow::Select;
+                    s.mix.control_column = 0;
+                    open(s, tx);
+                }),
+        ),
+    )
+}
+
 pub(super) fn trigger(
     s: &Studio,
     strip: &RoutingStrip,
@@ -54,49 +141,73 @@ pub(super) fn trigger(
     t: Tokens,
 ) -> El {
     let owner = Owner::new(s, strip);
-    let name = track_label(&strip.sources, strip.track).unwrap_or("Channel");
+    let name = identity(s, strip);
     let count = strip.sends.len();
-    let index = match s.mix.control_row {
-        MixerControlRow::Send(i) if i < count => i,
-        _ => 0,
-    };
+    let index = selected_send(s, strip);
     let summary = if let Some(&slot) = strip.sends.get(index) {
         let noun = if count == 1 { "send" } else { "sends" };
-        format!("{count} {noun} · {}", destination(strip, slot))
+        let incoming = bank
+            .incoming
+            .get(&strip.track)
+            .map_or_else(String::new, |feeds| format!(" · {} in", feeds.len()));
+        format!("{count} {noun}{incoming} · {}", destination(strip, slot))
     } else if let Some(feed) = incoming(strip, bank) {
         feed
     } else if track_label(&strip.destinations, strip.track).is_some() {
         "No sends in · select a source, then R → + Send".into()
+    } else if strip.destinations.is_empty() {
+        "+ Send · add a reverb or delay return".into()
     } else {
         "+ Send · choose a bus or add a wet return".into()
     };
-    let label = format!("Routes (R) · {name} · {summary}");
-    let button = el()
+    let label = format!("Open sends and returns (R) · {name} · {summary}");
+    let (action, name_x) = if width >= 258. {
+        ("Sends & returns   R", 140.)
+    } else {
+        ("Sends   R", 78.)
+    };
+    let stacked = width < 176.;
+    let mut button = el()
         .key("mix-route-open")
         .role("button")
         .label(label.clone())
         .help(label)
-        .size(width, 28.)
+        .size(width, 32.)
         .radius(4.)
         .fill(t.raised)
-        .hover_fill(t.accent.alpha(0.12))
+        .border(1., t.accent.alpha(0.5))
+        .hover_fill(t.accent.alpha(0.16))
         .child(
-            text(format!("Routes · R   /   {name}"))
-                .font(MICRO)
-                .color(t.secondary)
-                .w(width - 12.)
-                .truncate_fade()
-                .absolute(6., 1.),
+            text(action)
+                .key("mix-route-action")
+                .font(LABEL)
+                .color(t.accent)
+                .absolute(7., 0.),
         )
         .child(
+            text(name.clone())
+                .key("mix-route-channel")
+                .font(LABEL)
+                .color(t.text)
+                .w(width - if stacked { 14. } else { name_x + 7. })
+                .truncate_fade()
+                .help_when_truncated(name)
+                .absolute(
+                    if stacked { 7. } else { name_x },
+                    if stacked { 16. } else { 0. },
+                ),
+        );
+    if !stacked {
+        button = button.child(
             text(summary)
                 .key("mix-route-summary")
-                .font(SMALL_NUMBER)
-                .color(t.accent)
-                .w(width - 12.)
+                .font(CAPTION)
+                .color(t.text)
+                .w(width - 14.)
                 .truncate_fade()
-                .absolute(6., 13.),
+                .absolute(7., 16.),
         );
+    }
     t.interactive_roving(button)
         .focusable(false)
         .on_press(move |s: &mut Studio, tx: &mut Tx| {
@@ -122,7 +233,9 @@ pub(super) fn open(s: &mut Studio, tx: &mut Tx) {
     let owner = Owner::new(s, strip);
     open_routing_popup(s, RoutingPopup::Routes(owner), tx);
     if !strip.sends.is_empty() {
-        tx.focus("mix-route-edit-0", false);
+        let key = format!("mix-route-edit-{}", selected_send(s, strip));
+        tx.focus(key.clone(), false);
+        tx.scroll_into_view_in("mix-route-scroll", key);
     } else if strip.destinations.is_empty() {
         tx.focus("mix-route-reverb", false);
     } else {
@@ -184,7 +297,7 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
     let Some(strip) = bank.route(owner.track).filter(|_| owner.current(s)) else {
         return el();
     };
-    let name = track_label(&strip.sources, owner.track).unwrap_or("Channel");
+    let name = identity(s, strip);
     let output = strip.output.map_or("Master", |id| {
         track_label(&strip.sources, id).unwrap_or("Missing bus")
     });
@@ -199,8 +312,9 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
     if let Some(feeds) = incoming(strip, &bank) {
         body = body.child(
             text(feeds.clone())
-                .font(SMALL_NUMBER)
-                .color(t.secondary)
+                .font(CAPTION)
+                .color(t.text)
+                .key("mix-route-incoming")
                 .help_when_truncated(feeds)
                 .w(inner)
                 .truncate_fade()
@@ -226,11 +340,11 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
             .child(
                 text(label)
                     .key(format!("mix-route-slot-{i}"))
-                    .font(SMALL_NUMBER)
+                    .font(CAPTION)
                     .color(t.text)
                     .w(inner - 12.)
                     .truncate_fade()
-                    .absolute(6., 5.),
+                    .absolute(6., 4.),
             );
         body = body.child(
             t.interactive(face)
@@ -244,11 +358,10 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
     if index < v2::MAX_SENDS {
         if !strip.destinations.is_empty() {
             body = body.child(
-                route_text_button(
+                route_action(
                     "mix-route-add".into(),
                     format!("Choose a bus for {name}"),
                     "+ Send · choose a bus",
-                    false,
                     [inner, 24.],
                     "Choose a tap, then confirm a destination.".into(),
                     t,
@@ -258,10 +371,10 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
             );
             y += 29.;
         }
-        let hint = "Add 100% wet return, then confirm send separately";
+        let hint = "Add a 100% wet return, then confirm the send";
         body = body.child(
             text(hint)
-                .font(MICRO)
+                .font(CAPTION)
                 .color(t.secondary)
                 .w(inner)
                 .truncate_fade()
@@ -276,11 +389,10 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
         ] {
             let help = "Creates a return now. Review Post-fader at -12 dB next; cancel to leave the return unconnected.";
             body = body.child(
-                route_text_button(
+                route_action(
                     format!("mix-route-{key}"),
                     format!("{label} · {hint}"),
                     label,
-                    false,
                     [half, 24.],
                     help.into(),
                     t,
@@ -305,6 +417,7 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
     popup_frame(width, height, format!("Routes · {title}"), t)
         .child(
             text(title.clone())
+                .key("mix-route-title")
                 .font(LABEL)
                 .color(t.text)
                 .w(inner)
