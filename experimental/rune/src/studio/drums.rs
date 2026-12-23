@@ -362,6 +362,17 @@ enum Pattern {
     Copy,
 }
 
+fn pattern_destination(doc: &rizz_core::Document, lane: usize) -> Option<i64> {
+    let bar = 4 * PPQ;
+    let end = doc.tracks()[lane]
+        .clips()
+        .iter()
+        .map(|c| c.end().get())
+        .max()
+        .unwrap_or(0);
+    Some(end.checked_add(bar - 1)? / bar * bar)
+}
+
 fn append_pattern(s: &mut Studio, lane: usize, source: ClipId, drums: bool, action: Pattern) {
     if s.lost || s.song.ctl.extensions().newer_schema.is_some() {
         s.notice = "Restore audio and use a writable project to append patterns".into();
@@ -379,18 +390,8 @@ fn append_pattern(s: &mut Studio, lane: usize, source: ClipId, drums: bool, acti
             Pattern::Copy => {
                 // Duplicate would place the copy immediately after the source,
                 // possibly on top of a later phrase. Use a private clipboard.
-                let bar = 4 * PPQ;
-                let end = ctl.project().tracks()[lane]
-                    .clips()
-                    .iter()
-                    .map(|c| c.end().get())
-                    .max()
-                    .unwrap_or(0);
-                let at = end
-                    .checked_add(bar - 1)
-                    .ok_or_else(|| anyhow::anyhow!("Track too long"))?
-                    / bar
-                    * bar;
+                let at = pattern_destination(ctl.project(), lane)
+                    .ok_or_else(|| anyhow::anyhow!("Track too long"))?;
                 let contents = ctl.copy_clip(source)?;
                 ctl.paste_clip(&contents, track, at)?
             }
@@ -449,9 +450,18 @@ fn channels(s: &Studio, p: &Palette, mut panel: El, requested: usize) -> El {
     let page = requested.min(pages - 1);
     panel = panel
         .child(
-            p.control("drum-channels-close", "Back to steps", 120., false, |s| {
-                s.drums.channels = None
-            })
+            p.control_tx(
+                "drum-channels-close",
+                "Back to steps",
+                120.,
+                false,
+                |s, tx| {
+                    s.drums.channels = None;
+                    tx.focus("drum-channels", true);
+                },
+            )
+            .press_on_return()
+            .on_mount(|_: &mut Studio, tx| tx.focus("drum-channels-close", true))
             .absolute(20. * u, 14. * u),
         )
         .child(
@@ -504,6 +514,12 @@ fn channels(s: &Studio, p: &Palette, mut panel: El, requested: usize) -> El {
             clip_start(clip.start().get())
         );
         let hint = format!("Open {editor}: {title}");
+        let destination = pattern_destination(s.song.doc(), lane).map(clip_start);
+        let placement = destination
+            .as_ref()
+            .map(|at| format!("at {at}"))
+            .unwrap_or_else(|| "with no available destination".into());
+        let destination = destination.unwrap_or_else(|| "unavailable".into());
         let y = (60. + row as f32 * 42.) * u;
         panel = panel
             .child(
@@ -525,6 +541,13 @@ fn channels(s: &Studio, p: &Palette, mut panel: El, requested: usize) -> El {
                     .truncate()
                     .help_when_truncated(title.clone())
                     .absolute(160. * u, y + 5. * u),
+            )
+            .child(
+                p.label(format!("next pattern → {destination}"), 10., 600., p.dim)
+                    .key(format!("drum-channel-destination-{id}"))
+                    .max_w(570. * u)
+                    .truncate()
+                    .absolute(160. * u, y + 25. * u),
             );
         let new = if drums {
             (
@@ -547,8 +570,7 @@ fn channels(s: &Studio, p: &Palette, mut panel: El, requested: usize) -> El {
                 ("+ Copy", "Append an independent copy", Pattern::Copy),
             ),
         ] {
-            let hint =
-                format!("{description} at the end of the channel and open {editor}: {title}");
+            let hint = format!("{description} {placement} and open {editor}: {title}");
             panel = panel.child(
                 p.control(
                     &format!("drum-channel-{key}-{id}"),
@@ -787,6 +809,9 @@ fn grid_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
 
     let velocity = s.drums.velocity;
     let paint = s.drums.paint;
+    let destination = pattern_destination(doc, lane)
+        .map(clip_start)
+        .unwrap_or_else(|| "an unavailable position".into());
     panel = panel
         .child(
             p.control(
@@ -796,8 +821,14 @@ fn grid_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 false,
                 guarded(s, move |s| add_beat(s, Some(id))),
             )
+            .press_on_return()
             .label(format!(
-                "Append a variation of {} to {}",
+                "Append a variation of {} at {destination} on {}",
+                clip.name(),
+                track.name()
+            ))
+            .help(format!(
+                "Append a variation of {} at {destination} on {}",
                 clip.name(),
                 track.name()
             ))
@@ -1448,18 +1479,90 @@ mod tests {
     }
 
     #[test]
+    fn channel_overlay_moves_keyboard_focus_into_the_overlay() -> anyhow::Result<()> {
+        let (mut rt, _dir) = blank_runtime()?;
+        assert!(insert_beat(&mut rt.state, None));
+        rt.frame(0.);
+        rt.click("drum-channels");
+        rt.frame(0.016);
+        assert_eq!(focused_key(&rt).as_deref(), Some("drum-channels-close"));
+        key(&mut rt, rune::Key::Enter);
+        assert!(rt.state.drums.channels.is_none());
+        rt.frame(0.016);
+        assert_eq!(focused_key(&rt).as_deref(), Some("drum-channels"));
+        Ok(())
+    }
+
+    #[test]
+    fn focused_variation_discloses_destination_and_appends_independently() -> anyhow::Result<()> {
+        let (mut rt, _dir) = blank_runtime()?;
+        assert!(insert_beat(&mut rt.state, None));
+        let lane = rt.state.track;
+        let source = rt.state.selected().unwrap().id();
+        rt.frame(0.);
+        let label = rt
+            .elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some("drum-variation"))
+            .and_then(|e| e.label.as_deref())
+            .expect("variation label")
+            .to_owned();
+        assert!(label.contains("at 2:1:000"), "{label}");
+        rt.update(|_, tx| tx.focus("drum-variation", true));
+        rt.frame(0.016);
+        key(&mut rt, rune::Key::Enter);
+        assert_eq!(rt.state.song.doc().tracks()[lane].clips().len(), 2);
+        let variation = rt.state.selected().unwrap();
+        assert_ne!(variation.id(), source);
+        assert_eq!(variation.start().get(), 3840);
+        assert_ne!(
+            rt.state.song.ctl.drum_rack(source)?,
+            rt.state.song.ctl.drum_rack(variation.id())?
+        );
+        assert_eq!(rt.state.song.ctl.drum_rack(source)?.pads[0].steps[0], 121);
+        rt.state.undo();
+        assert_eq!(rt.state.song.doc().tracks()[lane].clips().len(), 1);
+        assert_eq!(rt.state.selected().unwrap().id(), source);
+        Ok(())
+    }
+
+    #[test]
     fn channel_keyboard_appends_empty_bar_then_copies_earlier_midi_after_it() -> anyhow::Result<()>
     {
-        let (mut rt, _dir) = blank_runtime()?;
+        let (mut rt, dir) = blank_runtime()?;
         let s = &mut rt.state;
         s.run(|ctl| ctl.add_forge_track("Gold Finch").map(|_| ()));
         let lane = s.song.doc().tracks().len() - 1;
         let source = s.song.doc().tracks()[lane].clips()[0].clone();
         assert!(insert_beat(s, None));
         let before = s.song.doc().clone();
+        let expected_destination = pattern_destination(s.song.doc(), lane)
+            .map(clip_start)
+            .expect("destination fits");
         rt.frame(0.);
         rt.click("drum-channels");
         rt.frame(0.016);
+        let destination_key = format!("drum-channel-destination-{}", source.id());
+        let caption = rt
+            .elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some(destination_key.as_str()))
+            .and_then(|e| e.text.as_deref())
+            .expect("visible destination")
+            .to_owned();
+        assert_eq!(caption, format!("next pattern → {expected_destination}"));
+        let copy_key = format!("drum-channel-copy-{}", source.id());
+        let action_label = rt
+            .elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some(copy_key.as_str()))
+            .and_then(|e| e.label.as_deref())
+            .expect("copy action label")
+            .to_owned();
+        assert!(
+            action_label.contains(&format!("at {expected_destination}")),
+            "{action_label}"
+        );
         let target = format!("drum-channel-new-{}", source.id());
         rt.update(|_, tx| tx.focus(target.clone(), true));
         rt.frame(0.016);
@@ -1467,11 +1570,11 @@ mod tests {
         key(&mut rt, rune::Key::Enter);
         assert!(rt.state.page == crate::Page::Notes, "{}", rt.state.notice);
         assert_eq!(rt.state.track, lane);
-        let empty = rt.state.selected().unwrap();
+        let empty = rt.state.selected().unwrap().clone();
         assert_eq!(empty.start(), source.end());
         assert_eq!(empty.length().get(), 3840);
         assert!(
-            crate::Controller::midi_overview(empty)
+            crate::Controller::midi_overview(&empty)
                 .unwrap()
                 .1
                 .is_empty()
@@ -1484,13 +1587,33 @@ mod tests {
         rt.click(&format!("drum-channel-copy-{}", source.id()));
         rt.frame(0.016);
         let copy = rt.state.selected().unwrap();
-        assert_ne!(copy.id(), source.id());
+        let copy_id = copy.id();
+        assert_ne!(copy_id, source.id());
         assert_eq!(copy.start(), end);
         assert_eq!(copy.passthrough(), source.passthrough());
+        assert_eq!(copy.media(), source.media());
+        assert_eq!(
+            crate::Controller::midi_overview(copy),
+            crate::Controller::midi_overview(&source)
+        );
+        let saved = dir.0.join("Copied Pattern.rizz");
+        rt.state.song.ctl.save_as_verified(&saved)?;
+        let reopened = Studio::new(Score::load(&saved, true)?);
+        let reopened_copy = reopened.song.doc().tracks()[lane]
+            .clips()
+            .iter()
+            .find(|clip| clip.id() == copy_id)
+            .expect("copied clip after cold reopen");
+        assert_eq!(
+            crate::Controller::midi_overview(reopened_copy),
+            crate::Controller::midi_overview(&source)
+        );
         rt.state.undo();
         assert_eq!(rt.state.song.doc().tracks()[lane].clips().len(), 2);
+        assert_eq!(rt.state.selected().unwrap().id(), empty.id());
         rt.state.undo();
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.selected().unwrap().id(), source.id());
         Ok(())
     }
 
