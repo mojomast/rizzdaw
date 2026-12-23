@@ -771,10 +771,20 @@ fn compare_result_view(
     };
     let target = current_track.map(|track| track.id());
     let revision = s.song.ctl.document_revision();
-    let compare_status = if s.browser.user_presets.status.is_empty() {
-        "Nothing applied — current sound and Forge draft are unchanged until Apply."
+    let ok = compare
+        .diff
+        .as_ref()
+        .and_then(|result| result.as_ref().ok());
+    let compare_status = if ok.is_some() {
+        if s.browser.user_presets.status.is_empty() {
+            "Nothing applied — current sound and Forge draft are unchanged until Apply."
+        } else {
+            s.browser.user_presets.status.as_str()
+        }
     } else {
-        s.browser.user_presets.status.as_str()
+        // A failed or missing comparison offers no Apply action, so neither a
+        // stale bank status nor the "until Apply" fallback would be truthful.
+        "Nothing applied — comparison unavailable; current sound and Forge draft are unchanged."
     };
     let mut body = col()
         .key("user-presets")
@@ -838,10 +848,6 @@ fn compare_result_view(
                 .size(width, 22. * u)
                 .max_lines(1),
         );
-    let ok = compare
-        .diff
-        .as_ref()
-        .and_then(|result| result.as_ref().ok());
     let summary = match &compare.diff {
         Some(Ok(diff)) => diff.summary(),
         Some(Err(error)) => format!("Cannot compare these saved presets: {error}"),
@@ -1040,6 +1046,20 @@ mod tests {
     use rune::{Env, Runtime};
     use std::time::{Duration, Instant};
 
+    fn text(rt: &Runtime<Studio>, key: &str) -> String {
+        rt.elements()
+            .iter()
+            .find(|element| !element.exiting && element.key.as_deref() == Some(key))
+            .and_then(|element| element.text.clone())
+            .unwrap_or_else(|| panic!("missing {key}"))
+    }
+
+    fn forge_mappings(track: &rizz_core::Track) -> serde_json::Value {
+        let fields: serde_json::Value =
+            serde_json::from_str(track.passthrough().as_json().unwrap_or("{}")).unwrap();
+        fields["org.rizzdaw.forge-rack"].clone()
+    }
+
     fn isolated_runtime() -> anyhow::Result<(Runtime<Studio>, PathBuf)> {
         let song_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/afterglow/Afterglow.rizz.json");
@@ -1110,6 +1130,20 @@ mod tests {
             .position(|track| track.id() == id)
             .unwrap();
         rt.state.select_track(index);
+        let lane_point = rizz_engine::automation::Point {
+            tick: 0,
+            value: 0.25,
+            shape: rizz_engine::automation::Shape::Linear,
+        };
+        rt.state
+            .song
+            .ctl
+            .edit_rack_macro_lane(id, 1, None, Some(lane_point))?;
+        rt.state.song.reindex();
+        let lane_points = rt.state.song.ctl.rack_macro_lane(id, 1)?.points;
+        let mappings = forge_mappings(rt.state.song.doc().track(id).unwrap());
+        assert_eq!(lane_points, vec![lane_point]);
+        assert!(mappings["mappings"].is_array());
         open_bank(&mut rt, &folder)?;
         let before = rt.state.song.doc().clone();
         let revision = rt.state.song.ctl.document_revision();
@@ -1149,9 +1183,20 @@ mod tests {
         assert_eq!(
             diff.details
                 .iter()
-                .map(|change| change.key)
+                .map(|change| change.caption.as_str())
                 .collect::<Vec<_>>(),
-            vec!["filter1.cutoff"]
+            vec!["Filter 1 · filter1.cutoff"]
+        );
+        assert_eq!(
+            text(&rt, "user-preset-compare-summary"),
+            "1 scalar, 1 route differ · preset label metadata also differs"
+        );
+        assert!(
+            text(&rt, "user-preset-compare-scalar-0").starts_with("Filter 1 · filter1.cutoff: A ")
+        );
+        assert_eq!(
+            text(&rt, "user-preset-compare-route-1"),
+            "Matrix 1: A empty → B velocity → osc1.pos (+20.0%)"
         );
 
         // A second saved preset with the same sound parameters is reported
@@ -1215,9 +1260,20 @@ mod tests {
         assert_eq!(patch["set"]["filter1.cutoff"], 0.6);
         assert_eq!(track.native_instrument().unwrap().id, slot);
         assert_eq!(track.clips().len(), clips_len);
+        // Compare's Apply uses the ordinary host path: the track's existing
+        // macro mapping and automation lane are preserved.
+        assert_eq!(
+            rt.state.song.ctl.rack_macro_lane(id, 1)?.points,
+            lane_points
+        );
+        assert_eq!(forge_mappings(track), mappings);
         assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo_len + 1);
         assert!(rt.state.song.ctl.undo()?);
         assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(
+            rt.state.song.ctl.rack_macro_lane(id, 1)?.points,
+            lane_points
+        );
         assert!(rt.state.song.ctl.redo()?);
         assert!(std::sync::Arc::ptr_eq(&applied, rt.state.song.doc()));
 
@@ -1228,6 +1284,8 @@ mod tests {
             serde_json::from_str(&owner.native_instrument().unwrap().patch_json)?;
         assert_eq!(reopened_patch, patch);
         assert_eq!(owner.clips().len(), clips_len);
+        assert_eq!(reopened.rack_macro_lane(id, 1)?.points, lane_points);
+        assert_eq!(forge_mappings(owner), mappings);
         drop(rt);
         let _ = std::fs::remove_dir_all(root);
         Ok(())
@@ -1282,7 +1340,9 @@ mod tests {
         assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
 
         // Restoring the exact captured bank lets the same pair render again;
-        // an incompatible preset error is disclosed without offering Apply.
+        // a missing or incompatible comparison is disclosed without offering
+        // Apply, and its status never falls back to the stale bank message or
+        // the success-only "until Apply" wording.
         rt.update(|s, _| {
             s.browser.user_presets.bank = Some(old_bank);
         });
@@ -1290,11 +1350,34 @@ mod tests {
         assert!(rt.find("user-preset-compare-apply").is_some());
         rt.update(|s, _| {
             if let Some(compare) = s.browser.user_presets.compare.as_mut() {
+                compare.showing = true;
+                compare.diff = None;
+            }
+        });
+        rt.frame(0.016);
+        assert_eq!(
+            text(&rt, "user-preset-compare-unavailable"),
+            "Comparison unavailable — choose the saved presets again."
+        );
+        assert_eq!(
+            text(&rt, "user-preset-compare-status"),
+            "Nothing applied — comparison unavailable; current sound and Forge draft are unchanged."
+        );
+        assert!(rt.find("user-preset-compare-apply").is_none());
+        rt.update(|s, _| {
+            if let Some(compare) = s.browser.user_presets.compare.as_mut() {
                 compare.diff = Some(Err("unsupported future Forge patch".into()));
             }
         });
         rt.frame(0.016);
-        assert!(rt.find("user-preset-compare-unavailable").is_some());
+        assert_eq!(
+            text(&rt, "user-preset-compare-unavailable"),
+            "Cannot compare these saved presets: unsupported future Forge patch"
+        );
+        assert_eq!(
+            text(&rt, "user-preset-compare-status"),
+            "Nothing applied — comparison unavailable; current sound and Forge draft are unchanged."
+        );
         assert!(rt.find("user-preset-compare-apply").is_none());
         assert!(rt.find("user-preset-compare-cancel").is_some());
         assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));

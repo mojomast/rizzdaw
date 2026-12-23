@@ -702,4 +702,58 @@ mod tests {
         assert!(Arc::ptr_eq(&locked, ctl.project()));
         Ok(())
     }
+
+    #[test]
+    fn user_preset_assignment_preserves_custom_mapping_and_macro_automation() -> Result<()> {
+        use rizz_engine::automation::{Point, Shape};
+        let dir = Staging::new(&std::env::temp_dir())?;
+        let folder = dir.path().join("presets");
+        fs::create_dir(&folder)?;
+        let sound = r#"{"version":1,"preset":"Mapped Reed","set":{"osc1.level":0.25,"filter1.cutoff":0.3}}"#;
+        fs::write(folder.join("Mapped Reed.json"), sound)?;
+        let bank = scan(&folder)?;
+        let preset = bank.presets().first().context("Missing mapped preset")?;
+        let song = DocumentController::create(&dir.path().join("Mapped.rizz"))?;
+        let mut ctl = DocumentController::open(song, true)?;
+        let id = ctl.add_forge_track("Wobble 1/8T")?;
+        let track = ctl.project().track(id).unwrap();
+        let slot = track.native_instrument().unwrap().clone();
+        let mut data = fields(track).map_err(anyhow::Error::msg)?;
+        let mappings = json!({"version":1,"mappings":[
+            {"macro":1,"target":"forge.filter1.cutoff","start":20.0,"end":20000.0},
+            {"macro":6,"target":"forge.osc1.level","start":0.0,"end":1.0}
+        ]});
+        data.insert(RACK_KEY.into(), mappings.clone());
+        let custom = replace_track(ctl.project(), id, pack(track, data))?;
+        ctl.commit_live_edit(custom, id, slot, "Custom mapping".into())?;
+        let lane_point = Point {
+            tick: 0,
+            value: 0.4,
+            shape: Shape::Linear,
+        };
+        ctl.edit_rack_macro_lane(id, 1, None, Some(lane_point))?;
+        let before = ctl.project().clone();
+        let before_macro = ctl.music_rack(id)?.unwrap().macros[0];
+
+        ctl.assign_user_preset(id, preset)?;
+        let after = ctl.project().clone();
+        let after_fields = fields(after.track(id).unwrap()).map_err(anyhow::Error::msg)?;
+        assert_eq!(after_fields[RACK_KEY], mappings);
+        assert_eq!(ctl.rack_macro_lane(id, 1)?.points, vec![lane_point]);
+        let rack = ctl.music_rack(id)?.unwrap();
+        assert_eq!(rack.macros[0], before_macro);
+        assert_eq!(rack.macros[5], 0.25);
+        assert!(ctl.undo()?);
+        assert!(Arc::ptr_eq(&before, ctl.project()));
+        assert!(ctl.redo()?);
+        assert!(Arc::ptr_eq(&after, ctl.project()));
+
+        let reopened = DocumentController::open(ctl.save_copy()?, true)?;
+        let track = reopened.project().track(id).unwrap();
+        let fields = fields(track).map_err(anyhow::Error::msg)?;
+        assert_eq!(fields[RACK_KEY], mappings);
+        assert_eq!(reopened.rack_macro_lane(id, 1)?.points, vec![lane_point]);
+        assert_eq!(reopened.music_rack(id)?.unwrap().macros[5], 0.25);
+        Ok(())
+    }
 }

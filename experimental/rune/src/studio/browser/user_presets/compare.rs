@@ -12,7 +12,6 @@ use serde_json::Value;
 /// One canonical scalar difference between saved presets A and B.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ScalarDiff {
-    pub key: &'static str,
     pub caption: String,
     pub a: String,
     pub b: String,
@@ -139,7 +138,6 @@ pub(super) fn compare_presets(
             None => change.key.to_owned(),
         };
         details.push(ScalarDiff {
-            key: change.key,
             caption,
             a: change.loaded.clone(),
             b: change.draft.clone(),
@@ -263,8 +261,7 @@ mod tests {
         assert_eq!(diff.rate_pattern_change_count, 0);
         assert!(diff.preset_identity_changed);
         assert_eq!(diff.details.len(), 1);
-        assert_eq!(diff.details[0].key, "filter1.cutoff");
-        assert!(diff.details[0].caption.contains("filter1.cutoff"));
+        assert_eq!(diff.details[0].caption, "Filter 1 · filter1.cutoff");
         assert_ne!(diff.details[0].a, diff.details[0].b);
         assert!(diff.summary().contains("1 scalar"));
         assert!(diff.summary().contains("label"));
