@@ -773,6 +773,145 @@ fn printed_wav_imports_from_family_folder_at_captured_playhead() -> Result<()> {
 }
 
 #[test]
+fn mounted_grain_print_rejects_unresolved_forge_draft_before_render() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    let track = s.song.ctl.add_forge_track("Gold Finch")?;
+    s.song.reindex();
+    crate::forge::open_first_editor(&mut s);
+    crate::forge::stop_audition(&mut s);
+    assert!(crate::forge::select_for_editor(&mut s, track, "Ballast"));
+    let mut rt = reload_grain_panel(s)?;
+    assert!(crate::forge::pending(&rt.state));
+    assert_print_blocked(&mut rt, "Forge")?;
+    assert!(crate::forge::pending(&rt.state));
+    assert!(
+        !folder
+            .path()
+            .join(format!("Rune Media {}", rt.state.song.doc().meta().id))
+            .exists()
+    );
+    Ok(())
+}
+
+fn reload_grain_panel(mut s: Studio) -> Result<rune::Runtime<Studio>> {
+    s.switch(crate::Page::Arrange);
+    workspace::open(&mut s);
+    workspace::activate_editor(&mut s, workspace::Panel::Grains);
+    assert!(workspace::mounted(&s, workspace::Panel::Grains));
+    s.select_clip(0, 0);
+    project::request(&mut s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(&mut s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    ensure!(
+        s.grain_panel
+            .capture
+            .as_ref()
+            .is_some_and(|c| c.current(&s)),
+        "Audio source failed to reload"
+    );
+    let mut rt = rune::Runtime::new(
+        s,
+        |s, cx: &mut rune::Cx<Studio>| super::super::view(s, cx, 760., 320.),
+        (760., 320.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    Ok(rt)
+}
+
+fn assert_print_blocked(rt: &mut rune::Runtime<Studio>, owner: &str) -> Result<()> {
+    let before = rt.state.song.doc().clone();
+    let button = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("grain-print"))
+        .context("Missing print button")?;
+    assert!(button.disabled && button.help.is_some_and(|h| h.contains(owner)));
+    // A stale enabled callback must also refuse the action.
+    let revision = rt.state.grain_panel.revision;
+    assert!(
+        start(&mut rt.state, revision, true)
+            .unwrap_err()
+            .to_string()
+            .contains(owner)
+    );
+    assert!(!rt.state.grain_panel.instrument.busy());
+    assert!(!rt.state.song.ctl.browser_import_active());
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn mounted_grain_print_keeps_published_wav_if_strings_draft_appears() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    let snapshot = s.song.doc().clone();
+    let track = s.song.ctl.add_manifold_track(&snapshot)?;
+    s.song.reindex();
+    let before = s.song.doc().clone();
+    let lane = before
+        .tracks()
+        .iter()
+        .position(|t| t.id() == track)
+        .unwrap();
+    let mut rt = reload_grain_panel(s)?;
+    rt.click("grain-print");
+    // No worker poll until the draft is staged and the same clip reselected.
+    // Neither the revision nor the handoff stamp alone detects this conflict.
+    rt.update(|s, tx| {
+        s.select_track(lane);
+        crate::native_part::discovery::stage(s, "Glass Bow").unwrap();
+        s.select_clip(0, 0);
+        assert!(crate::native_part::draft_pending(s));
+        assert!(
+            s.grain_panel
+                .instrument
+                .job
+                .as_ref()
+                .unwrap()
+                .stamp
+                .current(s)
+        );
+        tx.instant();
+    });
+    let until = Instant::now() + Duration::from_secs(15);
+    while rt.state.grain_panel.instrument.busy() {
+        rt.update(|s, tx| {
+            poll_job(s, tx);
+            tx.instant();
+        });
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.frame(0.016);
+    let notice = &rt.state.notice;
+    assert!(
+        notice.contains("Rune Media")
+            && notice.contains("import skipped")
+            && notice.contains("Strings"),
+        "{notice}"
+    );
+    let dir = folder
+        .path()
+        .join(format!("Rune Media {}", before.meta().id));
+    assert!(
+        fs::read_dir(dir)?
+            .filter_map(|entry| entry.ok())
+            .any(|e| e.path().extension().is_some_and(|x| x == "wav"))
+    );
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert!(!rt.state.grain_panel.importing_print);
+    assert_print_blocked(&mut rt, "Strings")?;
+    assert!(crate::native_part::draft_pending(&rt.state));
+    Ok(())
+}
+
+#[test]
 fn stale_print_discloses_kept_wav_and_skips_import() -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut s = print_fixture(folder.path())?;

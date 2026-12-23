@@ -215,10 +215,27 @@ fn notes(phrase: &str, rate: u32, bpm: f64) -> Result<Vec<print::Note>> {
     Ok(notes)
 }
 
+// A successful print adds and selects a track. Instrument drafts and jobs
+// can appear without changing the document revision in the worker stamp.
+fn import_conflict(s: &Studio) -> Option<&'static str> {
+    if s.song.ctl.forge_edit_active() {
+        Some("Wait for the Forge print")
+    } else if crate::forge::pending(s) {
+        Some("Finish or cancel the Forge edit")
+    } else if crate::native_part::print_pending(s) {
+        Some("Wait for the Strings print")
+    } else if crate::native_part::discovery::busy(s) {
+        Some("Finish or cancel the Strings edit")
+    } else if s.song.ctl.browser_import_active() {
+        Some("Wait for audio import")
+    } else {
+        None
+    }
+}
+
 fn start(s: &mut Studio, revision: u64, printing: bool) -> Result<()> {
     let state = &s.grain_panel;
     if state.instrument.busy()
-        || (printing && s.song.ctl.browser_import_active())
         || (!printing && state.instrument.ready.is_some())
         || state.loader.waiting()
         || state.editing()
@@ -247,6 +264,9 @@ fn start(s: &mut Studio, revision: u64, printing: bool) -> Result<()> {
     };
     if !stamp.current(s) {
         return Ok(());
+    }
+    if printing && let Some(reason) = import_conflict(s) {
+        anyhow::bail!("{reason} before printing");
     }
     ensure!(
         printing || monitor_free(s),
@@ -324,6 +344,11 @@ fn finish(s: &mut Studio, job: Job) -> Result<()> {
             state.ready = Some(stamp);
         }
         Output::Printed(file, tick) => {
+            if let Some(reason) = import_conflict(s) {
+                s.notice = format!("Grain WAV saved in Rune Media · import skipped · {reason}");
+                s.grain_panel.instrument.message = "WAV saved · import skipped".into();
+                return Ok(());
+            }
             browser::import_grain_print(s, &file, tick)
                 .context("Grain WAV saved in Rune Media · import skipped")?;
             s.grain_panel.importing_print = true;
@@ -497,8 +522,8 @@ fn print_block(s: &Studio, editing: bool) -> Option<String> {
         Some("Printing WAV… Keep this source open for import".into())
     } else if state.busy() {
         Some("Wait for key preparation".into())
-    } else if s.song.ctl.browser_import_active() {
-        Some("Wait for audio import".into())
+    } else if let Some(reason) = import_conflict(s) {
+        Some(reason.into())
     } else if editing {
         Some("Finish editing to print".into())
     } else if state.phrase.text.trim().is_empty() {
