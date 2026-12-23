@@ -81,6 +81,40 @@ fn stereo_pcm_and_inverted_mono_float_report_signed_ms_without_writing() {
 }
 
 #[test]
+fn early_same_polarity_pair_reports_positive_offset_without_inverting() {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir()).unwrap();
+    let reference = dir.path().join("reference.wav");
+    let early = dir.path().join("early.wav");
+    float_wav(
+        &reference,
+        48000,
+        (0..4096).map(|i| if i == 1000 { 0.4 } else { 0. }),
+    );
+    float_wav(
+        &early,
+        48000,
+        (0..4096).map(|i| if i == 760 { 0.4 } else { 0. }),
+    );
+    let before = (
+        std::fs::read(&reference).unwrap(),
+        std::fs::read(&early).unwrap(),
+    );
+    let report = run(&[&reference, &early], 0);
+    assert_eq!(report["lag_frames"], -240);
+    assert_eq!(report["lag_ms"], -5.0);
+    assert_eq!(report["correction_ms"], 5.0);
+    assert_eq!(report["inverted"], false);
+    assert!(report["confidence"].as_f64().unwrap() > 0.9999);
+    assert_eq!(
+        before,
+        (
+            std::fs::read(&reference).unwrap(),
+            std::fs::read(&early).unwrap()
+        )
+    );
+}
+
+#[test]
 fn structured_errors_for_invalid_files_and_unusable_signals() {
     let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir()).unwrap();
     let a = dir.path().join("a.wav");
