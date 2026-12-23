@@ -43,6 +43,8 @@ pub(super) mod overview;
 mod performance;
 #[path = "notes/ruler.rs"]
 pub(super) mod ruler;
+#[path = "notes/targets.rs"]
+mod targets;
 #[cfg(feature = "workspace-experimental")]
 #[path = "notes/tools.rs"]
 mod tools;
@@ -272,19 +274,31 @@ pub struct State {
     wheel_pitch_zoom: f32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RollTarget {
+    Cell(u8, i64),
+    Note(usize),
+}
+
 #[derive(Default)]
 struct RollPointer {
     epoch: u32,
-    released_cell: Option<(u8, i64)>,
+    released: Option<RollTarget>,
 }
 
 impl RollPointer {
+    // Rune queues a stationary pointer Press after Drag Up. Keyboard and AT
+    // invoke directly. A note and its underlying empty cell never share an arm.
+    fn accepts_press(&mut self, tx: &Tx, target: RollTarget) -> bool {
+        tx.press_point().is_none() || self.released.take() == Some(target)
+    }
+
     // Rune may route the release through a rebuilt handler at the same key.
     // Carry the mount generation in gesture scratch, not the view closure.
     fn accepts(&mut self, d: &mut rune::Drag) -> bool {
         // Only the immediately following Press can consume a release. A
         // drag returning to its origin may have no Press at all.
-        self.released_cell = None;
+        self.released = None;
         let stamp = [(self.epoch >> 16) as f32, (self.epoch & 0xffff) as f32];
         if d.phase == rune::Phase::Down {
             d.set_data_xy(stamp);
@@ -299,7 +313,7 @@ impl RollPointer {
 pub(crate) fn interrupt_pointer(s: &mut Studio) {
     let notes = &mut s.notes;
     notes.pointer.epoch = notes.pointer.epoch.wrapping_add(1);
-    notes.pointer.released_cell = None;
+    notes.pointer.released = None;
     notes.drag = None;
     notes.create = None;
     notes.stroke = None;
@@ -3189,9 +3203,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let cell_width = cell_w - (cell_w * 0.25).min(2.);
     let cell_height = row_h - (row_h * 0.25).min(2.);
     let left = 68. * u;
-    // Include the unpainted gutter of the final column, but never take a
-    // pixel from the last writable cell. Use this same edge for sweeps.
-    let edge = (vis_cols - 1) as f32 * cell_w + cell_width;
+    // The last painted tick may occupy the final column's cell gutter.
+    let roll_width = cell_w * vis_cols as f32;
     let mut hits = vec![None; rows as usize * vis_cols as usize];
     let mut tails = vec![false; hits.len()];
     let mut attacks = Vec::new();
@@ -3268,8 +3281,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .filter(|c| c.matches(clip, (base, zoom)));
     // The cells remain generous hit targets, but the brighter bars are
     // projected from both original endpoints, including intra-cell repeats.
-    let roll_width = cell_w * vis_cols as f32;
-    let mut timing = rune::Shape::new();
+    let mut bars = Vec::new();
     for (index, n) in grid.notes.iter().enumerate() {
         if !(low..low + rows).contains(&n.key) {
             continue;
@@ -3288,7 +3300,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         let played = sounded
             .as_ref()
             .is_some_and(|r| r.start < (n.start + n.duration) as f64 && r.end > n.start as f64);
-        timing = timing.rect(
+        bars.push((
+            index,
             [
                 pixels.start,
                 top + cell_height * 0.2,
@@ -3296,7 +3309,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 cell_height * 0.6,
             ],
             color.alpha(if played { 0.9 } else { 0.35 }),
-        );
+        ));
         let offset = (n.key - low) as i64 * vis_cols;
         let relative = n.start - base;
         if (0..span).contains(&relative) {
@@ -3611,8 +3624,6 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             } else {
                 fill
             };
-            let source = clip.clone();
-            let count = grid.notes.len();
             let action: std::borrow::Cow<'_, str> = if let Some(i) = hit {
                 let note = grid.notes[i];
                 format!("Attack tick {} · {} ticks · velocity {} · Select or move · Shift-click to toggle · Shift-drag to resize", note.start, note.duration, note.velocity).into()
@@ -3646,30 +3657,28 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     } else {
                         ""
                     }
-                ))
-                .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
-                    if s.project_path.active() {
-                        return;
-                    }
-                    // A stationary pointer queues Press after Drag Up. Only a
-                    // live release arms it; keyboard and AT invoke directly.
-                    if tx.press_point().is_some()
-                        && s.notes.pointer.released_cell.take() != Some((key, tick))
+                ));
+            if let Some(i) = hit {
+                if cell_height >= 13. * u && cell_width >= 23. * u {
+                    cell =
+                        cell.center()
+                            .child(p.label(velocity_at(i).to_string(), 11., 750., p.bg));
+                }
+                cell = targets::bind(cell, clip, &grid, i, vp, cell_w, row_h);
+            } else {
+                let target = RollTarget::Cell(key, tick);
+                let count = grid.notes.len();
+                let source = clip.clone();
+                cell = cell.on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
+                    if s.project_path.active()
+                        || !s.notes.pointer.accepts_press(tx, target)
+                        || current(s).is_none_or(|c| !Arc::ptr_eq(c, &source))
                     {
-                        return;
-                    }
-                    if current(s).is_none_or(|c| !Arc::ptr_eq(c, &source)) {
                         return;
                     }
                     s.notes.window = Some(vp);
                     if tx.mods().shift {
-                        if let Some(i) = hit {
-                            batch::toggle(s, &source, i);
-                        } else {
-                            batch::anchor(s, &source, tick);
-                        }
-                    } else if let Some(i) = hit {
-                        select(s, i);
+                        batch::anchor(s, &source, tick);
                     } else {
                         edit(s, &source, Some(count), |ctl| {
                             ctl.add_note(&source, tick, key, velocity)
@@ -3680,7 +3689,6 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     }
                     tx.instant();
                 });
-            if hit.is_none() {
                 let source = clip.clone();
                 let step = grid.step;
                 let length = (grid.bars * BAR).min(playable.end);
@@ -3727,7 +3735,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         // A press that never left the click slop belongs to
                         // on_press, which adds the same one-step note.
                         if d.dx.abs() <= 4. && d.dy.abs() <= 4. {
-                            s.notes.pointer.released_cell = Some((key, tick));
+                            s.notes.pointer.released = Some(target);
                         } else {
                             let start = base + sketch.span.0 as i64 * step;
                             if let Some(last) = sketch.marquee_to {
@@ -3748,7 +3756,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                             edit(s, &source, Some(count), |ctl| {
                                 ctl.insert_note(&source, start, key, duration, velocity)
                             });
-                            let crossed = col as f32 * cell_w + d.x >= edge;
+                            let crossed = col as f32 * cell_w + d.x >= roll_width;
                             if s.notice.is_empty() && (duration < requested || crossed) {
                                 s.notice = if duration < requested || at_clip_end {
                                     "Note trimmed at the clip end"
@@ -3762,109 +3770,6 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         s.notes.create = Some(sketch);
                     }
                 });
-            } else {
-                let source = clip.clone();
-                cell = cell.on_secondary_press(move |s: &mut Studio, _, tx| {
-                    if s.project_path.active()
-                        || current(s).is_none_or(|c| !Arc::ptr_eq(c, &source))
-                    {
-                        return;
-                    }
-                    if let Some(i) = hit {
-                        s.run(|ctl| ctl.remove_note(&source, i));
-                        tx.instant();
-                    }
-                });
-            }
-            if let Some(i) = hit {
-                let source = clip.clone();
-                let n = grid.notes[i];
-                let step = grid.step;
-                let length = grid.bars * BAR;
-                if cell_height >= 13. * u && cell_width >= 23. * u {
-                    cell =
-                        cell.center()
-                            .child(p.label(velocity_at(i).to_string(), 11., 750., p.bg));
-                }
-                cell = cell.on_drag(move |s: &mut Studio, d, tx| {
-                    if !s.notes.pointer.accepts(d) {
-                        return;
-                    }
-                    tx.instant();
-                    if d.cancelled()
-                        || s.project_path.active()
-                        || current(s).is_none_or(|c| !Arc::ptr_eq(c, &source))
-                    {
-                        s.notes.drag = None;
-                        return;
-                    }
-                    if d.phase == rune::Phase::Down {
-                        s.notes.drag = Some(Drag {
-                            source: Arc::downgrade(&source),
-                            index: i,
-                            group: if s.notes.batch.contains(selected_note_index(s, &source), i) {
-                                batch::indices(s, &source)
-                            } else {
-                                vec![i]
-                            },
-                            delta: MidiTransform::default(),
-                        });
-                    }
-                    let Some(mut drag) = s.notes.drag.take().filter(|drag| {
-                        drag.index == i
-                            && drag
-                                .source
-                                .upgrade()
-                                .is_some_and(|c| Arc::ptr_eq(&c, &source))
-                    }) else {
-                        return;
-                    };
-                    // Move relative to the original attack, preserving any
-                    // off-grid offset. Only commit once the pointer lifts.
-                    let limit = (length / step) as f32;
-                    let delta = (d.dx / cell_w).round().clamp(-limit, limit) as i64 * step;
-                    let grouped = drag.group.len() > 1;
-                    if d.press_mods().shift {
-                        drag.delta.length = if grouped {
-                            delta
-                        } else {
-                            delta.clamp(1 - n.duration, length - n.start - n.duration)
-                        };
-                    } else {
-                        let pitch = (-d.dy / row_h).round().clamp(-128., 128.) as i16;
-                        drag.delta.ticks = if grouped {
-                            delta
-                        } else {
-                            delta.clamp(-n.start, length - n.duration - n.start)
-                        };
-                        drag.delta.semitones = if grouped {
-                            pitch
-                        } else {
-                            pitch.clamp(-i16::from(key), 127 - i16::from(key))
-                        };
-                    }
-                    if d.phase == rune::Phase::Up {
-                        let change = drag.delta;
-                        // Dense grids can fit a step inside the click slop.
-                        // Leave a click (especially Shift-toggle) to on_press.
-                        if d.dx.abs() <= 4. && d.dy.abs() <= 4. {
-                            s.notes.pointer.released_cell = Some((key, tick));
-                            return;
-                        }
-                        if (change.ticks, change.length, change.semitones) == (0, 0, 0) {
-                            return;
-                        }
-                        if grouped {
-                            batch::transform(s, &source, &drag.group, i, change);
-                        } else if !s.notes.batch.multiple()
-                            || !s.notes.batch.contains(selected_note_index(s, &source), i)
-                        {
-                            apply_delta(s, &source, i, n, length, change);
-                        }
-                    } else {
-                        s.notes.drag = Some(drag);
-                    }
-                });
             }
             if active && hit == selected {
                 cell = cell.focus_ring_for("notes-grid", 2., 1., p.ink);
@@ -3873,6 +3778,28 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         }
     }
     let roll_height = row_h * f32::from(rows);
+    // Use the same rectangles and stacking order for paint and pointer input.
+    // A fresh attack sits above an older sustain even in an unsorted recipe.
+    // Equal starts prefer the primary selection, then the last written note.
+    bars.sort_unstable_by_key(|&(i, _, _)| (grid.notes[i].start, Some(i) == selected, i));
+    let mut timing = rune::Shape::new();
+    let revision = s.song.ctl.document_revision();
+    for (i, rect, color) in bars {
+        timing = timing.rect(rect, color);
+        let [x, y, width, height] = rect;
+        let bar = el()
+            .key(format!("notes-bar-{id}-{revision}-{i}"))
+            .size(width, height)
+            .absolute(x, y);
+        // on_press defaults to a button. Keep keyboard navigation and AT on
+        // the existing grid cells rather than introducing duplicate stops.
+        note_grid = note_grid.child(
+            targets::bind(bar, clip, &grid, i, vp, cell_w, row_h)
+                .role("group")
+                .focusable(false)
+                .a11y_hidden(),
+        );
+    }
     note_grid = note_grid.child(
         rune::canvas(timing.view_box(roll_width, roll_height))
             .key("notes-timing")
@@ -3994,8 +3921,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         el().key("roll-right-margin")
             .role("group")
             .label("Outside the piano roll")
-            .size(w - left - edge, row_h * f32::from(rows))
-            .absolute(left + edge, top)
+            .size(w - left - roll_width, row_h * f32::from(rows))
+            .absolute(left + roll_width, top)
             .hover_fill(p.dim.alpha(0.15))
             .on_drag(move |s: &mut Studio, d, tx| {
                 if !s.notes.pointer.accepts(d) {

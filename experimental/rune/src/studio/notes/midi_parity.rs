@@ -4,6 +4,103 @@ use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 #[test]
+fn mounted_roll_targets_same_cell_repeats_and_their_visible_sustains() -> anyhow::Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = Controller::create(&dir.path().join("Repeats.rizz"))?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    let track = s.song.doc().tracks()[0].id();
+    let id = s.song.ctl.append_midi(track)?;
+    // Two off-grid attacks inside the first 240 ticks, with the second
+    // extending through two more columns. Leave a sliver at the right edge.
+    for (start, duration) in [(30, 66), (140, 570), (3839, 1)] {
+        let clip = s.song.doc().tracks()[0].clip(id).unwrap().clone();
+        s.song.ctl.insert_note(&clip, start, 64, duration, 90)?;
+    }
+    s.song.reindex();
+    s.select_clip(0, 0);
+    s.switch(Page::Notes);
+    let mut rt = Runtime::new(
+        s,
+        |s, _: &mut Cx<Studio>| view(s, &Palette::new(s.style, 1600., 860., 1.), 1600., 620.),
+        (1600., 620.),
+        Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    // Drive real coordinates derived from the roll, never the hit elements.
+    let [left, _, width, _] = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("notes-grid"))
+        .unwrap()
+        .rect;
+    let (_, y) = rt.find(&format!("notes-cell-{id}-64-0")).unwrap();
+    let x = |tick: i64| left + width * tick as f32 / 3840.;
+    let primary =
+        |rt: &Runtime<Studio>| selected_note_index(&rt.state, current(&rt.state).unwrap());
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    for (at, expected) in [
+        (x(60), 0),
+        (x(180), 1),
+        (left + width - 0.5, 2),
+        (x(600), 1),
+    ] {
+        rt.pointer_down(at, y);
+        rt.frame(0.016);
+        rt.pointer_up(at, y);
+        rt.frame(0.016);
+        assert_eq!(primary(&rt), Some(expected));
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    }
+    // An interrupted press on a different attack in the same cell must not
+    // inherit the prior release, even if the same note bars stay mounted.
+    rt.pointer_down(x(60), y);
+    rt.frame(0.016);
+    assert_eq!(rt.state.notes.drag.as_ref().unwrap().index, 0);
+    rt.update(|s, tx| {
+        interrupt_pointer(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    rt.pointer_up(x(60), y);
+    rt.frame(0.016);
+    assert_eq!(primary(&rt), Some(1));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+
+    // A drag on the sustain moves the whole second note by one step, not
+    // a fresh note at tick 480. The first onset remains independently erasable.
+    rt.pointer_down(x(600), y);
+    rt.frame(0.016);
+    rt.pointer_move(x(840), y);
+    rt.frame(0.016);
+    rt.pointer_up(x(840), y);
+    rt.frame(0.016);
+    let notes = |rt: &Runtime<Studio>| {
+        Controller::midi_grid(current(&rt.state).unwrap())
+            .unwrap()
+            .notes
+            .into_iter()
+            .map(|n| (n.start, n.duration))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(notes(&rt), [(30, 66), (380, 570), (3839, 1)]);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    assert!(rt.state.song.ctl.undo()?);
+    rt.update(|s, tx| {
+        s.song.reindex();
+        tx.instant();
+    });
+    rt.frame(0.016);
+    rt.secondary_down(x(60), y);
+    rt.secondary_up(x(60), y);
+    rt.frame(0.016);
+    assert_eq!(notes(&rt), [(140, 570), (3839, 1)]);
+    assert!(rt.state.song.ctl.undo()?);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
 fn imported_last_bar_uses_source_time_even_with_one_bar_append_default() -> anyhow::Result<()> {
     let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let path = Controller::create(&dir.path().join("Late.rizz"))?;
