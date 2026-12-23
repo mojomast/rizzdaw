@@ -280,7 +280,8 @@ sys.stdout.buffer.write(pcm)
 
 
 class CrossRevisionRegression(unittest.TestCase):
-    def test_negative_control_interleaved(self):
+    @staticmethod
+    def _balanced_raw(**overrides):
         cases = {}
         for case in matrix.CASES:
             pcm = "c" * 64 if case in ("wide1", "edits", "retire-full") else "a" * 64
@@ -291,10 +292,16 @@ class CrossRevisionRegression(unittest.TestCase):
             baseline_probe="3" * 64, candidate_probe="4" * 64,
             pairs=6, cases=cases,
         )
+        raw.update(overrides)
+        return raw
+
+    def test_negative_control_interleaved(self):
+        raw = self._balanced_raw()
         report = matrix.analyze_regression(raw)
         self.assertEqual(report["decision"], "no-regression")
         self.assertFalse(report["regression_detected"])
         self.assertTrue(report["methodology_valid"])
+        self.assertEqual(report["missing_provenance"], [])
         self.assertIsNone(report["ordering_bias_limitation"])
         for case in matrix.FULL_ORACLES:
             res = report["results"][case]
@@ -304,6 +311,112 @@ class CrossRevisionRegression(unittest.TestCase):
             self.assertEqual(res["rss"]["median_delta_kib"], 0)
             self.assertEqual(res["positive_misses"], 0)
             self.assertEqual(res["positive_xruns"], 0)
+
+    def test_rejects_non_boolean_interleaved(self):
+        # String "false" (and other non-bool values or omitted key) must be rejected.
+        for bad in ("false", "true", "", 0, 1, None):
+            with self.subTest(interleaved=bad):
+                with self.assertRaisesRegex(ValueError, "interleaved must be a boolean"):
+                    matrix.analyze_regression(self._balanced_raw(interleaved=bad))
+                with self.assertRaisesRegex(ValueError, "interleaved must be a boolean"):
+                    matrix.compare_revisions("near-dense", revision_rows(), interleaved=bad)
+
+        missing = self._balanced_raw()
+        del missing["interleaved"]
+        with self.assertRaisesRegex(ValueError, "interleaved must be a boolean"):
+            matrix.analyze_regression(missing)
+
+        # Real boolean False still rejects AB/BA interleaved role ordering.
+        with self.assertRaisesRegex(ValueError, "role"):
+            matrix.analyze_regression(self._balanced_raw(interleaved=False))
+
+    def test_provenance_missing_inconclusive_malformed_rejected_and_same_build_preserved(self):
+        all_fields = ("baseline_revision", "candidate_revision",
+                      "baseline_probe", "candidate_probe")
+
+        # Removing all four provenance fields cannot yield a clean verdict.
+        no_prov = self._balanced_raw()
+        for field in all_fields:
+            del no_prov[field]
+        rep = matrix.analyze_regression(no_prov)
+        self.assertFalse(rep["methodology_valid"])
+        self.assertFalse(rep["regression_detected"])
+        self.assertEqual(rep["decision"], "inconclusive")
+        self.assertEqual(rep["missing_provenance"], list(all_fields))
+        self.assertTrue(any("provenance" in lim.lower() for lim in rep["limitations"]))
+
+        # Any single missing/empty/None provenance field marks the run inconclusive.
+        for field in all_fields:
+            for empty_val in ("", None):
+                with self.subTest(field=field, empty_val=empty_val):
+                    raw = self._balanced_raw(**{field: empty_val})
+                    single_rep = matrix.analyze_regression(raw)
+                    self.assertFalse(single_rep["methodology_valid"])
+                    self.assertEqual(single_rep["decision"], "inconclusive")
+                    self.assertEqual(single_rep["missing_provenance"], [field])
+
+        # Missing provenance never masks a real performance regression.
+        reg_no_prov = self._balanced_raw()
+        for field in all_fields:
+            del reg_no_prov[field]
+        reg_no_prov["cases"]["dense"][2]["ns"] = [1200] * 1024
+        reg_rep = matrix.analyze_regression(reg_no_prov)
+        self.assertTrue(reg_rep["regression_detected"])
+        self.assertFalse(reg_rep["methodology_valid"])
+        self.assertEqual(reg_rep["decision"], "regression")
+        self.assertEqual(reg_rep["missing_provenance"], list(all_fields))
+
+        # Malformed provenance values are rejected with ValueError.
+        bad_revs = ("deadbeef", "1" * 39, "1" * 41, "A" * 40, "g" * 40, " ", 123, True)
+        bad_probes = ("deadbeef", "3" * 63, "3" * 65, "A" * 64, "g" * 64, " ", 456, False)
+        for field in ("baseline_revision", "candidate_revision"):
+            for bad in bad_revs:
+                with self.subTest(field=field, bad=bad):
+                    with self.assertRaisesRegex(ValueError, field):
+                        matrix.analyze_regression(self._balanced_raw(**{field: bad}))
+        for field in ("baseline_probe", "candidate_probe"):
+            for bad in bad_probes:
+                with self.subTest(field=field, bad=bad):
+                    with self.assertRaisesRegex(ValueError, field):
+                        matrix.analyze_regression(self._balanced_raw(**{field: bad}))
+
+        # Deliberate same-build A/A control remains valid and clean.
+        same_build = self._balanced_raw(
+            baseline_revision="a" * 40, candidate_revision="a" * 40,
+            baseline_probe="b" * 64, candidate_probe="b" * 64,
+        )
+        same_rep = matrix.analyze_regression(same_build)
+        self.assertTrue(same_rep["methodology_valid"])
+        self.assertFalse(same_rep["regression_detected"])
+        self.assertEqual(same_rep["decision"], "no-regression")
+        self.assertEqual(same_rep["missing_provenance"], [])
+
+        # CLI reanalysis of checksummed archives surfaces missing provenance and rejects string interleaved.
+        with tempfile.TemporaryDirectory() as directory:
+            d = Path(directory)
+            no_prov_path = d / "no_prov.json"
+            no_prov_rep = d / "no_prov_rep.json"
+            matrix.archive(no_prov_path, no_prov)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                cli_rep = matrix.main(["regress", str(no_prov_rep), "--raw", str(no_prov_path)])
+            self.assertEqual(cli_rep["decision"], "inconclusive")
+            self.assertFalse(cli_rep["methodology_valid"])
+            self.assertIn("LIMITATION:", out.getvalue())
+
+            bad_bool_path = d / "bad_bool.json"
+            bad_bool_rep = d / "bad_bool_rep.json"
+            matrix.archive(bad_bool_path, self._balanced_raw(interleaved="false"))
+            with self.assertRaisesRegex(ValueError, "interleaved must be a boolean"):
+                matrix.main(["regress", str(bad_bool_rep), "--raw", str(bad_bool_path)])
+
+            # Non-interleaved archive with malformed revision is rejected.
+            arch_bad = d / "arch_bad.json"
+            arch_ok = d / "arch_ok.json"
+            matrix.archive(arch_bad, single_probe_archive("short", "a" * 64))
+            matrix.archive(arch_ok, single_probe_archive("2" * 40, "b" * 64))
+            with self.assertRaisesRegex(ValueError, "baseline_revision"):
+                matrix.analyze_archives(arch_bad, arch_ok, mode="index")
 
     def test_detects_p50_p95_p99_max_rss_and_dropout_mutations(self):
         # p50 regression on BA pair 1 while AB pair 0 improves (must not cancel).

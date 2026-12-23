@@ -26,6 +26,12 @@ ORDERING_BIAS_LIMITATION = (
     "confound timing deltas. Use interleaved live collection "
     "(--baseline-probe / --candidate-probe) to control ordering bias."
 )
+PROVENANCE_SPECS = (
+    ("baseline_revision", "[a-f0-9]{40}", "40-hex lowercase SHA"),
+    ("candidate_revision", "[a-f0-9]{40}", "40-hex lowercase SHA"),
+    ("baseline_probe", "[0-9a-f]{64}", "64-hex lowercase SHA-256"),
+    ("candidate_probe", "[0-9a-f]{64}", "64-hex lowercase SHA-256"),
+)
 
 
 def require(condition, reason):
@@ -230,8 +236,24 @@ def _rss_summary(paired_runs):
                 candidate_median_kib=statistics.median(cand_vals))
 
 
+def _validate_provenance(raw):
+    values = {}
+    missing = []
+    for key, pattern, desc in PROVENANCE_SPECS:
+        val = raw.get(key)
+        if val is None or val == "":
+            values[key] = ""
+            missing.append(key)
+        else:
+            require(type(val) is str and bool(re.fullmatch(pattern, val)),
+                    f"invalid {key}: expected {desc}")
+            values[key] = val
+    return values, missing
+
+
 def compare_revisions(case, rows, *, mode="index", interleaved=True, bounds=None):
     require(case in CASES and mode in ("scan", "index"), "invalid case or mode")
+    require(type(interleaved) is bool, "interleaved must be a boolean")
     require(len(rows) >= 10 and len(rows) % 2 == 0, "incomplete pairs")
     effective_bounds = _normalize_bounds(bounds)
     lookup = {"sparse": "Indexed", "nested": "Indexed", "near-dense": "Indexed",
@@ -403,12 +425,17 @@ def pair_archives(baseline_raw, candidate_raw, mode="index"):
 
 
 def analyze_regression(raw, bounds=None):
-    require(raw.get("kind") == "cross-revision", "expected cross-revision raw trial")
+    require(isinstance(raw, dict) and raw.get("kind") == "cross-revision",
+            "expected cross-revision raw trial")
     mode = raw.get("mode")
     require(mode in ("scan", "index"), "invalid mode")
-    interleaved = bool(raw.get("interleaved", False))
-    cases = raw["cases"]
-    require(set(cases) == set(CASES), "incomplete matrix")
+    require("interleaved" in raw and type(raw["interleaved"]) is bool,
+            "interleaved must be a boolean")
+    interleaved = raw["interleaved"]
+    provenance, missing_provenance = _validate_provenance(raw)
+    require("pairs" in raw and type(raw["pairs"]) is int and raw["pairs"] > 0, "invalid pairs")
+    cases = raw.get("cases")
+    require(isinstance(cases, dict) and set(cases) == set(CASES), "incomplete matrix")
     require(all(len(rows) == 2 * raw["pairs"] for rows in cases.values()), "missing pair")
     results = {case: compare_revisions(case, cases[case], mode=mode,
                                        interleaved=interleaved, bounds=bounds)
@@ -424,12 +451,17 @@ def analyze_regression(raw, bounds=None):
     if not interleaved:
         ordering_bias = ORDERING_BIAS_LIMITATION
         limitations.insert(0, ORDERING_BIAS_LIMITATION)
+    if missing_provenance:
+        limitations.append(
+            f"Missing revision/probe provenance: {', '.join(missing_provenance)}"
+        )
     if env_mismatches:
         limitations.append(f"Environment metadata mismatch between baseline and candidate archives: {sorted(env_mismatches)}")
     regression_detected = any(r["regression_detected"] for r in results.values())
     methodology_valid = (
         interleaved
         and not env_mismatches
+        and not missing_provenance
         and all(not r["methodology_blockers"] for r in results.values())
     )
     if regression_detected:
@@ -439,10 +471,11 @@ def analyze_regression(raw, bounds=None):
     else:
         decision = "no-regression"
     return dict(kind="cross-revision", mode=mode, interleaved=interleaved,
-                baseline_revision=raw.get("baseline_revision", ""),
-                candidate_revision=raw.get("candidate_revision", ""),
-                baseline_probe=raw.get("baseline_probe", ""),
-                candidate_probe=raw.get("candidate_probe", ""),
+                baseline_revision=provenance["baseline_revision"],
+                candidate_revision=provenance["candidate_revision"],
+                baseline_probe=provenance["baseline_probe"],
+                candidate_probe=provenance["candidate_probe"],
+                missing_provenance=missing_provenance,
                 environment_mismatches=env_mismatches,
                 ordering_bias_limitation=ordering_bias,
                 limitations=limitations, results=results,
@@ -531,6 +564,9 @@ def _run_regress_cli(argv):
               f"blockers={res['blockers']}")
     if report["ordering_bias_limitation"]:
         print("LIMITATION:", report["ordering_bias_limitation"])
+    if report["missing_provenance"]:
+        print("LIMITATION: Missing revision/probe provenance:",
+              ", ".join(report["missing_provenance"]))
     print(report["decision"])
     return report
 
