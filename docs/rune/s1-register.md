@@ -1,5 +1,9 @@
 # S1 integration and conflict register
 
+## Cycle 32 · replay hold and local UI staging
+
+Gate 4j V13 failed three times at `full_width_group_drag_and_shift_resize_each_undo_once`: expected lengths 840/674, observed 360/194. Retain the original oracle pending input and viewport diagnosis. V10 passed with the CP4c witness. Local trial `2efe6caf1b90f4c5f1d7c464f0862ed2fd05f61d` adds U08/U09 corrections, U10 and U22 to `550379316`. Textual merges and diff checks only. U20/U21 remain separate characterization work.
+
 ## Cycle 28 · #37 startup blocker
 
 CP4d and UI trial `3055b4e06` share the same Linux demo resolver. Isolated extracted Rust probe returned a nonexistent path without installed or source examples and found an adjacent sentinel with the expected name. This tests resolution only. Welcome propagates open failure; relink also depends on the demo. Require a safe fallback with no overwrite, no phantom recents and preserved explicit-project errors. Check path focus, sibling file provenance (#207), missing export folders and Strings panel identity separately.

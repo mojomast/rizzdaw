@@ -1,5 +1,9 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 32 · Gate 4j on hold
+
+[RE2 replay](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8008742575): 274 of 275 unique tests passed, including the legacy reader. One repeatable Notes group Shift-resize failure after undo/redo. [PRODUCER investigating](https://github.com/mojomast/rizzdaw/issues/145#issuecomment-8008836736); root cause open.
+
 ### Cycle 28 · CP4d assessment received
 
 [Baba](https://github.com/mojomast/rizzdaw/issues/37#issuecomment-8008203149): core 90/100, professional workspace 82.5/100. Four prior productions revised, reopened and exported. Daily use withheld: missing demo blocks launch, path-field Ctrl+A, project-folder clutter. Listening unassessed. Prioritize portable Welcome startup.
