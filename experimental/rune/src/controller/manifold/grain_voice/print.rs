@@ -14,8 +14,11 @@ use std::{
     time::SystemTime,
 };
 
+pub mod recipe;
+
 /// Half-open output-frame offsets from phrase zero, velocity in (0, 1].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Note {
     pub start: u64,
     pub end: u64,
@@ -180,6 +183,7 @@ fn render(mut voice: GrainVoice, rate: u32, edges: &[Edge], file: File) -> Resul
 pub struct Published(pub(in crate::controller) Arc<Receipt>);
 
 pub(in crate::controller) struct Receipt {
+    pub(in crate::controller) recipe: Option<recipe::Recipe>,
     dest: Destination,
     pin: File,
     length: u64,
@@ -264,6 +268,7 @@ pub fn write(
     publish(&stage, &mut dest, &stem)?;
     drop(stage);
     let published = Published(Arc::new(Receipt {
+        recipe: None,
         dest,
         pin,
         length,

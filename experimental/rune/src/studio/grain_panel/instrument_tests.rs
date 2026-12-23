@@ -754,9 +754,493 @@ fn grains_example_phrase_is_explicit_and_print_reopens_as_audio() -> Result<()> 
     Ok(())
 }
 
+fn finish_print_import(
+    s: &mut Studio,
+    job: Job,
+) -> Result<rizzdaw_rune::controller::BrowserImportDone> {
+    use rizzdaw_rune::controller::BrowserImportPoll;
+    finish(s, job)?;
+    let until = Instant::now() + Duration::from_secs(15);
+    loop {
+        match s.song.ctl.poll_browser_import() {
+            BrowserImportPoll::Running => {
+                assert!(Instant::now() < until);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            BrowserImportPoll::Finished(result) => return result.map_err(anyhow::Error::msg),
+            BrowserImportPoll::None => anyhow::bail!("No import: {}", s.notice),
+        }
+    }
+}
+
+fn recall_take(s: &mut Studio, id: ClipId) -> Result<()> {
+    let track = s
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.clip(id).is_some())
+        .context("Missing take")?;
+    s.select_clip(track, 0);
+    assert_eq!(s.selected().unwrap().id(), id);
+    super::super::load(s);
+    project::recall(s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Ok(())
+}
+
+#[test]
+fn collected_grain_recipe_reprints_exact_pcm_in_one_undoable_take() -> Result<()> {
+    verify_moved_take(None)
+}
+
+#[test]
+#[ignore = "requires the separately built pre-recipe CP4c witness"]
+fn grain_recipe_survives_legacy_reader_edit() -> Result<()> {
+    let reader = std::env::var_os("RIZZ_TEST_LEGACY_READER").context("explicit reader required")?;
+    verify_moved_take(Some(Path::new(&reader)))
+}
+
+fn verify_moved_take(legacy: Option<&Path>) -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let original = folder.path().join("Original");
+    fs::create_dir(&original)?;
+    let mut s = fixture_with(&original, |i| 1024 + (i % 64) as i16 * 32)?;
+    let source = s.song.doc().tracks()[0].clips()[0].id();
+    let capture = s.grain_panel.capture.as_mut().context("Missing source")?;
+    let Origin::Clip { crop, .. } = &mut capture.origin else {
+        anyhow::bail!("Expected project source");
+    };
+    crop.current = Span {
+        start: 2400,
+        end: 38400,
+    };
+    capture.preview.position = 0.375;
+    capture.preview.spray = 0.25;
+    adjust(&mut s, Field::Pitch, 7.);
+    adjust(&mut s, Field::Size, 55.);
+    adjust(&mut s, Field::Density, 32.);
+    s.grain_panel.instrument.phrase.text = "60:48 - 67:112 -".into();
+    s.position = 1920;
+    let job = print_job(&mut s)?;
+    let done = finish_print_import(&mut s, job)?;
+    let expected = [
+        (source, 0, fs::read(original.join("Source.wav"))?),
+        (done.clip, 1920, fs::read(&done.path)?),
+    ];
+    let printed = s
+        .song
+        .doc()
+        .track(done.track)
+        .unwrap()
+        .clip(done.clip)
+        .unwrap();
+    let pcm = s
+        .song
+        .ctl
+        .native_audio(printed.media())
+        .context("Offline print")?;
+    assert!(pcm.channel(0).iter().any(|v| v.abs() > 0.001));
+    let channels = pcm.channels().to_vec();
+    let rate = pcm.sample_rate();
+    drop(pcm);
+    let saved = original.join("Printed.rizz");
+    s.song.ctl.save_as(&saved)?;
+    drop(s);
+
+    // Collect from disk, so an unsaved in-memory import cannot mask a bad save.
+    let collected = crate::Score::load(&saved, true)?
+        .ctl
+        .collect_copy(folder.path())?;
+    let moved = folder.path().join("Moved");
+    fs::rename(collected.parent().unwrap(), &moved)?;
+    fs::rename(&original, folder.path().join("Offline"))?;
+    assert!(!collected.exists() && !done.path.exists());
+    let mut input = moved.join(collected.file_name().unwrap());
+    if let Some(reader) = legacy {
+        ensure!(
+            reader.is_absolute() && reader.is_file(),
+            "Invalid legacy reader"
+        );
+        let result = std::process::Command::new(reader)
+            .arg(&input)
+            .arg("org.rizzdaw.grain.v1")
+            .status()?;
+        ensure!(result.success(), "Legacy edit failed");
+        input = moved.join("LegacyResave.rizz");
+    }
+    let reopened = crate::Score::load(&input, true)?;
+    for (id, start, bytes) in expected {
+        let clip = reopened
+            .doc()
+            .tracks()
+            .iter()
+            .find_map(|t| t.clip(id))
+            .context("Missing moved clip")?;
+        assert_eq!(clip.start().get(), start);
+        let media = &reopened.doc().media()[&clip.media()];
+        let local = moved
+            .join(media.path_relative().context("Missing relative path")?)
+            .canonicalize()?;
+        assert!(local.starts_with(moved.canonicalize()?));
+        assert!(fs::read(local)? == bytes, "Collected WAV changed");
+        let audio = reopened
+            .ctl
+            .native_audio(clip.media())
+            .context("Offline moved clip")?;
+        if id == done.clip {
+            assert_eq!(audio.sample_rate(), rate);
+            assert!(audio.channels() == channels.as_slice(), "Print PCM changed");
+        }
+    }
+
+    // Reloading the verified source starts a fresh edit, not the printed recipe.
+    let mut fresh = mount(reopened)?;
+    assert!(fresh.grain_panel.instrument.phrase.text.is_empty());
+    assert!(!ready(&fresh));
+    let capture = fresh
+        .grain_panel
+        .capture
+        .as_ref()
+        .context("Source failed verification")?;
+    let Origin::Clip { crop, texture, .. } = &capture.origin else {
+        anyhow::bail!("Expected moved project source");
+    };
+    assert_eq!(
+        crop.current,
+        Span {
+            start: 0,
+            end: 48_000
+        }
+    );
+    assert_eq!(*texture, Texture::default());
+    let saved_tempo = fresh.song.doc().tempo().get();
+    // A slower tempo overextends this full-length fixed clip. Exercise
+    // that refusal, then make a legal tempo edit before recalling the take.
+    let unchanged = fresh.song.doc().clone();
+    let err = fresh.song.ctl.set_tempo(saved_tempo * 0.8).unwrap_err();
+    assert!(err.to_string().contains("Fixed audio"), "{err}");
+    assert!(std::sync::Arc::ptr_eq(&unchanged, fresh.song.doc()));
+    fresh.song.ctl.set_tempo(saved_tempo * 1.25)?;
+    assert_ne!(fresh.song.doc().tempo().get(), saved_tempo);
+    let before = fresh.song.doc().clone();
+    recall_take(&mut fresh, done.clip)?;
+    let c = fresh
+        .grain_panel
+        .capture
+        .as_ref()
+        .context("Recipe failed verification")?;
+    let Origin::Clip {
+        crop,
+        texture,
+        selection,
+        ..
+    } = &c.origin
+    else {
+        anyhow::bail!("Expected recalled source")
+    };
+    assert_eq!(selection.recipe.as_ref().unwrap().tick, 1920);
+    assert_eq!(
+        crop.current,
+        Span {
+            start: 2400,
+            end: 38400
+        }
+    );
+    assert_eq!(
+        (texture.pitch, texture.density, texture.size_ms),
+        (7., 32., 55.)
+    );
+    assert_eq!((c.preview.position, c.preview.spray), (0.375, 0.25));
+    assert_eq!(fresh.grain_panel.instrument.phrase.text, "60:48 - 67:112 -");
+    assert_eq!(phrase_tempo(&fresh)?, saved_tempo);
+    assert!(!ready(&fresh));
+    assert!(std::sync::Arc::ptr_eq(&before, fresh.song.doc()));
+    fresh.position = 3840;
+    let job = print_job(&mut fresh)?;
+    let take = finish_print_import(&mut fresh, job)?;
+    assert_ne!(take.clip, done.clip);
+    let after = fresh.song.doc().clone();
+    let clip = after.track(take.track).unwrap().clip(take.clip).unwrap();
+    assert_eq!(clip.start().get(), 3840);
+    assert_eq!(Recipe::recall(&after, clip)?.source_clip, source);
+    let audio = fresh
+        .song
+        .ctl
+        .native_audio(clip.media())
+        .context("Offline reprint")?;
+    assert_eq!(audio.sample_rate(), rate);
+    assert!(
+        audio.channels() == channels.as_slice(),
+        "Reprint changed PCM"
+    );
+    assert!(fresh.song.ctl.undo()?);
+    assert!(std::sync::Arc::ptr_eq(&before, fresh.song.doc()));
+    assert!(fresh.song.ctl.redo()?);
+    assert!(std::sync::Arc::ptr_eq(&after, fresh.song.doc()));
+    assert!(
+        fresh
+            .song
+            .ctl
+            .native_audio(clip.media())
+            .unwrap()
+            .channels()
+            == channels.as_slice()
+    );
+    Ok(())
+}
+
+#[test]
+fn mounted_grain_recall_edits_an_independent_take() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    let job = print_job(&mut s)?;
+    let first = finish_print_import(&mut s, job)?;
+    s.song.reindex();
+    let track = s
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == first.track)
+        .unwrap();
+    s.select_clip(track, 0);
+    super::super::load(&mut s);
+    s.grain_panel.instrument.phrase = TextEdit::default();
+    let mut rt = rune::Runtime::new(
+        s,
+        |s, cx: &mut rune::Cx<Studio>| super::super::view(s, cx, 760., 520.),
+        (760., 520.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(0.016);
+    assert!(rt.find("grain-recall").is_some());
+    rt.click("grain-recall");
+    let s = &mut rt.state;
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(s.grain_panel.instrument.phrase.text, "60");
+    adjust(s, Field::Pitch, 12.);
+    s.grain_panel.instrument.phrase = TextEdit::new("60:32 - 62");
+    let job = print_job(s)?;
+    let second = finish_print_import(s, job)?;
+    let doc = s.song.doc();
+    let old = doc.track(first.track).unwrap().clip(first.clip).unwrap();
+    let new = doc.track(second.track).unwrap().clip(second.clip).unwrap();
+    assert_eq!(Recipe::recall(doc, old)?.pitch, 0.);
+    assert_eq!(Recipe::recall(doc, new)?.pitch, 12.);
+    assert_ne!(old.media(), new.media());
+    assert!(
+        s.song.ctl.native_audio(old.media()).unwrap().channels()
+            != s.song.ctl.native_audio(new.media()).unwrap().channels()
+    );
+    Ok(())
+}
+
+#[test]
+fn grain_orphan_source_collects_and_offline_recall_preserves_pcm() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let root = folder.path().join("Original");
+    fs::create_dir(&root)?;
+    let mut s = print_fixture(&root)?;
+    let source = s.selected().unwrap().id();
+    let media = s.selected().unwrap().media();
+    let job = print_job(&mut s)?;
+    let take = finish_print_import(&mut s, job)?;
+    let print = s
+        .song
+        .doc()
+        .track(take.track)
+        .unwrap()
+        .clip(take.clip)
+        .unwrap()
+        .media();
+    let pcm = s.song.ctl.native_audio(print).unwrap().channels().to_vec();
+    s.song.ctl.delete_clip(source)?;
+    let copy = s.song.ctl.collect_copy(folder.path())?;
+    drop(s);
+    let moved = folder.path().join("Moved");
+    fs::rename(copy.parent().unwrap(), &moved)?;
+    fs::rename(root, folder.path().join("Offline"))?;
+    let path = moved.join(copy.file_name().unwrap());
+    let mut s = mount(crate::Score::load(&path, true)?)?;
+    let local = moved.join(s.song.doc().media()[&media].path_relative().unwrap());
+    recall_take(&mut s, take.clip)?;
+    assert!(s.grain_panel.capture.is_some());
+    drop(s);
+    fs::rename(&local, moved.join("Quarantined.wav"))?;
+    for wrong in [false, true] {
+        if wrong {
+            fs::write(&local, b"not the source")?;
+        }
+        let mut s = mount(crate::Score::load(&path, true)?)?;
+        let before = s.song.doc().clone();
+        recall_take(&mut s, take.clip)?;
+        assert!(s.grain_panel.capture.is_none());
+        assert!(s.grain_panel.loader.status().is_some());
+        assert!(s.song.ctl.native_audio(media).is_none());
+        assert!(s.song.ctl.native_audio(print).unwrap().channels() == pcm.as_slice());
+        assert!(std::sync::Arc::ptr_eq(&before, s.song.doc()));
+    }
+    let original_project = fs::read(&path)?;
+    let mut repair = rizzdaw_rune::controller::relink::Repair::inspect(&path)?
+        .context("Missing recipe dependency must be repairable")?;
+    assert_eq!(repair.issues().len(), 1);
+    assert!(repair.locate(0, &local).is_err());
+    repair.locate(0, &moved.join("Quarantined.wav"))?;
+    fs::rename(moved.join("Quarantined.wav"), moved.join("Withheld.wav"))?;
+    assert!(repair.publish(48_000).is_err());
+    assert!(fs::read(&path)? == original_project);
+    fs::rename(moved.join("Withheld.wav"), moved.join("Quarantined.wav"))?;
+    let sibling = repair.publish(48_000)?;
+    assert_ne!(sibling, path);
+    let mut repaired = mount(crate::Score::load(&sibling, true)?)?;
+    recall_take(&mut repaired, take.clip)?;
+    assert!(repaired.grain_panel.capture.is_some());
+    assert!(repaired.song.ctl.native_audio(print).unwrap().channels() == pcm.as_slice());
+    assert!(fs::read(&path)? == original_project);
+    drop(repaired);
+    fs::rename(&local, moved.join("Rejected.wav"))?;
+    fs::rename(moved.join("Quarantined.wav"), &local)?;
+    let mut restored = mount(crate::Score::load(&path, true)?)?;
+    recall_take(&mut restored, take.clip)?;
+    assert!(restored.grain_panel.capture.is_some());
+    assert!(restored.song.ctl.native_audio(print).unwrap().channels() == pcm.as_slice());
+    Ok(())
+}
+
+#[test]
+fn grain_legacy_future_and_corrupt_recipes_keep_the_wav_on_resave() -> Result<()> {
+    use print::recipe::KEY;
+    use rizz_persist::container;
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    let job = print_job(&mut s)?;
+    let take = finish_print_import(&mut s, job)?;
+    let track = s
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == take.track)
+        .unwrap();
+    let media = s.song.doc().tracks()[track].clips()[0].media();
+    let pcm = s.song.ctl.native_audio(media).unwrap().channels().to_vec();
+    let saved = folder.path().join("Take.rizz");
+    s.song.ctl.save_as(&saved)?;
+    drop(s);
+    let bytes = container::decode(&fs::read(saved)?)?;
+    for case in ["legacy", "future", "corrupt"] {
+        let mut wire: serde_json::Value = serde_json::from_slice(&bytes)?;
+        let clip = &mut wire["project"]["tracks"][track]["clips"][0];
+        assert_eq!(clip[KEY]["schema"], 1);
+        match case {
+            "legacy" => {
+                clip.as_object_mut().unwrap().remove(KEY);
+            }
+            "future" => {
+                clip[KEY] = serde_json::json!({"schema":42,"opaque":[1,"keep"]});
+            }
+            _ => clip[KEY]["recipe"]["pitch"] = 11.into(),
+        }
+        let expected = clip.get(KEY).cloned();
+        let test = folder.path().join(format!("{case}.rizz"));
+        fs::write(&test, container::encode(&serde_json::to_vec(&wire)?)?)?;
+        let mut song = crate::Score::load(&test, true)?;
+        let clip = &song.doc().tracks()[track].clips()[0];
+        assert!(Recipe::recall(song.doc(), clip).is_err());
+        assert!(song.ctl.native_audio(media).unwrap().channels() == pcm.as_slice());
+        let resaved = folder.path().join(format!("{case}-saved.rizz"));
+        song.ctl.save_as(&resaved)?;
+        let wire: serde_json::Value =
+            serde_json::from_slice(&container::decode(&fs::read(resaved)?)?)?;
+        assert_eq!(
+            wire["project"]["tracks"][track]["clips"][0].get(KEY),
+            expected.as_ref()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn grain_saved_midi_snapshot_reprints_after_donor_deletion() -> Result<()> {
+    use rizzdaw_rune::controller::MidiNote;
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    let owner = s.song.ctl.add_track("Notes")?;
+    let id = s.song.ctl.record_midi(
+        owner,
+        0,
+        vec![MidiNote {
+            start: 240,
+            duration: 480,
+            key: 62,
+            velocity: 93,
+        }],
+    )?;
+    s.song.reindex();
+    let mut s = mount(s.song)?;
+    let revision = s.grain_panel.revision;
+    donor::choose(&mut s, revision);
+    assert_eq!(donor::target(&s), Some((owner, id)));
+    start_for(&mut s, revision, Some(PrintSource::Region(owner, id)))?;
+    let job = s
+        .grain_panel
+        .instrument
+        .job
+        .take()
+        .context("Missing donor job")?;
+    let take = finish_print_import(&mut s, job)?;
+    let print = s
+        .song
+        .doc()
+        .track(take.track)
+        .unwrap()
+        .clip(take.clip)
+        .unwrap()
+        .media();
+    let pcm = s.song.ctl.native_audio(print).unwrap().channels().to_vec();
+    s.song.ctl.delete_clip(id)?;
+    let saved = folder.path().join("Snapshot.rizz");
+    s.song.ctl.save_as(&saved)?;
+    drop(s);
+    let mut s = mount(crate::Score::load(&saved, true)?)?;
+    recall_take(&mut s, take.clip)?;
+    assert_eq!(donor::target(&s), Some((owner, id)));
+    assert!(donor::snapshot(&s).is_some());
+    let revision = s.grain_panel.revision;
+    start_for(&mut s, revision, Some(PrintSource::Region(owner, id)))?;
+    let job = s
+        .grain_panel
+        .instrument
+        .job
+        .take()
+        .context("Missing snapshot job")?;
+    let take = finish_print_import(&mut s, job)?;
+    let second = s
+        .song
+        .doc()
+        .track(take.track)
+        .unwrap()
+        .clip(take.clip)
+        .unwrap()
+        .media();
+    assert_ne!(second, print);
+    assert!(s.song.ctl.native_audio(second).unwrap().channels() == pcm.as_slice());
+    Ok(())
+}
+
 #[test]
 fn printed_wav_imports_from_family_folder_at_captured_playhead() -> Result<()> {
-    use rizzdaw_rune::controller::BrowserImportPoll;
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut s = print_fixture(folder.path())?;
     let legacy = folder.path().join("Grain Prints");
@@ -765,18 +1249,7 @@ fn printed_wav_imports_from_family_folder_at_captured_playhead() -> Result<()> {
     s.position = 1920;
     let job = print_job(&mut s)?;
     s.position = 7680;
-    finish(&mut s, job)?;
-    let until = Instant::now() + Duration::from_secs(15);
-    let done = loop {
-        match s.song.ctl.poll_browser_import() {
-            BrowserImportPoll::Running => {
-                assert!(Instant::now() < until);
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            BrowserImportPoll::Finished(result) => break result.map_err(anyhow::Error::msg)?,
-            BrowserImportPoll::None => anyhow::bail!("No import: {}", s.notice),
-        }
-    };
+    let done = finish_print_import(&mut s, job)?;
     assert!(done.created_track);
     let clip = s
         .song
@@ -1745,5 +2218,229 @@ fn preparation_is_silent_and_a_tap_expires_without_key_up() -> Result<()> {
     project::poll(&mut rt.state);
     assert!(rt.state.grain_panel.instrument.ready.is_none());
     assert!(rt.state.grain_panel.instrument.gate.is_none());
+    Ok(())
+}
+
+#[test]
+fn grain_duplicated_and_split_takes_remain_recallable_and_keep_offline_open() -> Result<()> {
+    use print::recipe::{KEY, Recipe};
+    use rizz_persist::container;
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let orig = folder.path().join("Orig");
+    fs::create_dir(&orig)?;
+    let mut s = print_fixture(&orig)?;
+    let source_clip = s.song.doc().tracks()[0].clips()[0].id();
+    let job = print_job(&mut s)?;
+    let take = finish_print_import(&mut s, job)?;
+
+    let dup = s.song.ctl.duplicate_clip(take.clip)?;
+    let start = s
+        .song
+        .doc()
+        .track(take.track)
+        .unwrap()
+        .clip(take.clip)
+        .unwrap()
+        .start();
+    let split_right = s.song.ctl.split_clip(take.clip, start.get() + 480)?;
+    let dup_clip = s.song.doc().track(take.track).unwrap().clip(dup).unwrap();
+    let dup_media = dup_clip.media();
+    let right_clip = s
+        .song
+        .doc()
+        .track(take.track)
+        .unwrap()
+        .clip(split_right)
+        .unwrap();
+    assert!(Recipe::recall(s.song.doc(), dup_clip).is_ok());
+    assert!(Recipe::recall(s.song.doc(), right_clip).is_ok());
+
+    // Also verify corrupt/future recipes do NOT render the grain-recall button.
+    {
+        let base = orig.join("BaseUI.rizz");
+        s.song.ctl.save_as(&base)?;
+        let lane = s
+            .song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == take.track)
+            .unwrap();
+        let mut wire: serde_json::Value =
+            serde_json::from_slice(&container::decode(&fs::read(&base)?)?)?;
+        wire["project"]["tracks"][lane]["clips"][0][KEY] = serde_json::json!({"schema": 99});
+        let future_path = orig.join("FutureUI.rizz");
+        fs::write(
+            &future_path,
+            container::encode(&serde_json::to_vec(&wire)?)?,
+        )?;
+        let future_s = mount(crate::Score::load(&future_path, true)?)?;
+        let mut rt = reload_grain_panel(future_s)?;
+        rt.update(|s, tx| {
+            s.select_clip(lane, 0);
+            tx.instant();
+        });
+        rt.frame(0.016);
+        assert!(rt.find("grain-recall").is_none());
+    }
+
+    // Delete original source clip + original take + split half, leaving only the duplicate.
+    s.song.ctl.delete_clip(source_clip)?;
+    s.song.ctl.delete_clip(take.clip)?;
+    s.song.ctl.delete_clip(split_right)?;
+    let copy = s.song.ctl.collect_copy(folder.path())?;
+    let source_media = s
+        .song
+        .doc()
+        .media()
+        .keys()
+        .copied()
+        .find(|id| *id != dup_media)
+        .context("missing orphan source media")?;
+    drop(s);
+
+    // Move original folder offline and delete collected orphan source WAV -> project MUST still open.
+    let rel = {
+        let tmp = crate::Score::load(&copy, true)?;
+        tmp.doc().media()[&source_media]
+            .path_relative()
+            .context("missing collected rel path")?
+            .to_owned()
+    };
+    fs::rename(&orig, folder.path().join("Offline"))?;
+    let local = copy.parent().unwrap().join(rel);
+    assert!(local.exists());
+    fs::remove_file(&local)?;
+    let reopened = crate::Score::load(&copy, true)?;
+    assert!(reopened.ctl.native_audio(dup_media).is_some());
+    Ok(())
+}
+
+#[test]
+fn grain_offline_recipe_source_allows_save_and_save_as_for_unrelated_edits() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let orig = folder.path().join("Orig");
+    fs::create_dir(&orig)?;
+    let mut s = print_fixture(&orig)?;
+    let source_clip = s.song.doc().tracks()[0].clips()[0].id();
+    let source_media = s.song.doc().tracks()[0].clips()[0].media();
+    let job = print_job(&mut s)?;
+    let take = finish_print_import(&mut s, job)?;
+    let print_media = s
+        .song
+        .doc()
+        .track(take.track)
+        .unwrap()
+        .clip(take.clip)
+        .unwrap()
+        .media();
+    let pcm = s
+        .song
+        .ctl
+        .native_audio(print_media)
+        .unwrap()
+        .channels()
+        .to_vec();
+    s.song.ctl.delete_clip(source_clip)?;
+    let copy = s.song.ctl.collect_copy(folder.path())?;
+    drop(s);
+
+    let moved = folder.path().join("Moved");
+    fs::rename(copy.parent().unwrap(), &moved)?;
+    fs::rename(&orig, folder.path().join("Offline"))?;
+    let path = moved.join(copy.file_name().unwrap());
+    let rel = {
+        let tmp = crate::Score::load(&path, true)?;
+        tmp.doc().media()[&source_media]
+            .path_relative()
+            .context("missing rel")?
+            .to_owned()
+    };
+    let local = moved.join(rel);
+    fs::rename(&local, moved.join("Quarantined.wav"))?;
+
+    for (label, corrupt) in [("missing", false), ("mismatched", true)] {
+        if corrupt {
+            fs::write(&local, b"not the original source")?;
+        }
+        let mut s = mount(crate::Score::load(&path, true)?)?;
+        let extra = s.song.ctl.add_track(label)?;
+        s.song.ctl.set_mute(extra, true)?;
+        let out = moved.join(format!("Saved_{label}.rizz"));
+        s.target = s.song.ctl.save_as_verified(&out)?;
+        assert!(s.target.is_some());
+        s.song.ctl.set_mute(extra, false)?;
+        s.save();
+        drop(s);
+
+        let reopened = crate::Score::load(&out, true)?;
+        assert!(reopened.ctl.native_audio(print_media).unwrap().channels() == pcm.as_slice());
+        assert!(reopened.doc().track(extra).is_some());
+        // Still repairable with the quarantined original source.
+        let mut repair = rizzdaw_rune::controller::relink::Repair::inspect(&out)?
+            .context("Saved offline project must remain repairable")?;
+        repair.locate(0, &moved.join("Quarantined.wav"))?;
+        let sibling = repair.publish(48_000)?;
+        let mut repaired = mount(crate::Score::load(&sibling, true)?)?;
+        recall_take(&mut repaired, take.clip)?;
+        assert!(repaired.grain_panel.capture.is_some());
+    }
+    Ok(())
+}
+
+#[test]
+fn mounted_grain_print_keeps_capture_live_for_consecutive_reprints() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = fixture_with(folder.path(), |i| 1024 + (i % 64) as i16 * 32)?;
+    s.grain_panel.instrument.phrase.text = "60:96".into();
+    let mut rt = reload_grain_panel(s)?;
+    rt.poll = Some(crate::poll);
+    rt.frame(0.016);
+    let tracks_before = rt.state.song.doc().tracks().len();
+
+    // First print via mounted UI button.
+    rt.click("grain-print");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while rt.state.song.doc().tracks().len() == tracks_before {
+        assert!(
+            Instant::now() < deadline,
+            "first print timed out: {}",
+            rt.state.notice
+        );
+        rt.frame(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.frame(0.016);
+    assert!(
+        rt.state.grain_panel.capture.is_some(),
+        "capture must stay live after own print import"
+    );
+    let first_take = rt.state.selected().context("first take selected")?.id();
+
+    // Immediately adjust pitch and print a second take without re-recalling.
+    adjust(&mut rt.state, Field::Pitch, 7.);
+    rt.frame(0.016);
+    rt.click("grain-print");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while rt.state.song.doc().tracks().len() == tracks_before + 1 {
+        assert!(
+            Instant::now() < deadline,
+            "second print timed out: {}",
+            rt.state.notice
+        );
+        rt.frame(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let second_take = rt.state.selected().context("second take selected")?.id();
+    assert_ne!(first_take, second_take);
+    assert!(
+        rt.state
+            .song
+            .doc()
+            .tracks()
+            .iter()
+            .any(|t| t.clip(first_take).is_some()),
+        "first take must remain preserved"
+    );
     Ok(())
 }

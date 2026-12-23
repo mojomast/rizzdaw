@@ -6,6 +6,7 @@ use crate::workspace_ui::cue_meter::{self, CueLevels, CueMeterModel};
 use crate::{browser, typing, workspace};
 use anyhow::{Context, Result, ensure};
 use rizz_core::{ClipId, Document, TrackId};
+use rizzdaw_rune::controller::manifold::grain_voice::print::recipe::{Donor, Performance, Recipe};
 use rizzdaw_rune::controller::{
     manifold::{
         grain_voice::{GrainVoice, print},
@@ -314,9 +315,75 @@ fn start(s: &mut Studio, revision: u64, printing: bool) -> Result<()> {
     start_for(s, revision, printing.then_some(PrintSource::Phrase))
 }
 
+pub(super) fn valid_performance(recipe: &Recipe) -> bool {
+    match &recipe.performance {
+        Performance::Phrase(text) => notes(text, recipe.rate, f64::from_bits(recipe.tempo_bits))
+            .is_ok_and(|events| events == recipe.events),
+        Performance::Region(_) => true,
+    }
+}
+
+// Publish only after the loader verified the entire historical edit window.
+pub(super) fn apply_recall(s: &mut Studio) {
+    let Some(c) = &mut s.grain_panel.capture else {
+        return;
+    };
+    let Origin::Clip {
+        selection,
+        crop,
+        texture,
+        name,
+    } = &mut c.origin
+    else {
+        return;
+    };
+    let Some(r) = &selection.recipe else { return };
+    let region = r.source.region();
+    crop.current = Span {
+        start: region.start,
+        end: region.end,
+    };
+    (c.preview.crop_start, c.preview.crop_end) = crop.current.normalized(crop.bounds);
+    c.preview.position = r.position;
+    c.preview.spray = r.spray;
+    *texture = Texture {
+        size_ms: r.size_ms,
+        density: r.density,
+        pitch: r.pitch,
+    };
+    *name = format!("Recipe · tick {} · {name}", r.tick);
+    let state = &mut s.grain_panel.instrument;
+    state.donor = None;
+    match &r.performance {
+        Performance::Phrase(text) => state.phrase = TextEdit::new(text.as_str()),
+        Performance::Region(_) => {
+            state.phrase = TextEdit::default();
+            donor::restore(s);
+        }
+    }
+}
+
 enum PrintSource {
     Phrase,
     Region(TrackId, ClipId),
+}
+
+// Sound edits must not silently retime a recalled phrase. A newly authored
+// phrase follows the current project; the original spelling retains its clock.
+fn phrase_tempo(s: &Studio) -> Result<f64> {
+    let panel = &s.grain_panel;
+    if let Some(Origin::Clip { selection, .. }) = panel.capture.as_ref().map(|c| &c.origin)
+        && let Some(recipe) = selection.recipe.as_deref()
+        && let Performance::Phrase(saved) = &recipe.performance
+        && saved == &panel.instrument.phrase.text
+    {
+        ensure!(
+            recipe.rate == s.song.ctl.render_rate(),
+            "Return to the saved sample rate to reproduce the phrase"
+        );
+        return Ok(f64::from_bits(recipe.tempo_bits));
+    }
+    Ok(s.song.doc().tempo().get())
 }
 
 // All offline sources share the same conflict checks, crop verification,
@@ -366,10 +433,9 @@ fn start_for(s: &mut Studio, revision: u64, request: Option<PrintSource>) -> Res
         "Monitor busy · close the live keyboard"
     );
     let doc = s.song.doc().clone();
-    let media = doc
-        .media()
-        .get(&selection.media)
-        .context("Missing clip source")?;
+    let recalled = selection.recipe.as_deref();
+    let media_id = recalled.map_or(selection.media, |r| r.source.media_id());
+    let media = doc.media().get(&media_id).context("Missing clip source")?;
     let Span { start, end } = crop.current;
     ensure!(
         start >= crop.bounds.start && end <= crop.bounds.end,
@@ -380,24 +446,58 @@ fn start_for(s: &mut Studio, revision: u64, request: Option<PrintSource>) -> Res
     let position = capture.preview.position;
     let spray = capture.preview.spray;
     let texture = *texture;
-    let phrase = match request {
-        Some(PrintSource::Phrase) => Some((
-            notes(&state.instrument.phrase.text, rate, doc.tempo().get())?,
-            s.position,
-        )),
-        Some(PrintSource::Region(owner, clip)) => {
-            Some((print::region_notes(&s.song.ctl, owner, clip)?, s.position))
-        }
-        None => None,
+    let recipe = if let Some(request) = request {
+        let mut tempo_bits = doc.tempo().get().to_bits();
+        let (performance, events) = match request {
+            PrintSource::Phrase => {
+                let text = &state.instrument.phrase.text;
+                let tempo = phrase_tempo(s)?;
+                tempo_bits = tempo.to_bits();
+                (Performance::Phrase(text.clone()), notes(text, rate, tempo)?)
+            }
+            PrintSource::Region(owner, clip) => {
+                if let Some(snapshot) = donor::snapshot(s) {
+                    ensure!(
+                        snapshot.rate == rate,
+                        "Return to the saved sample rate or pick MIDI again"
+                    );
+                    tempo_bits = snapshot.tempo_bits;
+                    (snapshot.performance.clone(), snapshot.events.clone())
+                } else {
+                    let events = print::region_notes(&s.song.ctl, owner, clip)?;
+                    (
+                        Performance::Region(Donor::snapshot(owner, clip, &events)?),
+                        events,
+                    )
+                }
+            }
+        };
+        Some(Recipe {
+            source_clip: recalled.map_or(selection.clip, |r| r.source_clip),
+            source: source.clone(),
+            bounds: crop.bounds.start..crop.bounds.end,
+            position,
+            spray,
+            size_ms: texture.size_ms,
+            density: texture.density,
+            pitch: texture.pitch,
+            rate,
+            tempo_bits,
+            tick: s.position,
+            performance,
+            events,
+        })
+    } else {
+        None
     };
     let handle = std::thread::Builder::new()
         .name("grain-instrument".into())
         .spawn(move || {
             let voice = prepare(&doc, &source, &path, rate, position, spray, texture)?;
-            if let Some((notes, tick)) = phrase {
+            if let Some(recipe) = recipe {
                 // write publishes a unique, no-replace name via an exclusive link.
-                let file = print::write(voice, rate, &notes, &path, doc.meta().id)?;
-                Ok(Output::Printed(file, tick))
+                let tick = recipe.tick;
+                Ok(Output::Printed(recipe.write(voice, &doc, &path)?, tick))
             } else {
                 Ok(Output::Prepared(Box::new(voice)))
             }
@@ -626,13 +726,10 @@ fn print_block(s: &Studio, editing: bool) -> Option<String> {
     } else if state.phrase.text.trim().is_empty() {
         Some("Type a phrase or choose Example to print".into())
     } else {
-        notes(
-            &state.phrase.text,
-            s.song.ctl.render_rate(),
-            s.song.doc().tempo().get(),
-        )
-        .err()
-        .map(|err| err.to_string())
+        phrase_tempo(s)
+            .and_then(|tempo| notes(&state.phrase.text, s.song.ctl.render_rate(), tempo))
+            .err()
+            .map(|err| err.to_string())
     }
 }
 

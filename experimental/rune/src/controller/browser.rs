@@ -447,6 +447,16 @@ impl DocumentController {
             );
             let clip = Clip::new(pending.clip, media.id(), Ticks(pending.tick), duration)?
                 .with_name(&prepared.name);
+            // Bind to the verified import IDs before the single AddClip transaction.
+            #[cfg(feature = "manifold-experimental")]
+            let clip = match pending
+                .printed_grain
+                .as_ref()
+                .and_then(|r| r.recipe.as_ref())
+            {
+                Some(recipe) => recipe.attach(&staged, clip, &media)?,
+                None => clip,
+            };
             staged = apply(
                 &staged,
                 &EditCommand::AddMedia {

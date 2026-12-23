@@ -16,7 +16,9 @@ mod granular;
 #[cfg(not(feature = "manifold-experimental"))]
 use granular::GrainSource;
 #[cfg(feature = "manifold-experimental")]
-use rizzdaw_rune::controller::manifold::granular::GrainSource;
+use rizzdaw_rune::controller::manifold::{
+    grain_voice::print::recipe::Recipe, granular::GrainSource,
+};
 
 pub(super) const BUDGET: u64 = 256 * 1024 * 1024;
 const COLUMNS: usize = 480;
@@ -27,7 +29,9 @@ pub(super) struct Selection {
     pub(super) session: ProjectId,
     revision: u64,
     track: TrackId,
-    clip: ClipId,
+    pub(super) clip: ClipId,
+    #[cfg(feature = "manifold-experimental")]
+    pub(super) recipe: Option<Arc<Recipe>>,
     pub(super) media: MediaId,
     pub(super) path: PathBuf,
 }
@@ -41,9 +45,29 @@ impl Selection {
             revision: s.song.ctl.document_revision(),
             track: track.id(),
             clip: clip.id(),
+            #[cfg(feature = "manifold-experimental")]
+            recipe: None,
             media: clip.media(),
             path: s.song.ctl.source().to_owned(),
         })
+    }
+
+    #[cfg(feature = "manifold-experimental")]
+    pub(super) fn rebind(
+        &mut self,
+        revision: u64,
+        track: TrackId,
+        clip: ClipId,
+        media: MediaId,
+        path: PathBuf,
+        recipe: Arc<Recipe>,
+    ) {
+        self.revision = revision;
+        self.track = track;
+        self.clip = clip;
+        self.media = media;
+        self.path = path;
+        self.recipe = Some(recipe);
     }
 
     pub(super) fn current(&self, s: &Studio) -> bool {
@@ -92,6 +116,32 @@ pub(crate) fn request(s: &mut Studio) {
     s.grain_panel.loader.requested = Selection::read(s);
 }
 
+// Keep the selected take as the revision guard, even when the original
+// arrangement clip has gone. Its verified media window is the edit surface.
+#[cfg(feature = "manifold-experimental")]
+pub(super) fn recall(s: &mut Studio) {
+    if s.grain_panel.loader.waiting()
+        || s.grain_panel.instrument.busy()
+        || s.song.ctl.browser_import_active()
+    {
+        return;
+    }
+    let Some(clip) = s.selected() else { return };
+    let Ok(recipe) = Recipe::recall(s.song.doc(), clip) else {
+        s.grain_panel.loader.message =
+            Some("Unavailable recipe or source. Load selected to use the WAV.");
+        return;
+    };
+    if !super::instrument::valid_performance(&recipe) {
+        s.grain_panel.loader.message = Some("Invalid saved phrase. Load selected to use the WAV.");
+        return;
+    }
+    request(s);
+    if let Some(selection) = &mut s.grain_panel.loader.requested {
+        selection.recipe = Some(Arc::new(recipe));
+    }
+}
+
 pub(super) fn generated(clip: &rizz_core::Clip) -> bool {
     rizz_engine::freeze::has_pattern(clip)
         || clip.passthrough().as_json().is_some_and(|raw| {
@@ -131,6 +181,14 @@ pub(super) fn unavailable(s: &Studio, clip: &rizz_core::Clip) -> Option<&'static
 }
 
 fn spawn(s: &Studio, selection: Selection, revision: u64) -> Result<JoinHandle<Result<Capture>>> {
+    #[cfg(feature = "manifold-experimental")]
+    let source = match &selection.recipe {
+        Some(r) => r
+            .window(s.song.doc())
+            .map_err(|_| "Relink original grain source.")?,
+        None => source(s, selection.clip, selection.media)?,
+    };
+    #[cfg(not(feature = "manifold-experimental"))]
     let source = source(s, selection.clip, selection.media)?;
     let doc = s.song.doc().clone();
     std::thread::Builder::new()
@@ -148,7 +206,7 @@ fn decode(
     let clip = doc
         .track(selection.track)
         .and_then(|t| t.clip(selection.clip))
-        .filter(|clip| clip.media() == source.media_id())
+        .filter(|clip| clip.media() == selection.media)
         .ok_or("Clip source changed.")?;
     if generated(clip) {
         return Err("Select an audio clip rather than a MIDI pattern or drum rack.");
@@ -231,7 +289,11 @@ pub(super) fn poll(s: &mut Studio) -> bool {
         }
         s.grain_panel.loader.requested = None;
         match job.join().unwrap_or(Err("Clip worker stopped.")) {
-            Ok(c) if c.current(s) => s.grain_panel.capture = Some(c),
+            Ok(c) if c.current(s) => {
+                s.grain_panel.capture = Some(c);
+                #[cfg(feature = "manifold-experimental")]
+                super::instrument::apply_recall(s);
+            }
             Ok(_) => s.grain_panel.loader.message = Some("Clip source changed."),
             Err(msg) => s.grain_panel.loader.message = Some(msg),
         }

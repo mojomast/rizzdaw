@@ -147,7 +147,20 @@ pub(super) fn decode(
     let limit = snapshot_limit(doc, rate)?;
     let cache = Arc::new(MediaCache::new());
     for media in doc.media().values() {
-        let path = match resolve_verified_media(media, Some(source))? {
+        let resolved = resolve_verified_media(media, Some(source));
+        // A deleted source clip can leave a recipe-only dependency. Never
+        // substitute bytes or relax admission for an arrangement media ID.
+        #[cfg(feature = "manifold-experimental")]
+        if matches!(&resolved, Err(_) | Ok(MediaLocation::Missing))
+            && super::manifold::grain_voice::print::recipe::optional_source(doc, media.id())
+        {
+            warnings.push(format!(
+                "Grain source offline · relink {} to edit this print",
+                media.path_absolute()
+            ));
+            continue;
+        }
+        let path = match resolved? {
             MediaLocation::Relative(p) | MediaLocation::Absolute(p) => p,
             MediaLocation::Missing => bail!("Missing media: {}", media.path_absolute()),
         };

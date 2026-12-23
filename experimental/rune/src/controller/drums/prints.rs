@@ -163,7 +163,17 @@ pub(in crate::controller) fn check_sources(
         {
             media.length_frames() * 8 + 44
         } else {
-            match resolve_verified_media(media, Some(source))? {
+            let resolved = resolve_verified_media(media, Some(source));
+            #[cfg(feature = "manifold-experimental")]
+            if matches!(&resolved, Err(_) | Ok(MediaLocation::Missing))
+                && crate::controller::manifold::grain_voice::print::recipe::optional_source(
+                    doc,
+                    media.id(),
+                )
+            {
+                continue;
+            }
+            match resolved? {
                 MediaLocation::Absolute(p) | MediaLocation::Relative(p) => p.metadata()?.len(),
                 MediaLocation::Missing => bail!("Existing audio source missing"),
             }
