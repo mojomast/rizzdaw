@@ -204,6 +204,7 @@ pub fn disconnect(s: &mut Studio) {
 // A native chooser can be alive after the initiating page changes. End the
 // old authority before crossing this boundary; a stale reply cannot resume it.
 pub fn before_chooser(s: &mut Studio) {
+    crate::notes::interrupt_pointer(s);
     if s.link.active() {
         disconnect(s);
     }

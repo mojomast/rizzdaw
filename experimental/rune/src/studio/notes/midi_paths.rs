@@ -124,6 +124,42 @@ fn mounted_midi_error_retries_and_round_trips_one_undoable_append() -> anyhow::R
 }
 
 #[test]
+fn midi_chooser_retires_held_piano_roll_draw_before_cancel() -> anyhow::Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut rt = mount(dir.path())?;
+    let doc = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let start = rt
+        .find(&super::tests::cell_key(&rt.state, 64, 960))
+        .unwrap();
+    let end = rt
+        .find(&super::tests::cell_key(&rt.state, 64, 1920))
+        .unwrap();
+    rt.pointer_down(start.0, start.1);
+    settle(&mut rt);
+    rt.pointer_move(end.0, end.1);
+    settle(&mut rt);
+    assert!(rt.state.notes.create.is_some());
+    rt.update(import);
+    settle(&mut rt);
+    assert!(rt.file_dialog().is_some());
+    assert!(rt.state.notes.create.is_none());
+    rt.resolve_file_dialog(None).unwrap();
+    settle(&mut rt);
+    rt.pointer_up(end.0, end.1);
+    settle(&mut rt);
+    assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    // The cancelled gesture must not disable the next deliberate edit.
+    rt.click(&super::tests::cell_key(&rt.state, 64, 960));
+    settle(&mut rt);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    assert!(rt.state.song.ctl.undo()?);
+    assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
 fn mounted_midi_cancel_selection_revision_and_take_retire_requests() -> anyhow::Result<()> {
     let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut rt = mount(dir.path())?;

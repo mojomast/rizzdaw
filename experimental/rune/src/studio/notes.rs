@@ -296,17 +296,28 @@ impl RollPointer {
     }
 }
 
+/// A chooser can take the pointer between Down and Up, including when the
+/// roll lives in a second window. A later release must not finish the edit
+/// even if the chooser has been cancelled and the same clip is still visible.
+pub(crate) fn interrupt_pointer(s: &mut Studio) {
+    let notes = &mut s.notes;
+    #[cfg(feature = "workspace-experimental")]
+    {
+        notes.pointer.epoch = notes.pointer.epoch.wrapping_add(1);
+        notes.pointer.released_cell = None;
+    }
+    notes.drag = None;
+    notes.create = None;
+    notes.stroke = None;
+}
+
 /// Retire press-time geometry before the workspace hides or reparents us.
 /// No document edit, selection reset, or focus request belongs here.
 #[cfg(feature = "workspace-experimental")]
 pub(crate) fn interrupt_workspace(s: &mut Studio) {
+    interrupt_pointer(s);
     let notes = &mut s.notes;
-    notes.pointer.epoch = notes.pointer.epoch.wrapping_add(1);
-    notes.pointer.released_cell = None;
     notes.tools = None;
-    notes.drag = None;
-    notes.create = None;
-    notes.stroke = None;
     notes.wheel_keys = 0.;
     notes.wheel_bars = 0.;
     notes.wheel_zoom = 0.;
@@ -1402,6 +1413,9 @@ fn pick_onset(s: &mut Studio, tx: &mut Tx) -> bool {
 }
 
 fn grid_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    if s.project_path.active() || tx.text_focused() {
+        return false;
+    }
     if note_shortcut(s, event, tx) {
         return true;
     }
@@ -1823,6 +1837,9 @@ fn toolbar_cursor_index(s: &Studio, items: &[(String, bool)]) -> Option<usize> {
 /// first/last, Enter or Space activates the cursor control. Modifier chords
 /// fall through to shortcuts and focus traversal.
 fn toolbar_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if s.project_path.active() || tx.text_focused() {
+        return false;
+    }
     if note_shortcut(s, event, tx) {
         return true;
     }
@@ -3361,6 +3378,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     if s.page == Page::Notes {
         note_grid = note_grid.on_mount(|s: &mut Studio, tx| {
             if !tx.text_focused()
+                && !s.project_path.active()
                 && !s.commands.is_open()
                 && s.prompt.is_none()
                 && !s.link.open
@@ -3586,6 +3604,9 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     }
                 ))
                 .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
+                    if s.project_path.active() {
+                        return;
+                    }
                     // A stationary pointer queues Press after Drag Up. Only a
                     // live release arms it; keyboard and AT invoke directly.
                     #[cfg(feature = "workspace-experimental")]
@@ -3627,7 +3648,10 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         return;
                     }
                     tx.instant();
-                    if d.cancelled() || current(s).is_none_or(|c| !Arc::ptr_eq(c, &source)) {
+                    if d.cancelled()
+                        || s.project_path.active()
+                        || current(s).is_none_or(|c| !Arc::ptr_eq(c, &source))
+                    {
                         s.notes.create = None;
                         return;
                     }
@@ -3702,7 +3726,9 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             } else {
                 let source = clip.clone();
                 cell = cell.on_secondary_press(move |s: &mut Studio, _, tx| {
-                    if current(s).is_none_or(|c| !Arc::ptr_eq(c, &source)) {
+                    if s.project_path.active()
+                        || current(s).is_none_or(|c| !Arc::ptr_eq(c, &source))
+                    {
                         return;
                     }
                     if let Some(i) = hit {
@@ -3727,7 +3753,10 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         return;
                     }
                     tx.instant();
-                    if d.cancelled() || current(s).is_none_or(|c| !Arc::ptr_eq(c, &source)) {
+                    if d.cancelled()
+                        || s.project_path.active()
+                        || current(s).is_none_or(|c| !Arc::ptr_eq(c, &source))
+                    {
                         s.notes.drag = None;
                         return;
                     }
@@ -4014,7 +4043,10 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         return;
                     }
                     tx.instant();
-                    if d.cancelled() || current(s).is_none_or(|c| !Arc::ptr_eq(c, &source)) {
+                    if d.cancelled()
+                        || s.project_path.active()
+                        || current(s).is_none_or(|c| !Arc::ptr_eq(c, &source))
+                    {
                         s.notes.stroke = None;
                         return;
                     }
