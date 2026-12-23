@@ -1,5 +1,14 @@
 # U18 #148 · timeline time edits in Rune
 
+> Implementation update (2026-12-23): the production controller API
+> (`TimeOp`, `TimeOpPlan`, `plan_time_op`, `apply_time_op`) now lives in
+> `experimental/rune/src/controller/time_edit.rs`; the probes in
+> `controller/time_edit_tests.rs` call that API and add delete/duplicate,
+> no-op/preflight and mirror-retirement tests. The draft contract record is
+> `docs/changes/CR-draft-s1-u18-time-edit.md`. The audit below is retained as
+> the pre-implementation baseline. This subagent ran no Cargo build, test or
+> clippy check; the lead owns the build slot.
+
 Static capability audit at `6bae058e5e00c35759c3370ff4ca6301f095e856`,
 branch `task/s1-ui01-u18-time-edit`. No compilation, Cargo build, test or
 clippy run was made by this subagent (lead owns the build slot). Historical

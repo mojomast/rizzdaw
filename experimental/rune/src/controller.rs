@@ -41,6 +41,8 @@ pub mod save;
 mod stretch;
 #[cfg(test)]
 mod tests;
+mod time_edit;
+pub use time_edit::{TimeOp, TimeOpPlan};
 #[cfg(test)]
 mod time_edit_tests;
 mod tracks;

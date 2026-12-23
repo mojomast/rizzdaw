@@ -1,28 +1,23 @@
-//! U18 #148: timeline time-edit capability probe.
+//! U18 #148: timeline time-edit controller tests.
 //!
-//! No production `TimeOp` planner/controller entry point exists yet. These
-//! tests characterise the current controller boundaries and use a test-local
-//! planner only to prove that one immutable candidate committed through the
-//! existing rebuild/history path can carry every anchor through one undo and
-//! a cold reopen. They do not expose a controller or UI contract.
+//! These tests exercise the production `TimeOp` planner and controller commit
+//! path (`plan_time_op` / `apply_time_op`) across clips, automation, cues and
+//! sections, loop and opaque passthrough data.
 
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{Context, Result, ensure};
-use rizz_core::edit::{DeviceTarget, EditCommand};
-use rizz_core::{
-    BuiltinKind, ClipId, DeviceId, Document, Passthrough, ProjectId, Samples, Ticks, Track, TrackId,
-};
-use rizz_engine::automation::{Lanes as EffectLanes, Point as AutoPoint, Shape};
+use anyhow::{Context, Result};
+use rizz_core::edit::DeviceTarget;
+use rizz_core::{BuiltinKind, ClipId, DeviceId, ProjectId, Samples, Ticks, TrackId};
+use rizz_engine::automation::{Point as AutoPoint, Shape};
 use rizz_engine::forge_node::lanes::Lanes as ForgeLanes;
 use rizz_engine::mix::Point as MixPoint;
 use rizz_engine::mix::v2::Patch as MixPatch;
-use rizz_engine::rack::macro_lanes::Lanes as MacroLanes;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
-use super::DocumentController;
+use super::{DocumentController, TimeOp};
 use crate::controller::routing::MixAutomationLane;
 
 const INSERT_AT: i64 = 3840;
@@ -233,301 +228,6 @@ fn fixture() -> Result<Fixture> {
     })
 }
 
-fn plus(a: i64, b: i64) -> Result<i64> {
-    a.checked_add(b)
-        .filter(|value| *value >= 0)
-        .context("timeline position out of range")
-}
-
-fn passthrough_fields(track: &Track) -> Result<Option<Map<String, Value>>> {
-    let Some(text) = track.passthrough().as_json() else {
-        return Ok(None);
-    };
-    let fields: Map<String, Value> =
-        serde_json::from_str(text).context("invalid track passthrough")?;
-    Ok(Some(fields))
-}
-
-fn shift_points_after_insert<T: Clone>(
-    points: &[T],
-    tick: impl Fn(&T) -> i64,
-    set: impl Fn(&mut T, i64),
-    at: i64,
-    len: i64,
-) -> Result<Option<Vec<T>>> {
-    let mut changed = false;
-    let mut out = Vec::with_capacity(points.len());
-    for point in points {
-        let mut next = point.clone();
-        let position = tick(point);
-        if position >= at {
-            set(&mut next, plus(position, len)?);
-            changed = true;
-        }
-        out.push(next);
-    }
-    Ok(changed.then_some(out))
-}
-
-fn insert_effect_lanes(track: &Track, at: i64, len: i64) -> Result<Option<Passthrough>> {
-    let Some(fields) = passthrough_fields(track)? else {
-        return Ok(None);
-    };
-    if !fields.contains_key("org.rizzdaw.effect-lanes") {
-        return Ok(None);
-    }
-    let mut lanes = EffectLanes::read(track).map_err(anyhow::Error::msg)?;
-    let mut changed = false;
-    let mut kept = Vec::new();
-    for mut lane in lanes.lanes.drain(..) {
-        match shift_points_after_insert(&lane.points, |p| p.tick, |p, t| p.tick = t, at, len)? {
-            Some(points) if points.is_empty() => changed = true,
-            Some(points) => {
-                lane.points = points;
-                kept.push(lane);
-                changed = true;
-            }
-            None => kept.push(lane),
-        }
-    }
-    if !changed {
-        return Ok(None);
-    }
-    lanes.lanes = kept;
-    Ok(Some(lanes.apply(track).map_err(anyhow::Error::msg)?))
-}
-
-fn insert_mix(track: &Track, at: i64, len: i64) -> Result<Option<Passthrough>> {
-    let Some(fields) = passthrough_fields(track)? else {
-        return Ok(None);
-    };
-    if !fields.contains_key("org.rizzdaw.mix") {
-        return Ok(None);
-    }
-    let mut patch = MixPatch::read(track).map_err(anyhow::Error::msg)?;
-    let mut changed = false;
-    for lane in [&mut patch.volume, &mut patch.pan, &mut patch.cutoff] {
-        if let Some(points) =
-            shift_points_after_insert(lane.as_slice(), |p| p.tick, |p, t| p.tick = t, at, len)?
-        {
-            *lane = points;
-            changed = true;
-        }
-    }
-    if !changed {
-        return Ok(None);
-    }
-    let next = patch.apply(track).map_err(anyhow::Error::msg)?;
-    Ok(Some(next.passthrough().clone()))
-}
-
-fn insert_macro_lanes(track: &Track, at: i64, len: i64) -> Result<Option<Passthrough>> {
-    let Some(fields) = passthrough_fields(track)? else {
-        return Ok(None);
-    };
-    if !fields.contains_key("org.rizzdaw.rack-macro-lanes") {
-        return Ok(None);
-    }
-    let mut lanes = MacroLanes::read(track).map_err(anyhow::Error::msg)?;
-    let mut changed = false;
-    let mut kept = Vec::new();
-    for mut lane in lanes.lanes.drain(..) {
-        match shift_points_after_insert(&lane.points, |p| p.tick, |p, t| p.tick = t, at, len)? {
-            Some(points) if points.is_empty() => changed = true,
-            Some(points) => {
-                lane.points = points;
-                kept.push(lane);
-                changed = true;
-            }
-            None => kept.push(lane),
-        }
-    }
-    if !changed {
-        return Ok(None);
-    }
-    lanes.lanes = kept;
-    Ok(Some(lanes.apply(track).map_err(anyhow::Error::msg)?))
-}
-
-fn insert_forge_lanes(track: &Track, at: i64, len: i64) -> Result<Option<Passthrough>> {
-    let Some(fields) = passthrough_fields(track)? else {
-        return Ok(None);
-    };
-    if !fields.contains_key("org.rizzdaw.forge-lanes") {
-        return Ok(None);
-    }
-    let mut lanes = ForgeLanes::read(track).map_err(anyhow::Error::msg)?;
-    let mut changed = false;
-    let mut kept = Vec::new();
-    for mut lane in lanes.lanes.drain(..) {
-        match shift_points_after_insert(&lane.points, |p| p.tick, |p, t| p.tick = t, at, len)? {
-            Some(points) if points.is_empty() => changed = true,
-            Some(points) => {
-                lane.points = points;
-                kept.push(lane);
-                changed = true;
-            }
-            None => kept.push(lane),
-        }
-    }
-    if !changed {
-        return Ok(None);
-    }
-    lanes.lanes = kept;
-    Ok(Some(lanes.apply(track).map_err(anyhow::Error::msg)?))
-}
-
-fn insert_track(track: &Track, at: i64, len: i64) -> Result<Option<Track>> {
-    let mut next = track.clone();
-    let mut changed = false;
-    if let Some(payload) = insert_effect_lanes(&next, at, len)? {
-        next = next.with_passthrough(payload);
-        changed = true;
-    }
-    if let Some(payload) = insert_mix(&next, at, len)? {
-        next = next.with_passthrough(payload);
-        changed = true;
-    }
-    if let Some(payload) = insert_macro_lanes(&next, at, len)? {
-        next = next.with_passthrough(payload);
-        changed = true;
-    }
-    if let Some(payload) = insert_forge_lanes(&next, at, len)? {
-        next = next.with_passthrough(payload);
-        changed = true;
-    }
-    Ok(changed.then_some(next))
-}
-
-fn insert_clips(doc: &Arc<Document>, at: i64, len: i64) -> Result<Arc<Document>> {
-    let mut next = doc.clone();
-    let splits: Vec<(ClipId, ClipId)> = next
-        .tracks()
-        .iter()
-        .flat_map(|track| track.clips().iter())
-        .filter(|clip| clip.start().get() < at && at < clip.end().get())
-        .map(|clip| (clip.id(), ClipId::new()))
-        .collect();
-    for (clip, new_id) in splits {
-        next = rizz_core::edit::apply(
-            &next,
-            &EditCommand::SplitClip {
-                clip,
-                at: Ticks(at),
-                new_id,
-            },
-        )?;
-    }
-    let moves: Vec<ClipId> = next
-        .tracks()
-        .iter()
-        .flat_map(|track| track.clips().iter())
-        .filter(|clip| clip.start().get() >= at)
-        .map(|clip| clip.id())
-        .collect();
-    for clip in moves {
-        next = rizz_core::edit::apply(
-            &next,
-            &EditCommand::MoveClip {
-                clip,
-                dx: Ticks(len),
-                to_track: None,
-            },
-        )?;
-    }
-    Ok(next)
-}
-
-fn insert_loop(doc: &Arc<Document>, at: i64, len: i64) -> Result<Arc<Document>> {
-    let Some((start, end)) = doc.loop_range() else {
-        return Ok(doc.clone());
-    };
-    let (start, end) = (start.get(), end.get());
-    let next = if end <= at {
-        (start, end)
-    } else if start >= at {
-        (plus(start, len)?, plus(end, len)?)
-    } else {
-        (start, plus(end, len)?)
-    };
-    if next == (start, end) {
-        return Ok(doc.clone());
-    }
-    Ok(rizz_core::edit::apply(
-        doc,
-        &EditCommand::SetLoop {
-            range: Some((Ticks(next.0), Ticks(next.1))),
-            enabled: doc.loop_enabled(),
-        },
-    )?)
-}
-
-fn insert_project_extensions(doc: &Arc<Document>, at: i64, len: i64) -> Result<Arc<Document>> {
-    let Some(text) = doc.passthrough().as_json() else {
-        return Ok(doc.clone());
-    };
-    let mut envelope: Value = serde_json::from_str(text).context("invalid project passthrough")?;
-    let Some(cues) = envelope
-        .get_mut("extensions")
-        .and_then(|value| value.get_mut("org.rizzdaw.sections"))
-        .and_then(|value| value.get_mut("cues"))
-        .and_then(Value::as_array_mut)
-    else {
-        return Ok(doc.clone());
-    };
-    let mut changed = false;
-    for cue in cues.iter_mut() {
-        let start = cue
-            .get("start_ticks")
-            .and_then(Value::as_i64)
-            .context("malformed sections cue start")?;
-        let end = cue.get("end_ticks").and_then(Value::as_i64);
-        if let Some(end) = end
-            && end > at
-        {
-            if start >= at {
-                cue["start_ticks"] = Value::from(plus(start, len)?);
-                cue["end_ticks"] = Value::from(plus(end, len)?);
-            } else {
-                cue["end_ticks"] = Value::from(plus(end, len)?);
-            }
-            changed = true;
-        } else if start >= at {
-            cue["start_ticks"] = Value::from(plus(start, len)?);
-            changed = true;
-        }
-    }
-    if !changed {
-        return Ok(doc.clone());
-    }
-    let passthrough = Passthrough::from_json(envelope.to_string());
-    Ok(Arc::new(doc.as_ref().clone().with_passthrough(passthrough)))
-}
-
-fn plan_insert(doc: &Arc<Document>, at: i64, len: i64) -> Result<Arc<Document>> {
-    ensure!(at >= 0 && len > 0, "invalid insert range");
-    let inserted = insert_clips(doc, at, len)?;
-    let mut tracks = inserted.tracks().to_vec();
-    for track in &mut tracks {
-        if let Some(replaced) = insert_track(&**track, at, len)? {
-            *track = Arc::new(replaced);
-        }
-    }
-    let next = Arc::new(inserted.as_ref().clone().with_tracks(tracks));
-    let next = insert_loop(&next, at, len)?;
-    insert_project_extensions(&next, at, len)
-}
-
-fn commit_candidate(ctl: &mut DocumentController, label: &str, next: Arc<Document>) -> Result<()> {
-    ensure!(
-        !ctl.history.in_gesture(),
-        "Finish the current gesture first"
-    );
-    ctl.audio.rebuild(&next)?;
-    ctl.history.push(label, next);
-    Ok(())
-}
-
 fn sections(ctl: &DocumentController) -> Result<Value> {
     let Some(text) = ctl.project().passthrough().as_json() else {
         return Ok(Value::Null);
@@ -707,14 +407,26 @@ fn planned_insert_is_one_undo_across_clips_automation_cues_sections_loop_and_reo
         .context("crossing clip")?
         .passthrough()
         .clone();
-    let candidate = plan_insert(&before, INSERT_AT, INSERT_LEN)?;
-    assert!(!Arc::ptr_eq(&before, &candidate));
-
+    let op = TimeOp::Insert {
+        at: INSERT_AT,
+        len: INSERT_LEN,
+    };
+    let revision = ctl.document_revision();
     let depth = ctl.undo_stack().undo_len();
-    commit_candidate(&mut ctl, "Insert bars", candidate)?;
+    let plan = ctl.plan_time_op(op)?;
+    assert_eq!(plan.op(), op);
+    assert_eq!(plan.label(), "Insert bars");
+    assert_eq!(plan.revision(), revision);
+    assert!(!plan.is_noop());
+    assert!(Arc::ptr_eq(ctl.project(), &before));
+    assert_eq!(ctl.document_revision(), revision);
+    assert_eq!(ctl.undo_stack().undo_len(), depth);
+
+    ctl.apply_time_op(op)?;
     assert_eq!(ctl.undo_stack().undo_len(), depth + 1);
     assert_eq!(ctl.undo_stack().undo_label(), Some("Insert bars"));
     let after = ctl.project().clone();
+    assert!(!Arc::ptr_eq(&before, &after));
     assert_inserted_anchors(&ctl, &ids)?;
     let track = ctl.project().track(ids.track).context("track")?;
     let left = track.clip(ids.crossing).context("left clip")?;
@@ -773,9 +485,12 @@ fn planned_insert_rebuild_failure_leaves_history_and_redo_untouched() -> Result<
     let before = ctl.project().clone();
     assert!(ctl.undo_stack().can_redo());
     let depth = ctl.undo_stack().undo_len();
-    let candidate = plan_insert(&before, INSERT_AT, INSERT_LEN)?;
+    let op = TimeOp::Insert {
+        at: INSERT_AT,
+        len: INSERT_LEN,
+    };
     ctl.audio.inject_fault(false);
-    assert!(commit_candidate(&mut ctl, "Insert bars", candidate).is_err());
+    assert!(ctl.apply_time_op(op).is_err());
     assert!(Arc::ptr_eq(ctl.project(), &before));
     assert_eq!(ctl.undo_stack().undo_len(), depth);
     assert!(ctl.undo_stack().can_redo());
@@ -855,6 +570,17 @@ fn existing_controller_rejects_cross_anchor_gestures_and_keeps_partial_clip_move
         )
         .unwrap_err();
     assert!(error.to_string().contains("gesture"), "{error:#}");
+    let error = ctl
+        .apply_time_op(TimeOp::Insert {
+            at: INSERT_AT,
+            len: INSERT_LEN,
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("gesture"), "{error:#}");
+    let error = ctl
+        .plan_time_op(TimeOp::Delete { at: 0, len: 960 })
+        .unwrap_err();
+    assert!(error.to_string().contains("gesture"), "{error:#}");
     assert_eq!(sections(&ctl)?, sections_before);
     assert_eq!(
         ctl.automation_lane(DeviceTarget::Track(ids.track), ids.device, "freq_hz")?
@@ -901,6 +627,18 @@ fn existing_edits_leave_cues_sections_and_unknown_extensions_anchored_and_persis
     } = fixture()?;
     let sheet_before = sections(&ctl)?;
     let envelope_before = passthrough_envelope(&ctl)?;
+    let before = ctl.project().clone();
+    let revision = ctl.document_revision();
+    let plan = ctl.plan_time_op(TimeOp::Insert {
+        at: INSERT_AT,
+        len: INSERT_LEN,
+    })?;
+    assert!(!plan.is_noop());
+    assert_eq!(plan.revision(), revision);
+    assert!(Arc::ptr_eq(ctl.project(), &before));
+    assert_eq!(ctl.document_revision(), revision);
+    assert_eq!(ctl.undo_stack().undo_len(), 0);
+
     ctl.move_clip(ids.crossing, 960)?;
     ctl.set_loop(Some((0, 3840)), true)?;
     ctl.edit_automation(
@@ -963,5 +701,500 @@ fn existing_edits_leave_cues_sections_and_unknown_extensions_anchored_and_persis
         }
     );
     assert_eq!(reopened.undo_stack().undo_len(), 0);
+    Ok(())
+}
+
+#[test]
+fn delete_time_op_splits_clips_removes_points_and_cues_and_clamps_loop() -> Result<()> {
+    let Fixture {
+        _folder,
+        mut ctl,
+        ids,
+    } = fixture()?;
+    let before = ctl.project().clone();
+    let crossing_passthrough = before
+        .track(ids.track)
+        .context("track")?
+        .clip(ids.crossing)
+        .context("crossing clip")?
+        .passthrough()
+        .clone();
+    ctl.apply_time_op(TimeOp::Delete {
+        at: 1920,
+        len: 3840,
+    })?;
+    assert_eq!(ctl.undo_stack().undo_label(), Some("Delete bars"));
+    assert_eq!(ctl.project().loop_range(), Some((Ticks(0), Ticks(3840))));
+    assert!(ctl.project().loop_enabled());
+
+    let track = ctl.project().track(ids.track).context("track")?;
+    assert_eq!(track.clips().len(), 3);
+    let left = track.clip(ids.crossing).context("left clip")?;
+    assert_eq!((left.start(), left.length()), (Ticks(0), Ticks(1920)));
+    assert_eq!(left.source_offset(), Samples(0));
+    assert_eq!((left.fade_in(), left.fade_out()), (Ticks(120), Ticks(0)));
+    assert_eq!(left.passthrough(), &crossing_passthrough);
+    let right = track
+        .clips()
+        .iter()
+        .find(|clip| clip.start() == Ticks(1920))
+        .context("right clip")?;
+    assert_ne!(right.id(), ids.crossing);
+    assert_eq!(right.length(), Ticks(1920));
+    assert_eq!(right.source_offset(), Samples(144_000));
+    assert_eq!(right.gain_db().get(), -3.0);
+    assert_eq!((right.fade_in(), right.fade_out()), (Ticks(0), Ticks(240)));
+    assert_eq!(right.passthrough(), &crossing_passthrough);
+    let after = track.clip(ids.after).context("after clip")?;
+    assert_eq!(after.start(), Ticks(3840));
+    assert_eq!(after.source_offset(), Samples(0));
+
+    let points = ctl
+        .automation_lane(DeviceTarget::Track(ids.track), ids.device, "freq_hz")?
+        .points;
+    assert_eq!(
+        points,
+        vec![
+            AutoPoint {
+                tick: 0,
+                value: 500.0,
+                shape: Shape::Linear
+            },
+            AutoPoint {
+                tick: 1920,
+                value: 1250.0,
+                shape: Shape::Curved
+            },
+        ]
+    );
+    let master = ctl
+        .automation_lane(DeviceTarget::Master, ids.master_device, "freq_hz")?
+        .points;
+    assert!(master.is_empty());
+    let patch = MixPatch::read(track).map_err(anyhow::Error::msg)?;
+    assert_eq!(
+        patch
+            .volume
+            .iter()
+            .map(|point| (point.tick, point.value))
+            .collect::<Vec<_>>(),
+        vec![(0_i64, -3.0_f32), (1920, -9.0)]
+    );
+    assert!(patch.pan.is_empty());
+    let macro_lane = ctl.rack_macro_lane(ids.track, 1)?;
+    assert_eq!(
+        macro_lane
+            .points
+            .iter()
+            .map(|point| (point.tick, point.value))
+            .collect::<Vec<_>>(),
+        vec![(0_i64, 0.25_f64), (1920, 0.75)]
+    );
+    let forge = ForgeLanes::read(track).map_err(anyhow::Error::msg)?;
+    let forge_lane = forge
+        .lanes
+        .iter()
+        .find(|lane| lane.target == "forge.osc1.level")
+        .context("forge lane")?;
+    assert_eq!(
+        forge_lane
+            .points
+            .iter()
+            .map(|point| (point.tick, point.value, point.shape))
+            .collect::<Vec<_>>(),
+        vec![(0_i64, 0.25_f64, Shape::Linear), (1920, 0.75, Shape::Step),]
+    );
+    assert_eq!(
+        sections(&ctl)?,
+        json!({
+            "version": 1,
+            "cues": [
+                {"label": "Intro", "color": 0, "start_ticks": 0, "end_ticks": 3840},
+                {"label": "Tail", "color": 2, "start_ticks": 1920},
+                {"label": "After", "color": 3, "start_ticks": 3840, "end_ticks": 7680}
+            ]
+        })
+    );
+
+    assert!(ctl.undo()?);
+    assert!(Arc::ptr_eq(ctl.project(), &before));
+    assert!(ctl.redo()?);
+    let copy = ctl.save_copy()?;
+    let reopened = DocumentController::open(copy, true)?;
+    assert_eq!(
+        reopened.project().loop_range(),
+        Some((Ticks(0), Ticks(3840)))
+    );
+    assert_eq!(sections(&reopened)?, sections(&ctl)?);
+    assert_eq!(
+        reopened
+            .project()
+            .track(ids.track)
+            .context("track")?
+            .clips()
+            .len(),
+        3
+    );
+    Ok(())
+}
+
+#[test]
+fn duplicate_time_op_copies_in_range_and_preserves_original_snapshot_on_undo() -> Result<()> {
+    let Fixture {
+        _folder,
+        mut ctl,
+        ids,
+    } = fixture()?;
+    let before = ctl.project().clone();
+    let op = TimeOp::Duplicate {
+        start: 3840,
+        end: 7680,
+    };
+    let plan = ctl.plan_time_op(op)?;
+    assert_eq!(plan.label(), "Duplicate section");
+    assert!(!plan.is_noop());
+    ctl.apply_time_op(op)?;
+    assert_eq!(ctl.undo_stack().undo_label(), Some("Duplicate section"));
+    assert_eq!(ctl.project().loop_range(), Some((Ticks(0), Ticks(7680))));
+
+    let track = ctl.project().track(ids.track).context("track")?;
+    assert_eq!(track.clips().len(), 3);
+    let original = track.clip(ids.crossing).context("original clip")?;
+    assert_eq!(
+        (
+            original.start(),
+            original.length(),
+            original.source_offset()
+        ),
+        (Ticks(0), Ticks(7680), Samples(0))
+    );
+    assert_eq!(
+        (original.fade_in(), original.fade_out()),
+        (Ticks(120), Ticks(240))
+    );
+    let copy = track
+        .clips()
+        .iter()
+        .find(|clip| clip.start() == Ticks(7680) && clip.id() != ids.after)
+        .context("copied clip")?;
+    assert_ne!(copy.id(), ids.crossing);
+    assert_eq!(copy.length(), Ticks(3840));
+    assert_eq!(copy.source_offset(), Samples(96_000));
+    assert_eq!(copy.gain_db().get(), -3.0);
+    assert_eq!(copy.name(), "Crossing");
+    assert_eq!((copy.fade_in(), copy.fade_out()), (Ticks(0), Ticks(240)));
+    assert_eq!(copy.passthrough(), original.passthrough());
+    let after = track.clip(ids.after).context("after clip")?;
+    assert_eq!(after.start(), Ticks(11520));
+    assert_eq!(after.length(), Ticks(3840));
+    assert_eq!(after.source_offset(), Samples(0));
+
+    let points = ctl
+        .automation_lane(DeviceTarget::Track(ids.track), ids.device, "freq_hz")?
+        .points;
+    assert_eq!(
+        points,
+        vec![
+            AutoPoint {
+                tick: 0,
+                value: 500.0,
+                shape: Shape::Linear
+            },
+            AutoPoint {
+                tick: 1920,
+                value: 750.0,
+                shape: Shape::Linear
+            },
+            AutoPoint {
+                tick: 3840,
+                value: 1000.0,
+                shape: Shape::Step
+            },
+            AutoPoint {
+                tick: 5760,
+                value: 1250.0,
+                shape: Shape::Curved
+            },
+            AutoPoint {
+                tick: 7680,
+                value: 1000.0,
+                shape: Shape::Step
+            },
+            AutoPoint {
+                tick: 9600,
+                value: 1250.0,
+                shape: Shape::Curved
+            },
+        ]
+    );
+    let master = ctl
+        .automation_lane(DeviceTarget::Master, ids.master_device, "freq_hz")?
+        .points;
+    assert_eq!(
+        master,
+        vec![
+            AutoPoint {
+                tick: 0,
+                value: 600.0,
+                shape: Shape::Linear
+            },
+            AutoPoint {
+                tick: 3840,
+                value: 1100.0,
+                shape: Shape::Linear
+            },
+            AutoPoint {
+                tick: 7680,
+                value: 1100.0,
+                shape: Shape::Linear
+            },
+        ]
+    );
+    let patch = MixPatch::read(track).map_err(anyhow::Error::msg)?;
+    assert_eq!(
+        patch
+            .volume
+            .iter()
+            .map(|point| (point.tick, point.value))
+            .collect::<Vec<_>>(),
+        vec![
+            (0_i64, -3.0_f32),
+            (3840, -6.0),
+            (5760, -9.0),
+            (7680, -6.0),
+            (9600, -9.0),
+        ]
+    );
+    assert_eq!(
+        patch
+            .pan
+            .iter()
+            .map(|point| (point.tick, point.value))
+            .collect::<Vec<_>>(),
+        vec![(3840_i64, 0.25_f32), (7680, 0.25)]
+    );
+    let macro_lane = ctl.rack_macro_lane(ids.track, 1)?;
+    assert_eq!(
+        macro_lane
+            .points
+            .iter()
+            .map(|point| (point.tick, point.value))
+            .collect::<Vec<_>>(),
+        vec![
+            (0_i64, 0.25_f64),
+            (3840, 0.5),
+            (5760, 0.75),
+            (7680, 0.5),
+            (9600, 0.75),
+        ]
+    );
+    let forge = ForgeLanes::read(track).map_err(anyhow::Error::msg)?;
+    let forge_lane = forge
+        .lanes
+        .iter()
+        .find(|lane| lane.target == "forge.osc1.level")
+        .context("forge lane")?;
+    assert_eq!(
+        forge_lane
+            .points
+            .iter()
+            .map(|point| (point.tick, point.value, point.shape))
+            .collect::<Vec<_>>(),
+        vec![
+            (0_i64, 0.25_f64, Shape::Linear),
+            (3840, 0.5, Shape::Linear),
+            (5760, 0.75, Shape::Step),
+            (7680, 0.5, Shape::Linear),
+            (9600, 0.75, Shape::Step),
+        ]
+    );
+    assert_eq!(
+        sections(&ctl)?,
+        json!({
+            "version": 1,
+            "cues": [
+                {"label": "Intro", "color": 0, "start_ticks": 0, "end_ticks": 7680},
+                {"label": "Marker", "color": 1, "start_ticks": 1920},
+                {"label": "Tail", "color": 2, "start_ticks": 5760},
+                {"label": "Intro", "color": 0, "start_ticks": 7680, "end_ticks": 11520},
+                {"label": "Tail", "color": 2, "start_ticks": 9600},
+                {"label": "After", "color": 3, "start_ticks": 11520, "end_ticks": 15360}
+            ]
+        })
+    );
+
+    assert!(ctl.undo()?);
+    assert!(Arc::ptr_eq(ctl.project(), &before));
+    assert!(ctl.redo()?);
+    let reopened = DocumentController::open(ctl.save_copy()?, true)?;
+    assert_eq!(
+        reopened.project().loop_range(),
+        Some((Ticks(0), Ticks(7680)))
+    );
+    assert_eq!(sections(&reopened)?, sections(&ctl)?);
+    assert_eq!(
+        reopened
+            .project()
+            .track(ids.track)
+            .context("track")?
+            .clips()
+            .len(),
+        3
+    );
+    Ok(())
+}
+
+#[test]
+fn time_op_plan_is_read_only_and_noop_preserves_redo() -> Result<()> {
+    let Fixture {
+        _folder,
+        mut ctl,
+        ids,
+    } = fixture()?;
+    let op = TimeOp::Insert {
+        at: 50_000_000,
+        len: 3840,
+    };
+    let before = ctl.project().clone();
+    let revision = ctl.document_revision();
+    let depth = ctl.undo_stack().undo_len();
+    let plan = ctl.plan_time_op(op)?;
+    assert!(plan.is_noop());
+    assert_eq!(plan.op(), op);
+    assert_eq!(plan.revision(), revision);
+    assert!(Arc::ptr_eq(ctl.project(), &before));
+    assert_eq!(ctl.document_revision(), revision);
+    assert_eq!(ctl.undo_stack().undo_len(), depth);
+
+    ctl.move_clip(ids.crossing, 960)?;
+    assert!(ctl.undo()?);
+    let before = ctl.project().clone();
+    let revision = ctl.document_revision();
+    let depth = ctl.undo_stack().undo_len();
+    assert!(ctl.undo_stack().can_redo());
+    assert_eq!(ctl.undo_stack().redo_label(), Some("Move Clip"));
+    ctl.apply_time_op(op)?;
+    assert!(Arc::ptr_eq(ctl.project(), &before));
+    assert_eq!(ctl.document_revision(), revision);
+    assert_eq!(ctl.undo_stack().undo_len(), depth);
+    assert!(ctl.undo_stack().can_redo());
+    assert_eq!(ctl.undo_stack().redo_label(), Some("Move Clip"));
+    Ok(())
+}
+
+#[test]
+fn time_op_rejects_invalid_ranges_gestures_and_newer_schema() -> Result<()> {
+    let Fixture {
+        _folder,
+        mut ctl,
+        ids: _,
+    } = fixture()?;
+    let before = ctl.project().clone();
+    let depth = ctl.undo_stack().undo_len();
+    for op in [
+        TimeOp::Insert { at: -1, len: 3840 },
+        TimeOp::Insert { at: 0, len: 0 },
+        TimeOp::Delete { at: 0, len: -1 },
+        TimeOp::Delete {
+            at: i64::MAX,
+            len: 1,
+        },
+        TimeOp::Duplicate {
+            start: 3840,
+            end: 3840,
+        },
+        TimeOp::Duplicate {
+            start: 3840,
+            end: 1920,
+        },
+        TimeOp::Duplicate { start: -1, end: 10 },
+    ] {
+        assert!(ctl.plan_time_op(op).is_err());
+        assert!(ctl.apply_time_op(op).is_err());
+    }
+    assert!(Arc::ptr_eq(ctl.project(), &before));
+    assert_eq!(ctl.undo_stack().undo_len(), depth);
+
+    ctl.begin_gesture("busy");
+    let error = ctl
+        .apply_time_op(TimeOp::Insert {
+            at: INSERT_AT,
+            len: INSERT_LEN,
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("gesture"), "{error:#}");
+    ctl.end_gesture();
+    assert!(Arc::ptr_eq(ctl.project(), &before));
+    assert_eq!(ctl.undo_stack().undo_len(), depth);
+
+    ctl.extensions.newer_schema = Some(2);
+    let error = ctl
+        .apply_time_op(TimeOp::Insert {
+            at: INSERT_AT,
+            len: INSERT_LEN,
+        })
+        .unwrap_err();
+    assert_eq!(error.to_string(), "Newer project is read-only");
+    ctl.extensions.newer_schema = None;
+    assert!(Arc::ptr_eq(ctl.project(), &before));
+    assert_eq!(ctl.undo_stack().undo_len(), depth);
+    Ok(())
+}
+
+#[test]
+fn delete_all_time_op_clears_loop_clips_and_retires_reopened_macro_bank() -> Result<()> {
+    let Fixture {
+        _folder,
+        mut ctl,
+        ids,
+    } = fixture()?;
+    ctl.apply_time_op(TimeOp::Delete { at: 0, len: 11520 })?;
+    assert_eq!(ctl.project().loop_range(), None);
+    assert!(!ctl.project().loop_enabled());
+    assert!(
+        ctl.project()
+            .track(ids.track)
+            .context("track")?
+            .clips()
+            .is_empty()
+    );
+    assert_eq!(sections(&ctl)?, json!({"version": 1, "cues": []}));
+    assert!(
+        ctl.automation_lane(DeviceTarget::Track(ids.track), ids.device, "freq_hz")?
+            .points
+            .is_empty()
+    );
+    assert!(
+        ctl.automation_lane(DeviceTarget::Master, ids.master_device, "freq_hz")?
+            .points
+            .is_empty()
+    );
+    let track = ctl.project().track(ids.track).context("track")?;
+    let patch = MixPatch::read(track).map_err(anyhow::Error::msg)?;
+    assert!(patch.volume.is_empty());
+    assert!(patch.pan.is_empty());
+    assert!(patch.cutoff.is_empty());
+    assert!(ctl.rack_macro_lane(ids.track, 1)?.points.is_empty());
+    assert!(
+        ForgeLanes::read(track)
+            .map_err(anyhow::Error::msg)?
+            .lanes
+            .is_empty()
+    );
+
+    let reopened = DocumentController::open(ctl.save_copy()?, true)?;
+    assert_eq!(reopened.project().loop_range(), None);
+    assert_eq!(sections(&reopened)?, json!({"version": 1, "cues": []}));
+    assert!(reopened.rack_macro_lane(ids.track, 1)?.points.is_empty());
+    assert!(
+        reopened
+            .automation_lane(DeviceTarget::Track(ids.track), ids.device, "freq_hz")?
+            .points
+            .is_empty()
+    );
+    let reopened_track = reopened.project().track(ids.track).context("track")?;
+    let fields: Value =
+        serde_json::from_str(reopened_track.passthrough().as_json().unwrap_or("{}"))?;
+    assert!(fields.get("org.rizzdaw.rack-macro-lanes").is_none());
     Ok(())
 }
