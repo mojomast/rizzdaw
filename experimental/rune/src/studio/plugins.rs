@@ -262,7 +262,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             let roots = rack.roots.clone();
             panel = panel.child(
                 p.control("plugin-rescan", "Rescan all", 100., false, |_| {})
-                    .on_press(move |s: &mut Studio, tx| {
+                    .on_press(move |s: &mut Studio, tx: &mut Tx| {
                         if s.session_id == session && s.plugins.roots == roots {
                             submit(s, tx, Request::Rescan);
                         }
@@ -361,7 +361,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             let key = key.clone();
             panel = panel.child(
                 p.control(&format!("plugin-retry-{i}"), "Retry", 84., false, |_| {})
-                    .on_press(move |s: &mut Studio, tx| {
+                    .on_press(move |s: &mut Studio, tx: &mut Tx| {
                         if s.session_id == session {
                             submit(s, tx, Request::Retry(key.clone()));
                         }
