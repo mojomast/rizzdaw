@@ -1270,10 +1270,12 @@ mod tests {
 
         // A replaced bank snapshot is stale: no diff and no Apply action.
         let old_bank = rt.state.browser.user_presets.bank.take().unwrap();
-        rt.state.browser.user_presets.bank = Some(Arc::new(Bank {
-            sounds: Vec::new(),
-            issues: Vec::new(),
-        }));
+        rt.update(|s, _| {
+            s.browser.user_presets.bank = Some(Arc::new(Bank {
+                sounds: Vec::new(),
+                issues: Vec::new(),
+            }));
+        });
         rt.frame(0.016);
         assert!(rt.find("user-preset-compare-stale").is_some());
         assert!(rt.find("user-preset-compare-apply").is_none());
@@ -1281,12 +1283,16 @@ mod tests {
 
         // Restoring the exact captured bank lets the same pair render again;
         // an incompatible preset error is disclosed without offering Apply.
-        rt.state.browser.user_presets.bank = Some(old_bank);
+        rt.update(|s, _| {
+            s.browser.user_presets.bank = Some(old_bank);
+        });
         rt.frame(0.016);
         assert!(rt.find("user-preset-compare-apply").is_some());
-        if let Some(compare) = rt.state.browser.user_presets.compare.as_mut() {
-            compare.diff = Some(Err("unsupported future Forge patch".into()));
-        }
+        rt.update(|s, _| {
+            if let Some(compare) = s.browser.user_presets.compare.as_mut() {
+                compare.diff = Some(Err("unsupported future Forge patch".into()));
+            }
+        });
         rt.frame(0.016);
         assert!(rt.find("user-preset-compare-unavailable").is_some());
         assert!(rt.find("user-preset-compare-apply").is_none());
