@@ -80,6 +80,12 @@ struct DecodeTask {
     handle: Option<JoinHandle<()>>,
 }
 
+struct ProjectRecording {
+    anchor: PathBuf,
+    media: Arc<rizz_core::MediaRef>,
+    native: Arc<DecodedBuffer>,
+}
+
 /// Latest-wins preview decoder, small bounded memory cache and audition owner.
 pub struct BrowserPreview {
     peak_cache: Arc<PeakCache>,
@@ -217,6 +223,39 @@ impl BrowserPreview {
             size,
             modified_ms,
         };
+        self.start_decode(key, None, output_enabled);
+    }
+
+    /// The display path is only a hint. Resolve and check the PCM in the same
+    /// cancellable task as decoding; never reuse a path-stamped file preview.
+    pub fn select_project(
+        &mut self,
+        hint: &Path,
+        anchor: &Path,
+        media: Arc<rizz_core::MediaRef>,
+        native: Arc<DecodedBuffer>,
+        output_enabled: bool,
+    ) {
+        self.clear();
+        let key = PreviewKey {
+            path: hint.to_owned(),
+            size: 0,
+            modified_ms: 0,
+        };
+        let recording = ProjectRecording {
+            anchor: anchor.to_owned(),
+            media,
+            native,
+        };
+        self.start_decode(key, Some(recording), output_enabled);
+    }
+
+    fn start_decode(
+        &mut self,
+        key: PreviewKey,
+        project: Option<ProjectRecording>,
+        output_enabled: bool,
+    ) {
         if self.current.as_ref().is_some_and(|data| data.key == key)
             || self.task.as_ref().is_some_and(|task| task.key == key)
         {
@@ -256,6 +295,7 @@ impl BrowserPreview {
             .spawn(move || {
                 decode_preview(
                     worker_key,
+                    project,
                     worker_cancel,
                     worker_progress,
                     peaks,
@@ -610,15 +650,27 @@ fn prepare_playback(
 }
 
 fn decode_preview(
-    key: PreviewKey,
+    mut key: PreviewKey,
+    project: Option<ProjectRecording>,
     cancel: Arc<AtomicBool>,
     progress: Arc<AtomicU32>,
     peak_cache: Arc<PeakCache>,
     output_enabled: bool,
     tx: mpsc::Sender<Result<PreviewData, String>>,
 ) {
-    let path = key.path.clone();
     let outcome = (|| {
+        if let Some(source) = &project {
+            use rizz_persist::paths::{MediaLocation, resolve_verified_media};
+            if cancel.load(Ordering::Relaxed) {
+                return Err("preview cancelled".into());
+            }
+            key.path = match resolve_verified_media(&source.media, Some(&source.anchor))
+                .map_err(|e| e.to_string())?
+            {
+                MediaLocation::Relative(path) | MediaLocation::Absolute(path) => path,
+                MediaLocation::Missing => return Err("Project audio missing".into()),
+            };
+        }
         let limit = DecodeLimit {
             max_frames: PREVIEW_MAX_FRAMES,
             max_packets: PREVIEW_MAX_PACKETS,
@@ -626,16 +678,36 @@ fn decode_preview(
         // One verified decode: the media layer snapshots the source bytes once
         // and hashes exactly what it decodes, so a replacement anywhere in the
         // window yields no persistent identity instead of a mismatched one.
-        let (decoded, identity) =
-            rizz_media::decode_file_bounded_verified(&path, limit, 16_u64 << 20, &mut |fraction| {
+        let (decoded, identity) = rizz_media::decode_file_bounded_verified(
+            &key.path,
+            limit,
+            16_u64 << 20,
+            &mut |fraction| {
                 progress.store(fraction.to_bits(), Ordering::Relaxed);
                 !cancel.load(Ordering::Relaxed)
-            })
-            .map_err(|e| e.to_string())?;
+            },
+        )
+        .map_err(|e| e.to_string())?;
         if cancel.load(Ordering::Relaxed) {
             return Err("preview cancelled".into());
         }
         let audio = Arc::new(decoded.audio.buffer);
+        // Resolution and decode open the path separately. Even a truncated
+        // preview without a digest must match the resident recording.
+        if let Some(source) = project {
+            let native = source.native;
+            if audio.sample_rate() != native.sample_rate()
+                || audio.num_channels() != native.num_channels()
+                || (!decoded.truncated && audio.frames() != native.frames())
+                || !native
+                    .channels()
+                    .iter()
+                    .zip(audio.channels())
+                    .all(|(full, prefix)| full.starts_with(prefix))
+            {
+                return Err("Project audio changed · preview cancelled".into());
+            }
+        }
         let peaks = preview_peaks(identity, &audio, &peak_cache);
         let (playback, trim) = prepare_playback(&audio, output_enabled, &cancel)?;
         progress.store(1f32.to_bits(), Ordering::Relaxed);
@@ -1309,6 +1381,52 @@ mod tests {
         );
         drop(preview);
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn clear_discards_queued_project_preview_completion() -> anyhow::Result<()> {
+        use crate::controller::Controller;
+        let root = std::env::temp_dir().join(format!(
+            "rune-preview-clear-{}",
+            rizz_core::ProjectId::new()
+        ));
+        fs::create_dir(&root)?;
+        let wav = root.join("take.wav");
+        write_preview_wav(&wav, 4800);
+        let source = Controller::create(&root.join("Song.rizz"))?;
+        let mut ctl = Controller::open(&source, true)?;
+        let track = ctl.project().tracks()[0].id();
+        ctl.import_audio(&wav, track, 0)?;
+        let id = ctl.project().tracks()[0].clips()[0].media();
+        let mut preview = BrowserPreview::new(root.join("cache"));
+        preview.select_project(
+            &wav,
+            &source,
+            ctl.project().media()[&id].clone(),
+            ctl.native_audio(id).unwrap(),
+            false,
+        );
+        // Deliver the result to the channel, but hold off the UI poll until
+        // after Clear. Cancellation flags alone cannot undo this send.
+        preview
+            .task
+            .as_mut()
+            .unwrap()
+            .handle
+            .take()
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(preview.is_busy());
+        preview.clear();
+        assert!(!preview.poll());
+        assert_eq!(preview.status(), &PreviewStatus::Idle);
+        assert!(!preview.playback_pending());
+        assert!(preview.current().is_none());
+        assert!(preview.selected_path().is_none());
+        drop(ctl);
+        fs::remove_dir_all(root)?;
+        Ok(())
     }
 
     #[test]

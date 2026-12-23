@@ -204,9 +204,10 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
              tx: &mut rune::Tx| {
                 let tick = s.position;
                 let track = (!s.song.doc().tracks().is_empty()).then_some(s.track);
-                super::browser::start_file_import(
+                super::browser::start_row_import(
                     s,
                     &drag.path,
+                    drag.project,
                     track,
                     tick,
                     super::browser::ImportDestination::Sampler,
