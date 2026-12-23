@@ -1,5 +1,9 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 16 · performance evidence review
+
+* [Comparator correction requested](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8006171501) after two independent false passes. Stress parity remains author evidence. Lucas #39–44 verified as test-only upstream changes; six follow-ups assigned. #37 remains blocked on private access.
+
 ### Cycle 15 · access and integration
 
 * [#37 access blocked](https://github.com/mojomast/rizzdaw/issues/37#issuecomment-8006038895) before first launch. Private in-place handoff requested from RE1. Admission remains valid.
