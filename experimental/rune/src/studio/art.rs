@@ -489,6 +489,14 @@ fn arrangement_entries(s: &Studio) -> Vec<ctxmenu::Entry> {
                     editable,
                 ),
             ]);
+            if crate::Controller::midi_overview(clip).is_some() {
+                entries.push(Menu::item(
+                    "ctx-clip-compare-takes",
+                    "Compare alternate MIDI takes…",
+                    "",
+                    editable && !multi && crate::Controller::midi_grid(clip).is_ok(),
+                ));
+            }
             entries
         }
         Some(ctxmenu::Target::Track) => {
@@ -620,6 +628,7 @@ fn arrangement_execute(s: &mut Studio, _tx: &mut rune::Tx, key: &str, target: &c
         "ctx-clip-start-later" => s.apply_action("start-later"),
         "ctx-clip-end-earlier" => s.apply_action("end-earlier"),
         "ctx-clip-end-later" => s.apply_action("end-later"),
+        "ctx-clip-compare-takes" => super::takes::open(s),
         "ctx-track-mute" | "ctx-track-solo" | "ctx-track-freeze" | "ctx-track-bounce"
         | "ctx-track-print" | "ctx-track-lock" => {
             let Some(track) = s.song.doc().tracks().get(s.track) else {

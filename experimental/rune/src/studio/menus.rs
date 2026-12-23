@@ -523,6 +523,7 @@ pub fn page_name(page: Page) -> &'static str {
         Page::Tracks => "Tracks",
         Page::Settings => "Settings",
         Page::Ideas => "Ideas",
+        Page::TakeCompare => "Take compare",
     }
 }
 

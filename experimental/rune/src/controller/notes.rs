@@ -127,7 +127,7 @@ pub struct Grid {
 }
 
 impl Grid {
-    fn write(mut self, clip: &Clip) -> Result<Arc<Clip>> {
+    pub(super) fn write(mut self, clip: &Clip) -> Result<Arc<Clip>> {
         let midi = &mut self.fields[PATTERN]["midi"];
         midi["step"] = json!(self.step);
         midi["root"] = json!(self.root);
@@ -795,7 +795,7 @@ impl DocumentController {
         Ok(())
     }
 
-    fn change_midi(
+    pub(super) fn change_midi(
         &mut self,
         source: &Arc<Clip>,
         label: &str,
