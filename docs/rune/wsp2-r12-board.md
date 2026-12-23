@@ -92,6 +92,27 @@ First library build attempt inherited the isolated Studio test HOME. Rustup atte
 |C3 · Forge|From `58762adea`, selective comparison and navigation|Check original restore, Apply/Undo and actual publication in edited patches.|
 |K3 · retirement|From `83a1d4bbd`, ignored controlled drain and stop-to-join test|Measure single and saturated queues separately. No native deadline inference.|
 
+### 2a · first execution and corrective ownership
+
+`9946e4ca1` development Studio test SHA-256 `7912df5e9edbd12a1c46f1fea0c3176ab3c8759aa821cf35d8ecc35664aa33f3`, 138917712 bytes. 1084 listed, six ignored, 47 uniquely selected from Studio diff, **41 passed / six failed**, 1037 filtered. Status 101. Keep the six original failures even if newer pins succeed.
+
+|Exact failing leaf|Observation at 2a|Change to verify separately|
+|---|---|---|
+|`cancelled_midi_chooser_disarms_stationary_press_and_existing_note_move`|New edit did not increase history. The old empty-cell target now belongs to the E4 sustain.|Astra `d8324509e`: distinguish stationary empty, sustain and moved note.|
+|`midi_chooser_retires_held_piano_roll_draw_before_cancel`|Same sustain intercepted the intended draw.|Astra `d8324509e`: draw beyond the release and demand a new post-cancel edit.|
+|`mounted_grain_print_rejects_unresolved_forge_draft_before_render`|Expected no media folder despite existing Forge backing.|A4 `dcb5938fb`: require unchanged media inventory and bytes.|
+|`mounted_grains_load_audition_and_print_from_laptop_and_desktop`|Placed at 0 vs expected 1920. UI variable was not a transport seek.|A4 `dcb5938fb`: seek, wait for real acknowledgement and compare actual placement.|
+|`r12_routes_in_default_and_compact_docks_connect_and_undo_without_resize`|Escape reached Arrange rather than restoring bank focus.|G3 `c337c1c52`: scope Escape inside routing popup and check both dismissal levels.|
+|`floating_roll_is_inert_during_path_entry_then_resumes_in_place`|Expected lower pitch missing after modal dismissal.|I2 `3de569e34`: resolve real interactive cells and start a distinct wheel gesture.|
+
+### 2b · corrective development pin
+
+`3de569e342d01bd7b75c6cf3d151369da4b8ba61`, tree `f47d89c6a9828bfac077fa1c2aa8b6be6276e9e1`, parent `dcb5938fb919d82f30be442e450f8d441010865c`. Remote matched, base and paired-feature library and both test metadata passed. Includes `64239a7b2`, `570462e27` donor implementation and `0e399e858` capture/inspector checks at async collection, file pin recheck and retained WAV regression. Editable donor stays in its original track; print adds fixed audio. Recipe and live adoption need separate approval.
+
+**Isolated, not included in 2b:** C3 `f60ab248d` route comparison/restoration passed static challenge; K3 `a43e3560a` controlled timing probe needs independent execution. D2 `1a585e41a` parameter search and pins in production Studio needs stale paging, pin focus and accessible-label corrections (D3). AWK01 contributor response, real host processing receipts, rollback and gesture history remain open.
+
+E4 `82fc03b7f` **held** after K2 identified unresolved directory initialization, stage ownership, unwritable marked shelf, redirected leaf and mixed-family review cases. E4 owns fail-closed correction and tests, E5 from the same pin owns media resolution, Browser identity and native name suggestions. No shelf activation in the integration revision. Protect historical generations.
+
 ## Replenishment and release boundaries
 
 1. **Checkpoint 1:** B/C/E/H. First linked gate on an immutable subset if publication work is still in review. Preserve failing fixtures and exact counts. C2: compare/restore, matrix and mappings with real consumers. E3: project identity, recent/recovery labels and preservation fault cases.
