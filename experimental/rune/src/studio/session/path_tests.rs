@@ -183,6 +183,12 @@ fn collect_names_the_actual_copy_and_save_still_updates_the_original() -> anyhow
     rename(&mut rt.state, "Snapshot")?;
     rt.update(crate::collect::start_path);
     settle(&mut rt);
+    #[cfg(feature = "workspace-experimental")]
+    {
+        assert!(rt.find("wui-collect-choosedest").is_some());
+        rt.click("wui-collect-choosedest");
+        settle(&mut rt);
+    }
     enter(&mut rt, &parent);
     let copy = rizz_persist::paths::canonical_path(&parent)?
         .join("Original Collected 2")
