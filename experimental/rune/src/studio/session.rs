@@ -53,6 +53,7 @@ pub enum Page {
     Tracks,
     Settings,
     Ideas,
+    TakeCompare,
 }
 #[derive(Clone, PartialEq, Eq)]
 pub enum Transition {
@@ -238,6 +239,9 @@ impl Studio {
             self.edit.rename_entry = None;
             self.edit.fade_entry = None;
             self.automation.cancel_range();
+            if self.page == Page::TakeCompare {
+                super::takes::stop(self);
+            }
         }
         self.page = page;
         self.pending = self.pending.max(1);
@@ -921,6 +925,7 @@ pub fn page(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         return view;
     }
     match s.page {
+        Page::TakeCompare => super::takes::view(s, p, w, h),
         Page::Ideas => super::ideas::view(s, p, w, h),
         Page::Settings => super::settings::view(s, p, w, h),
         Page::Tracks => super::tracks::view(s, p, w, h),

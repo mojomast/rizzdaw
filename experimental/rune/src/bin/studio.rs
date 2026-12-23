@@ -131,6 +131,8 @@ mod session;
 mod settings;
 #[path = "../studio/stretch.rs"]
 mod stretch;
+#[path = "../studio/takes.rs"]
+mod takes;
 #[path = "../studio/tracks.rs"]
 mod tracks;
 use art::*;
@@ -168,6 +170,7 @@ pub struct Studio {
     paths: AppPaths,
     link: link::State,
     ideas: ideas::State,
+    takes: takes::State,
     settings: settings::State,
     tracks: tracks::State,
     plugins: plugins::State,
@@ -491,6 +494,7 @@ impl Studio {
             paths,
             link: Default::default(),
             ideas: Default::default(),
+            takes: Default::default(),
             settings: Default::default(),
             tracks: Default::default(),
             plugins: Default::default(),
@@ -932,6 +936,7 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
     }
     finished |= output::poll(s, tx);
     finished |= link::poll(s, tx);
+    finished |= takes::poll(s);
     finished |= plugins::poll(s, tx);
     finished |= record::poll(s, tx);
     finished |= forge::poll(s, tx);

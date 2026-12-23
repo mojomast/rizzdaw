@@ -257,6 +257,11 @@ const COMMANDS: &[(&str, &str, Action)] = &[
         Run(|s, _| super::comp::toggle_auto(s)),
     ),
     ("Import MIDI file", "", Run(super::notes::import)),
+    (
+        "Compare alternate MIDI takes",
+        "",
+        Run(|s, _| super::takes::open(s)),
+    ),
     ("Add 1-bar MIDI clip", "", Run(|s, _| add_pattern(s, 1))),
     ("Add 4-bar MIDI clip", "", Run(|s, _| add_pattern(s, 4))),
     ("Add 8-bar MIDI clip", "", Run(|s, _| add_pattern(s, 8))),
