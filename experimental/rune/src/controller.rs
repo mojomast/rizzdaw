@@ -10,6 +10,7 @@ pub mod browser_index;
 pub mod browser_preview;
 pub use browser::{BrowserImportDone, BrowserImportPoll};
 mod collect;
+pub use collect::{CollectionReview, ReviewMedia, ReviewMediaState};
 mod comp;
 mod drums;
 #[cfg(feature = "workspace-experimental")]

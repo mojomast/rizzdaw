@@ -4,7 +4,7 @@
 
 mod prints;
 mod tempo;
-pub(super) use prints::{check_sources, pending};
+pub(super) use prints::{check_sources, pending, pending_ids};
 
 use std::sync::Arc;
 

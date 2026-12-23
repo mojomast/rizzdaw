@@ -1,12 +1,15 @@
 //! Portable copies. Only media paths change; never rebase the live undo stack.
 use super::{DocumentController, generated, project};
 use anyhow::{Context, Result, bail, ensure};
-use rizz_core::{Document, ProjectId};
+use rizz_core::{Document, MediaId, MediaRef, ProjectId};
 use rizz_media::{ImportOptions, import::VerifiedSnapshot};
 use rizz_persist::{
     Extensions,
     collect::{media_dir_for, project_name},
-    paths::{MediaLocation, canonical_path, hash_file, relocate_media, resolve_verified_media},
+    paths::{
+        MediaCheckError, MediaLocation, canonical_path, hash_file, relocate_media,
+        resolve_verified_media,
+    },
 };
 use std::{
     fs::{self, File},
@@ -33,6 +36,262 @@ impl DocumentController {
                 .join()
                 .map_err(|_| anyhow::anyhow!("Collect worker failed"))?
         })
+    }
+}
+
+/// Verified, read-only state of one source media reference before a copy.
+/// Produced by [`DocumentController::collection_review`]; never writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReviewMediaState {
+    /// Verified bytes at `path`, inside the project folder.
+    Present { path: PathBuf },
+    /// Verified bytes at `path`, outside the project folder.
+    External { path: PathBuf, volume: String },
+    /// A generated drum print still held in memory. Collection publishes it
+    /// into the project's owned generated folder before copying.
+    PendingPrint { path: PathBuf },
+    /// Absent at both the project-relative and recorded absolute paths. The
+    /// controller has no candidate-search facility; callers must not invent
+    /// replacement candidates.
+    Missing,
+    /// The file exists, but its bytes differ from the recorded BLAKE3 hash.
+    Changed { detail: String },
+    /// The file exists, but reading it for verification failed.
+    Unreadable { detail: String },
+}
+
+/// One verified media reference for the pre-collection review.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewMedia {
+    /// Stable media identity.
+    pub id: MediaId,
+    /// Display filename (basename of the relative path when present).
+    pub basename: String,
+    /// Path the controller verified, or the recorded path when missing.
+    pub source_path: String,
+    /// Recorded BLAKE3 content hash.
+    pub content_hash: String,
+    /// Verified or failed state.
+    pub state: ReviewMediaState,
+    /// Proven generated-media producer when the file is at an app-owned
+    /// generated location for this project family; `None` otherwise. MediaRef
+    /// stores no provenance flag, so imported/recorded sources stay `None`,
+    /// and a collected copy's renamed members cannot be proven generated.
+    pub generated: Option<&'static str>,
+}
+
+/// Result of [`DocumentController::collection_review`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CollectionReview {
+    /// Every media reference in the captured snapshot, ordered by path then id.
+    pub items: Vec<ReviewMedia>,
+    /// Existing admission refusal (for example the snapshot budget) when
+    /// media verification itself did not fail first.
+    pub admission_error: Option<String>,
+}
+
+impl DocumentController {
+    /// Verify every source media reference for a collection copy without
+    /// copying, publishing, adopting or mutating anything. Reads the same
+    /// captured snapshot and admission rules as [`Self::collect_copy`].
+    /// Hashes and reads files synchronously; callers on a UI thread accept the
+    /// same blocking cost as collection itself.
+    pub fn collection_review(&self) -> Result<CollectionReview> {
+        ensure!(
+            !self.plugin_changes_pending(),
+            "Wait for pending plugin changes before collecting"
+        );
+        let doc = self.captured_project()?;
+        let source = self.source();
+        let root = source.parent().and_then(|dir| canonical_path(dir).ok());
+        let pending = super::drums::pending_ids(doc.as_ref());
+        let mut items = Vec::with_capacity(doc.media().len());
+        for media in doc.media().values() {
+            let basename = display_basename(media);
+            let is_pending = pending.contains(&media.id());
+            let (state, source_path, resolved) = if is_pending {
+                (
+                    ReviewMediaState::PendingPrint {
+                        path: PathBuf::from(media.path_absolute()),
+                    },
+                    media.path_absolute().to_owned(),
+                    None,
+                )
+            } else {
+                match resolve_verified_media(media, Some(source)) {
+                    Ok(MediaLocation::Relative(path)) | Ok(MediaLocation::Absolute(path)) => {
+                        let inside = root.as_ref().is_some_and(|root| {
+                            matches!(canonical_path(&path), Ok(file) if file.starts_with(root.as_path()))
+                        });
+                        let state = if inside {
+                            ReviewMediaState::Present { path: path.clone() }
+                        } else {
+                            ReviewMediaState::External {
+                                volume: volume_label(&path),
+                                path: path.clone(),
+                            }
+                        };
+                        (state, path.to_string_lossy().into_owned(), Some(path))
+                    }
+                    Ok(MediaLocation::Missing) => (
+                        ReviewMediaState::Missing,
+                        media.path_absolute().to_owned(),
+                        None,
+                    ),
+                    Err(MediaCheckError::HashMismatch {
+                        path,
+                        expected,
+                        found,
+                    }) => (
+                        ReviewMediaState::Changed {
+                            detail: format!(
+                                "content hash differs from the recorded reference (expected {}, found {})",
+                                short_hash(&expected),
+                                short_hash(&found)
+                            ),
+                        },
+                        path.to_string_lossy().into_owned(),
+                        Some(path),
+                    ),
+                    Err(MediaCheckError::Io {
+                        path,
+                        source: error,
+                    }) => (
+                        ReviewMediaState::Unreadable {
+                            detail: error.to_string(),
+                        },
+                        path.to_string_lossy().into_owned(),
+                        Some(path),
+                    ),
+                }
+            };
+            let generated =
+                generated_by(doc.as_ref(), source, media, resolved.as_deref(), is_pending);
+            items.push(ReviewMedia {
+                id: media.id(),
+                basename,
+                source_path,
+                content_hash: media.content_hash().as_str().to_owned(),
+                state,
+                generated,
+            });
+        }
+        items.sort_by(|a, b| {
+            a.source_path
+                .cmp(&b.source_path)
+                .then_with(|| a.id.to_string().cmp(&b.id.to_string()))
+        });
+        let admission_error = project::admission(doc.as_ref(), self.render_rate(), source)
+            .err()
+            .map(|error| format!("{error:#}"));
+        Ok(CollectionReview {
+            items,
+            admission_error,
+        })
+    }
+}
+
+fn display_basename(media: &MediaRef) -> String {
+    let path = media
+        .path_relative()
+        .unwrap_or_else(|| media.path_absolute())
+        .replace('\\', "/");
+    path.rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(path.as_str())
+        .to_owned()
+}
+
+fn short_hash(hash: &str) -> String {
+    const KEEP: usize = 12;
+    if hash.chars().count() <= KEEP {
+        hash.to_owned()
+    } else {
+        format!("{}…", hash.chars().take(KEEP).collect::<String>())
+    }
+}
+
+fn volume_label(path: &Path) -> String {
+    #[cfg(windows)]
+    if let Some(std::path::Component::Prefix(prefix)) = path.components().next() {
+        return prefix.as_os_str().to_string_lossy().into_owned();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::path::Component;
+        let mut parts = path.components();
+        if matches!(parts.next(), Some(Component::RootDir))
+            && let Some(Component::Normal(first)) = parts.next()
+            && first.to_string_lossy() == "Volumes"
+            && let Some(Component::Normal(volume)) = parts.next()
+        {
+            return volume.to_string_lossy().into_owned();
+        }
+    }
+    let _ = path;
+    "/".into()
+}
+
+/// Read-only classification for generated media that this controller can
+/// prove belongs to the project family. Imported/recorded sources stay `None`.
+fn generated_by(
+    doc: &Document,
+    source: &Path,
+    media: &MediaRef,
+    resolved: Option<&Path>,
+    pending: bool,
+) -> Option<&'static str> {
+    if pending {
+        return Some("drum rack print");
+    }
+    let stored = Path::new(media.path_absolute());
+    let path = resolved.unwrap_or(stored);
+    let name = path.file_name()?.to_str()?;
+    // Destination::resume validates the owned folder marker and relative link
+    // without creating, repairing or publishing anything. A moved project can
+    // resolve generated media at a new folder while keeping its relative link.
+    let relocated = (path != stored).then(|| {
+        (*media)
+            .clone()
+            .with_path_absolute(path.to_string_lossy().into_owned())
+    });
+    let candidate = relocated.as_ref().unwrap_or(media);
+    if super::generated::Destination::resume(doc.meta().id, candidate).is_ok() {
+        return Some(if name.starts_with("Rune Drums ") {
+            "drum rack print"
+        } else if name.starts_with("Pattern-") {
+            "pattern print"
+        } else if name.starts_with("String ") {
+            "strings print"
+        } else if name.starts_with("Grain ") {
+            "grain print"
+        } else {
+            "Rune generated audio"
+        });
+    }
+    let same_dir =
+        path.parent()
+            .zip(source.parent())
+            .is_some_and(|(media_dir, project_dir)| {
+                match (canonical_path(media_dir), canonical_path(project_dir)) {
+                    (Ok(a), Ok(b)) => a == b,
+                    _ => media_dir == project_dir,
+                }
+            });
+    if !same_dir || media.path_relative() != Some(name) {
+        return None;
+    }
+    if name.starts_with("Rune Freeze ") {
+        Some("freeze render")
+    } else if name.starts_with("Rune Print ") {
+        Some("bounce or print")
+    } else if name.starts_with("Rune Stretch ") {
+        Some("stretch print")
+    } else if name.starts_with("Rune Slice ") {
+        Some("sampler slice print")
+    } else {
+        None
     }
 }
 
@@ -701,6 +960,101 @@ mod tests {
         assert_eq!(fs::read(imported)?, imported_bytes);
         assert_eq!(fs::read(protected)?, protected_bytes);
         assert_eq!(fs::read(protected_wave)?, previous_bytes);
+        Ok(())
+    }
+
+    #[test]
+    fn review_classifies_media_without_mutating_project_or_files() -> Result<()> {
+        fn item(review: &CollectionReview, id: MediaId) -> &ReviewMedia {
+            review.items.iter().find(|item| item.id == id).unwrap()
+        }
+
+        let (folder, mut ctl) = fixture()?;
+        let beat = ctl.add_drum_track()?;
+        let pending = ctl.project().tracks()[1].clips()[0].media();
+        assert_eq!(ctl.project().tracks()[1].clips()[0].id(), beat);
+        let pending_path = PathBuf::from(ctl.project().media()[&pending].path_absolute());
+        assert!(!pending_path.exists());
+
+        let outside =
+            Folder(std::env::temp_dir().join(format!("collect-outside-{}", ProjectId::new())));
+        fs::create_dir(&outside.0)?;
+        let external = outside.0.join("break.wav");
+        let wav = include_bytes!("../../../../examples/afterglow/break.wav");
+        fs::write(&external, wav)?;
+        let external_canon = canonical_path(&external)?;
+        let track = ctl.project().tracks()[0].id();
+        ctl.import_audio(&external, track, 7680)?;
+        let before_doc = ctl.project().clone();
+        let inside_path = folder.0.join("break.wav");
+        let inside_id = before_doc
+            .media()
+            .values()
+            .find(|media| Path::new(media.path_absolute()) == inside_path.as_path())
+            .context("missing inside fixture media")?
+            .id();
+        let external_id = before_doc
+            .media()
+            .values()
+            .find(|media| Path::new(media.path_absolute()) == external_canon.as_path())
+            .context("missing external fixture media")?
+            .id();
+        let revision = ctl.document_revision();
+        let undo = ctl.undo_stack().undo_len();
+        let source_bytes = fs::read(ctl.source())?;
+        let inside_bytes = fs::read(&inside_path)?;
+        let review = ctl.collection_review()?;
+        assert_eq!(review.items.len(), 3);
+        assert_eq!(review.admission_error, None);
+        assert!(Arc::ptr_eq(ctl.project(), &before_doc));
+        assert_eq!(ctl.document_revision(), revision);
+        assert_eq!(ctl.undo_stack().undo_len(), undo);
+        assert_eq!(fs::read(ctl.source())?, source_bytes);
+        assert_eq!(fs::read(&inside_path)?, inside_bytes);
+        assert!(!pending_path.exists());
+        let inside = item(&review, inside_id);
+        assert_eq!(inside.basename, "break.wav");
+        assert!(matches!(inside.state, ReviewMediaState::Present { .. }));
+        assert_eq!(inside.generated, None);
+        assert_eq!(
+            inside.content_hash,
+            before_doc.media()[&inside_id].content_hash().as_str()
+        );
+        let ext = item(&review, external_id);
+        assert_eq!(ext.basename, "break.wav");
+        match &ext.state {
+            ReviewMediaState::External { path, volume } => {
+                assert!(path.ends_with("break.wav"));
+                assert!(!volume.is_empty());
+            }
+            other => panic!("expected external, got {other:?}"),
+        }
+        assert_eq!(ext.generated, None);
+        let print = item(&review, pending);
+        assert!(matches!(print.state, ReviewMediaState::PendingPrint { .. }));
+        assert_eq!(print.generated, Some("drum rack print"));
+
+        fs::write(&inside_path, b"changed bytes")?;
+        fs::remove_file(&external_canon)?;
+        let review = ctl.collection_review()?;
+        assert!(matches!(
+            &item(&review, inside_id).state,
+            ReviewMediaState::Changed { detail } if detail.contains("content hash differs")
+        ));
+        assert!(matches!(
+            item(&review, external_id).state,
+            ReviewMediaState::Missing
+        ));
+        assert!(matches!(
+            item(&review, pending).state,
+            ReviewMediaState::PendingPrint { .. }
+        ));
+        assert!(review.admission_error.is_some());
+        assert!(Arc::ptr_eq(ctl.project(), &before_doc));
+        assert_eq!(ctl.document_revision(), revision);
+        assert_eq!(fs::read(ctl.source())?, source_bytes);
+        assert!(!pending_path.exists());
+        assert!(!folder.0.join("song Collected").exists());
         Ok(())
     }
 }

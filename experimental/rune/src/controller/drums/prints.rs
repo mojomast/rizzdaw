@@ -186,6 +186,22 @@ pub(in crate::controller) fn check_sources(
     Ok(())
 }
 
+/// Read-only: media ids that are in-memory drum prints not yet on disk.
+/// Pre-collection review must not publish them; collection does that
+/// explicitly before copying.
+pub(in crate::controller) fn pending_ids(doc: &Document) -> Vec<MediaId> {
+    let prints = index();
+    doc.media()
+        .values()
+        .filter_map(|media| {
+            (prints
+                .get(&media.id())
+                .is_some_and(|print| print.owns(media) && !print.published))
+            .then_some(media.id())
+        })
+        .collect()
+}
+
 pub(in crate::controller) struct Pending {
     owner: ProjectId,
     pins: Vec<(Arc<MediaRef>, Arc<DecodedBuffer>)>,
