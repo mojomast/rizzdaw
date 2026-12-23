@@ -914,14 +914,40 @@ fn panel_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
                     .key("pattern-empty")
                     .font(LABEL)
                     .color(t.secondary)
-                    .absolute(12., 74.),
+                    .absolute(12., 62.),
             )
             .child(
                 text("Click a step or Reset to the generated rhythm.")
                     .font(CAPTION)
                     .color(t.text)
-                    .absolute(12., 98.),
+                    .absolute(12., 84.),
             );
+        if let Some((clip_id, orig_bar, orig_notes)) = selected_midi
+            && orig_notes > 0
+        {
+            let d = doc.clone();
+            events = events
+                .child(
+                    text(format!(
+                        "Original bar {orig_bar}: {orig_notes} notes stays untouched."
+                    ))
+                    .key("pattern-compare")
+                    .font(CAPTION)
+                    .color(t.secondary)
+                    .absolute(12., 108.),
+                )
+                .child(
+                    action_button(
+                        t,
+                        "pattern-copy-variation",
+                        "Copy variation",
+                        "Append independent MIDI copy variation of selected clip",
+                        136.,
+                        move |s| copy_selected_variation(s, d.clone(), doc_rev, clip_id),
+                    )
+                    .absolute(12., 130.),
+                );
+        }
     } else if let Some((clip_id, orig_bar, orig_notes)) = selected_midi
         && orig_notes > 0
     {
@@ -1614,7 +1640,10 @@ mod tests {
             expected_orig
         );
 
-        // Existing independent variation copy button creates bar 2 without touching bar 1
+        // Clearing all draft hits must keep Copy variation available for the selected MIDI clip
+        rt.click("pattern-clear");
+        rt.frame(0.016);
+        assert!(rt.find("pattern-copy-variation").is_some());
         rt.click("pattern-copy-variation");
         rt.frame(0.016);
         let clips = rt.state.song.doc().track(live_track_id).unwrap().clips();
@@ -1623,6 +1652,8 @@ mod tests {
         let copy_clip_id = clips[1].id();
         assert_ne!(copy_clip_id, orig_clip_id);
         assert_eq!(rt.state.clip, 1);
+        rt.click("pattern-reset");
+        rt.frame(0.016);
 
         // Edit draft (Reverse), Preview, check original-vs-draft comparison text, and Commit bar 3
         rt.click("pattern-reverse");
