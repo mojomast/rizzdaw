@@ -450,9 +450,16 @@ fn channels(s: &Studio, p: &Palette, mut panel: El, requested: usize) -> El {
     let page = requested.min(pages - 1);
     panel = panel
         .child(
-            p.control("drum-channels-close", "Back to steps", 120., false, |s| {
-                s.drums.channels = None
-            })
+            p.control_tx(
+                "drum-channels-close",
+                "Back to steps",
+                120.,
+                false,
+                |s, tx| {
+                    s.drums.channels = None;
+                    tx.focus("drum-channels", true);
+                },
+            )
             .press_on_return()
             .on_mount(|_: &mut Studio, tx| tx.focus("drum-channels-close", true))
             .absolute(20. * u, 14. * u),
@@ -1481,6 +1488,8 @@ mod tests {
         assert_eq!(focused_key(&rt).as_deref(), Some("drum-channels-close"));
         key(&mut rt, rune::Key::Enter);
         assert!(rt.state.drums.channels.is_none());
+        rt.frame(0.016);
+        assert_eq!(focused_key(&rt).as_deref(), Some("drum-channels"));
         Ok(())
     }
 
