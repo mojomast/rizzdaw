@@ -4507,11 +4507,6 @@ fn bank_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx, strip_height: f
     let Some(cursor) = resolve_mixer_cursor(s, &order) else {
         return false;
     };
-    #[cfg(feature = "workspace-experimental")]
-    if matches!(&event.key, Key::Text(k) if k.eq_ignore_ascii_case("i")) {
-        inserts::open(s, precision::Binding::for_strip(s, cursor), tx);
-        return true;
-    }
     let routing_strips = s.song.ctl.mixer_strips();
     let active = resolve_mixer_control(
         s.song.doc().tracks(),

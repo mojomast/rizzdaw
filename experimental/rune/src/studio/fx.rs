@@ -785,10 +785,12 @@ impl Rack<'_> {
         let i = self.index;
         let count = self.slots.len();
         let name = insert_name(slot);
-        let (state, status, color) = if slot.enabled() {
-            ("enabled", "ON", t.text)
-        } else {
-            ("bypassed", "OFF", t.warning)
+        let (state, status, color) = match (slot.enabled(), slot.kind()) {
+            (false, _) => ("bypassed", "OFF", t.warning),
+            (true, DeviceKind::Clap { .. }) => {
+                ("bypass off, check Plugins for activation", "EXT", t.text)
+            }
+            (true, DeviceKind::Builtin(_)) => ("enabled", "ON", t.text),
         };
         let label = format!(
             "Show {name} on the board, insert {} of {count}, {state}",

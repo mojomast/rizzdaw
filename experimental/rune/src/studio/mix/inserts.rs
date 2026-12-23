@@ -48,13 +48,14 @@ pub(super) fn trigger(s: &Studio, track: &Track, t: Tokens) -> El {
     let binding = Binding::for_strip(s, MixerStrip::Track(track.id()));
     route_action(
         OPEN.into(),
-        format!("Add insert to {} (I)", track.name()),
+        format!("Add insert to {}", track.name()),
         "+ Insert",
         [76., 24.],
-        format!("Choose a built-in effect to append to {} (I)", track.name()),
+        format!("Choose a built-in effect to append to {}", track.name()),
         t,
     )
-    .focusable(false)
+    .focusable(true)
+    .press_on_return()
     .on_press(move |s: &mut Studio, tx: &mut Tx| open(s, binding, tx))
 }
 
