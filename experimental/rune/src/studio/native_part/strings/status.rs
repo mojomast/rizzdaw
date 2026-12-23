@@ -207,19 +207,31 @@ pub(super) fn compact(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El>
     Some(native_part::view(s, cx, s.direction().tokens(), &model, width).focusable(false))
 }
 
-pub(super) fn draft_owner_hint(s: &Studio, viewing: Option<&str>) -> String {
+fn track_label(s: &Studio, id: rizz_core::TrackId) -> Option<String> {
+    let tracks = s.song.doc().tracks();
+    let idx = tracks.iter().position(|t| t.id() == id)?;
+    let name = tracks[idx].name();
+    let duplicate = tracks.iter().filter(|t| t.name() == name).count() > 1;
+    if duplicate {
+        Some(format!("{name} (Track {})", idx + 1))
+    } else {
+        Some(name.to_owned())
+    }
+}
+
+pub(super) fn draft_owner_hint(s: &Studio, viewing: Option<rizz_core::TrackId>) -> String {
     if let Some((owner_id, _, _)) = s.native.bound
-        && let Some(owner) = s.song.doc().track(owner_id)
+        && let Some(owner_label) = track_label(s, owner_id)
     {
-        let name = owner.name();
-        if let Some(other) = viewing
-            && other != name
+        if let Some(view_id) = viewing
+            && view_id != owner_id
+            && let Some(view_label) = track_label(s, view_id)
         {
             format!(
-                "Pending draft on {name} · viewing applied {other}. Return to {name} to Apply or Discard."
+                "Pending draft on {owner_label} · viewing applied {view_label}. Return to {owner_label} to Apply or Discard."
             )
         } else {
-            format!("Pending draft on {name}. Return to {name} to Apply or Discard.")
+            format!("Pending draft on {owner_label}. Return to {owner_label} to Apply or Discard.")
         }
     } else {
         "Pending draft owner is unavailable in this history. Discard the draft in Piano Roll to continue."
@@ -241,7 +253,7 @@ pub(super) fn summary(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El>
             Some("A different Strings score is printing.".into())
         }
     } else if draft_pending(s) {
-        Some(draft_owner_hint(s, Some(model.label.as_str())))
+        Some(draft_owner_hint(s, Some(b.target.track)))
     } else if model.identity == PartIdentity::UnrelatedMidi {
         Some("Open Piano Roll to move the MIDI clip to a new track.".into())
     } else if printed(s) {

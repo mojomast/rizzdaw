@@ -863,7 +863,10 @@ fn restore_blockers_explain_real_predicate_and_valid_restore_keeps_print_and_red
     assert!(rt.find(&restore).is_none());
     let hint = label(&rt, "strings-status-hint");
     let owner = rt.state.song.doc().track(second_track).unwrap().name();
-    assert!(hint.contains(&format!("Pending draft on {owner}")), "{hint}");
+    assert!(
+        hint.contains(&format!("Pending draft on {owner}")),
+        "{hint}"
+    );
     assert!(hint.contains("Apply or Discard"), "{hint}");
     let draft_doc = rt.state.song.doc().clone();
     let draft_rev = rt.state.song.ctl.document_revision();
@@ -1351,6 +1354,113 @@ fn two_strings_parts_distinguish_pending_draft_across_reorder_lock_history_fork_
     assert_eq!(
         rt.state.song.ctl.undo_stack().undo_len(),
         undo_before_apply + 1
+    );
+    assert_eq!(score_digest(&rt.state, track_a)?, digest_a1);
+    assert_eq!(score_digest(&rt.state, track_b)?, digest_b0);
+    Ok(())
+}
+
+#[test]
+fn two_identically_named_strings_tracks_distinguish_pending_draft_owner_across_selection_reorder_and_apply()
+-> Result<()> {
+    use crate::workspace::{self, Panel};
+    let track_index = |s: &Studio, id: rizz_core::TrackId| {
+        s.song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == id)
+            .unwrap()
+    };
+    let score_digest = |s: &Studio, id: rizz_core::TrackId| -> Result<String> {
+        let super::super::Source::Native(part) = super::super::inspect(s.song.doc(), id, true)?
+        else {
+            anyhow::bail!("expected native part");
+        };
+        Ok(format!("{:?}|{:?}", part.base(), part.attack()))
+    };
+
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&dir.path().join("DuplicateStringsNames.rizz"))?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    s.switch(crate::Page::Arrange);
+    s.layout = Default::default();
+    workspace::open(&mut s);
+    workspace::activate_editor(&mut s, Panel::Strings);
+
+    let snap = s.song.doc().clone();
+    let track_a = s.song.ctl.add_manifold_track(&snap)?;
+    s.song.ctl.rename_track(track_a, "Strings".into())?;
+    let snap = s.song.doc().clone();
+    let track_b = s.song.ctl.add_manifold_track(&snap)?;
+    s.song.ctl.rename_track(track_b, "Strings".into())?;
+    s.song.reindex();
+
+    let idx_a = track_index(&s, track_a);
+    let idx_b = track_index(&s, track_b);
+    let pos_a = idx_a + 1;
+    let pos_b = idx_b + 1;
+    s.select_track(idx_a);
+    workspace_sync(&mut s);
+    let digest_a0 = score_digest(&s, track_a)?;
+    let digest_b0 = score_digest(&s, track_b)?;
+
+    let mut rt = compose(s);
+    let model_key = rt.state.native.strings.model.as_ref().unwrap().key.clone();
+    click(&mut rt, &format!("wui-strings-{model_key}-presets"));
+    click(&mut rt, "strings-preset-1");
+    assert!(draft_pending(&rt.state));
+
+    // Selecting the second identically named "Strings" track must disambiguate owner vs viewed track by 1-based Track #.
+    rt.update(|s, _| {
+        s.select_track(idx_b);
+        workspace_sync(s);
+    });
+    rt.frame(0.016);
+    assert!(draft_pending(&rt.state));
+    assert!(rt.find("strings-apply").is_none());
+    let hint_b = label(&rt, "strings-status-hint");
+    assert!(
+        hint_b.contains(&format!("Pending draft on Strings (Track {pos_a})"))
+            && hint_b.contains(&format!("viewing applied Strings (Track {pos_b})")),
+        "expected disambiguated duplicate-name hint, got: {hint_b}"
+    );
+
+    // Returning to the true owner TrackId enables Apply and commits ONLY to track_a, leaving track_b untouched.
+    rt.update(|s, _| {
+        s.select_track(idx_a);
+        workspace_sync(s);
+    });
+    rt.frame(0.016);
+    assert!(rt.find("strings-apply").is_some());
+    click(&mut rt, "strings-apply");
+    assert!(!draft_pending(&rt.state));
+    let digest_a1 = score_digest(&rt.state, track_a)?;
+    assert_ne!(digest_a1, digest_a0);
+    assert_eq!(score_digest(&rt.state, track_b)?, digest_b0);
+
+    // Reordering the two identically named tracks while a new draft is pending updates the 1-based Track # labels dynamically.
+    let model_key = rt.state.native.strings.model.as_ref().unwrap().key.clone();
+    click(&mut rt, &format!("wui-strings-{model_key}-presets"));
+    click(&mut rt, "strings-preset-2");
+    assert!(draft_pending(&rt.state));
+    let new_idx_for_a = track_index(&rt.state, track_b);
+    rt.update(|s, _| {
+        s.song.ctl.reorder_track(track_a, new_idx_for_a).unwrap();
+        s.song.reindex();
+        let b_now = track_index(s, track_b);
+        s.select_track(b_now);
+        workspace_sync(s);
+    });
+    rt.frame(0.016);
+    let new_pos_a = track_index(&rt.state, track_a) + 1;
+    let new_pos_b = track_index(&rt.state, track_b) + 1;
+    assert_ne!(new_pos_a, pos_a);
+    let hint_reordered = label(&rt, "strings-status-hint");
+    assert!(
+        hint_reordered.contains(&format!("Pending draft on Strings (Track {new_pos_a})"))
+            && hint_reordered.contains(&format!("viewing applied Strings (Track {new_pos_b})")),
+        "expected updated disambiguated hint after reorder, got: {hint_reordered}"
     );
     assert_eq!(score_digest(&rt.state, track_a)?, digest_a1);
     assert_eq!(score_digest(&rt.state, track_b)?, digest_b0);
