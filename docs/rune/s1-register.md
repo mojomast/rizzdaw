@@ -1,5 +1,21 @@
 # S1 integration and conflict register
 
+## Cycle 12 · CP4d evidence and outstanding follow-ups
+
+[RE1](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8005010125) reported five clean process exits, no phantom history and bit-identical direct MIDI export after cold reopen (67,198 nonzero samples). Focused keyboard and pointer switching worked on fixture-created backing. GUI backing creation remains unresolved; identical LIVE and PRINT PCM cannot distinguish routing. Investigate close-dialog Return separately. [Mounted regression and 16 macro tests passed](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8004965349).
+
+P3 `0b77392ed` trial merge tree `e3393c0abcae119540e1a5b16f3745fbf5d54fbc` against `d6cf4125b` preserves all three author files. Execution pending. E13 `448d04eb5` is an offline restart test only; hardware reconnect remains open.
+
+## Gate 4h · isolated, awaiting execution
+
+`task/astra093-s1-gate4h` `36d0a2fbc799df4b393e84fd92c1c0206c6d28d3`, tree `cdd2fef080e5b042ce2cd0ca2c3743f13945f9c4`. Preserved both Gate 4f test suffixes after checking exact 4e prefixes, retaining 4g owner assertions in `dad4500c0a7204df8a6143b5e04bff5cc0037a7d`. Added I17 `c52089ffdcb856687b0da442908f05f4a9c8d076` unchanged. Three files passed rustfmt and top-level name checks; locks unchanged. Replay `grain_panel::`, `native_part::` and legacy crossover; I17 author-only results do not qualify this combination.
+
+## Gate 4g · isolated, awaiting execution
+
+* `task/astra093-s1-gate4g` `6b119fae284317192d580cae1cd258baaae76454`, tree `062e047e3f6d747e1807fed4eee45a52378b6b4a`. Base `c844c8a69` + I15 `3efdfc02f` via `653c9a334`, then I16 `6b12ed6a8`. Four changed files match their respective authors exactly. Both locks unchanged. Author results 31 native-part and 65 Grains passes; replay together including ignored legacy crossover. Separate from Gate 4f, which also appends instrument tests.
+* Upstream Manifold #27 `b9b84ce02`, #28 `0ceb52808`, #29 `9591cd1ac` all direct children of `bc5ab3b7f`. Missing-package companion proposal isolated; rollback and swap are test-only. No upstream execution credited.
+* #204 local `a7a3dba7b` standalone 9/9 includes refusal of identical-byte stage substitution after link failure. Protected test copy 7,462,560 bytes SHA-256 `74aa92424458787d510dc5172c2a3271fa531941eeef940ca36df9a1079cd298`.
+
 ## Cycle 8 · safety probes
 
 * #204 local test-only child `c8e651fbbe324cf8a867dbc3ef2741671323d682` of `56a778734`. Standalone Linux GNU 8/8 including simultaneous link/link, link/no-replace move and move/move. One winner, losing stage intact, both identities and bytes verified after retry. Forced hard-link unavailability; actual FAT remains open. Protected test copy 7,451,792 bytes SHA-256 `9d3a0d4e8c5aa08aeedea40aba254c1448c163d793f56958a498d6fc8a55761f`.

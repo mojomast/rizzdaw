@@ -1,5 +1,24 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 13 · history audit and reserves
+
+* [History audit](s1-history-recovery.md) extends UI01 discovery. RE1 confirmed the seven macro checks and absence of verified backing creation; Baba slot confirmation pending.
+* [Lucas reserves](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8005239216) after nine upstream deliveries. [RE2 reserves](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8005278125) after E16 pressure opt-in, E19 re-entry and E20 queue recovery receipts. I19 staged locally on Gate 4h at `1a36fb86d` (498-line test suffix preserved, rustfmt passed, execution pending).
+
+### Cycle 12 · CP4d admitted for independent musician evaluation
+
+* [RE1 handoff requested](https://github.com/mojomast/rizzdaw/issues/35#issuecomment-8005083072) for `1951cd622`. [Baba assignment](https://github.com/mojomast/rizzdaw/issues/37#issuecomment-8005083104) awaits pickup. Preserve unaided chronology.
+* P3 #211 and E13 #187 received. [PRODUCER replay](https://github.com/mojomast/rizzdaw/issues/145#issuecomment-8005110233) requested on Gate 4h if 4f has not started. P4–11 and E16–21 remain.
+
+### Cycle 11 · combined instrument replay pending
+
+* [Gate 4h](s1-register.md) combines 4f, 4g and I17. [INSTRUMENTS queue](https://github.com/mojomast/rizzdaw/issues/82#issuecomment-8004943773): I7 Stop first, I18–20 then I21–25. RE2 E15 `fcd76e3b0` received (synthetic empty-plan retirement, capacities 2/8); E13 receipt and E16–21 pending. Baba awaits RE1 CP4d results.
+
+### Cycle 10 · combined instrument candidate
+
+* [Gate 4g](s1-register.md) staged for duplicate Strings names and recovery of a cancelled Granular print. I17–20 and the I7 Stop correction remain. RE2 E14 `1bbe4ce8e` received; sparse synthetic impulses do not measure continuous tails. E13 receipt pending, E15–21 queued.
+* [Lucas batch 1](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8004635148): verified three upstream revisions and four fixture digests. #65/#68/#57 underway, three follow-ons. RE1 independent CP4d execution still gates Baba. PRODUCER P3 and Gate 4f replay pending.
+
 ### Cycle 8 · publication and UI ownership
 
 * RE1 CP4d independent execution pending. [UI01 acknowledged](https://github.com/mojomast/rizzdaw/issues/107#issuecomment-8004415032) U01–03 on `afa702af8`; coordinate U01 pitch input with PRODUCER P8. PRODUCER P3 and Gate 4f replay still pending.
