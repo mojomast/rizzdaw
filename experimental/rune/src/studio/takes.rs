@@ -459,6 +459,105 @@ mod tests {
         Ok((dir, rt))
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn runtime_cancelled_audition_preserves_selection_and_project() -> anyhow::Result<()> {
+        const CHILD: &str = "RIZZ_TAKE_CANCEL_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let folder = std::env::temp_dir()
+                .join(format!("rune-take-cancel-{}", rizz_core::ProjectId::new()));
+            std::fs::create_dir(&folder)?;
+            let config = folder.join("alsa-null.conf");
+            std::fs::write(&config, "pcm.!default {\n    type null\n}\n")?;
+            let status = std::process::Command::new(std::env::current_exe()?)
+                .arg("takes::tests::runtime_cancelled_audition_preserves_selection_and_project")
+                .arg("--exact")
+                .arg("--test-threads=1")
+                .env("ALSA_CONFIG_PATH", &config)
+                .env(CHILD, "1")
+                .status()?;
+            std::fs::remove_dir_all(&folder)?;
+            if !status.success() {
+                anyhow::bail!("null-output audition cancellation child failed: {status}");
+            }
+            return Ok(());
+        }
+
+        let (_dir, mut rt) = runtime()?;
+        rt.click("takes-choice-1");
+        rt.frame(0.016);
+        rt.click("takes-audition");
+        rt.frame(0.016);
+        let (variant, frames) = rt.state.takes.last_audition.expect("audition rendered");
+        assert_eq!(variant, TakeVariant::Octave);
+        assert!(
+            !rt.state.takes.playing,
+            "ordinary tests use the silent path"
+        );
+
+        let comparison = rt
+            .state
+            .takes
+            .comparison
+            .clone()
+            .expect("prepared comparison");
+        let buffer = rt
+            .state
+            .song
+            .ctl
+            .audition_alternate_take(&comparison, variant)?;
+        assert_eq!(buffer.frames(), frames);
+        let selected_id = rt.state.selected().expect("selected take source").id();
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let revision = rt.state.song.ctl.document_revision();
+        let original = Controller::midi_grid(&before.tracks()[0].clips()[0])?.notes;
+
+        rt.update(move |s, _| {
+            s.takes
+                .output
+                .play(buffer, true, 0.8, 0, frames)
+                .expect("ALSA null output accepts the audition");
+            s.takes.playing = true;
+            s.takes.status = format!(
+                "Auditioning · {} · {frames} frames · source unchanged",
+                variant.label()
+            );
+        });
+        rt.frame(0.016);
+        assert!(rt.state.takes.playing);
+        assert!(rt.state.takes.output.is_playing());
+
+        rt.click("takes-audition");
+        rt.frame(0.016);
+        assert!(!rt.state.takes.playing);
+        assert!(!rt.state.takes.output.is_playing());
+        assert_eq!(rt.state.takes.status, "Audition stopped · source unchanged");
+        assert_eq!(
+            rt.state
+                .takes
+                .comparison
+                .as_ref()
+                .and_then(|comparison| comparison.active()),
+            Some(TakeVariant::Octave),
+            "cancelling playback must not change the reviewed take selection"
+        );
+        assert_eq!(
+            rt.state.selected().expect("selection after cancel").id(),
+            selected_id,
+            "cancelling playback must not change the selected clip"
+        );
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        assert_eq!(
+            Controller::midi_grid(&rt.state.song.doc().tracks()[0].clips()[0])?.notes,
+            original
+        );
+        assert!(!rt.state.song.ctl.undo_stack().is_dirty());
+        Ok(())
+    }
+
     #[test]
     fn runtime_auditions_three_choices_and_applies_one_undo_step() -> anyhow::Result<()> {
         let (_dir, mut rt) = runtime()?;
