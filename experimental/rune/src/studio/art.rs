@@ -5161,19 +5161,33 @@ mod tests {
     }
 
     #[cfg(feature = "workspace-experimental")]
+    thread_local! {
+        static DROP_TEST_SOURCE: std::cell::RefCell<Option<Box<dyn Fn() -> El>>> =
+            std::cell::RefCell::new(None);
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    fn drop_test_view(s: &Studio, _: &mut Cx<Studio>) -> El {
+        let p = Palette::new(s.style, 1100., 620., 1.);
+        DROP_TEST_SOURCE.with(|slot| {
+            let source = slot.borrow();
+            let source = source.as_ref().expect("drop test source installed");
+            el().size(1100., 620.)
+                .child(p.arrangement(s, 1000., 620.).absolute(0., 0.))
+                .child(source())
+        })
+    }
+
+    #[cfg(feature = "workspace-experimental")]
     fn drop_runtime(
         project: &Path,
         source: impl Fn() -> El + 'static,
     ) -> anyhow::Result<Runtime<Studio>> {
         let song = Score::load(project, true)?;
+        DROP_TEST_SOURCE.with(|slot| *slot.borrow_mut() = Some(Box::new(source)));
         Ok(Runtime::new(
             Studio::new(song),
-            move |s: &Studio, _: &mut Cx<Studio>| {
-                let p = Palette::new(s.style, 1100., 620., 1.);
-                el().size(1100., 620.)
-                    .child(p.arrangement(s, 1000., 620.).absolute(0., 0.))
-                    .child(source())
-            },
+            drop_test_view,
             (1100., 620.),
             Env::new(true, 1.),
         ))
