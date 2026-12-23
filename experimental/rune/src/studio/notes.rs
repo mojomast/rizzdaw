@@ -41,8 +41,13 @@ pub(super) mod overview;
 #[cfg(feature = "workspace-experimental")]
 #[path = "notes/performance.rs"]
 mod performance;
+#[path = "notes/scale.rs"]
+mod roll_scale;
 #[path = "notes/ruler.rs"]
 pub(super) mod ruler;
+#[cfg(test)]
+#[path = "notes/scale_tests.rs"]
+mod scale_tests;
 #[path = "notes/targets.rs"]
 mod targets;
 #[cfg(feature = "workspace-experimental")]
@@ -78,6 +83,7 @@ struct NotesTiers {
     /// Left edge of the optional pair of pitch zoom buttons.
     pitch_controls: Option<f32>,
     key_controls: bool,
+    scale_lock: bool,
     octave_controls: bool,
 }
 
@@ -240,6 +246,8 @@ pub struct State {
     batch: batch::Batch,
     new_velocity: Option<u8>,
     fine: bool,
+    /// Session view state: snap drawn/moved/entered pitches to the clip key.
+    lock: bool,
     stroke: Option<Stroke>,
     drag: Option<Drag>,
     create: Option<Create>,
@@ -348,7 +356,10 @@ struct Create {
     source: Weak<Clip>,
     /// (first tick, zoom) the gesture's viewport-relative columns belong to.
     view: (i64, i64),
+    /// Row the pointer pressed on; marquee bounds follow visible rows.
     key: u8,
+    /// Pitch written on release, after any scale-lock placement.
+    draw_key: u8,
     column: usize,
     span: (usize, usize),
     // Shift-drag from an empty cell selects attacks rather than drawing.
@@ -689,11 +700,18 @@ fn step_tones(s: &Studio) -> Vec<u8> {
     // An inversion can sound entirely in range even when its
     // theoretical root is below zero. Never drop or clamp a single voice.
     let root = step_root(s);
-    s.notes
+    let tones: Vec<u8> = s
+        .notes
         .stamp
         .intervals(s.notes.inversion)
         .map(|interval| u8::try_from(root + i16::from(interval)).unwrap_or(u8::MAX))
-        .collect()
+        .collect();
+    if s.notes.lock
+        && let Some((key_root, mode)) = clip_key(s)
+    {
+        return roll_scale::lock_tones(key_root, mode, &tones);
+    }
+    tones
 }
 
 fn octave_target(s: &Studio, direction: i8) -> Option<Vec<u8>> {
@@ -722,23 +740,36 @@ fn shift_octave(s: &mut Studio, direction: i8) {
 
 fn shift_semitone(s: &mut Studio, up: bool) {
     let root = step_root(s);
-    if (up && root < 127) || (!up && root > 0) {
-        let next = root + if up { 1 } else { -1 };
-        // Rebase at a MIDI boundary only when the original key would
-        // overflow. A negative virtual root can always climb back to zero.
-        let key = next - 12 * i16::from(s.notes.step_octave);
-        let key = if key < 0 {
-            s.notes.step_octave -= 1;
-            key + 12
-        } else if key > 127 {
-            s.notes.step_octave += 1;
-            key - 12
-        } else {
-            key
-        };
-        s.notes.step_key = Some(key as u8);
-        reveal_stamp(s);
+    let next = if s.notes.lock
+        && let Some((key_root, mode)) = clip_key(s)
+    {
+        match roll_scale::step_root_in_scale(key_root, mode, root, up) {
+            Some(key) => i16::from(key),
+            None => return,
+        }
+    } else if (up && root < 127) || (!up && root > 0) {
+        root + if up { 1 } else { -1 }
+    } else {
+        return;
+    };
+    // Rebase at a MIDI boundary only when the original key would
+    // overflow. A negative virtual root can always climb back to zero.
+    let mut octave = s.notes.step_octave;
+    let mut key = next - 12 * i16::from(octave);
+    while key < 0 && octave > i8::MIN {
+        octave -= 1;
+        key += 12;
     }
+    while key > 127 && octave < i8::MAX {
+        octave += 1;
+        key -= 12;
+    }
+    if !(0..=127).contains(&key) {
+        return;
+    }
+    s.notes.step_octave = octave;
+    s.notes.step_key = Some(key as u8);
+    reveal_stamp(s);
 }
 
 fn reveal_stamp(s: &mut Studio) {
@@ -1311,16 +1342,19 @@ fn note_shortcut(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if let Ok(grid) = Controller::midi_grid(&clip)
         && let Some(&note) = grid.notes.get(index)
     {
+        let group = batch::indices(s, &clip);
         let delta = MidiTransform {
             semitones,
             ..Default::default()
         };
-        if batch::enabled(
-            &grid.notes,
-            &batch::indices(s, &clip),
-            &s.song.ctl.midi_window(&clip),
-            delta,
-        ) {
+        let delta = match locked_delta(s, &clip, &group, delta) {
+            Ok(delta) => delta,
+            Err(reason) => {
+                s.notice = format!("Scale lock · {reason}");
+                return true;
+            }
+        };
+        if batch::enabled(&grid.notes, &group, &s.song.ctl.midi_window(&clip), delta) {
             apply_delta(s, &clip, index, note, grid.bars * BAR, delta);
         }
     }
@@ -1336,13 +1370,20 @@ fn pick_step(s: &mut Studio, tx: &mut Tx) -> bool {
     }) else {
         return false;
     };
-    s.notes.step_key = Some(note.key);
+    let key = if s.notes.lock
+        && let Some((key_root, mode)) = clip_key(s)
+    {
+        roll_scale::place(key_root, mode, note.key, true)
+    } else {
+        note.key
+    };
+    s.notes.step_key = Some(key);
     s.notes.step_octave = 0;
     s.notes.new_velocity = Some(note.velocity);
     reveal_stamp(s);
     s.notice = format!(
         "Step entry keeps {} · velocity {}",
-        pitch(note.key),
+        pitch(key),
         note.velocity
     );
     tx.instant();
@@ -1508,6 +1549,31 @@ fn pitch(key: u8) -> String {
     format!("{}{}", pitch_class(key), (key / 12) as i8 - 1)
 }
 
+fn clip_key(s: &Studio) -> Option<(u8, Scale)> {
+    let clip = current(s)?;
+    let grid = Controller::midi_grid(clip).ok()?;
+    Some((grid.root, grid.scale))
+}
+
+fn toggle_scale_lock(s: &mut Studio) {
+    if s.notes.drag.is_some() || s.notes.create.is_some() || s.notes.stroke.is_some() {
+        s.notice = "Finish the note gesture first".into();
+        return;
+    }
+    s.notes.lock = !s.notes.lock;
+    s.notice = match (s.notes.lock, clip_key(s)) {
+        (true, Some((root, mode))) => {
+            let mode = format!("{mode:?}");
+            format!(
+                "Scale lock on · {} {mode} · drawn, moved and entered notes snap to the key",
+                pitch_class(root)
+            )
+        }
+        (false, _) => "Scale lock off · all pitches editable".into(),
+        _ => "Scale lock on".into(),
+    };
+}
+
 fn cycle_key(s: &mut Studio, source: &Arc<Clip>, root: u8, scale: Scale, tonic: bool) {
     let next = if tonic {
         ((root + 1) % 12, scale)
@@ -1638,6 +1704,77 @@ fn apply_delta(
     });
 }
 
+/// Resolve a selected pitch edit against the clip key before touching the
+/// document. Locked single steps move by scale degree; every note in the
+/// selection must share one semitone delta so the existing transaction stays
+/// atomic. Off-scale material is refused rather than rewritten.
+fn locked_delta(
+    s: &Studio,
+    source: &Arc<Clip>,
+    group: &[usize],
+    delta: MidiTransform,
+) -> Result<MidiTransform, &'static str> {
+    if !s.notes.lock || delta.semitones == 0 {
+        return Ok(delta);
+    }
+    let grid = Controller::midi_grid(source).map_err(|_| "MIDI clip changed")?;
+    let mut common: Option<i16> = None;
+    for &index in group {
+        let note = grid.notes.get(index).ok_or("Note not found")?;
+        let target =
+            roll_scale::transpose_locked(grid.root, grid.scale, note.key, delta.semitones)?;
+        let step = i16::from(target) - i16::from(note.key);
+        match common {
+            None => common = Some(step),
+            Some(previous) if previous == step => {}
+            Some(_) => {
+                return Err("selection spans different scale steps · edit one note at a time");
+            }
+        }
+    }
+    Ok(MidiTransform {
+        semitones: common.unwrap_or(delta.semitones),
+        ..delta
+    })
+}
+
+fn apply_constrained_delta(
+    s: &mut Studio,
+    source: &Arc<Clip>,
+    i: usize,
+    n: MidiNote,
+    end: i64,
+    delta: MidiTransform,
+) {
+    let group =
+        if s.notes.batch.multiple() && s.notes.batch.contains(selected_note_index(s, source), i) {
+            batch::indices(s, source)
+        } else {
+            vec![i]
+        };
+    match locked_delta(s, source, &group, delta) {
+        Ok(delta) => apply_delta(s, source, i, n, end, delta),
+        Err(reason) => s.notice = format!("Scale lock · {reason}"),
+    }
+}
+
+fn pattern_transpose(s: &mut Studio, source: &Arc<Clip>, delta: i8) {
+    if delta != 0
+        && s.notes.lock
+        && let Ok(grid) = Controller::midi_grid(source)
+        && let Err(reason) = roll_scale::pattern_transpose_ready(
+            grid.root,
+            grid.scale,
+            grid.notes.iter().map(|note| note.key),
+            delta,
+        )
+    {
+        s.notice = format!("Scale lock · {reason}");
+        return;
+    }
+    batch::edit_selection(s, source, |ctl, _| ctl.transpose_midi(source, delta));
+}
+
 /// The ordered `(key, enabled)` map of every toolbar control for the current
 /// state, or an empty vector when no track is selected. Mirrors the
 /// construction sites exactly; the consistency test enforces that. Groups the
@@ -1700,6 +1837,9 @@ fn toolbar_model(s: &Studio) -> Vec<(String, bool)> {
     if tiers.key_controls {
         items.push(("notes-scale".to_owned(), true));
         items.push(("notes-scale-root".to_owned(), true));
+        if tiers.scale_lock {
+            items.push(("notes-scale-lock".to_owned(), true));
+        }
     }
     let selected = selected_note_index(s, clip);
     if tiers.shape && selected.is_some() && s.notes.batch.multiple() {
@@ -1877,6 +2017,7 @@ fn toolbar_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         | "notes-octave-up"
         | "notes-scale"
         | "notes-scale-root"
+        | "notes-scale-lock"
         | "notes-step-dur-up"
         | "notes-step-dur-down"),
     ) = s.notes.toolbar_cursor.as_deref()
@@ -2176,6 +2317,10 @@ fn activate_toolbar_parameterized(s: &mut Studio, tx: &mut Tx, key: &str) -> boo
         batch::snap(s, &clip, *strength);
         return true;
     }
+    if key == "notes-scale-lock" {
+        toggle_scale_lock(s);
+        return true;
+    }
     if matches!(key, "notes-scale" | "notes-scale-root") {
         cycle_key(s, &clip, grid.root, grid.scale, key == "notes-scale-root");
         return true;
@@ -2192,13 +2337,11 @@ fn activate_toolbar_parameterized(s: &mut Studio, tx: &mut Tx, key: &str) -> boo
             return true;
         };
         let source = clip.clone();
-        batch::edit_selection(s, &source, |ctl, _| {
-            if delta == 0 {
-                ctl.quantize_midi(&source)
-            } else {
-                ctl.transpose_midi(&source, delta)
-            }
-        });
+        if delta == 0 {
+            batch::edit_selection(s, &source, |ctl, _| ctl.quantize_midi(&source));
+        } else {
+            pattern_transpose(s, &source, delta);
+        }
         return true;
     }
     if let Some(rest) = key.strip_prefix("notes-choose-") {
@@ -2243,7 +2386,7 @@ fn activate_toolbar_parameterized(s: &mut Studio, tx: &mut Tx, key: &str) -> boo
             return true;
         };
         let step = if s.notes.fine { 1 } else { grid.step };
-        apply_delta(s, &clip, i, n, grid.bars * BAR, edit_delta(action, step));
+        apply_constrained_delta(s, &clip, i, n, grid.bars * BAR, edit_delta(action, step));
         return true;
     }
     if let Some(rest) = key.strip_prefix("notes-velocity-") {
@@ -2484,6 +2627,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let cramped = h < 230. * u;
     let narrow = w < 1050. * u;
     let key_controls = w >= 1280. * u;
+    let scale_lock = key_controls && w >= 1338. * u;
     let octave_controls = w >= 1420. * u;
     let selection_x = if narrow {
         16.
@@ -2590,6 +2734,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         pitch_controls: (!cramped && w >= pitch_x + 124. * u).then_some(pitch_x),
         // The combined pitch controls finish at 1168 logical points.
         key_controls,
+        scale_lock,
         octave_controls,
         rows: if cramped {
             12
@@ -2724,6 +2869,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let id = clip.id();
     let vp = viewport(s, clip, &grid);
     let (bar, low, zoom) = (vp.bar, vp.low, vp.zoom);
+    let root = grid.root;
+    let mode = grid.scale;
     let selected = selected_note_index(s, clip);
     let ghosts = if repeating {
         length::preview(s, &grid)
@@ -3074,13 +3221,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             toolbar = toolbar.child(
                 toolbar_wire(
                     p.control(&key, name, width, false, move |s| {
-                        batch::edit_selection(s, &source, |ctl, _| {
-                            if delta == 0 {
+                        if delta == 0 {
+                            batch::edit_selection(s, &source, |ctl, _| {
                                 ctl.quantize_midi(&source)
-                            } else {
-                                ctl.transpose_midi(&source, delta)
-                            }
-                        });
+                            });
+                        } else {
+                            pattern_transpose(s, &source, delta);
+                        }
                     })
                     .label(if delta == 0 {
                         "Quantize all fully playable attacks to the nearest grid line that fits their duration".to_owned()
@@ -3160,6 +3307,37 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             toolbar = toolbar.child(
                 toolbar_wire(control, key, cursor_key.as_deref() == Some(key), p.accent)
                     .absolute(x * u, 48. * u),
+            );
+        }
+        if tiers.scale_lock {
+            let locked = s.notes.lock;
+            let root_name = pitch_class(root);
+            let mode = format!("{scale:?}");
+            let help = if locked {
+                format!(
+                    "Scale lock on · {root_name} {mode} · drawn, moved and entered notes snap to the key"
+                )
+            } else {
+                format!("Lock to scale · snap drawn, moved and entered notes to {root_name} {mode}")
+            };
+            let control = p
+                .control(
+                    "notes-scale-lock",
+                    if locked { "Locked" } else { "Lock" },
+                    54.,
+                    locked,
+                    toggle_scale_lock,
+                )
+                .label(help.clone())
+                .help(help);
+            toolbar = toolbar.child(
+                toolbar_wire(
+                    control,
+                    "notes-scale-lock",
+                    cursor_key.as_deref() == Some("notes-scale-lock"),
+                    p.accent,
+                )
+                .absolute(1274. * u, 48. * u),
             );
         }
     }
@@ -3292,7 +3470,9 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             continue;
         };
         let top = row_h * f32::from(rows - 1 - (n.key - low));
-        let color = if s.notes.batch.contains(selected, index) {
+        let color = if roll_scale::outside(root, mode, n.key) {
+            s.direction().tokens().danger
+        } else if s.notes.batch.contains(selected, index) {
             p.ink
         } else {
             p.accent
@@ -3579,9 +3759,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             };
             let preview = preview_cells[slot]
                 || create.is_some_and(|c| {
-                    let last = c.marquee_to.unwrap_or(c.key);
+                    let row = if let Some(last) = c.marquee_to {
+                        (c.key.min(last)..=c.key.max(last)).contains(&key)
+                    } else {
+                        key == c.draw_key
+                    };
                     (writable || c.marquee_to.is_some())
-                        && (c.key.min(last)..=c.key.max(last)).contains(&key)
+                        && row
                         && (c.span.0..=c.span.1).contains(&(col as usize))
                 });
             let fill = if preview {
@@ -3626,7 +3810,12 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             };
             let action: std::borrow::Cow<'_, str> = if let Some(i) = hit {
                 let note = grid.notes[i];
-                format!("Attack tick {} · {} ticks · velocity {} · Select or move · Shift-click to toggle · Shift-drag to resize", note.start, note.duration, note.velocity).into()
+                let outside = if roll_scale::outside(root, mode, note.key) {
+                    " · outside key"
+                } else {
+                    ""
+                };
+                format!("Attack tick {} · {} ticks · velocity {}{outside} · Select or move · Shift-click to toggle · Shift-drag to resize", note.start, note.duration, note.velocity).into()
             } else if !writable {
                 "Outside the playable clip · adjust the clip trim to add a note here".into()
             } else {
@@ -3664,7 +3853,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         cell.center()
                             .child(p.label(velocity_at(i).to_string(), 11., 750., p.bg));
                 }
-                cell = targets::bind(cell, clip, &grid, i, vp, cell_w, row_h);
+                cell = targets::bind(cell, clip, &grid, i, vp, cell_w, row_h, root, mode);
             } else {
                 let target = RollTarget::Cell(key, tick);
                 let count = grid.notes.len();
@@ -3680,8 +3869,9 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     if tx.mods().shift {
                         batch::anchor(s, &source, tick);
                     } else {
+                        let placed = roll_scale::place(root, mode, key, s.notes.lock);
                         edit(s, &source, Some(count), |ctl| {
-                            ctl.add_note(&source, tick, key, velocity)
+                            ctl.add_note(&source, tick, placed, velocity)
                         });
                         if short_step && s.notice.is_empty() {
                             s.notice = "Note trimmed at the clip end".into();
@@ -3710,6 +3900,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                             source: Arc::downgrade(&source),
                             view: (base, zoom),
                             key,
+                            draw_key: roll_scale::place(root, mode, key, s.notes.lock),
                             column: col as usize,
                             span: (col as usize, col as usize),
                             marquee_to: d.press_mods().shift.then_some(key),
@@ -3754,7 +3945,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                             // Publish the final duration once. Adding a short note and
                             // resizing it could leave a partial write if resize failed.
                             edit(s, &source, Some(count), |ctl| {
-                                ctl.insert_note(&source, start, key, duration, velocity)
+                                ctl.insert_note(&source, start, sketch.draw_key, duration, velocity)
                             });
                             let crossed = col as f32 * cell_w + d.x >= roll_width;
                             if s.notice.is_empty() && (duration < requested || crossed) {
@@ -3794,7 +3985,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         // on_press defaults to a button. Keep keyboard navigation and AT on
         // the existing grid cells rather than introducing duplicate stops.
         note_grid = note_grid.child(
-            targets::bind(bar, clip, &grid, i, vp, cell_w, row_h)
+            targets::bind(bar, clip, &grid, i, vp, cell_w, row_h, root, mode)
                 .role("group")
                 .focusable(false)
                 .a11y_hidden(),
@@ -4520,7 +4711,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     toolbar_wire(
                         p.control(&edit_key, name, 72., false, move |s| {
                             if enabled && selected_note_index(s, &source) == Some(i) {
-                                apply_delta(s, &source, i, n, end, change);
+                                apply_constrained_delta(s, &source, i, n, end, change);
                             }
                         })
                         .disabled(!enabled),
@@ -4610,7 +4801,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     toolbar_wire(
                         p.control(&vel_key, &format!("{delta:+}"), 50., false, move |s| {
                             if enabled && selected_note_index(s, &source) == Some(i) {
-                                apply_delta(s, &source, i, n, end, change);
+                                apply_constrained_delta(s, &source, i, n, end, change);
                             }
                         })
                         .label(format!("Selected velocity {delta:+}"))

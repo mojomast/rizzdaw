@@ -1,7 +1,7 @@
 //! Pattern-local selection and clipboard. Only copied note values cross clips;
 //! every index and insertion point belongs to an exact immutable snapshot.
 use super::{
-    Arc, Clip, Controller, State, Studio, Tx, Weak, current, reveal_note, select,
+    Arc, Clip, Controller, State, Studio, Tx, Weak, current, reveal_note, roll_scale, select,
     selected_note_index, viewport,
 };
 use rizzdaw_rune::controller::{MidiNote, MidiTransform};
@@ -475,6 +475,15 @@ fn after(notes: &[MidiNote], step: i64) -> Option<i64> {
 fn paste(s: &mut Studio, source: &Arc<Clip>, notes: &[MidiNote], at: i64) {
     if notes.is_empty() {
         s.notice = "Copy notes first · Ctrl+C".into();
+        return;
+    }
+    if s.notes.lock
+        && let Ok(grid) = Controller::midi_grid(source)
+        && notes
+            .iter()
+            .any(|note| !roll_scale::in_scale(grid.root, grid.scale, note.key))
+    {
+        s.notice = "Scale lock · clipboard contains out-of-key notes".into();
         return;
     }
     let mut inserted = 0..0;
