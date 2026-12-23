@@ -62,7 +62,8 @@ pub(super) fn publish(
     let pin = File::open(&stage)?;
     Scratch::verify_file(&pin, &stage)?;
     ensure!(hash_file(&stage)? == digest, "Checkpoint stage changed");
-    fs::hard_link(&stage, &target).context("Publishing recovery checkpoint")?;
+    let publication = rizz_persist::publish::publish_new(&stage, &target)
+        .context("Publishing recovery checkpoint")?;
     Scratch::verify_file(&pin, &target)?;
     ensure!(
         hash_file(&target)? == digest,
@@ -70,7 +71,9 @@ pub(super) fn publish(
     );
     // An interrupted or contested stage is safer left intact. In particular,
     // never clean up a replacement or use a public generation as scratch.
-    if Scratch::verify_file(&pin, &stage).is_ok() {
+    if publication == rizz_persist::publish::Publication::Linked
+        && Scratch::verify_file(&pin, &stage).is_ok()
+    {
         let _ = fs::remove_file(stage);
     }
     #[cfg(unix)]

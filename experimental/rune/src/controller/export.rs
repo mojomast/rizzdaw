@@ -475,6 +475,7 @@ fn publish_tracked(
     let stage = target.with_file_name(format!(".rune-{}.tmp", ProjectId::new()));
     #[cfg_attr(not(windows), allow(unused_mut))]
     let mut pin = create_wav_pin(&stage).context("creating temporary WAV")?;
+    let mut moved = false;
     let result = (|| -> Result<()> {
         let mut out = BufWriter::new(pin.try_clone()?);
         write(&mut out)?;
@@ -485,17 +486,20 @@ fn publish_tracked(
         #[cfg(windows)]
         {
             // Overlap the creator with a read pin while releasing delete
-            // sharing for our own hard link, as in collect::Stage.
+            // sharing for publication, as in collect::Stage.
             Scratch::verify_file(&pin, &stage)?;
             pin = File::open(&stage)?;
         }
         Scratch::verify_file(&pin, &stage)?;
         // Atomic create-new, even when a competing writer has claimed the name.
-        fs::hard_link(&stage, target)
-            .with_context(|| format!("publishing {}", target.display()))?;
+        moved = rizz_persist::publish::publish_new(&stage, target)
+            .with_context(|| format!("publishing {}", target.display()))?
+            == rizz_persist::publish::Publication::Moved;
         Scratch::verify_file(&pin, target)
     })();
-    remove_wav_stage(&stage, pin);
+    if !moved {
+        remove_wav_stage(&stage, pin);
+    }
     result
 }
 

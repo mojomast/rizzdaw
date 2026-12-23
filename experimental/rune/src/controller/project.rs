@@ -208,11 +208,13 @@ pub(super) fn publish_generation(
         "expected .rizz"
     );
     // save_atomic replaces its target. Give it a fresh private directory;
-    // only hard_link publishes under the requested name (atomic create-new,
+    // only publish_new exposes the requested name (atomic create-new,
     // even for concurrent writers, aliases, or dangling destination links).
     let stage = dir.join(format!(".rune-{}", ProjectId::new()));
     fs::create_dir(&stage).context("creating copy staging directory")?;
     let file = stage.join("verified.rizz");
+    let mut pin = None;
+    let mut moved = false;
     let result = (|| -> Result<String> {
         // Only a durable snapshot needs its generated siblings. Ordinary
         // admission checks (import, print, new MIDI) must stay read-only.
@@ -221,12 +223,23 @@ pub(super) fn publish_generation(
         let processors = rizz_engine::DspProcessorFactory::new();
         let forge = rizzdaw_cli::forge::ProjectForge::new(source, &codec, &processors);
         save_atomic(&file, doc, extensions, &forge, &SaveOptions::default())?;
+        let verified = pin.insert(fs::File::open(&file)?);
         let digest = rizz_persist::paths::hash_file(&file)?;
-        fs::hard_link(&file, &target)
-            .with_context(|| format!("publishing {}", target.display()))?;
+        super::generated::Scratch::verify_file(verified, &file)?;
+        moved = rizz_persist::publish::publish_new(&file, &target)
+            .with_context(|| format!("publishing {}", target.display()))?
+            == rizz_persist::publish::Publication::Moved;
+        super::generated::Scratch::verify_file(verified, &target)?;
         Ok(digest)
     })();
-    let _ = fs::remove_file(file);
+    if !moved
+        && pin
+            .as_ref()
+            .is_some_and(|p| super::generated::Scratch::verify_file(p, &file).is_ok())
+    {
+        let _ = fs::remove_file(file);
+    }
+    drop(pin);
     let _ = fs::remove_dir(stage);
     let digest = result?;
     #[cfg(unix)]
