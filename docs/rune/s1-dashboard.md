@@ -29,3 +29,5 @@ Gate 2 extended: save 16/16 including competing writer recovery and delayed work
 
 - Library 73,789,928 `8e6d8b9cd454a7cce89b31e9eb2886123e879117b23915181aa80363d05e01d2`.
 - Studio 223,691,280 `b8350e5d651ff776d893ee26445faa3ae5c1ddebb48c406813c6287d968640a4`.
+
+**Gate 2 follow-up** `94e621d217761353880c2d2fa147262c9f544aac`: 4/4 smoke in 64.84 s including warm-cache compilation; unchanged Studio executable. [Growth replay](https://github.com/mojomast/rizzdaw/issues/207#issuecomment-7999995067) confirmed 100 backups for 100 edits, all reopened with media; clean save added none. [Guarded-save replay](https://github.com/mojomast/rizzdaw/issues/208#issuecomment-7999995674) median 0.976 / 206.074 / 7297.277 ms over seven runs each (Linux tmpfs, debug test, synthetic small / 1 MiB / 32 MiB). Next: background lifecycle, pending edits and failure recovery. Windows latency outstanding. Library 73,789,408 bytes SHA-256 `e1ad423a40b529b91503ac3196ca1b723bfc0a1c4ebfe7ffebafff5a88472c44`.
