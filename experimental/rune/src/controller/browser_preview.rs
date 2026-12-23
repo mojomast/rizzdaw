@@ -369,7 +369,8 @@ impl BrowserPreview {
         self.cancel_task();
         self.current = None;
         self.status = PreviewStatus::Idle;
-        self.wants_play = false;
+        self.start_fraction = 0.0;
+        self.playback_error = None;
     }
 
     fn cancel_task(&mut self) {
@@ -489,15 +490,19 @@ impl BrowserPreview {
     }
 
     pub fn toggle_playback(&mut self, audible: bool) {
-        if self.audition.is_playing() {
+        if self.wants_play {
+            self.stop();
+        } else if self.audition.is_playing() {
             if let Some(data) = self.current.as_ref()
                 && let Some(position) = self.audition.position()
             {
                 self.start_fraction = position as f64 / data.audio.frames().max(1) as f64;
             }
             self.stop();
+        } else if audible && self.task.is_some() {
+            // Re-arm a stopped decode without starting a second worker.
+            self.wants_play = true;
         } else if audible {
-            self.wants_play = false;
             self.play_current();
         }
     }
@@ -812,7 +817,9 @@ fn render<T: SizedSample + FromSample<f32>>(cursor: &mut Cursor, data: &mut [T],
                 *l = sample(left);
                 *r = sample(right);
             }
-            [mono] => *mono = sample(0.5 * (left + right)),
+            // Scale before summing: even with trim bypassed, finite over-range
+            // sources should saturate rather than overflow to silence.
+            [mono] => *mono = sample(0.5 * left + 0.5 * right),
             [] => {}
         }
     }
@@ -1018,7 +1025,9 @@ impl Audition {
     }
 
     pub fn seek(&mut self, frame: usize) {
-        if let Some(playing) = &self.playing {
+        if let Some(playing) = &mut self.playing {
+            // Seeking during the output tail starts a fresh drain interval.
+            playing.drain = None;
             playing.shared.seek.store(
                 scale_source_frame(frame, playing.source_frames, playing.frames) as u64,
                 Ordering::Relaxed,
@@ -1128,6 +1137,45 @@ mod tests {
         }
         assert_eq!(audio.channel(0), &[0.02]);
         assert_eq!(audio.channel(1), &[-0.01]);
+    }
+
+    #[test]
+    fn clipped_mono_seek_loop_and_bypass_preserve_source() {
+        let mut samples = vec![0.0; 2400];
+        samples[2399] = -2.0;
+        let audio = Arc::new(DecodedBuffer::new(vec![samples], 48_000).unwrap());
+        let trim = measure(&audio, || false).unwrap();
+        let shared = Arc::new(SharedPlayback {
+            position: AtomicU64::new(0),
+            seek: AtomicU64::new(2399),
+            volume: AtomicU32::new(preview_gain(0.5, true, trim).to_bits()),
+            looping: AtomicBool::new(true),
+            failed: AtomicBool::new(false),
+        });
+        let mut cursor = Cursor {
+            audio,
+            index: 0,
+            shared: shared.clone(),
+        };
+        let mut out = [0.0f32; 4];
+        render(&mut cursor, &mut out, 2);
+        assert!((out[0] + 0.445_625_45).abs() < 1e-6);
+        assert_eq!(out, [out[0], out[0], 0.0, 0.0]);
+        assert_eq!(shared.position.load(Ordering::Relaxed), 1);
+        shared.seek.store(2399, Ordering::Relaxed);
+        shared
+            .volume
+            .store(preview_gain(0.25, false, trim).to_bits(), Ordering::Relaxed);
+        render(&mut cursor, &mut out, 2);
+        assert_eq!(out, [-0.5, -0.5, 0.0, 0.0]);
+        assert_eq!(cursor.audio.channel(0)[2399], -2.0);
+
+        cursor.audio =
+            Arc::new(DecodedBuffer::new(vec![vec![f32::MAX, -f32::MAX]], 48_000).unwrap());
+        shared.seek.store(0, Ordering::Relaxed);
+        shared.volume.store(1.0f32.to_bits(), Ordering::Relaxed);
+        render(&mut cursor, &mut out, 1);
+        assert_eq!(out, [1.0, -1.0, 1.0, -1.0]);
     }
 
     #[test]
@@ -1279,7 +1327,13 @@ mod tests {
             .as_millis() as u64;
         let mut preview = BrowserPreview::new(base.join("cache"));
         preview.select_with_output(&wav, metadata.len(), modified, false);
+        for pending in [false, true, false] {
+            preview.toggle_playback(true);
+            assert_eq!(preview.playback_pending(), pending);
+            assert!(preview.is_busy());
+        }
         wait_for_preview(&mut preview);
+        assert!(!preview.playback_pending());
         assert_eq!(preview.status(), &PreviewStatus::Ready);
         let data = preview.current().unwrap();
         assert_eq!(data.audio.sample_rate(), 48_000);
@@ -1300,6 +1354,9 @@ mod tests {
         let cancelled = preview.task.as_ref().unwrap().cancel.clone();
         preview.select_with_output(&wav, metadata.len(), modified, false);
         assert!(cancelled.load(Ordering::Relaxed));
+        assert!(preview.playback_pending());
+        preview.toggle_playback(true);
+        assert!(!preview.playback_pending());
         assert!(Arc::ptr_eq(&original, preview.current().unwrap()));
         assert!(preview.normalize());
         assert_eq!(preview.volume(), 0.25);

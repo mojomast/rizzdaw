@@ -662,6 +662,7 @@ fn select_row(s: &mut Studio, row: &Row) {
         import::select(s, row.audio().then_some(row.path.as_path()));
     }
     if row.is_dir {
+        s.browser.preview.clear();
         s.browser.mode = Mode::Files;
         s.browser.core.navigate_to(row.path.clone());
         reset_row_position(s);
@@ -685,12 +686,17 @@ fn select_row(s: &mut Studio, row: &Row) {
         s.browser
             .preview
             .select_with_output(row.path.clone(), row.size, row.modified_ms, !s.null);
+    } else {
+        s.browser.preview.clear();
     }
 }
 
 fn select_context_row(s: &mut Studio, row: &Row, index: usize) {
     // Secondary selection changes the highlighted row without auditioning.
     // Confirm must still follow that row after the context menu closes.
+    if s.browser.preview.selected_path() != Some(row.path.as_path()) {
+        s.browser.preview.clear();
+    }
     if s.browser.mode == Mode::Files {
         import::select(s, row.audio().then_some(row.path.as_path()));
     }
@@ -780,7 +786,9 @@ fn browser_entries(s: &Studio) -> Vec<ctxmenu::Entry> {
     if *audio {
         let has_track = !s.song.doc().tracks().is_empty();
         let selected = s.browser.preview.selected_path() == Some(path.as_path());
-        let playing = selected && s.browser.preview.is_playing();
+        let playing = selected
+            && (s.browser.preview.is_playing()
+                || (!s.null && s.browser.preview.playback_pending()));
         list.extend([
             Menu::item(
                 "ctx-browser-import-selected",
@@ -1643,7 +1651,7 @@ fn draw_waveform(p: &Palette, data: &PreviewData, width: f32, height: f32, posit
 fn preview_transport(s: &Studio, p: &Palette, width: f32) -> El {
     let u = p.scale;
     let preview = &s.browser.preview;
-    let playing = preview.is_playing();
+    let playing = preview.is_playing() || (!s.null && preview.playback_pending());
     let normalize = preview.normalize();
     let step = ((width / u - 80.) / 3.).min(66.);
     let label = if normalize {
@@ -3400,6 +3408,8 @@ mod tests {
             })
             .and_then(|e| e.key)
             .expect("fixture WAV");
+        rt.state.browser.preview.set_normalize(true);
+        rt.state.browser.preview.set_volume(0.0);
         rt.click(&row);
         rt.frame(0.016);
         assert!(!rt.state.song.ctl.browser_import_active());
@@ -3408,6 +3418,7 @@ mod tests {
         assert_eq!(rt.state.browser.selected_path.as_ref(), Some(&expected));
         rt.click("confirm-import");
         drain_import(&mut rt);
+        assert_eq!(rt.state.selected().unwrap().gain_db().get(), 0.0);
         let media = rt.state.selected().unwrap().media();
         assert_eq!(
             Path::new(rt.state.song.doc().media()[&media].path_absolute()),
@@ -3654,7 +3665,13 @@ mod tests {
             .and_then(|element| element.key)
             .expect("fixture folder contains a visible WAV row");
         let clips = rt.state.song.doc().tracks()[rt.state.track].clips().len();
+        rt.state
+            .browser
+            .preview
+            .select_with_output("superseded.wav", 0, 0, false);
         right_click(&mut rt, &row_key);
+        assert!(rt.state.browser.preview.selected_path().is_none());
+        assert!(!rt.state.browser.preview.playback_pending());
         assert!(rt.find("ctx-menu-popup").is_some(), "browser menu opens");
         for key in [
             "ctx-browser-import-selected",
