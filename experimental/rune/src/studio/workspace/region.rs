@@ -109,6 +109,8 @@ fn snap(p: &Palette, target: DropTarget, r: rizz_workspace_model::Rect) -> El {
 pub(super) fn toolbar_width(w: f32, u: f32, solo: bool) -> f32 {
     if solo {
         128. * u
+    } else if w >= 760. + 608. * u {
+        608. * u
     } else if w >= 760. + 504. * u {
         504. * u
     } else if w >= 320. + 384. * u {

@@ -30,7 +30,7 @@ pub(crate) use group::{GroupState, SavedGroup, detached_page, project_replaced, 
 const PRIMARY_KEY: &str = "studio-main";
 
 /// Which panel a float window hosts. Keys double as shared-window keys.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
     Mixer,
     Devices,
@@ -53,6 +53,17 @@ impl Panel {
             Panel::Devices => "RizzDAW — Devices",
             Panel::Editor => "RizzDAW — Editor",
             Panel::Browser => "RizzDAW — Browser",
+        }
+    }
+    /// Short catalogue title for the Studio surface picker (UIW27). The
+    /// native window title keeps the application name.
+    #[cfg(feature = "workspace-experimental")]
+    pub fn catalogue_title(self) -> &'static str {
+        match self {
+            Panel::Mixer => "Mixer",
+            Panel::Devices => "Devices",
+            Panel::Editor => "Editor dock",
+            Panel::Browser => "Browser",
         }
     }
     pub fn floated(self, s: &Studio) -> bool {

@@ -6,10 +6,16 @@
 //! surface ID plus the chosen destination — the host owns the dock
 //! transaction. Search narrows the visible list exactly; keyboard picks
 //! the first exact match. Self-contained behind `SurfacePickerHost`.
+//! Long catalogues mount a bounded window around the keyboard cursor and
+//! disclose how many matches remain above or below.
 
 use crate::design::{CAPTION, Tokens};
 use rune::tok::space::S1;
 use rune::{Cx, El, Key, col, row, text, text_input};
+
+/// Most rows mounted at once (UIW27). The keyboard window below always
+/// contains the cursor; shorter catalogues mount every row unchanged.
+pub const MAX_VISIBLE_ROWS: usize = 8;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SurfaceStatus {
@@ -110,6 +116,10 @@ pub trait SurfacePickerHost {
     fn surface_picker_ui_mut(&mut self) -> &mut SurfacePickerUi;
     fn surface_picker_model(&self, key: &str) -> Option<&SurfacePickerModel>;
     fn emit_surface_picker(&mut self, intent: SurfacePickerIntent);
+    /// Confirming a surface that is already in front emits no open/focus
+    /// intent; hosts may dismiss a transient picker and return focus to
+    /// their own invoker. The default leaves the picker open.
+    fn surface_picker_already_focused(&mut self) {}
 }
 
 /// Exact match rule: case-insensitive substring on the title. Shared by
@@ -274,7 +284,21 @@ pub fn view<S: SurfacePickerHost + 'static>(s: &S, _cx: &mut Cx<S>, t: Tokens, m
                             true
                         }
                         Key::Enter => {
+                            let focused = {
+                                let Some(model) = s.surface_picker_model(&spkey2) else {
+                                    return false;
+                                };
+                                let query = s.surface_picker_ui().search_edit.text.clone();
+                                let cursor = s.surface_picker_ui().cursor;
+                                let rows = matches(model, &query);
+                                cursor
+                                    .and_then(|c| rows.get(c))
+                                    .is_some_and(|e| matches!(&e.status, SurfaceStatus::OpenFocused))
+                            };
                             dispatch_surface_picker(s, SurfacePickerAction::ConfirmKeyed { picker: spkey2.clone(), revision: live });
+                            if focused {
+                                s.surface_picker_already_focused();
+                            }
                             true
                         }
                         _ => false,
@@ -291,7 +315,31 @@ pub fn view<S: SurfacePickerHost + 'static>(s: &S, _cx: &mut Cx<S>, t: Tokens, m
         );
     }
 
-    for (i, entry) in rows.iter().enumerate() {
+    let total = rows.len();
+    let (win_start, win_len) = if total <= MAX_VISIBLE_ROWS {
+        (0, total)
+    } else {
+        let anchor = cursor.unwrap_or(0).min(total - 1);
+        let start = anchor
+            .saturating_sub(MAX_VISIBLE_ROWS / 2)
+            .min(total - MAX_VISIBLE_ROWS);
+        (start, MAX_VISIBLE_ROWS)
+    };
+    if win_start > 0 {
+        panel = panel.child(
+            text(format!("{win_start} more above · keep typing or use ↑ ↓"))
+                .font(CAPTION)
+                .color(t.secondary)
+                .key(format!("{key}-above")),
+        );
+    }
+
+    for (i, entry) in rows
+        .iter()
+        .enumerate()
+        .skip(win_start)
+        .take(win_len)
+    {
         let status = match &entry.status {
             SurfaceStatus::Closed => "closed",
             SurfaceStatus::OpenUnfocused => "open",
@@ -336,12 +384,14 @@ pub fn view<S: SurfacePickerHost + 'static>(s: &S, _cx: &mut Cx<S>, t: Tokens, m
                 let dest = *dest;
                 let surface_id2 = surface_id.clone();
                 let pkey_d = pkey_row.clone();
+                let focused_row = matches!(&entry.status, SurfaceStatus::OpenFocused);
                 rowel = rowel.child(
                     row()
                         .key(format!("{key}-dest-{}-{di}", entry.surface_id))
                         .focusable(true)
                         .role("button")
                         .label(format!("{} {}", entry.title, dest.label()))
+                        .press_on_return()
                         .child(
                             text(format!("{}{}", if keyed { "›" } else { "" }, dest.label()))
                                 .font(CAPTION)
@@ -366,11 +416,25 @@ pub fn view<S: SurfacePickerHost + 'static>(s: &S, _cx: &mut Cx<S>, t: Tokens, m
                                 destination: dest,
                                 revision: live,
                             });
+                            if focused_row {
+                                s.surface_picker_already_focused();
+                            }
                         }),
                 );
             }
         }
         panel = panel.child(rowel);
+    }
+    if win_start + win_len < total {
+        panel = panel.child(
+            text(format!(
+                "{} more below · keep typing or use ↑ ↓",
+                total - (win_start + win_len)
+            ))
+            .font(CAPTION)
+            .color(t.secondary)
+            .key(format!("{key}-below")),
+        );
     }
     panel
 }

@@ -3,6 +3,8 @@
 #[cfg(test)]
 #[path = "workspace/capture_audio_tests.rs"]
 mod capture_audio_tests;
+#[path = "workspace/catalogue.rs"]
+mod catalogue;
 #[path = "workspace/compose.rs"]
 mod compose;
 #[cfg(test)]
@@ -140,6 +142,7 @@ pub struct State {
     dragging: Option<region::Move>,
     focus_search: bool,
     picker: recall::picker::State,
+    catalogue: catalogue::State,
     pub(crate) grains_loaded: bool,
 }
 
@@ -155,6 +158,12 @@ impl Default for State {
                 key: "compose".into(),
                 label: "Compose".into(),
                 items: vec![
+                    ui::MenuItem {
+                        key: "panels".into(),
+                        label: "Find panel…".into(),
+                        enabled: true,
+                        shortcut_hint: Some("Ctrl+Shift+P".into()),
+                    },
                     ui::MenuItem::new("layouts", "Workspace layouts…"),
                     ui::MenuItem::new("save", "Save workspace"),
                     ui::MenuItem::new("restore", "Restore saved layout"),
@@ -198,6 +207,7 @@ impl Default for State {
             dragging: None,
             focus_search: false,
             picker: Default::default(),
+            catalogue: Default::default(),
             grains_loaded: false,
         }
     }
@@ -396,6 +406,9 @@ impl ui::Host for Studio {
                 }
             }
             ui::Intent::MenuAction { menu, item } if menu == "compose" => match item.as_str() {
+                "panels" => {
+                    let _ = catalogue::open(self, catalogue::Origin::Menu, None);
+                }
                 "layouts" => recall::picker::open(self),
                 "save" => recall::save(self),
                 "restore" => recall::restore(self),
@@ -483,9 +496,10 @@ pub(super) fn activate_editor(s: &mut Studio, panel: Panel) {
 /// dormant and never acquire device or audio resources from a Rune view.
 pub fn sync(s: &mut Studio, tx: &mut Tx) -> bool {
     if !active(s) {
-        return false;
+        return s.workspace.catalogue.cancel();
     }
     let mut changed = recall::picker::sync(s, tx);
+    changed |= catalogue::sync(s, tx);
     // Activating another already-mounted pane need not produce a layout
     // report. Reveal that pane even when the solver's rectangles didn't move.
     if let Some(panel) = s.workspace.reveal_pane.take()
@@ -713,9 +727,35 @@ pub fn menu_open(s: &Studio) -> bool {
     active(s)
         && (s.workspace.chrome.open_menu.is_some()
             || s.workspace.picker.visible()
+            || s.workspace.catalogue.visible()
             || s.workspace.chrome.overflow_open
             || s.workspace.add_ui.open
             || s.workspace.docking.is_some())
+}
+
+/// Global shortcut for the searchable panel catalogue: Ctrl/Cmd+Shift+P
+/// while Compose owns the editor slot on the primary window. `studio_key`
+/// has already declined modal and text-entry ownership before calling.
+pub(crate) fn catalogue_shortcut(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if !active(s)
+        || crate::float::Panel::from_window_key(tx.window_key()).is_some()
+        || event.key != rune::Key::Command('p')
+        || !event.mods.shift
+        || event.mods.alt
+    {
+        return false;
+    }
+    let return_focus = tx.focused().map(str::to_owned);
+    catalogue::open(s, catalogue::Origin::Shortcut, return_focus)
+}
+
+/// Root Escape hook: the Studio root previews Escape before a focused search
+/// field consumes it, so the modal catalogue claims its own dismissal.
+pub(crate) fn catalogue_escape(s: &mut Studio, tx: &mut Tx) -> bool {
+    if !s.workspace.catalogue.visible() {
+        return false;
+    }
+    catalogue::dismiss_current(s, tx)
 }
 
 /// Only the Studio host owns transient interactions. Move no handlers,
@@ -724,6 +764,7 @@ pub fn interrupt(s: &mut Studio) {
     s.workspace.chrome.overflow_open = false;
     retire_chooser(s);
     s.workspace.picker.dismiss();
+    s.workspace.catalogue.cancel();
     notes::interrupt_workspace(s);
     automation::compose::interrupt(s);
     crate::audio_panel::interrupt(s);
@@ -759,6 +800,9 @@ pub(crate) fn project_replaced(s: &mut Studio, tx: &mut Tx) {
 pub fn escape(s: &mut Studio, tx: &mut Tx) -> bool {
     if !active(s) {
         return false;
+    }
+    if s.workspace.catalogue.visible() {
+        return catalogue::dismiss_current(s, tx);
     }
     if tabs::escape(s, tx) {
         return true;
@@ -970,6 +1014,8 @@ pub fn view(s: &Studio, cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32) 
         tree.child(chooser.view(s, &chrome, w, h, bar))
     } else if s.workspace.picker.visible() {
         tree.child(recall::picker::overlay(s, cx, w))
+    } else if s.workspace.catalogue.visible() {
+        tree.child(catalogue::overlay(s, cx, w, h, bar))
     } else {
         tree
     }
@@ -1017,6 +1063,23 @@ fn content(
     }
     if let Some(panel) = solo {
         return tree.child(panel.render(s, cx, editor, w, height).absolute(0., y));
+    }
+
+    if w >= 760. + 608. * u {
+        tree = tree.child(
+            p.control_tx(
+                catalogue::TRIGGER,
+                "Panels",
+                96.,
+                s.workspace.catalogue.visible(),
+                |s, _| {
+                    let _ = catalogue::open(s, catalogue::Origin::Toolbar, None);
+                },
+            )
+            .help("Find and open any panel · Ctrl+Shift+P")
+            .press_on_return()
+            .absolute(w - 602. * u, (y - 28. * u) * 0.5),
+        );
     }
 
     if w >= 760. + 504. * u {

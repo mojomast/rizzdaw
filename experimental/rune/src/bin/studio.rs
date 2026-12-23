@@ -1250,6 +1250,10 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                 return true;
             }
             if ev.key == rune::Key::Escape {
+                #[cfg(feature = "workspace-experimental")]
+                if workspace::catalogue_escape(s, tx) {
+                    return true;
+                }
                 if s.dock.modal() {
                     s.dock.close_modal();
                     return true;
@@ -1577,6 +1581,10 @@ pub(crate) fn studio_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) ->
     }
     #[cfg(feature = "workspace-experimental")]
     if automation::compose::blocks_shortcut(s, event, tx) {
+        return true;
+    }
+    #[cfg(feature = "workspace-experimental")]
+    if workspace::catalogue_shortcut(s, event, tx) {
         return true;
     }
     match &event.key {
