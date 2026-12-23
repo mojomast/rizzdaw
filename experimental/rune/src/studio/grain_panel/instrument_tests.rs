@@ -1087,6 +1087,20 @@ fn grain_orphan_source_collects_and_offline_recall_preserves_pcm() -> Result<()>
         assert!(s.song.ctl.native_audio(print).unwrap().channels() == pcm.as_slice());
         assert!(std::sync::Arc::ptr_eq(&before, s.song.doc()));
     }
+    let original_project = fs::read(&path)?;
+    let mut repair = rizzdaw_rune::controller::relink::Repair::inspect(&path)?
+        .context("Missing recipe dependency must be repairable")?;
+    assert_eq!(repair.issues().len(), 1);
+    assert!(repair.locate(0, &local).is_err());
+    repair.locate(0, &moved.join("Quarantined.wav"))?;
+    let sibling = repair.publish(48_000)?;
+    assert_ne!(sibling, path);
+    let mut repaired = mount(crate::Score::load(&sibling, true)?)?;
+    recall_take(&mut repaired, take.clip)?;
+    assert!(repaired.grain_panel.capture.is_some());
+    assert!(repaired.song.ctl.native_audio(print).unwrap().channels() == pcm.as_slice());
+    assert!(fs::read(&path)? == original_project);
+    drop(repaired);
     fs::rename(&local, moved.join("Rejected.wav"))?;
     fs::rename(moved.join("Quarantined.wav"), &local)?;
     let mut restored = mount(crate::Score::load(&path, true)?)?;

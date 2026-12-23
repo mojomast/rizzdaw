@@ -151,7 +151,10 @@ impl Recipe {
             digest: digest(self)?,
             recipe: self.clone(),
         };
-        let raw = serde_json::to_string(&std::collections::BTreeMap::from([(KEY, take)]))?;
+        // Persistence reconstructs passthrough from JSON values. Normalize
+        // nested field order and decimal representation before the first edit.
+        let encoded = serde_json::to_vec(&std::collections::BTreeMap::from([(KEY, take)]))?;
+        let raw = serde_json::from_slice::<serde_json::Value>(&encoded)?.to_string();
         ensure!(raw.len() <= MAX_BYTES, "Grain recipe too large");
         Ok(clip.with_passthrough(Passthrough::from_json(raw)))
     }
