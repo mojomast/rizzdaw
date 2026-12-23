@@ -733,6 +733,7 @@ pub fn interrupt(s: &mut Studio) {
     forge::precision::interrupt(s);
     forge::oscillator::interrupt(s);
     crate::eq_panel::interrupt(s);
+    crate::fx::interrupt_multiband(s);
     crate::grain_panel::interrupt(s);
     s.workspace.chrome.open_menu = None;
     s.workspace.docking = None;
