@@ -399,7 +399,7 @@ pub(crate) fn workspace_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) ->
         let message: String = if s.native.job.is_some() {
             "A Strings print is in progress.".into()
         } else if draft_pending(s) {
-            status::draft_owner_hint(s, None)
+            status::draft_owner_hint(s, s.song.doc().tracks().get(s.track).map(|t| t.id()))
         } else if let Some((_, part)) = selected(s) {
             if part.has_backing() {
                 "Open Piano Roll to inspect the Strings print and restore notes.".into()
