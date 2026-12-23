@@ -410,7 +410,7 @@ fn master_summary_keeps_delivered_stereo_and_pre_clamp_aggregate_separate() {
         rms: [0.; 2],
         clipped: [0; 2],
     };
-    let silent_text = master_text(Product::Mix, Some(silent), Some((0., 0.)));
+    let silent_text = master_text(Product::Mix, Some(silent), Some((0., 0)));
     assert!(
         silent_text.contains("Master silent pre-dither"),
         "{silent_text}"
@@ -444,7 +444,7 @@ fn pre_clamp_and_delivery_diagnostics_name_sources_and_units() {
     assert!(pre.contains("pre-clamp sample peak +3.52 dBFS"), "{pre}");
     assert!(pre.contains("stereo max, before output clamp"), "{pre}");
     assert!(pre.contains("3 clipped channel samples"), "{pre}");
-    let silent = pre_clamp_text(Product::Mix, Some((0., 0.)));
+    let silent = pre_clamp_text(Product::Mix, Some((0., 0)));
     assert!(silent.contains("pre-clamp sample peak silent"), "{silent}");
     assert!(silent.contains("0 clipped channel samples"), "{silent}");
     assert!(pre_clamp_text(Product::Mix, None).contains("unavailable"));

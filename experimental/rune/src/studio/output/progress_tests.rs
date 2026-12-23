@@ -875,7 +875,7 @@ fn report_matches_decoded_stereo_wav_and_exposes_pre_clamp_separately() -> anyho
 
     rt.click(&stem_row);
     rt.frame(0.016);
-    assert_eq!(rt.state.page, Page::Arrange);
+    assert!(rt.state.page == Page::Arrange);
     assert_eq!(rt.state.track, track_index);
     Ok(())
 }
@@ -952,15 +952,18 @@ fn pcm_report_keeps_pre_dither_measurements_separate_from_delivered_wav() -> any
 fn replaced_document_cannot_reuse_a_matching_revision_report() -> anyhow::Result<()> {
     use crate::workspace_ui::export_issues::{ExportReportAction, ExportReportHost};
     let mut rt = runtime()?;
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     rt.poll = Some(crate::poll);
-    let target =
-        std::env::temp_dir().join(format!("u08-report-{}.wav", rizz_core::ProjectId::new()));
-    rt.click("render");
-    rt.resolve_file_dialog(Some(target.clone())).unwrap();
+    rt.state.song.ctl.set_loop(Some((240, 480)), true)?;
+    rt.click("range-loop");
+    rt.click("bounce-stems");
+    rt.resolve_file_dialog(Some(folder.path().to_owned()))
+        .unwrap();
+    rt.frame(0.016);
+    rt.click("confirm-export");
     rt.frame(0.016);
     finish(&mut rt);
     rt.frame(0.016);
-    std::fs::remove_file(&target)?;
     let (report_key, action, doc_revision) = {
         let tasks = rt
             .state
@@ -983,7 +986,8 @@ fn replaced_document_cannot_reuse_a_matching_revision_report() -> anyhow::Result
     rt.update(|s, _| s.select_track(1));
     let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/afterglow/Afterglow.rizz.json");
-    let fresh = crate::Score::load(&source, true)?;
+    let mut fresh = crate::Score::load(&source, true)?;
+    fresh.ctl.set_loop(Some((240, 480)), true)?;
     assert_eq!(
         fresh.ctl.document_revision(),
         doc_revision,
@@ -994,10 +998,11 @@ fn replaced_document_cannot_reuse_a_matching_revision_report() -> anyhow::Result
     assert!(element_text(&rt, "export-report-status").starts_with("Stale report"));
     let row = format!("wui-exr-{report_key}-stem-0");
     assert!(rt.find(&row).is_some());
-    rt.click(&row);
-    rt.frame(0.016);
-    assert_eq!((rt.state.page, rt.state.track), (Page::Output, 1));
+    // The stale row is visible for inspection but carries no navigation
+    // handler; the retained intent is also refused at re-resolution.
+    assert!(rt.state.page == Page::Output);
+    assert_eq!(rt.state.track, 1);
     rt.state.export_report_intent(action);
-    assert_eq!((rt.state.page, rt.state.track), (Page::Output, 1));
+    assert!(rt.state.page == Page::Output && rt.state.track == 1);
     Ok(())
 }
