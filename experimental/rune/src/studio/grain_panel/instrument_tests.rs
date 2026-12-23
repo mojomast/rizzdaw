@@ -586,6 +586,8 @@ fn texture_compact_controls_support_drag_exact_entry_and_reset() -> Result<()> {
         "grain-note-72",
         "grain-phrase",
         "grain-print",
+        "grain-donor-next",
+        "grain-donor-print",
         "grain-onset",
     ] {
         let [x, y, w, h] = rt.presented(key).unwrap().0;
@@ -840,6 +842,21 @@ fn assert_print_blocked(rt: &mut rune::Runtime<Studio>, owner: &str) -> Result<(
             .to_string()
             .contains(owner)
     );
+    if let Some((track, clip)) = donor::target(&rt.state) {
+        let button = rt
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some("grain-donor-print"))
+            .context("Missing region print button")?;
+        assert!(button.disabled && button.help.is_some_and(|h| h.contains(owner)));
+        let request = PrintSource::Region(track, clip);
+        assert!(
+            start_for(&mut rt.state, revision, Some(request))
+                .unwrap_err()
+                .to_string()
+                .contains(owner)
+        );
+    }
     assert!(!rt.state.grain_panel.instrument.busy());
     assert!(!rt.state.song.ctl.browser_import_active());
     assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
@@ -848,8 +865,30 @@ fn assert_print_blocked(rt: &mut rune::Runtime<Studio>, owner: &str) -> Result<(
 
 #[test]
 fn mounted_grain_print_keeps_published_wav_if_strings_draft_appears() -> Result<()> {
+    check_strings_handoff(false)
+}
+
+#[test]
+fn mounted_grain_region_checks_strings_at_handoff_and_retry() -> Result<()> {
+    check_strings_handoff(true)
+}
+
+fn check_strings_handoff(region: bool) -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut s = print_fixture(folder.path())?;
+    if region {
+        let midi = s.song.ctl.add_track("Donor")?;
+        s.song.ctl.record_midi(
+            midi,
+            0,
+            vec![rizzdaw_rune::controller::MidiNote {
+                start: 0,
+                duration: 960,
+                key: 60,
+                velocity: 96,
+            }],
+        )?;
+    }
     let snapshot = s.song.doc().clone();
     let track = s.song.ctl.add_manifold_track(&snapshot)?;
     s.song.reindex();
@@ -860,7 +899,14 @@ fn mounted_grain_print_keeps_published_wav_if_strings_draft_appears() -> Result<
         .position(|t| t.id() == track)
         .unwrap();
     let mut rt = reload_grain_panel(s)?;
-    rt.click("grain-print");
+    if region {
+        rt.click("grain-donor-next");
+        rt.frame(0.016);
+        rt.click("grain-donor-print");
+        assert!(rt.state.grain_panel.instrument.printing_region());
+    } else {
+        rt.click("grain-print");
+    }
     // No worker poll until the draft is staged and the same clip reselected.
     // Neither the revision nor the handoff stamp alone detects this conflict.
     rt.update(|s, tx| {
@@ -1538,6 +1584,10 @@ fn narrow_grain_pads_stay_put_and_show_cue_during_print() -> Result<()> {
     );
     rt.frame(0.016);
     let pad = rt.presented("grain-note-60").unwrap().0;
+    for key in ["grain-donor-next", "grain-donor-print"] {
+        let [x, y, w, h] = rt.presented(key).unwrap().0;
+        assert!(x >= 0. && x + w <= 304. && y + h <= 320., "{key}");
+    }
     rt.click("grain-print");
     rt.frame(0.016);
     rt.click("grain-note-60");

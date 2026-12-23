@@ -639,7 +639,10 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
         cfg!(feature = "manifold-experimental") && matches!(c.origin, Origin::Clip { .. });
     // Keep audition and print above the fold even in a short split. At
     // 760 × 320 the compact wave and texture share the space below them.
-    let compact = playable && inner >= 736. && h < 470.;
+    let compact = playable && inner >= 736. && h < 502.;
+    // Share the source line with the dry status only in the shortest splits.
+    // Leave the pitch slider and both print buttons reachable at 760 × 320.
+    let short = compact && h < 352.;
     let size = if !compact && inner >= 480. && ((inner >= 736. && h >= 312.) || h >= 482.) {
         CloudSize::Standard
     } else {
@@ -660,7 +663,9 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
         control_w.max(wave_w)
     };
     let left = (width - body_w) * 0.5;
-    let wave_y = 74.;
+    let wave_y = if short { 52. } else { 74. };
+    #[cfg(feature = "manifold-experimental")]
+    let instrument_y = wave_y;
     #[cfg(feature = "manifold-experimental")]
     let instrument_w = if side { source_w } else { body_w };
     #[cfg(feature = "manifold-experimental")]
@@ -676,7 +681,7 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
     } else {
         170.
     };
-    let height = (controls_y + controls_h).max(wave_y + wave_row + 10.);
+    let height = (controls_y + controls_h).max(wave_y + wave_row + if short { 0. } else { 10. });
     #[cfg(feature = "manifold-experimental")]
     let (texture_x, texture_y, texture_w) = if compact {
         (left + wave_w + 12., wave_y, source_w - wave_w - 12.)
@@ -748,7 +753,7 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
                 .help(subtitle)
                 .font(CAPTION)
                 .color(t.secondary)
-                .w(body_w)
+                .w(if short { body_w - 244. } else { body_w })
                 .truncate()
                 .absolute(left, 30.),
         )
@@ -757,13 +762,18 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
                 .key("grain-capture-status")
                 .font(LABEL)
                 .color(t.text)
-                .absolute(left, 50.),
+                .absolute(
+                    if short { left + body_w - 236. } else { left },
+                    if short { 30. } else { 50. },
+                ),
         );
     #[cfg(feature = "manifold-experimental")]
     if let Origin::Clip { texture, .. } = &c.origin {
         let shown = texture::shown(s, *texture);
         panel = panel
-            .child(instrument::view(s, t, instrument_w, revision, shown).absolute(left, 74.))
+            .child(
+                instrument::view(s, t, instrument_w, revision, shown).absolute(left, instrument_y),
+            )
             .child(presets::bar(s, t, revision).absolute(preset_x, preset_y))
             .child(texture::view(s, t, texture_w, revision, shown).absolute(texture_x, texture_y));
     }
@@ -831,7 +841,7 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
             .absolute(left + 266., 4.),
         );
     }
-    if body_w >= 480. {
+    if body_w >= 480. && !short {
         panel = panel.child(
             text(detail)
                 .font(CAPTION)

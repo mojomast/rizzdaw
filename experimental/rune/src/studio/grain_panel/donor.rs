@@ -28,11 +28,16 @@ fn selected(s: &Studio) -> Option<&Choice> {
     })
 }
 
+pub(super) fn target(s: &Studio) -> Option<(TrackId, ClipId)> {
+    selected(s)
+        .filter(|c| c.playable)
+        .map(|c| (c.owner, c.clip))
+}
+
 fn available(s: &Studio, revision: u64) -> bool {
     let state = &s.grain_panel;
     editor::current(s, revision)
         && workspace::mounted(s, workspace::Panel::Grains)
-        && !s.lost
         && !state.instrument.busy()
         && !state.loader.waiting()
         && !state.editing()
@@ -118,8 +123,8 @@ fn submit(s: &mut Studio, revision: u64, target: Option<ClipId>) {
     let Some(c) = selected(s).filter(|c| c.playable && Some(c.clip) == target) else {
         return;
     };
-    let notes = print::region_notes(&s.song.ctl, c.owner, c.clip);
-    if let Err(error) = notes.and_then(|notes| super::start_for(s, revision, true, Some(notes))) {
+    let request = super::PrintSource::Region(c.owner, c.clip);
+    if let Err(error) = super::start_for(s, revision, Some(request)) {
         report(s, error);
     }
 }
@@ -128,21 +133,27 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64) -> El {
     let choice = selected(s);
     let target = choice.map(|c| c.clip);
     let disabled = !available(s, revision);
+    let conflict = super::import_conflict(s);
     let label = choice.map_or("Use project notes", |c| c.label.as_str());
     let pick = button(t, "grain-donor-next", if choice.is_some() { "Next MIDI" } else { "Pick MIDI" },
         "Cycle through project MIDI regions without changing the selected audio", 84.,
         move |s| choose(s, revision))
         .disabled(disabled).press_on_return()
         .help("Choose notes from another region. Press again to cycle. The original tracks keep playing unless muted.");
-    let print = button(t, "grain-donor-print", "MIDI → WAV", "Print selected MIDI region through this crop to a new audio track at the playhead", 98.,
+    let face = if s.grain_panel.instrument.printing_region() {
+        "Printing…"
+    } else {
+        "MIDI → WAV"
+    };
+    let print = button(t, "grain-donor-print", face, "Print selected MIDI region through this crop to a new audio track at the playhead", 98.,
         move |s| submit(s, revision, target))
-        .disabled(disabled || !choice.is_some_and(|c| c.playable)).press_on_return()
-        .help("Dry WAV at the playhead. Last note wins; pitch including trim is limited to ±24 st. Up to 4096 notes and 30 s, ending after the last note’s 80 ms release.");
-    // Rune resolves a held press by path. Do not transfer a print across
-    // crop, MIDI choice, rate or session changes.
+        .disabled(disabled || conflict.is_some() || !choice.is_some_and(|c| c.playable)).press_on_return()
+        .help(conflict.unwrap_or("Dry WAV at the playhead. Last note wins; pitch including trim is limited to ±24 st. Up to 4096 notes and 30 s, ending after the last note’s 80 ms release."));
+    // Keep keyboard focus on Next as the choice changes. Rune resolves a held
+    // press by path, so only Print must move to a new path for each target.
     row()
         .key(format!(
-            "grain-donor-{}-{revision}-{}-{target:?}",
+            "grain-donor-{}-{revision}-{}",
             s.session_id,
             s.song.ctl.render_rate()
         ))
@@ -158,7 +169,12 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64) -> El {
                 .truncate()
                 .help(label.to_owned()),
         )
-        .child(print)
+        .child(
+            row()
+                .key(format!("grain-donor-target-{target:?}"))
+                .size(98., 28.)
+                .child(print),
+        )
 }
 
 #[cfg(test)]
@@ -200,6 +216,10 @@ fn region_buttons_preserve_audio_selection_and_print_only_the_chosen_notes() -> 
     };
     let a = song.ctl.record_midi(owner, 0, take(0))?;
     let b = song.ctl.record_midi(owner, 3840, take(240))?;
+    // B has a 120-tick leading rest after slip, then a right-trimmed gate.
+    song.ctl
+        .trim_clip(b, rizz_core::edit::TrimEdge::End, 500 - 3840)?;
+    song.ctl.slip_clip(b, 120)?;
     song.reindex();
     let before = song.doc().clone();
     let depth = song.ctl.undo_stack().undo_len();
@@ -222,27 +242,37 @@ fn region_buttons_preserve_audio_selection_and_print_only_the_chosen_notes() -> 
     s.grain_panel.instrument.phrase.text = "unfinished:".into();
     let mut rt = rune::Runtime::new(
         s,
-        |s: &Studio, cx: &mut rune::Cx<Studio>| super::super::view(s, cx, 760., 520.),
-        (760., 520.),
+        |s: &Studio, cx: &mut rune::Cx<Studio>| super::super::view(s, cx, 760., 320.),
+        (760., 320.),
         rune::Env::new(true, 1.),
     );
     rt.frame(0.);
     rt.click("grain-donor-next");
     rt.frame(0.016);
     assert_eq!(selected(&rt.state).unwrap().clip, a);
-    rt.click("grain-donor-next");
+    // A press held over A cannot authorize B on release, even at the same pixel.
+    let (x, y) = rt.find("grain-donor-print").unwrap();
+    rt.pointer_down(x, y);
+    rt.frame(0.016);
+    rt.update(|s, tx| {
+        choose(s, revision);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    rt.pointer_up(x, y);
     rt.frame(0.016);
     assert_eq!(selected(&rt.state).unwrap().clip, b);
     submit(&mut rt.state, revision, Some(a));
     assert!(!rt.state.grain_panel.instrument.busy());
     rt.click("grain-donor-print");
     let job = rt.state.grain_panel.instrument.job.take().unwrap();
+    assert!(job.stamp.current(&rt.state));
     let Output::Printed(file, _) = job.handle.join().unwrap()? else {
         panic!("expected print")
     };
     assert_eq!(
         hound::WavReader::open(file.import_path()?)?.duration(),
-        18_000 + 3840
+        12_500 + 3840
     );
     assert_eq!(rt.state.selected().unwrap().id(), input);
     assert_eq!(rt.state.grain_panel.instrument.phrase.text, "unfinished:");

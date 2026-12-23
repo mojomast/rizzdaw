@@ -5,7 +5,7 @@ use crate::design::{CAPTION, NUMBER};
 use crate::workspace_ui::cue_meter::{self, CueLevels, CueMeterModel};
 use crate::{browser, typing, workspace};
 use anyhow::{Context, Result, ensure};
-use rizz_core::Document;
+use rizz_core::{ClipId, Document, TrackId};
 use rizzdaw_rune::controller::{
     manifold::{
         grain_voice::{GrainVoice, print},
@@ -26,9 +26,11 @@ const FORGET: Duration = Duration::from_millis(500);
 const VELOCITY: f32 = 0.65;
 const EXAMPLE: &str = "60:48 60:112 - 67";
 pub(super) fn height(width: f32) -> f32 {
-    if width >= 480. { 118. } else { 162. }
+    if width >= 480. { 152. } else { 196. }
 }
 
+#[path = "donor.rs"]
+mod donor;
 #[cfg(test)]
 #[path = "instrument_tests.rs"]
 mod tests;
@@ -36,6 +38,7 @@ mod tests;
 #[derive(Default)]
 pub(super) struct State {
     phrase: TextEdit,
+    donor: Option<donor::Choice>,
     job: Option<Job>,
     // Stopping the keys or beginning a texture gesture retires the live
     // monitor even when the capture revision survives (e.g. Escape).
@@ -87,12 +90,19 @@ impl State {
             .as_ref()
             .is_some_and(|job| job.stamp.monitor_epoch.is_none())
     }
+
+    fn printing_region(&self) -> bool {
+        self.job
+            .as_ref()
+            .is_some_and(|job| job.stamp.region.is_some())
+    }
 }
 
 struct Stamp {
     selection: project::Selection,
     revision: u64,
     rate: u32,
+    region: Option<(TrackId, ClipId)>,
     // A separate offline print may outlive Stop keys.
     monitor_epoch: Option<u64>,
 }
@@ -102,6 +112,7 @@ impl Stamp {
         self.selection.current(s)
             && self.rate == s.song.ctl.render_rate()
             && editor::current(s, self.revision)
+            && self.region.is_none_or(|id| donor::target(s) == Some(id))
             && self
                 .monitor_epoch
                 .is_none_or(|epoch| epoch == s.grain_panel.instrument.monitor_epoch)
@@ -246,6 +257,18 @@ fn import_conflict(s: &Studio) -> Option<&'static str> {
 }
 
 fn start(s: &mut Studio, revision: u64, printing: bool) -> Result<()> {
+    start_for(s, revision, printing.then_some(PrintSource::Phrase))
+}
+
+enum PrintSource {
+    Phrase,
+    Region(TrackId, ClipId),
+}
+
+// All offline sources share the same conflict checks, crop verification,
+// publication and handoff. None prepares keys and never prints.
+fn start_for(s: &mut Studio, revision: u64, request: Option<PrintSource>) -> Result<()> {
+    let printing = request.is_some();
     let state = &s.grain_panel;
     if state.instrument.busy()
         || (!printing && state.instrument.ready.is_some())
@@ -272,6 +295,10 @@ fn start(s: &mut Studio, revision: u64, printing: bool) -> Result<()> {
         selection: selection.clone(),
         revision,
         rate,
+        region: match &request {
+            Some(PrintSource::Region(owner, clip)) => Some((*owner, *clip)),
+            _ => None,
+        },
         monitor_epoch: (!printing).then_some(state.instrument.monitor_epoch),
     };
     if !stamp.current(s) {
@@ -299,13 +326,15 @@ fn start(s: &mut Studio, revision: u64, printing: bool) -> Result<()> {
     let position = capture.preview.position;
     let spray = capture.preview.spray;
     let texture = *texture;
-    let phrase = if printing {
-        Some((
+    let phrase = match request {
+        Some(PrintSource::Phrase) => Some((
             notes(&state.instrument.phrase.text, rate, doc.tempo().get())?,
             s.position,
-        ))
-    } else {
-        None
+        )),
+        Some(PrintSource::Region(owner, clip)) => {
+            Some((print::region_notes(&s.song.ctl, owner, clip)?, s.position))
+        }
+        None => None,
     };
     let handle = std::thread::Builder::new()
         .name("grain-instrument".into())
@@ -659,7 +688,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         .on_edit_opt(move |s: &mut Studio| {
             editor::current(s, revision).then_some(&mut s.grain_panel.instrument.phrase)
         });
-    let print_label = if state.printing() {
+    let print_label = if state.printing() && !state.printing_region() {
         "Printing…"
     } else if s.song.ctl.grain_import_active() {
         "Importing…"
@@ -800,10 +829,11 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
             .help(v.to_owned())
     };
     let body = body.child(piano).child(output.child(print));
-    if wide {
+    let body = if wide {
         body.child(hint(&format!("{guidance} → new track at playhead")).key("grain-print-status"))
     } else {
         body.child(hint(guidance).key("grain-print-status"))
             .child(hint("Print WAV → new track at playhead"))
-    }
+    };
+    body.child(donor::view(s, t, width, revision))
 }
