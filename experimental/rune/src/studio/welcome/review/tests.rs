@@ -43,6 +43,21 @@ fn changed_folder_copy(root: &std::path::Path) -> Result<()> {
         }
     }
     fs::write(&audio, b"different contents")?;
+    // A newer torn generation must not strand the last good edit at Review.
+    let good = super::super::recent_offers(std::slice::from_ref(&song))
+        .pop()
+        .context("missing checkpoint")?;
+    let (id, stamp) = guard::generation(&song, &good.checkpoint).unwrap();
+    let preserved = fs::read(&good.checkpoint)?;
+    let sibling = |time: u128| {
+        root.join(format!(
+            "Mix.rizz.rune_{id}_{time}_{}.rizz",
+            ProjectId::new()
+        ))
+    };
+    let torn = sibling(stamp + 1);
+    fs::write(&torn, b"torn")?;
+    let modified = fs::metadata(&torn)?.modified()?;
     let mut studio = Studio::new(Score::load(&seed, true)?);
     studio.paths.local = root.join("profile");
     studio.layout = Default::default();
@@ -112,5 +127,24 @@ fn changed_folder_copy(root: &std::path::Path) -> Result<()> {
     })));
     assert_eq!(rt.state.song.ctl.source(), seed);
     assert_eq!(fs::read(audio)?, b"different contents");
+    let offer = &welcome.offers()[0];
+    assert_eq!(offer.checkpoint, good.checkpoint);
+    assert_eq!(offer.rejected().len(), 1);
+    let active = Arc::new(());
+    let alive = Arc::downgrade(&active);
+    pin.checked(offer, &alive)?;
+    assert_eq!(fs::read(&torn)?, b"torn");
+    // Same length and mtime are insufficient, even for still-invalid bytes.
+    for bytes in [b"oops", b"torn"] {
+        fs::write(&torn, bytes)?;
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&torn)?
+            .set_modified(modified)?;
+        assert_eq!(pin.checked(offer, &alive).is_ok(), bytes == b"torn");
+    }
+    fs::write(sibling(stamp + 2), b"torn")?;
+    assert!(pin.checked(offer, &alive).is_err());
+    assert_eq!(fs::read(&offer.checkpoint)?, preserved);
     Ok(())
 }

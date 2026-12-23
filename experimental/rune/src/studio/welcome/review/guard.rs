@@ -110,9 +110,13 @@ impl Pin {
 
     pub(super) fn checked(&self, offer: &RecentOffer, alive: &Weak<()>) -> Result<()> {
         ensure!(alive.strong_count() != 0, "Review closed");
-        // Discovery chose the generation. Don't run a second, unbounded
-        // project decoder over arbitrary new siblings. A newer candidate is
-        // enough to require fresh discovery, even if ultimately unreadable.
+        // Only skip the exact rejected inputs from discovery (at most 16
+        // files and 16 MiB total). Never decode arbitrary siblings here.
+        let mut rejected = offer.rejected().clone();
+        ensure!(
+            canonical_path(offer.source.parent().context(CHANGED)?)? == self.folder,
+            CHANGED
+        );
         let (id, time) = generation(&offer.source, &offer.checkpoint).context(CHANGED)?;
         for (i, entry) in fs::read_dir(&self.folder)?.enumerate() {
             ensure!(
@@ -122,13 +126,25 @@ impl Pin {
             let path = entry?.path();
             if let Some((owner, stamp)) = generation(&offer.source, &path)
                 && owner == id
+                && (stamp, path.file_name()) > (time, offer.checkpoint.file_name())
             {
+                let (len, modified, hash) = rejected
+                    .remove(path.file_name().context(CHANGED)?)
+                    .context(CHANGED)?;
+                let (mut file, meta) = regular(&path, len)?;
+                ensure!(meta.len() == len && meta.modified()? == modified, CHANGED);
+                let mut bytes = vec![0; len as usize];
+                file.read_exact(&mut bytes)?;
+                let after = file.metadata()?;
                 ensure!(
-                    (stamp, path.file_name()) <= (time, offer.checkpoint.file_name()),
+                    after.len() == len
+                        && after.modified()? == modified
+                        && blake3::hash(&bytes) == hash,
                     CHANGED
                 );
             }
         }
+        ensure!(rejected.is_empty(), CHANGED);
         // Check the actual inputs last, after potentially slow enumeration.
         ensure!(
             alive.strong_count() != 0 && Self::capture(offer)? == *self,

@@ -100,18 +100,52 @@ fn discover(source: &Path, original: &Document, before: u128) -> Result<Option<P
             found.push((time, path));
         }
     }
-    Ok(newest_edit(found, original).map(|(_, path)| path))
+    Ok(newest_edit(found, original).map(|(_, path, _)| path))
 }
 
-fn newest_edit(mut found: Vec<(u128, PathBuf)>, original: &Document) -> Option<(u128, PathBuf)> {
+type Rejected = std::collections::BTreeMap<std::ffi::OsString, (u64, SystemTime, blake3::Hash)>;
+
+fn newest_edit(
+    mut found: Vec<(u128, PathBuf)>,
+    original: &Document,
+) -> Option<(u128, PathBuf, Rejected)> {
     found.sort_unstable();
+    let mut rejected = Rejected::new();
+    let mut budget = 16_u64 << 20;
+    let processors = rizz_engine::DspProcessorFactory::new();
     // Ignore torn, unsupported or misnamed containers, not all earlier generations.
     for (time, path) in found.into_iter().rev() {
-        if let Ok((loaded, digest)) = project::read_session(&path, true)
+        // Keep the exact bytes that failed discovery pinned by digest. A second
+        // read after a decode error could accidentally bless a repaired file.
+        let Ok(bytes) = fs::read(&path) else { continue };
+        let hash = blake3::hash(&bytes);
+        let codec = project::Builtins;
+        let forge = rizzdaw_cli::forge::ProjectForge::new(&path, &codec, &processors);
+        // Same offline admission as project::read_generation, without warnings.
+        if let Ok(loaded) = rizz_persist::project::decode_any(&bytes, &forge)
+            && !loaded.read_only
             && loaded.document.meta().id == original.meta().id
-            && verify_checkpoint(&path, original.meta().id, digest.as_deref()).is_ok()
+            && super::forge::check_live_patches(&loaded.document).is_ok()
+            && {
+                let digest = (rizz_persist::container::has_magic(&bytes)
+                    && loaded.source_schema_version == rizz_persist::SCHEMA_VERSION)
+                    .then(|| hash.to_string());
+                verify_checkpoint(&path, original.meta().id, digest.as_deref()).is_ok()
+            }
         {
-            return (loaded.document.as_ref() != original).then_some((time, path));
+            return (loaded.document.as_ref() != original).then_some((time, path, rejected));
+        }
+        // Unrecorded siblings still block Review; never expand its I/O budget.
+        let len = bytes.len() as u64;
+        if rejected.len() < 16
+            && len <= budget
+            && let Ok(meta) = fs::symlink_metadata(&path)
+            && meta.is_file()
+            && meta.len() == len
+            && let Ok(modified) = meta.modified()
+        {
+            budget -= len;
+            rejected.insert(path.file_name()?.to_owned(), (len, modified, hash));
         }
     }
     None
@@ -124,6 +158,14 @@ pub struct RecentOffer {
     pub source: PathBuf,
     pub checkpoint: PathBuf,
     pub modified: SystemTime,
+    rejected: Rejected,
+}
+
+impl RecentOffer {
+    /// Only rejected generations actually examined before selecting this edit.
+    pub fn rejected(&self) -> &Rejected {
+        &self.rejected
+    }
 }
 
 /// Default choice for consumers that cannot display the full list. Production
@@ -191,7 +233,7 @@ pub fn recent_offers(sources: &[PathBuf]) -> Vec<RecentOffer> {
                 .into_iter()
                 .filter_map(|(id, time, path)| (id == original.meta().id).then_some((time, path)))
                 .collect();
-            let (generation, checkpoint) = newest_edit(matching, &original)?;
+            let (generation, checkpoint, rejected) = newest_edit(matching, &original)?;
             let meta = fs::symlink_metadata(&checkpoint).ok()?;
             if !meta.is_file() {
                 return None;
@@ -202,6 +244,7 @@ pub fn recent_offers(sources: &[PathBuf]) -> Vec<RecentOffer> {
                     source: source.clone(),
                     checkpoint,
                     modified: meta.modified().ok()?,
+                    rejected,
                 },
             ))
         })
