@@ -538,3 +538,210 @@ fn trimmed_midi_donor_verifies_two_tempo_onsets_overlaps_rests_and_rejects_stale
     );
     Ok(())
 }
+
+#[cfg(test)]
+#[test]
+fn frozen_donor_recall_survives_tempo_change_and_donor_removal_with_exact_pcm_reprint()
+-> anyhow::Result<()> {
+    use super::{Output, project};
+    use rizzdaw_rune::controller::MidiNote;
+    use std::time::{Duration, Instant};
+
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&dir.path().join("FrozenDonor.rizz"))?;
+    let mut song = crate::Score::load(&path, true)?;
+    let source = dir.path().join("Source.wav");
+    let mut wav = hound::WavWriter::create(
+        &source,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )?;
+    for i in 0..48_000 {
+        let s = ((std::f32::consts::TAU * 220.0 * (i as f32 / 48_000.0)).sin() * 14000.0) as i16;
+        wav.write_sample(s)?;
+    }
+    wav.finalize()?;
+
+    let audio_track = song.doc().tracks()[0].id();
+    song.ctl.import_audio(&source, audio_track, 0)?;
+    let donor_track = song.ctl.add_track("Donor MIDI")?;
+    let donor_clip = song.ctl.record_midi(
+        donor_track,
+        0,
+        vec![
+            MidiNote {
+                start: 0,
+                duration: 240,
+                key: 60,
+                velocity: 96,
+            },
+            MidiNote {
+                start: 480,
+                duration: 240,
+                key: 67,
+                velocity: 112,
+            },
+        ],
+    )?;
+    song.ctl.set_tempo(120.0)?;
+    song.reindex();
+
+    let mut s = Studio::new(song);
+    s.switch(crate::Page::Arrange);
+    s.layout = Default::default();
+    s.select_clip(0, 0);
+    workspace::open(&mut s);
+    workspace::activate_editor(&mut s, workspace::Panel::Grains);
+    project::request(&mut s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(&mut s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    // 1. Pick donor and print at 120 BPM; import the printed take so it carries the frozen recipe.
+    let rev = s.grain_panel.revision;
+    choose(&mut s, rev);
+    assert_eq!(selected(&s).unwrap().clip, donor_clip);
+    submit(&mut s, rev, Some(donor_clip));
+    let job = s.grain_panel.instrument.job.take().unwrap();
+    let until = Instant::now() + Duration::from_secs(15);
+    while !job.handle.is_finished() {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    super::finish(&mut s, job)?;
+    let until = Instant::now() + Duration::from_secs(15);
+    let take_done = loop {
+        assert!(Instant::now() < until, "print import timed out");
+        if let rizzdaw_rune::controller::BrowserImportPoll::Finished(res) =
+            s.song.ctl.poll_browser_import()
+        {
+            break res.map_err(|e| anyhow::anyhow!(e))?;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    s.song.reindex();
+    let pcm_120: Vec<f32> = hound::WavReader::open(&take_done.path)?
+        .samples::<f32>()
+        .collect::<std::result::Result<_, _>>()?;
+    assert!(pcm_120.iter().any(|v| v.abs() > 1e-4));
+
+    // 2. Change project tempo to 150 BPM, delete donor clip, save & cold reopen.
+    s.song.ctl.set_tempo(150.0)?;
+    s.song.ctl.delete_clip(donor_clip)?;
+    let saved = dir.path().join("FrozenDonorSaved.rizz");
+    s.song.ctl.save_as(&saved)?;
+
+    let reopened_song = crate::Score::load(&saved, true)?;
+    assert!((reopened_song.doc().tempo().get() - 150.0).abs() < 1e-6);
+    assert!(
+        reopened_song
+            .doc()
+            .track(donor_track)
+            .unwrap()
+            .clip(donor_clip)
+            .is_none()
+    );
+    let take_ti = reopened_song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == take_done.track)
+        .unwrap();
+    let take_ci = reopened_song.doc().tracks()[take_ti]
+        .clips()
+        .iter()
+        .position(|c| c.id() == take_done.clip)
+        .unwrap();
+
+    let mut s2 = Studio::new(reopened_song);
+    s2.switch(crate::Page::Arrange);
+    s2.layout = Default::default();
+    s2.select_clip(take_ti, take_ci);
+    workspace::open(&mut s2);
+    workspace::activate_editor(&mut s2, workspace::Panel::Grains);
+
+    // 3. Recall printed take via UI `grain-recall` button -> frozen donor snapshot restored.
+    let mut rt = rune::Runtime::new(
+        s2,
+        |s: &Studio, cx: &mut rune::Cx<Studio>| super::super::view(s, cx, 760., 460.),
+        (760., 460.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(0.016);
+    assert!(rt.find("grain-recall").is_some());
+    rt.click("grain-recall");
+    let until = Instant::now() + Duration::from_secs(15);
+    while rt.state.grain_panel.loader.waiting() {
+        project::poll(&mut rt.state);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.frame(0.016);
+
+    let choice = selected(&rt.state).expect("frozen donor must be restored on recall");
+    assert!(choice.frozen);
+    assert!(choice.playable);
+    assert_eq!(choice.label, "Saved MIDI · 2 notes");
+    let snap = snapshot(&rt.state).expect("frozen recipe snapshot must be present");
+    assert_eq!(snap.events.len(), 2);
+
+    // 4. Reprint unchanged frozen donor at 90 BPM with donor removed -> exact bit-for-bit PCM parity.
+    let rev2 = rt.state.grain_panel.revision;
+    let frozen_clip = choice.clip;
+    submit(&mut rt.state, rev2, Some(frozen_clip));
+    let job_reprint = rt.state.grain_panel.instrument.job.take().unwrap();
+    let Output::Printed(file_reprint, _) = job_reprint.handle.join().unwrap()? else {
+        anyhow::bail!("expected frozen reprint");
+    };
+    let pcm_reprint: Vec<f32> = hound::WavReader::open(file_reprint.import_path()?)?
+        .samples::<f32>()
+        .collect::<std::result::Result<_, _>>()?;
+    assert_eq!(
+        pcm_reprint, pcm_120,
+        "frozen donor reprint must reproduce exact 120 BPM PCM despite 90 BPM tempo and deleted donor"
+    );
+
+    // 5. Choosing a new live MIDI donor at 90 BPM unfreezes the snapshot and renders different PCM.
+    let live_track = rt.state.song.ctl.add_track("Live 90 BPM")?;
+    let live_clip = rt.state.song.ctl.record_midi(
+        live_track,
+        0,
+        vec![MidiNote {
+            start: 0,
+            duration: 240,
+            key: 72,
+            velocity: 100,
+        }],
+    )?;
+    rt.state.song.reindex();
+    project::request(&mut rt.state);
+    let until = Instant::now() + Duration::from_secs(15);
+    while rt.state.grain_panel.loader.waiting() {
+        project::poll(&mut rt.state);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let rev3 = rt.state.grain_panel.revision;
+    choose(&mut rt.state, rev3);
+    let live_choice = selected(&rt.state).unwrap();
+    assert!(!live_choice.frozen);
+    assert_eq!(live_choice.clip, live_clip);
+    assert!(snapshot(&rt.state).is_none());
+    submit(&mut rt.state, rev3, Some(live_clip));
+    let job_live = rt.state.grain_panel.instrument.job.take().unwrap();
+    let Output::Printed(file_live, _) = job_live.handle.join().unwrap()? else {
+        anyhow::bail!("expected live 90 BPM print");
+    };
+    let pcm_live: Vec<f32> = hound::WavReader::open(file_live.import_path()?)?
+        .samples::<f32>()
+        .collect::<std::result::Result<_, _>>()?;
+    assert_ne!(pcm_live, pcm_120);
+    Ok(())
+}
