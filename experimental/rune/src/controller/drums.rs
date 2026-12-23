@@ -1016,6 +1016,8 @@ mod tests {
         let audio = ctl.native_audio(clip.media()).unwrap();
         assert!(audio.channel(0).iter().all(|&x| x == 0.));
         assert!(audio.channel(1).iter().any(|x| x.abs() > 0.1));
+        assert!(audio.channel(1)[..9000].iter().all(|&x| x == 0.));
+        assert!(audio.channel(1)[9000..9600].iter().any(|x| x.abs() > 0.1));
         let data: Value = serde_json::from_str(clip.passthrough().as_json().unwrap())?;
         assert_eq!(data[KEY]["pads"][1]["gain_db"], json!(-1.23456789));
         assert_eq!(data[KEY]["pads"][1]["mute"], json!(false));
@@ -1028,6 +1030,16 @@ mod tests {
         assert!(ctl.redo()?);
         let reopened = DocumentController::open(ctl.save_copy()?, true)?;
         assert_eq!(reopened.drum_rack(id)?, edited);
+        let reopened_clip = &reopened.project().tracks()[0].clips()[0];
+        let reopened_audio = reopened.native_audio(reopened_clip.media()).unwrap();
+        assert_eq!(reopened_audio.channel(0), audio.channel(0));
+        assert_eq!(reopened_audio.channel(1), audio.channel(1));
+        assert!(reopened_audio.channel(1)[..9000].iter().all(|&x| x == 0.));
+        assert!(
+            reopened_audio.channel(1)[9000..9600]
+                .iter()
+                .any(|x| x.abs() > 0.1)
+        );
         Ok(())
     }
 
