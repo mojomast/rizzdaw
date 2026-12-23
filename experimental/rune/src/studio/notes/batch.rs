@@ -1,8 +1,8 @@
 //! Pattern-local selection and clipboard. Only copied note values cross clips;
 //! every index and insertion point belongs to an exact immutable snapshot.
 use super::{
-    Arc, Clip, Controller, State, Studio, Tx, Weak, current, reveal_note, select,
-    selected_note_index, viewport,
+    Arc, Clip, Controller, State, Studio, Tx, Weak, current, group_visible, reveal_group,
+    reveal_note, select, selected_note_index, viewport, visible_group,
 };
 use rizzdaw_rune::controller::{MidiNote, MidiTransform};
 use rune::{Key, KeyEvent};
@@ -122,14 +122,30 @@ pub(super) fn edit_selection(
     }
     let group = indices(s, source);
     let primary = selected_note_index(s, source);
+    let preserve = Controller::midi_grid(source).ok().and_then(|grid| {
+        let vp = viewport(s, source, &grid);
+        visible_group(s, source, &grid, vp)
+    });
     s.run(|ctl| command(ctl, &group));
-    // Rebind without scrolling back to an offscreen primary. Neither the
-    // resolution nor a velocity stroke should move the user's viewport.
+    // Rebind without scrolling back to an offscreen primary. A group that was
+    // visible before the edit is the exception: resolution alignment or a
+    // transform must not push it out of the roll.
     if s.notice.is_empty()
         && let Some(primary) = primary
-        && let Some(clip) = current(s).filter(|c| c.id() == source.id())
     {
-        s.notes.selected = Some((Arc::downgrade(clip), primary));
+        let clip = current(s).filter(|c| c.id() == source.id()).cloned();
+        if let Some(clip) = clip {
+            s.notes.selected = Some((Arc::downgrade(&clip), primary));
+            if let Some(group) = preserve
+                && let Ok(grid) = Controller::midi_grid(&clip)
+            {
+                let rows = super::visible_rows(s);
+                let vp = viewport(s, &clip, &grid);
+                if !group_visible(&grid, &group, vp, rows) {
+                    reveal_group(s, &clip, &grid, &group);
+                }
+            }
+        }
     }
 }
 

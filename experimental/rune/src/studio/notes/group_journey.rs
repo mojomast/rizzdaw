@@ -1,5 +1,5 @@
 use super::tests::{cell_key, key, studio_runtime};
-use super::{Controller, Studio, batch, current, selected_note_index, viewport, visible_rows};
+use super::{BAR, Controller, Studio, batch, current, selected_note_index, viewport, visible_rows};
 use rune::{Mods, PhysicalInput, Runtime};
 use std::sync::Arc;
 
@@ -2797,5 +2797,235 @@ fn viewport_marquee_scroll_paste_snap_and_drag_offscreen_group() -> anyhow::Resu
         assert!(rt.state.song.ctl.undo()?);
         assert!(Arc::ptr_eq(&expected, rt.state.song.doc()));
     }
+    Ok(())
+}
+
+#[test]
+fn late_chord_selection_stays_visible_across_zoom_and_grid_change() -> anyhow::Result<()> {
+    let folder =
+        std::env::temp_dir().join(format!("rune-late-chord-{}", rizz_core::ProjectId::new()));
+    std::fs::create_dir(&folder)?;
+    let path = folder.join("Late Chord.rizz");
+    crate::Controller::create(&path)?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    let track = s.song.doc().tracks()[0].id();
+    let id = s.song.ctl.append_midi_bars(track, 16)?;
+    let clip = s.song.doc().tracks()[0].clip(id).unwrap().clone();
+    s.song.ctl.insert_note(&clip, 0, 60, 240, 90)?;
+    let clip = s.song.doc().tracks()[0].clip(id).unwrap().clone();
+    let tick = 13 * BAR + 37;
+    let snapped = 13 * BAR;
+    s.song
+        .ctl
+        .insert_notes(&clip, tick, &[60, 64, 67], 240, 96)?;
+    let index = s.song.doc().tracks()[0]
+        .clips()
+        .iter()
+        .position(|clip| clip.id() == id)
+        .expect("inserted clip");
+    s.select_clip(0, index);
+    s.switch(crate::Page::Notes);
+    let mut rt = Runtime::new(s, crate::view, (1100., 620.), rune::Env::new(true, 1.));
+    rt.frame(0.);
+    for _ in 0..10 {
+        rt.click("notes-next-bar");
+        rt.frame(0.016);
+    }
+    let cell = |rt: &Runtime<Studio>, key| {
+        let clip = current(&rt.state).expect("selected MIDI clip");
+        let grid = Controller::midi_grid(clip).expect("MIDI grid");
+        let vp = viewport(&rt.state, clip, &grid);
+        super::note_cell_key(clip.id(), key, tick, vp.start(), grid.step)
+    };
+    rt.click(&cell(&rt, 67));
+    rt.frame(0.016);
+    let ctrl = Mods {
+        ctrl: true,
+        cmd: true,
+        shift: true,
+        ..Default::default()
+    };
+    let gather = rune::KeyEvent {
+        key: rune::Key::Command('u'),
+        mods: ctrl,
+    };
+    rt.key(gather.clone());
+    rt.key_up(gather);
+    rt.frame(0.016);
+    assert_eq!(rt.state.notes.batch.count(), 3, "{}", rt.state.notice);
+    for key in [60, 64, 67] {
+        assert!(rt.find(&cell(&rt, key)).is_some(), "key {key} before zoom");
+    }
+
+    rt.click("notes-zoom-in");
+    rt.frame(0.016);
+    for key in [60, 64, 67] {
+        assert!(rt.find(&cell(&rt, key)).is_some(), "key {key} after zoom");
+    }
+    let grid_rect = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("notes-grid"))
+        .expect("notes grid")
+        .rect;
+    rt.wheel_event(
+        rune::WheelEvent::new(0., 120.)
+            .at(
+                grid_rect[0] + grid_rect[2] / 2.,
+                grid_rect[1] + grid_rect[3] / 2.,
+            )
+            .mods(Mods {
+                alt: true,
+                ..Default::default()
+            }),
+    );
+    rt.frame(0.016);
+    for key in [60, 64, 67] {
+        assert!(
+            rt.find(&cell(&rt, key)).is_some(),
+            "key {key} after pitch zoom"
+        );
+    }
+
+    // A pointer-anchored zoom can legitimately leave a step-aligned inset.
+    // Aligning that inset to a coarser grid must never push a visible chord
+    // out through the right edge.
+    rt.update(|s, _| {
+        s.notes.window = Some(super::Viewport {
+            clip: id,
+            bar: 9,
+            inset: 240,
+            low: 60,
+            zoom: 4,
+        });
+    });
+    rt.frame(0.016);
+    for key in [60, 64, 67] {
+        assert!(rt.find(&cell(&rt, key)).is_some(), "key {key} before grid");
+    }
+    rt.click("notes-grid-960");
+    rt.frame(0.016);
+    assert_eq!(rt.state.notes.batch.count(), 3);
+    for key in [60, 64, 67] {
+        assert!(rt.find(&cell(&rt, key)).is_some(), "key {key} after grid");
+    }
+
+    // Snap and transpose act on the gathered chord only. The independent
+    // first-bar note keeps its exact attack, length and velocity throughout.
+    rt.click("notes-snap-100");
+    rt.frame(0.016);
+    let quantized = vec![
+        (60, 0, 240, 90),
+        (60, snapped, 240, 96),
+        (64, snapped, 240, 96),
+        (67, snapped, 240, 96),
+    ];
+    assert_eq!(published(&rt.state), quantized);
+    assert_eq!(rt.state.notes.batch.count(), 3);
+    let shift_up = rune::KeyEvent {
+        key: rune::Key::Up,
+        mods: Mods {
+            shift: true,
+            ..Default::default()
+        },
+    };
+    rt.key(shift_up.clone());
+    rt.key_up(shift_up);
+    rt.frame(0.016);
+    let transposed = vec![
+        (60, 0, 240, 90),
+        (61, snapped, 240, 96),
+        (65, snapped, 240, 96),
+        (68, snapped, 240, 96),
+    ];
+    assert_eq!(published(&rt.state), transposed);
+    assert_eq!(rt.state.notes.batch.count(), 3);
+
+    let reopened = crate::Controller::open(rt.state.song.ctl.save_copy()?, true)?;
+    let clip = reopened.project().tracks()[0]
+        .clips()
+        .iter()
+        .find(|clip| clip.id() == id)
+        .expect("reopened clip");
+    let reopened_notes: Vec<_> = Controller::midi_grid(clip)?
+        .notes
+        .iter()
+        .map(|n| (n.key, n.start, n.duration, n.velocity))
+        .collect();
+    assert_eq!(reopened_notes, transposed, "cold reopen");
+
+    rt.state.undo();
+    assert_eq!(published(&rt.state), quantized, "one undo");
+    rt.state.redo();
+    assert_eq!(published(&rt.state), transposed, "redo");
+    Ok(())
+}
+
+#[test]
+fn zoom_falls_back_to_primary_when_no_aligned_window_fits_the_group() -> anyhow::Result<()> {
+    let folder = std::env::temp_dir().join(format!(
+        "rune-unfittable-group-{}",
+        rizz_core::ProjectId::new()
+    ));
+    std::fs::create_dir(&folder)?;
+    let path = folder.join("Unfittable Group.rizz");
+    crate::Controller::create(&path)?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    let track = s.song.doc().tracks()[0].id();
+    let id = s.song.ctl.append_midi_bars(track, 8)?;
+    let clip = s.song.doc().tracks()[0].clip(id).unwrap().clone();
+    s.song.ctl.insert_note(&clip, 239, 60, 240, 90)?;
+    let clip = s.song.doc().tracks()[0].clip(id).unwrap().clone();
+    s.song.ctl.insert_note(&clip, 4078, 64, 240, 96)?;
+    let index = s.song.doc().tracks()[0]
+        .clips()
+        .iter()
+        .position(|clip| clip.id() == id)
+        .expect("inserted clip");
+    s.select_clip(0, index);
+    s.switch(crate::Page::Notes);
+    let mut rt = Runtime::new(s, crate::view, (1100., 620.), rune::Env::new(true, 1.));
+    rt.frame(0.);
+
+    let attack_visible = |rt: &Runtime<Studio>, key, cell_tick, attack| {
+        let cell = cell_key(&rt.state, key, cell_tick);
+        let action = format!("Attack tick {attack}");
+        rt.elements().into_iter().any(|e| {
+            !e.exiting
+                && e.key.as_deref() == Some(cell.as_str())
+                && e.label
+                    .as_deref()
+                    .is_some_and(|label| label.contains(&action))
+        })
+    };
+    assert!(attack_visible(&rt, 60, 0, 239));
+    assert!(attack_visible(&rt, 64, 3840, 4078));
+
+    // Select the later note first, then Shift-click the earlier one. Toggle
+    // order makes the earlier note primary while keeping both in the group.
+    rt.click(&cell_key(&rt.state, 64, 3840));
+    rt.frame(0.016);
+    rt.physical_input(PhysicalInput::Modifiers(Mods {
+        shift: true,
+        ..Default::default()
+    }));
+    rt.frame(0.016);
+    rt.click(&cell_key(&rt.state, 60, 0));
+    rt.physical_input(PhysicalInput::Modifiers(Mods::default()));
+    rt.frame(0.016);
+    assert_eq!(rt.state.notes.batch.count(), 2);
+    let clip = current(&rt.state).expect("selected clip");
+    assert_eq!(selected_note_index(&rt.state, clip), Some(0));
+
+    rt.click("notes-zoom-in");
+    rt.settle_all();
+    assert!(attack_visible(&rt, 60, 0, 239), "two-bar zoom");
+    assert!(attack_visible(&rt, 64, 3840, 4078), "two-bar zoom");
+    rt.click("notes-zoom-in");
+    rt.settle_all();
+    assert!(
+        attack_visible(&rt, 60, 0, 239),
+        "one-bar zoom must keep the primary visible when both cannot fit"
+    );
     Ok(())
 }
