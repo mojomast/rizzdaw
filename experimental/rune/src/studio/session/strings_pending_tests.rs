@@ -13,7 +13,7 @@ fn click(rt: &mut Runtime<Studio>, key: &str) {
     rt.frame(0.016);
 }
 
-fn mounted(dir: &Staging) -> anyhow::Result<Runtime<Studio>> {
+fn added(dir: &Staging) -> anyhow::Result<Runtime<Studio>> {
     let source = Controller::create(&dir.path().join("Strings.rizz"))?;
     let mut s = Studio::new(Score::load(&source, true)?);
     s.paths.local = dir.path().join("config");
@@ -21,8 +21,50 @@ fn mounted(dir: &Staging) -> anyhow::Result<Runtime<Studio>> {
     let mut rt = Runtime::new(s, crate::view, (1920., 1080.), Env::new(true, 1.));
     rt.frame(0.);
     click(&mut rt, "track-manifold");
+    Ok(rt)
+}
+
+fn mounted(dir: &Staging) -> anyhow::Result<Runtime<Studio>> {
+    let mut rt = added(dir)?;
     click(&mut rt, "part-12-0");
     Ok(rt)
+}
+
+#[test]
+fn undo_cannot_orphan_a_strings_draft_before_a_history_fork() -> anyhow::Result<()> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    // Keep Add Strings at the top of document history. Inserting a note
+    // first would undo the note instead of removing the draft's owner.
+    let mut rt = added(&dir)?;
+    let source = rt.state.song.ctl.source().to_owned();
+    let original = fs::read(&source)?;
+    let added = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    assert!(depth > 0);
+    click(&mut rt, "part-tone");
+    click(&mut rt, "manifold-preset-1");
+    assert!(native_part::draft_pending(&rt.state));
+    click(&mut rt, "menu-edit");
+    click(&mut rt, "edit-undo");
+    assert!(std::sync::Arc::ptr_eq(&added, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    assert!(!rt.state.song.ctl.undo_stack().can_redo());
+    assert!(rt.state.notice.contains("Strings") && rt.state.notice.contains("Cancel"));
+    assert!(native_part::draft_pending(&rt.state));
+    assert!(rt.find("manifold-btn-Apply").is_some());
+    click(&mut rt, "manifold-btn-Cancel");
+    assert!(!native_part::draft_pending(&rt.state));
+    assert!(std::sync::Arc::ptr_eq(&added, rt.state.song.doc()));
+    click(&mut rt, "menu-edit");
+    click(&mut rt, "edit-undo");
+    assert_eq!(rt.state.song.doc().tracks().len() + 1, added.tracks().len());
+    assert!(rt.state.song.ctl.undo_stack().can_redo());
+    rt.update(|s, _| s.run(|ctl| ctl.set_tempo(131.)));
+    assert!(!rt.state.song.ctl.undo_stack().can_redo());
+    rt.update(|s, tx| s.request(Transition::Close, tx));
+    assert!(matches!(rt.state.prompt, Some(Transition::Close)));
+    assert_eq!(fs::read(source)?, original);
+    Ok(())
 }
 
 fn blocked(rt: &mut Runtime<Studio>, dir: &Staging) {
