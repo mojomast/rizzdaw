@@ -333,6 +333,49 @@ impl MachineCpu {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CpuPressure {
+    some_us: u64,
+    full_us: u64,
+}
+
+impl CpuPressure {
+    // Kernel pressure-stall totals are microsecond resolution. They describe
+    // CPU stalls inside the guest; host steal remains the separate low-resolution
+    // MachineCpu signal. Correlation does not identify which task stalled.
+    fn read(enabled: bool) -> Option<Self> {
+        if !enabled || !cfg!(target_os = "linux") {
+            return None;
+        }
+        let text = std::fs::read_to_string("/proc/pressure/cpu").ok()?;
+        let mut some_us = None;
+        let mut full_us = None;
+        for line in text.lines() {
+            let total = line
+                .split_whitespace()
+                .find_map(|part| part.strip_prefix("total="))?
+                .parse()
+                .ok()?;
+            if line.starts_with("some ") {
+                some_us = Some(total);
+            } else if line.starts_with("full ") {
+                full_us = Some(total);
+            }
+        }
+        Some(Self {
+            some_us: some_us?,
+            full_us: full_us?,
+        })
+    }
+
+    fn since(self, before: Self) -> Option<Self> {
+        Some(Self {
+            some_us: self.some_us.checked_sub(before.some_us)?,
+            full_us: self.full_us.checked_sub(before.full_us)?,
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Trial {
     frames: usize,
@@ -351,6 +394,7 @@ struct Sample {
     thread_cpu: Option<u128>,
     ctx: Option<ThreadCtx>,
     machine: Option<MachineCpu>,
+    pressure: Option<CpuPressure>,
 }
 
 fn missed(ns: u128, frames: usize) -> bool {
@@ -423,6 +467,21 @@ fn diagnostics(phase: &str, trial: Trial, samples: &[Sample]) {
             },
             |machine| format!("steal_tick_delta={}", machine.steal_ticks),
         );
+        let pressure = sample.pressure.map_or_else(
+            || {
+                if probe {
+                    "pressure=unavailable".to_owned()
+                } else {
+                    "pressure=off".to_owned()
+                }
+            },
+            |pressure| {
+                format!(
+                    "cpu_pressure_some_us_delta={} cpu_pressure_full_us_delta={}",
+                    pressure.some_us, pressure.full_us
+                )
+            },
+        );
         let thread_cpu = sample.thread_cpu.map_or_else(
             || {
                 if probe {
@@ -439,7 +498,7 @@ fn diagnostics(phase: &str, trial: Trial, samples: &[Sample]) {
             },
         );
         eprintln!(
-            "studio_mixed_miss phase={phase} frames={frames} repeat={repeat} probe={probe} block={} step={} edge={edge} last_edge={} blocks_since_edge={} wall_ns={} deadline_ns={:.2} heap_calls={} attribution={} {thread_cpu} {counters} {ctx} {machine}",
+            "studio_mixed_miss phase={phase} frames={frames} repeat={repeat} probe={probe} block={} step={} edge={edge} last_edge={} blocks_since_edge={} wall_ns={} deadline_ns={:.2} heap_calls={} attribution={} {thread_cpu} {counters} {ctx} {machine} {pressure}",
             sample.block,
             sample.block % 256,
             sample.last_edge,
@@ -512,6 +571,26 @@ fn report(label: &str, trial: Trial, samples: &mut [Sample]) -> u64 {
         .filter(|s| missed(s.ns, frames))
         .filter_map(|s| s.machine.map(|machine| machine.steal_ticks))
         .sum();
+    let pressure_some_us: u64 = samples
+        .iter()
+        .filter_map(|s| s.pressure.map(|pressure| pressure.some_us))
+        .sum();
+    let pressure_some_misses = samples
+        .iter()
+        .filter(|s| {
+            missed(s.ns, frames) && s.pressure.is_some_and(|pressure| pressure.some_us != 0)
+        })
+        .count();
+    let pressure_full_us: u64 = samples
+        .iter()
+        .filter_map(|s| s.pressure.map(|pressure| pressure.full_us))
+        .sum();
+    let pressure_full_misses = samples
+        .iter()
+        .filter(|s| {
+            missed(s.ns, frames) && s.pressure.is_some_and(|pressure| pressure.full_us != 0)
+        })
+        .count();
     let mut scheduler_attributed = 0;
     let mut steal_attributed = 0;
     let mut cpu_attributed = 0;
@@ -528,7 +607,7 @@ fn report(label: &str, trial: Trial, samples: &mut [Sample]) -> u64 {
     // realloc and dealloc together. Zero rules out every kind of call.
     let calls: u64 = samples.iter().map(|s| s.heap_calls).sum();
     eprintln!(
-        "studio_mixed phase={label} rate={RATE} frames={frames} n={n} p50_ns={} p95_ns={} p99_ns={} max_ns={} deadline_ns={deadline:.2} overruns={overruns} alloc_realloc_dealloc_calls={calls} mean_load_pct={:.3} p99_load_pct={:.3} max_block={} repeat={repeat} probe={probe} sched_pairs={observed} cpu_advanced={cpu_advanced} misses_with_runqueue_delta={wait_misses} misses_with_cpu_delta_over_period={cpu_misses} exact_cpu_pairs={exact_cpu_pairs} exact_cpu_misses_over_period={exact_cpu_misses} exact_cpu_majority_misses={exact_cpu_majority_misses} ctx_pairs={ctx_pairs} involuntary_ctx_callbacks={involuntary_callbacks} involuntary_ctx_misses={involuntary_misses} steal_ticks={steal_ticks} steal_tick_misses={steal_tick_misses} miss_attr_scheduler={scheduler_attributed} miss_attr_steal={steal_attributed} miss_attr_cpu={cpu_attributed} miss_attr_unresolved={unresolved_attributed}",
+        "studio_mixed phase={label} rate={RATE} frames={frames} n={n} p50_ns={} p95_ns={} p99_ns={} max_ns={} deadline_ns={deadline:.2} overruns={overruns} alloc_realloc_dealloc_calls={calls} mean_load_pct={:.3} p99_load_pct={:.3} max_block={} repeat={repeat} probe={probe} sched_pairs={observed} cpu_advanced={cpu_advanced} misses_with_runqueue_delta={wait_misses} misses_with_cpu_delta_over_period={cpu_misses} exact_cpu_pairs={exact_cpu_pairs} exact_cpu_misses_over_period={exact_cpu_misses} exact_cpu_majority_misses={exact_cpu_majority_misses} ctx_pairs={ctx_pairs} involuntary_ctx_callbacks={involuntary_callbacks} involuntary_ctx_misses={involuntary_misses} steal_ticks={steal_ticks} steal_tick_misses={steal_tick_misses} cpu_pressure_some_us={pressure_some_us} cpu_pressure_some_misses={pressure_some_misses} cpu_pressure_full_us={pressure_full_us} cpu_pressure_full_misses={pressure_full_misses} miss_attr_scheduler={scheduler_attributed} miss_attr_steal={steal_attributed} miss_attr_cpu={cpu_attributed} miss_attr_unresolved={unresolved_attributed}",
         percentile(50),
         percentile(95),
         percentile(99),
@@ -612,6 +691,7 @@ fn run(path: &Path, mix: &Mix, trial: Trial) -> Result<u64> {
             let before_ctx = ThreadCtx::read(probe);
             let before_machine = MachineCpu::read(probe);
             let before_thread_cpu = thread_cpu_time_ns(probe);
+            let before_pressure = CpuPressure::read(probe);
             let start = Instant::now();
             let ((), heap_calls) = alloc_guard::count_allocations(|| cb.render(&mut out, 2));
             let ns = start.elapsed().as_nanos();
@@ -620,6 +700,7 @@ fn run(path: &Path, mix: &Mix, trial: Trial) -> Result<u64> {
             let machine = before_machine.and_then(|b| MachineCpu::read(probe)?.since(b));
             let thread_cpu =
                 before_thread_cpu.and_then(|b| thread_cpu_time_ns(probe)?.checked_sub(b));
+            let pressure = before_pressure.and_then(|b| CpuPressure::read(probe)?.since(b));
             if let Some(label) = edge {
                 last_edge = label;
                 edge_block = i;
@@ -634,6 +715,7 @@ fn run(path: &Path, mix: &Mix, trial: Trial) -> Result<u64> {
                 thread_cpu,
                 ctx,
                 machine,
+                pressure,
             };
             samples.push(sample);
             if swap {
