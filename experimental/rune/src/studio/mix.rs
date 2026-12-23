@@ -3350,11 +3350,17 @@ fn duck_popup(s: &Studio, strip: &RoutingStrip, t: Tokens) -> El {
                 .a11y_hidden(),
         )
         .child(
-            text("Source")
-                .font(MICRO)
-                .color(t.secondary)
-                .absolute(10.0, 27.0)
-                .a11y_hidden(),
+            // MeterFrame carries bus peaks/RMS only. Neither those nor the
+            // configured amount measure the signal at the selected tap.
+            text(if selected_none {
+                "Source · Detector off"
+            } else {
+                "Source · Detector level unavailable"
+            })
+            .key("mix-duck-detector-status")
+            .font(MICRO)
+            .color(t.secondary)
+            .absolute(10.0, 27.0),
         );
 
     let mut rows_el = el().key(format!("mix-duck-sources-{track}"));
@@ -8481,9 +8487,17 @@ mod tests {
     #[test]
     fn duck_popup_couples_new_trigger_and_commits_whole_detector_once() -> anyhow::Result<()> {
         let (mut rt, source, returns) = routing_runtime(1)?;
+        let detector = |rt: &Runtime<Studio>| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some("mix-duck-detector-status"))
+                .and_then(|e| e.text)
+                .unwrap()
+        };
         rt.frame(0.0);
         rt.click(&duck_row_key(source));
         rt.frame(0.016);
+        assert_eq!(detector(&rt), "Source · Detector off");
         assert_eq!(
             rt.state.mix.popup,
             Some(RoutingPopup::Duck { track: source })
@@ -8513,6 +8527,7 @@ mod tests {
         assert_eq!(patch.duck_from, Some(trigger));
         assert_eq!(patch.duck.key_tap, v2::Tap::PreFader);
         assert!(!rt.state.mix.duck_trigger_drafts.contains_key(&source));
+        assert_eq!(detector(&rt), "Source · Detector level unavailable");
 
         let amount_key = RoutingTarget::DuckAmount(source).control_key();
         let before_drag_doc = rt.state.song.doc().clone();

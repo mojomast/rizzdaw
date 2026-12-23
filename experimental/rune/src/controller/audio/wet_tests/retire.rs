@@ -135,6 +135,28 @@ fn controlled_retirement_timing() -> Result<()> {
             assert!(retired.iter().all(|plan| plan.strong_count() == 0));
             drop(studio);
 
+            // Separate run: observe normal collection before requesting stop.
+            // Includes thread startup and observer scheduling, not queue age.
+            if depth > 0 {
+                let (studio, retired) = fill(depth)?;
+                let start = Instant::now();
+                let collector = Collector::spawn(studio._retired)?;
+                while collector.collected() < depth as u64 {
+                    anyhow::ensure!(
+                        start.elapsed().as_secs() < 5,
+                        "collector stalled at depth {depth}"
+                    );
+                    std::thread::yield_now();
+                }
+                let spawn_to_observed_ns = start.elapsed().as_nanos();
+                assert_eq!(collector.collected(), depth as u64);
+                assert!(retired.iter().all(|plan| plan.strong_count() == 0));
+                assert!(collector.stop().expect("collector join").is_empty());
+                eprintln!(
+                    "normal_retirement repeat={repeat} depth={depth} spawn_to_observed_ns={spawn_to_observed_ns}"
+                );
+            }
+
             // The worker can drain before stop. This measures the entire
             // stop call through join, not queue residence or a worst case.
             let (studio, retired) = fill(depth)?;
