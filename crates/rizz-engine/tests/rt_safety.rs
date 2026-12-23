@@ -244,6 +244,67 @@ fn full_retire_queue_uses_holding_slot() {
     assert_eq!(retired.pop().unwrap().generation(), g(2));
 }
 
+/// Quantified R-RT-02 saturation recovery. Control references are dropped
+/// before measurement so any callback destruction/deallocation trips the
+/// allocation guard; every popped plan must be solely owned by the consumer.
+#[test]
+fn full_retire_queue_saturation_recovers_with_offthread_frees() {
+    let mut c = EngineConfig::new(SR, 256);
+    c.retire_queue_capacity = 1;
+    let parts = Engine::create(c).unwrap();
+    let (mut e, mut h, mut retired) = (parts.engine, parts.handle, parts.retired);
+    let p = Proj::new();
+    let plans: Vec<Arc<RenderPlan>> = (0..4).map(|_| Arc::new(p.compile(256))).collect();
+    let g: Vec<u64> = plans.iter().map(|p| p.generation()).collect();
+    for plan in &plans {
+        h.submit_plan(Arc::clone(plan)).unwrap();
+        // Only the newest queued plan wins. Stage through one callback each so
+        // every displaced generation exercises retirement rather than queue replacement.
+        run(&mut e, 256);
+    }
+    drop(plans);
+
+    assert_eq!(e.active_plan().unwrap().generation(), g[2]);
+    assert!(e.has_held_plan());
+    assert_eq!(retired.len(), 1);
+    assert_eq!(h.status().snapshot().missed_plan_count, 2);
+    let retained_peak = retired.len() + usize::from(e.has_held_plan());
+
+    let first = retired.pop().unwrap();
+    assert_eq!(first.generation(), g[0]);
+    assert_eq!(
+        Arc::strong_count(&first),
+        1,
+        "consumer received sole ownership"
+    );
+    drop(first);
+
+    let mut recovery_blocks = 0;
+    run(&mut e, 256); // P1 leaves the holding slot; newest P3 installs; P2 becomes held.
+    recovery_blocks += 1;
+    assert_eq!(e.active_plan().unwrap().generation(), g[3]);
+    assert!(e.has_held_plan());
+    let second = retired.pop().unwrap();
+    assert_eq!(second.generation(), g[1]);
+    assert_eq!(Arc::strong_count(&second), 1);
+    drop(second);
+
+    run(&mut e, 256); // P2 drains on the next callback; no plan is dropped there.
+    recovery_blocks += 1;
+    assert!(!e.has_held_plan());
+    let third = retired.pop().unwrap();
+    assert_eq!(third.generation(), g[2]);
+    assert_eq!(Arc::strong_count(&third), 1);
+    drop(third);
+    assert!(retired.is_empty());
+    assert_eq!(e.active_plan().unwrap().generation(), g[3]);
+    eprintln!(
+        "retire_saturation capacity=1 retained_peak_plans={retained_peak} missed_plan_count={} recovery_blocks_after_consumer={recovery_blocks} newest_generation={} sole_owner_pops=3",
+        h.status().snapshot().missed_plan_count,
+        g[3],
+    );
+}
+
 /// A long render with many plan swaps, all under the allocation guard
 /// (R-RT-01 including swaps).
 #[test]

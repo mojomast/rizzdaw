@@ -150,7 +150,7 @@ pub fn churn(dir: &Path, iterations: usize) -> Result<()> {
     let mut current = Arc::new(first);
     let rizz_engine::EngineParts {
         mut engine,
-        handle,
+        mut handle,
         mut retired,
     } = Engine::with_clock(CONFIG, Box::new(MonotonicClock::new()))?;
     handle.submit_plan(Arc::clone(&current))?;
