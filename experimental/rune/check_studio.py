@@ -126,6 +126,24 @@ def changed_format(base):
         run('rustfmt', '--edition', '2024', '--check', '--config', 'skip_children=true', HERE / path)
 
 
+def dependencies(scoped):
+    # Metadata without filters fetches unrelated mobile-only crates even
+    # though deny.toml explicitly scopes the graph to desktop platforms.
+    targets = tomllib.loads(scoped)['graph']['targets']
+    require(set(targets) >= {'x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu',
+                            'aarch64-apple-darwin'}, 'Missing desktop target')
+    filters = [part for target in targets for part in ('--filter-platform', target)]
+    offline = ['--offline'] if os.environ.get('CARGO_NET_OFFLINE') == 'true' else []
+    with tempfile.TemporaryDirectory(prefix='studio-policy-') as temp:
+        config = Path(temp) / 'deny.toml'
+        config.write_text(scoped, encoding='utf-8')
+        graph = Path(temp) / 'metadata.json'
+        graph.write_text(run('cargo', 'metadata', '--locked', *offline, '--format-version=1',
+                             '--features', BOTH, *filters, capture=True), encoding='utf-8')
+        run('cargo', 'deny', '--config', config, '--metadata-path', graph, '--locked',
+            *offline, '--features', BOTH, 'check', 'licenses', 'bans', 'advisories', 'sources')
+
+
 def verify(mode, base):
     require(run('rustc', '--version', capture=True).startswith('rustc 1.100.1 '), 'Use pinned Rust')
     scoped = policy((HERE / 'Cargo.lock').read_text(), (ROOT / 'deny.toml').read_text())
@@ -134,6 +152,9 @@ def verify(mode, base):
     package, = meta['packages']
     require({'studio', 'rizzdaw_rune'} <= {t['name'] for t in package['targets']}, 'Missing targets')
     require({WORKSPACE, MANIFOLD} <= package['features'].keys(), 'Missing features')
+    if mode == 'dependencies':
+        dependencies(scoped)
+        return
     if mode == 'fast':
         changed_format(base)
         regressions(False)
@@ -151,12 +172,10 @@ def verify(mode, base):
 
     gate('cargo', 'fmt', '--all', '--', '--check')
     if mode == 'integration':
-        with tempfile.TemporaryDirectory(prefix='studio-policy-') as temp:
-            config = Path(temp) / 'deny.toml'
-            config.write_text(scoped)
-            offline = ['--offline'] if os.environ.get('CARGO_NET_OFFLINE') == 'true' else []
-            gate('cargo', 'deny', '--locked', *offline, '--features', BOTH, 'check',
-                '--config', config, 'licenses', 'bans', 'advisories', 'sources')
+        try:
+            dependencies(scoped)
+        except subprocess.CalledProcessError as error:
+            failures.append(error.cmd)
         for features in ('', WORKSPACE, MANIFOLD, BOTH):
             flags = ['--features', features] if features else []
             gate('cargo', 'check', '--locked', '--all-targets', *flags)
@@ -177,7 +196,7 @@ def state():
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=['preflight', 'fast', 'integration'])
+    parser.add_argument('mode', choices=['preflight', 'dependencies', 'fast', 'integration'])
     parser.add_argument('--base', default='HEAD^', help='fast format comparison commit')
     args = parser.parse_args()
     mode = args.mode
