@@ -416,8 +416,11 @@ fn attribution(sample: &Sample) -> &'static str {
     let cpu = sample
         .thread_cpu
         .or_else(|| sample.sched.map(|sched| u128::from(sched.cpu)));
+    if cpu.is_some_and(|cpu| cpu > sample.ns) {
+        return "counter_inflated_unresolved";
+    }
     if cpu.is_some_and(|cpu| cpu * 2 >= sample.ns) {
-        return "cpu_execution_or_processing_spike";
+        return "cpu_execution_correlated_unproven";
     }
     if sample.thread_cpu.is_some() {
         return "off_cpu_gap_unattributed";
@@ -549,6 +552,10 @@ fn report(label: &str, trial: Trial, samples: &mut [Sample]) -> u64 {
         .iter()
         .filter(|s| missed(s.ns, frames) && s.thread_cpu.is_some_and(|cpu| cpu * 2 >= s.ns))
         .count();
+    let thread_cpu_over_wall_misses = samples
+        .iter()
+        .filter(|s| missed(s.ns, frames) && s.thread_cpu.is_some_and(|cpu| cpu > s.ns))
+        .count();
     let wait_misses = samples
         .iter()
         .filter(|s| missed(s.ns, frames) && s.sched.is_some_and(|d| d.wait > 0))
@@ -599,7 +606,7 @@ fn report(label: &str, trial: Trial, samples: &mut [Sample]) -> u64 {
         match attribution(sample) {
             "scheduler_or_runqueue_correlated" => scheduler_attributed += 1,
             "host_steal_correlated" => steal_attributed += 1,
-            "cpu_execution_or_processing_spike" => cpu_attributed += 1,
+            "cpu_execution_correlated_unproven" => cpu_attributed += 1,
             _ => unresolved_attributed += 1,
         }
     }
@@ -607,7 +614,7 @@ fn report(label: &str, trial: Trial, samples: &mut [Sample]) -> u64 {
     // realloc and dealloc together. Zero rules out every kind of call.
     let calls: u64 = samples.iter().map(|s| s.heap_calls).sum();
     eprintln!(
-        "studio_mixed phase={label} rate={RATE} frames={frames} n={n} p50_ns={} p95_ns={} p99_ns={} max_ns={} deadline_ns={deadline:.2} overruns={overruns} alloc_realloc_dealloc_calls={calls} mean_load_pct={:.3} p99_load_pct={:.3} max_block={} repeat={repeat} probe={probe} sched_pairs={observed} cpu_advanced={cpu_advanced} misses_with_runqueue_delta={wait_misses} misses_with_cpu_delta_over_period={cpu_misses} thread_cpu_pairs={thread_cpu_pairs} thread_cpu_misses_over_period={thread_cpu_misses} thread_cpu_majority_misses={thread_cpu_majority_misses} ctx_pairs={ctx_pairs} involuntary_ctx_callbacks={involuntary_callbacks} involuntary_ctx_misses={involuntary_misses} steal_ticks={steal_ticks} steal_tick_misses={steal_tick_misses} cpu_pressure_some_us={pressure_some_us} cpu_pressure_some_misses={pressure_some_misses} cpu_pressure_full_us={pressure_full_us} cpu_pressure_full_misses={pressure_full_misses} miss_attr_scheduler={scheduler_attributed} miss_attr_steal={steal_attributed} miss_attr_cpu={cpu_attributed} miss_attr_unresolved={unresolved_attributed}",
+        "studio_mixed phase={label} rate={RATE} frames={frames} n={n} p50_ns={} p95_ns={} p99_ns={} max_ns={} deadline_ns={deadline:.2} overruns={overruns} alloc_realloc_dealloc_calls={calls} mean_load_pct={:.3} p99_load_pct={:.3} max_block={} repeat={repeat} probe={probe} sched_pairs={observed} cpu_advanced={cpu_advanced} misses_with_runqueue_delta={wait_misses} misses_with_cpu_delta_over_period={cpu_misses} thread_cpu_pairs={thread_cpu_pairs} thread_cpu_misses_over_period={thread_cpu_misses} thread_cpu_majority_misses={thread_cpu_majority_misses} thread_cpu_over_wall_misses={thread_cpu_over_wall_misses} ctx_pairs={ctx_pairs} involuntary_ctx_callbacks={involuntary_callbacks} involuntary_ctx_misses={involuntary_misses} steal_ticks={steal_ticks} steal_tick_misses={steal_tick_misses} cpu_pressure_some_us={pressure_some_us} cpu_pressure_some_misses={pressure_some_misses} cpu_pressure_full_us={pressure_full_us} cpu_pressure_full_misses={pressure_full_misses} miss_attr_scheduler={scheduler_attributed} miss_attr_steal={steal_attributed} miss_attr_cpu={cpu_attributed} miss_attr_unresolved={unresolved_attributed}",
         percentile(50),
         percentile(95),
         percentile(99),
