@@ -93,14 +93,49 @@ U06 is unmerged and based on `afa702af`; its diff touches only
 
 ## Delivered behavior
 
-Pending implementation commit: additive destination-grouped inspection below
-the canonical Matrix section, read-only, with paired stored/override wording
-and jump-to-row focus. No DSP, mappings, automation lanes, persistence, engine
-or controller contracts change.
+`df466108` adds only an additive Rune Studio module and mount:
+
+- `experimental/rune/src/studio/forge/matrix_inspect.rs` (new): builds a
+  read-only `DestinationInspection` from `Draft` through
+  `matrix_section_view`. Occupied rows are grouped under canonical
+  `destinations()` order; entries remain in canonical matrix-slot/row order and
+  carry the exact `forge-matrix-{slot}-source` focus key for jump-to-row.
+  Each entry states stored route depth versus explicit manual override (using
+  `base_depth`, `depth.physical_value` and `depth.depth_overridden` from the
+  canonical row view, including a physical zero override); visible text, group
+  label, entry label/help and jump label expose that truth. Jump controls only
+  call `dock::focus`/`scroll_into_view`; they never mutate the draft.
+- `experimental/rune/src/studio/forge.rs`: declares `matrix_inspect`.
+- `experimental/rune/src/studio/forge/editor.rs`: reserves
+  `matrix_inspect::required_height` plus `PAGE_GAP` in the Matrix page height
+  and appends `matrix_inspect::view(&e.draft, t, bw, ready, &dock)` below the
+  unchanged `matrix::view(...)` (`forge-matrix-page` key preserved). When there
+  are no occupied routes the view renders zero height and no elements; when
+  `matrix_section_view` rejects the draft it shows one read-only unavailable
+  line.
+
+No DSP, ParamBlock, mapping, automation lane, persistence, schema, plugin,
+engine or controller contract changed. `forge/matrix.rs` and
+`forge/matrix/automation.rs` were not edited, so U06's row-summary changes
+remain conflict-free and authoritative for row summaries.
+
+Tests written in `matrix_inspect.rs` (not executed in this worktree):
+
+- `destination_inspection_groups_by_canonical_destination_without_mutating_draft`
+- `empty_draft_has_no_inspection_groups_or_height`
+- `depth_pair_reports_stored_override_and_zero_override_precedence`
+- `mounted_destination_inspection_reads_canonical_rows_and_jumps_without_edits`
 
 ## Checks
 
-- Static inspection only: `git status`, `git show`/`git diff` and `rustfmt`
-  (no cargo build/test/clippy in this worktree; lead owns the build slot).
-- Tests written in `matrix_inspect.rs` are listed in the final handoff; they
-  have not been executed here.
+- Static inspection only: `git status`, `git show`/`git diff`,
+  `git diff 6bae058e...origin/task/s1-ui01-u06-mod-routes --stat` and
+  `rustfmt --edition 2024 --check` on changed Rust files (passed; no cargo
+  build/test/clippy in this worktree because lead owns the build slot).
+- U06 branch head checked read-only at `9a15c1cd`; its files
+  (`studio/forge/matrix.rs`, `studio/forge/matrix/automation.rs`,
+  `studio/workspace_ui/mod_routes.rs`, `docs/rune/s1-u06-mod-routes.md`) are
+  disjoint from this row's files.
+- Not verified: compilation, unit/UI runtime tests, accessible tree output on a
+  real build, and interaction on Windows. These remain for lead replay after
+  both this branch and U06 are integrated.
