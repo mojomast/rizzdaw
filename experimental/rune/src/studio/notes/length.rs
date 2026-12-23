@@ -23,6 +23,9 @@ enum Command {
     Staccato {
         rate: u32,
     },
+    Retrograde {
+        rate: u32,
+    },
     Accent,
     Velocity(expression::Mode),
     Onsets,
@@ -162,7 +165,7 @@ fn repeat_notes_requires_exact_whole_tick_intervals() {
 impl Target {
     fn resolve(&self, s: &Studio) -> Option<Arc<Clip>> {
         let clip = current(s)?;
-        if let Command::Staccato { rate } = self.command
+        if let Command::Staccato { rate } | Command::Retrograde { rate } = self.command
             && rate != s.song.ctl.render_rate()
         {
             return None;
@@ -235,6 +238,7 @@ pub(super) fn dismiss(s: &mut Studio, tx: &mut Tx) -> bool {
         Command::Ratchet => ("notes-ratchet-entry", "notes-grid"),
         Command::Strum => ("notes-strum-entry", "notes-grid"),
         Command::Staccato { .. } => ("notes-staccato-entry", "notes-grid"),
+        Command::Retrograde { .. } => ("notes-retrograde-entry", "notes-grid"),
         Command::Accent => ("notes-accent-entry", "notes-grid"),
         Command::Velocity(_) => ("notes-shape-entry", "notes-grid"),
         Command::Onsets => ("notes-onsets-entry", "notes-grid"),
@@ -488,6 +492,11 @@ pub(super) fn staccato_entry(s: &mut Studio, tx: &mut Tx) {
     open_pattern(s, tx, Command::Staccato { rate });
 }
 
+pub(super) fn retrograde_entry(s: &mut Studio, tx: &mut Tx) {
+    let rate = s.song.ctl.render_rate();
+    open_pattern(s, tx, Command::Retrograde { rate });
+}
+
 fn gate_percent(text: &str) -> Option<u8> {
     let text = text.trim();
     let digits = text.strip_suffix('%').unwrap_or(text);
@@ -539,6 +548,8 @@ fn open_pattern(s: &mut Studio, tx: &mut Tx, command: Command) {
     if group.is_empty() {
         s.notice = if matches!(command, Command::Staccato { .. }) {
             "Select notes for staccato first"
+        } else if matches!(command, Command::Retrograde { .. }) {
+            "Select notes to retrograde"
         } else if matches!(command, Command::Velocity(_)) {
             "Select notes to shape velocity"
         } else {
@@ -586,6 +597,19 @@ fn open_pattern(s: &mut Studio, tx: &mut Tx, command: Command) {
         s.notice = "Select simultaneous attacks · Ctrl+Shift+U".into();
         return;
     }
+    let prefill_bounds = matches!(command, Command::Retrograde { .. }).then(|| {
+        let first = group
+            .iter()
+            .map(|&i| grid.notes[i].start)
+            .min()
+            .unwrap_or(0);
+        let last = group
+            .iter()
+            .map(|&i| grid.notes[i].start + grid.notes[i].duration)
+            .max()
+            .unwrap_or(grid.bars * BAR);
+        (first, last)
+    });
     let target = Target {
         clip: Arc::downgrade(clip),
         revision: s.song.ctl.document_revision(),
@@ -597,6 +621,16 @@ fn open_pattern(s: &mut Studio, tx: &mut Tx, command: Command) {
             "notes-staccato-entry",
             format!("Staccato · {} notes · keep 1–99% of each playable length · Enter applies · Esc cancels", target.group.len()),
         ),
+        Command::Retrograde { .. } => {
+            let (first, last) = prefill_bounds.unwrap_or((0, grid.bars * BAR));
+            (
+                "notes-retrograde-entry",
+                format!(
+                    "Retrograde · {} notes · half-open clip source ticks [{first}, {last}) · Enter applies · Esc cancels",
+                    target.group.len()
+                ),
+            )
+        }
         Command::Velocity(mode) => ("notes-shape-entry", format!("{} · Enter applies · Esc cancels", mode.hint())),
         Command::Accent => ("notes-accent-entry", "Accent every nth attack · e.g. 2 +10 · chords count once · includes selected trimmed notes".into()),
         Command::Strum => (
@@ -627,7 +661,20 @@ fn open_pattern(s: &mut Studio, tx: &mut Tx, command: Command) {
     };
     tx.focus(field, false);
     if matches!(command, Command::Staccato { .. }) {
-        s.notes.length.edit = TextEdit::new("50".to_owned());
+        let mut edit = TextEdit::new("50".to_owned());
+        edit.anchor = 0;
+        edit.focus = edit.text.len();
+        s.notes.length.edit = edit;
+        tx.select_all_text(field);
+    } else if let Some((first, last)) = prefill_bounds
+        && first >= 0
+        && first < last
+        && last <= grid.bars * BAR
+    {
+        let mut edit = TextEdit::new(format!("{first} {last}"));
+        edit.anchor = 0;
+        edit.focus = edit.text.len();
+        s.notes.length.edit = edit;
         tx.select_all_text(field);
     }
 }
@@ -773,6 +820,20 @@ pub(super) fn preview_caption(s: &Studio, notes: &[MidiNote]) -> Option<(String,
                 ),
             ))
         }
+        Command::Retrograde { .. } => {
+            let clip = target.resolve(s)?;
+            let grid = Controller::midi_grid(&clip).ok()?;
+            let bounds = parse_onsets(&s.notes.length.edit.text, grid.bars * BAR)?;
+            Some((
+                format!("Rev [{}, {})", bounds.start, bounds.end),
+                format!(
+                    "Retrograde [{}, {}) · {} notes · half-open clip source ticks",
+                    bounds.start,
+                    bounds.end,
+                    notes.len(),
+                ),
+            ))
+        }
         Command::Accent => {
             let range = levels(notes)?;
             let voices = notes.len();
@@ -847,6 +908,13 @@ pub(super) fn preview<'a>(
         let percent = gate_percent(&entry.edit.text)?;
         return grid
             .staccato_plan(&target.group, s.song.ctl.midi_window(&source), percent)
+            .ok()
+            .map(std::borrow::Cow::Owned);
+    }
+    if matches!(target.command, Command::Retrograde { .. }) {
+        let bounds = parse_onsets(&entry.edit.text, grid.bars * BAR)?;
+        return grid
+            .retrograde_plan(&target.group, s.song.ctl.midi_window(&source), bounds)
             .ok()
             .map(std::borrow::Cow::Owned);
     }
@@ -1011,6 +1079,51 @@ fn submit(s: &mut Studio, tx: &mut Tx) {
         s.notes.length.error = true;
         s.notes.length.message.clone_from(&s.notice);
         tx.focus("notes-staccato-entry", false);
+        return;
+    }
+    if let Command::Retrograde { .. } = target.command {
+        if tx.key_repeat() {
+            return;
+        }
+        if s.notes.drag.is_some() || s.notes.create.is_some() || s.notes.stroke.is_some() {
+            s.notice = "Finish the note gesture first".into();
+        } else {
+            let Ok(grid) = Controller::midi_grid(&source) else {
+                cancel(s);
+                return;
+            };
+            let end = grid.bars * BAR;
+            if let Some(bounds) = parse_onsets(&s.notes.length.edit.text, end) {
+                let mut changed = 0;
+                batch::edit_selection(s, &source, |ctl, group| {
+                    changed = ctl.retrograde_notes(&source, group, bounds.clone())?;
+                    Ok(())
+                });
+                if s.notice.is_empty() {
+                    cancel(s);
+                    s.notice = if changed == 0 {
+                        format!(
+                            "Retrograde [{}, {}) · already symmetric · no changes written",
+                            bounds.start, bounds.end
+                        )
+                    } else {
+                        format!(
+                            "Retrograde · {changed} notes mirrored in clip source ticks [{}, {})",
+                            bounds.start, bounds.end
+                        )
+                    };
+                    tx.focus("notes-grid", false);
+                    return;
+                }
+            } else {
+                s.notice = format!(
+                    "Enter half-open clip source bounds [from, to) · 0 ≤ from < to ≤ {end}"
+                );
+            }
+        }
+        s.notes.length.error = true;
+        s.notes.length.message.clone_from(&s.notice);
+        tx.focus("notes-retrograde-entry", false);
         return;
     }
     if let Command::Velocity(mode) = target.command {
@@ -1238,6 +1351,14 @@ pub(super) fn field(s: &Studio, p: &Palette, repeat: bool) -> Option<El> {
             "Keep a percentage of each playable length. Round down to whole ticks, minimum one. Attacks stay fixed. Enter applies. Escape cancels.",
             "notes-grid",
         ),
+        Command::Retrograde { .. } if repeat => (
+            "notes-retrograde-entry",
+            format!(
+                "Retrograde {count} selected notes within half-open clip source ticks [from, to)"
+            ),
+            "Enter start and exclusive end in clip source ticks, e.g. 960 3840. Uses note ends. Enter applies. Escape cancels.",
+            "notes-grid",
+        ),
         Command::Strum if repeat => (
             "notes-strum-entry",
             format!("Strum {count} voices by signed whole ticks"),
@@ -1264,7 +1385,10 @@ pub(super) fn field(s: &Studio, p: &Palette, repeat: bool) -> Option<El> {
             .label(label)
             .single_line()
             .size(
-                if matches!(target.command, Command::Velocity(_)) {
+                if matches!(
+                    target.command,
+                    Command::Velocity(_) | Command::Retrograde { .. }
+                ) {
                     78.
                 } else {
                     62.
@@ -1280,11 +1404,43 @@ pub(super) fn field(s: &Studio, p: &Palette, repeat: bool) -> Option<El> {
             .help(help)
             .on_edit(|s: &mut Studio| &mut s.notes.length.edit)
             .on_input_change(|s: &mut Studio, _| {
-                let entry = &mut s.notes.length;
-                if entry.error && s.notice == entry.message {
+                if s.notes.length.error && s.notice == s.notes.length.message {
                     s.notice.clear();
                 }
-                entry.error = false;
+                s.notes.length.error = false;
+                let update = s
+                    .notes
+                    .length
+                    .target
+                    .as_ref()
+                    .filter(|target| {
+                        matches!(target.command, Command::Retrograde { .. })
+                            && (s.notice.is_empty() || s.notice == s.notes.length.message)
+                    })
+                    .map(|target| {
+                        let count = target.group.len();
+                        target
+                            .resolve(s)
+                            .and_then(|clip| Controller::midi_grid(&clip).ok())
+                            .and_then(|grid| {
+                                parse_onsets(&s.notes.length.edit.text, grid.bars * BAR)
+                            })
+                            .map(|b| {
+                                format!(
+                                    "Retrograde [{}, {}) · {count} notes · half-open clip source ticks · Enter applies · Esc cancels",
+                                    b.start, b.end
+                                )
+                            })
+                            .unwrap_or_else(|| {
+                                format!(
+                                    "Retrograde · {count} notes · enter half-open clip source ticks [from, to) · Enter applies · Esc cancels"
+                                )
+                            })
+                    });
+                if let Some(next) = update {
+                    s.notice = next.clone();
+                    s.notes.length.message = next;
+                }
             })
             .on_submit(submit)
             .on_focus_change(|s: &mut Studio, focused, _tx| {

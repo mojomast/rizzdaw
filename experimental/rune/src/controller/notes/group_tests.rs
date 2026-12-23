@@ -567,3 +567,455 @@ fn extreme_velocity_deltas_clamp_without_overflow() -> Result<()> {
     }
     Ok(())
 }
+
+fn with_clip_passthrough_field(
+    ctl: &mut DocumentController,
+    id: ClipId,
+    key: &str,
+    value: serde_json::Value,
+) -> Result<()> {
+    let doc = ctl.project().clone();
+    let mut tracks = doc.tracks().to_vec();
+    let track = &mut tracks[0];
+    let mut clips = track.clips().to_vec();
+    let c = clips.iter_mut().find(|c| c.id() == id).unwrap();
+    let mut fields: serde_json::Value =
+        serde_json::from_str(c.passthrough().as_json().unwrap_or("{}"))?;
+    fields[key] = value;
+    *c = Arc::new(
+        (**c)
+            .clone()
+            .with_passthrough(Passthrough::from_json(fields.to_string())),
+    );
+    *track = Arc::new((**track).clone().with_clips(clips));
+    let next = Arc::new((*doc).clone().with_tracks(tracks));
+    ctl.history.push("Test fixture field", next);
+    Ok(())
+}
+
+#[test]
+fn retrograde_audited_baseline_preserves_order_passthrough_history_and_cold_reopen() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("retrograde-base-{}", ClipId::new()));
+    fs::create_dir(&dir)?;
+    let _folder = Folder(dir.clone());
+    let path = DocumentController::create(&dir.join("Retrograde.rizz"))?;
+    let mut ctl = DocumentController::open(path, true)?;
+    let id = ctl.append_midi(ctl.project().tracks()[0].id())?;
+    let unselected = note(0, 480, 55, 75);
+    let baseline = [
+        note(960, 240, 60, 90),
+        note(960, 480, 64, 80),
+        unselected,
+        note(1920, 120, 67, 100),
+        note(2400, 360, 62, 70),
+    ];
+    assert_eq!(ctl.paste_notes(&clip(&ctl, id), &baseline, 0)?, 0..5);
+    with_clip_passthrough_field(
+        &mut ctl,
+        id,
+        "org.example.custom",
+        json!({"tag": "keep-me", "n": 7}),
+    )?;
+
+    let before_doc = ctl.project().clone();
+    let before_clip = clip(&ctl, id);
+    let depth = ctl.undo_stack().undo_len();
+    // Out-of-order caller indices; unselected index 2 omitted.
+    let selection = [4, 1, 3, 0];
+    let grid = DocumentController::midi_grid(&before_clip)?;
+    let planned = grid.retrograde_plan(&selection, ctl.midi_window(&before_clip), 960..3840)?;
+    // Caller index order: [4, 1, 3, 0]
+    let expected_caller_order = [
+        note(2040, 360, 62, 70),
+        note(3360, 480, 64, 80),
+        note(2760, 120, 67, 100),
+        note(3600, 240, 60, 90),
+    ];
+    assert_eq!(planned, expected_caller_order);
+
+    let changed = ctl.retrograde_notes(&before_clip, &selection, 960..3840)?;
+    assert_eq!(changed, 4);
+    assert_eq!(ctl.undo_stack().undo_len(), depth + 1);
+    let after_clip = clip(&ctl, id);
+    let expected_recipe_order = [
+        note(3600, 240, 60, 90),
+        note(3360, 480, 64, 80),
+        unselected,
+        note(2760, 120, 67, 100),
+        note(2040, 360, 62, 70),
+    ];
+    assert_eq!(
+        DocumentController::midi_grid(&after_clip)?.notes,
+        expected_recipe_order
+    );
+    let after_fields: serde_json::Value =
+        serde_json::from_str(after_clip.passthrough().as_json().unwrap())?;
+    assert_eq!(
+        after_fields["org.example.custom"],
+        json!({"tag": "keep-me", "n": 7})
+    );
+
+    // Cold reopen via save_copy preserves exact notes and unknown passthrough.
+    let reopened = DocumentController::open(ctl.save_copy()?, true)?;
+    let reopened_clip = clip(&reopened, id);
+    assert_eq!(
+        DocumentController::midi_grid(&reopened_clip)?.notes,
+        expected_recipe_order
+    );
+    let reopened_fields: serde_json::Value =
+        serde_json::from_str(reopened_clip.passthrough().as_json().unwrap())?;
+    assert_eq!(
+        reopened_fields["org.example.custom"],
+        json!({"tag": "keep-me", "n": 7})
+    );
+
+    // One undo/redo step.
+    assert!(ctl.undo()?);
+    assert!(Arc::ptr_eq(&before_doc, ctl.project()));
+    assert!(ctl.redo()?);
+    assert!(Arc::ptr_eq(&after_clip, &clip(&ctl, id)));
+
+    // Exact double-inverse: notes ending at `to` (3840) mirror back to `from` (960).
+    let changed_back = ctl.retrograde_notes(&after_clip, &selection, 960..3840)?;
+    assert_eq!(changed_back, 4);
+    assert_eq!(
+        DocumentController::midi_grid(&clip(&ctl, id))?.notes,
+        baseline
+    );
+
+    // Identical doubles (same pitch, start, end) may move together and invert.
+    let double_id = ctl.append_midi(ctl.project().tracks()[0].id())?;
+    let doubles = [note(960, 240, 60, 90), note(960, 240, 60, 60)];
+    assert_eq!(
+        ctl.paste_notes(&clip(&ctl, double_id), &doubles, 960)?,
+        0..2
+    );
+    assert_eq!(
+        ctl.retrograde_notes(&clip(&ctl, double_id), &[1, 0], 960..3840)?,
+        2
+    );
+    assert_eq!(
+        DocumentController::midi_grid(&clip(&ctl, double_id))?.notes,
+        [note(3600, 240, 60, 90), note(3600, 240, 60, 60)]
+    );
+    assert_eq!(
+        ctl.retrograde_notes(&clip(&ctl, double_id), &[0, 1], 960..3840)?,
+        2
+    );
+    assert_eq!(
+        DocumentController::midi_grid(&clip(&ctl, double_id))?.notes,
+        doubles
+    );
+
+    // Symmetric / no-op phrase creates no history and preserves redo.
+    let sym_id = ctl.append_midi(ctl.project().tracks()[0].id())?;
+    assert_eq!(
+        ctl.paste_notes(&clip(&ctl, sym_id), &[note(1920, 960, 60, 90)], 1920)?,
+        0..1
+    );
+    ctl.set_note_velocity(&clip(&ctl, sym_id), 0, 100)?;
+    assert!(ctl.undo()?);
+    assert!(ctl.undo_stack().can_redo());
+    let sym_doc = ctl.project().clone();
+    let sym_rev = ctl.document_revision();
+    let sym_undo = ctl.undo_stack().undo_len();
+    assert_eq!(
+        ctl.retrograde_notes(&clip(&ctl, sym_id), &[0], 960..3840)?,
+        0
+    );
+    assert!(Arc::ptr_eq(&sym_doc, ctl.project()));
+    assert_eq!(ctl.document_revision(), sym_rev);
+    assert_eq!(ctl.undo_stack().undo_len(), sym_undo);
+    assert!(ctl.undo_stack().can_redo());
+    assert!(ctl.redo()?);
+    assert_eq!(
+        DocumentController::midi_grid(&clip(&ctl, sym_id))?.notes[0].velocity,
+        100
+    );
+    Ok(())
+}
+
+#[test]
+fn retrograde_atomic_refusals_preserve_document_revision_and_redo() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("retrograde-refuse-{}", ClipId::new()));
+    fs::create_dir(&dir)?;
+    let _folder = Folder(dir.clone());
+    let path = DocumentController::create(&dir.join("Refuse.rizz"))?;
+    let mut ctl = DocumentController::open(path, true)?;
+    let track_id = ctl.project().tracks()[0].id();
+    let id = ctl.append_midi(track_id)?;
+    let notes = [
+        note(840, 240, 60, 90),  // 0: crosses from=960 ([840, 1080))
+        note(3720, 240, 62, 90), // 1: crosses to=3840? Wait: pattern is 1 bar (3840), use 3600..3840 with to=3720
+        note(100, 200, 64, 90),  // 2: wholly before from=960
+        note(3600, 240, 65, 90), // 3: wholly after to=3000
+        note(960, 480, 67, 90),  // 4: shares end 1440 with 5 (equal-end merge)
+        note(1200, 240, 67, 80), // 5: shares end 1440 with 4
+        note(1440, 240, 69, 90), // 6: shares start 1440 with 7 (strict invertibility)
+        note(1440, 480, 69, 80), // 7: shares start 1440 with 6
+        note(1920, 240, 71, 90), // 8: selected note overlapping unselected 9 at original pos
+        note(2040, 240, 71, 70), // 9: unselected same-pitch overlap before
+        note(1080, 240, 72, 90), // 10: selected note whose mirror in 960..3840 is [3480, 3720)
+        note(3500, 300, 72, 70), // 11: unselected same-pitch overlap after (at mirrored pos)
+        note(2400, 240, 74, 90), // 12: valid standalone note
+    ];
+    // Adjust index 1 so it fits in 1 bar (3840): starts 3500, dur 240 -> [3500, 3740), crosses to=3600.
+    let mut notes = notes;
+    notes[1] = note(3500, 240, 62, 90);
+    assert_eq!(ctl.paste_notes(&clip(&ctl, id), &notes, 100)?, 0..13);
+    // Establish a redoable state.
+    let stale_before = clip(&ctl, id);
+    ctl.set_note_velocity(&stale_before, 12, 105)?;
+    let stale_after = clip(&ctl, id);
+    assert!(ctl.undo()?);
+    let source = clip(&ctl, id);
+    let doc_before = ctl.project().clone();
+    let rev_before = ctl.document_revision();
+    let undo_before = ctl.undo_stack().undo_len();
+
+    let assert_unchanged = |ctl: &DocumentController| {
+        assert!(Arc::ptr_eq(&doc_before, ctl.project()));
+        assert_eq!(ctl.document_revision(), rev_before);
+        assert_eq!(ctl.undo_stack().undo_len(), undo_before);
+        assert!(ctl.undo_stack().can_redo());
+    };
+
+    // Invalid bounds.
+    for bad_bounds in [960..960, 1920..960, -10..960, 0..3841] {
+        assert!(ctl.retrograde_notes(&source, &[12], bad_bounds).is_err());
+        assert_unchanged(&ctl);
+    }
+    // Crosses `from` (960) and crosses `to` (3600).
+    assert!(ctl.retrograde_notes(&source, &[0, 12], 960..3840).is_err());
+    assert_unchanged(&ctl);
+    assert!(ctl.retrograde_notes(&source, &[1, 12], 960..3600).is_err());
+    assert_unchanged(&ctl);
+    // Wholly outside bounds (before `from` or after `to`).
+    assert!(ctl.retrograde_notes(&source, &[2, 12], 960..3840).is_err());
+    assert_unchanged(&ctl);
+    assert!(ctl.retrograde_notes(&source, &[3, 12], 960..3000).is_err());
+    assert_unchanged(&ctl);
+    // Equal-end merge (same pitch, shared end, different starts).
+    assert!(ctl.retrograde_notes(&source, &[4, 5], 960..3840).is_err());
+    assert_unchanged(&ctl);
+    // Strict invertibility symmetric case (same pitch, shared start, different ends).
+    assert!(ctl.retrograde_notes(&source, &[6, 7], 960..3840).is_err());
+    assert_unchanged(&ctl);
+    // Stationary same-pitch overlap at original position.
+    assert!(ctl.retrograde_notes(&source, &[8], 960..3840).is_err());
+    assert_unchanged(&ctl);
+    // Stationary same-pitch overlap at mirrored position.
+    assert!(ctl.retrograde_notes(&source, &[10], 960..3840).is_err());
+    assert_unchanged(&ctl);
+    // Empty, repeated, out-of-bounds indices.
+    for bad_indices in [&[][..], &[12, 12], &[99]] {
+        assert!(
+            ctl.retrograde_notes(&source, bad_indices, 960..3840)
+                .is_err()
+        );
+        assert_unchanged(&ctl);
+    }
+    // Stale clip snapshot.
+    assert!(
+        ctl.retrograde_notes(&stale_after, &[12], 960..3840)
+            .is_err()
+    );
+    assert_unchanged(&ctl);
+
+    // Unselected note crossing a bound stays put and does NOT block a different pitch.
+    // Index 0 (key 60, [840, 1080)) crosses from=960, while index 12 (key 74, [2400, 2640)) mirrors cleanly.
+    assert_eq!(ctl.retrograde_notes(&source, &[12], 960..3840)?, 1);
+    assert!(ctl.undo()?);
+
+    // Trimmed / slipped clip refusals.
+    ctl.set_tempo(120.)?;
+    ctl.trim_clip(id, rizz_core::edit::TrimEdge::End, 2400 - BAR)?;
+    ctl.slip_clip(id, 480)?;
+    // Playable source window is [480, 2880).
+    let trimmed_source = clip(&ctl, id);
+    let trimmed_doc = ctl.project().clone();
+    let trimmed_rev = ctl.document_revision();
+    let trimmed_undo = ctl.undo_stack().undo_len();
+    // Note 2 ([100, 300)) is hidden before slip start 480.
+    assert!(
+        ctl.retrograde_notes(&trimmed_source, &[2], 0..3840)
+            .is_err()
+    );
+    // Note 10 ([1080, 1320)) is playable, but mirrors to [3000, 3240) > playable end 2880.
+    assert!(
+        ctl.retrograde_notes(&trimmed_source, &[10], 480..3840)
+            .is_err()
+    );
+    assert!(Arc::ptr_eq(&trimmed_doc, ctl.project()));
+    assert_eq!(ctl.document_revision(), trimmed_rev);
+    assert_eq!(ctl.undo_stack().undo_len(), trimmed_undo);
+
+    // Locked clip, linked clip, and frozen track refusals.
+    for (field, val) in [
+        ("locked", json!(true)),
+        ("org.rizzdaw.locked", json!(true)),
+        ("org.rizzdaw.link", json!({})),
+    ] {
+        let mut guard_ctl = DocumentController::open(ctl.save_copy()?, true)?;
+        let gid = guard_ctl.append_midi(guard_ctl.project().tracks()[0].id())?;
+        guard_ctl.paste_notes(&clip(&guard_ctl, gid), &[note(960, 240, 60, 90)], 960)?;
+        with_clip_passthrough_field(&mut guard_ctl, gid, field, val)?;
+        let gdoc = guard_ctl.project().clone();
+        let grev = guard_ctl.document_revision();
+        let gundo = guard_ctl.undo_stack().undo_len();
+        assert!(
+            guard_ctl
+                .retrograde_notes(&clip(&guard_ctl, gid), &[0], 960..3840)
+                .is_err(),
+            "field {field} must refuse"
+        );
+        assert!(Arc::ptr_eq(&gdoc, guard_ctl.project()));
+        assert_eq!(guard_ctl.document_revision(), grev);
+        assert_eq!(guard_ctl.undo_stack().undo_len(), gundo);
+    }
+
+    // Frozen track refusal (freeze marker lives on a clip on the track).
+    let mut frozen_ctl = DocumentController::open(ctl.save_copy()?, true)?;
+    let fid = frozen_ctl.append_midi(frozen_ctl.project().tracks()[0].id())?;
+    frozen_ctl.paste_notes(&clip(&frozen_ctl, fid), &[note(960, 240, 60, 90)], 960)?;
+    with_clip_passthrough_field(&mut frozen_ctl, fid, "org.rizzdaw.freeze", json!({}))?;
+    let fdoc = frozen_ctl.project().clone();
+    let frev = frozen_ctl.document_revision();
+    let fundo = frozen_ctl.undo_stack().undo_len();
+    assert!(
+        frozen_ctl
+            .retrograde_notes(&clip(&frozen_ctl, fid), &[0], 960..3840)
+            .is_err()
+    );
+    assert!(Arc::ptr_eq(&fdoc, frozen_ctl.project()));
+    assert_eq!(frozen_ctl.document_revision(), frev);
+    assert_eq!(frozen_ctl.undo_stack().undo_len(), fundo);
+
+    // Locked track refusal.
+    let mut locked_track_ctl = DocumentController::open(ctl.save_copy()?, true)?;
+    let lid = locked_track_ctl.append_midi(locked_track_ctl.project().tracks()[0].id())?;
+    locked_track_ctl.paste_notes(
+        &clip(&locked_track_ctl, lid),
+        &[note(960, 240, 60, 90)],
+        960,
+    )?;
+    {
+        let doc = locked_track_ctl.project().clone();
+        let mut tracks = doc.tracks().to_vec();
+        tracks[0] = Arc::new(
+            (*tracks[0])
+                .clone()
+                .with_passthrough(Passthrough::from_json(r#"{"locked":true}"#)),
+        );
+        locked_track_ctl
+            .history
+            .push("Lock track", Arc::new((*doc).clone().with_tracks(tracks)));
+    }
+    let ldoc = locked_track_ctl.project().clone();
+    let lrev = locked_track_ctl.document_revision();
+    let lundo = locked_track_ctl.undo_stack().undo_len();
+    assert!(
+        locked_track_ctl
+            .retrograde_notes(&clip(&locked_track_ctl, lid), &[0], 960..3840)
+            .is_err()
+    );
+    assert!(Arc::ptr_eq(&ldoc, locked_track_ctl.project()));
+    assert_eq!(locked_track_ctl.document_revision(), lrev);
+    assert_eq!(locked_track_ctl.undo_stack().undo_len(), lundo);
+
+    Ok(())
+}
+
+#[test]
+fn retrograde_numerical_render_and_timing_match_hand_authored_expectation() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("retrograde-render-{}", ClipId::new()));
+    fs::create_dir(&dir)?;
+    let _folder = Folder(dir.clone());
+    let path = DocumentController::create(&dir.join("Render.rizz"))?;
+    let mut ctl = DocumentController::open(path, true)?;
+    ctl.set_tempo(120.)?;
+    let track_id = ctl.project().tracks()[0].id();
+
+    let unselected = note(0, 480, 55, 75);
+    let forward_notes = [
+        note(960, 240, 60, 90),
+        note(960, 480, 64, 80),
+        unselected,
+        note(1920, 120, 67, 100),
+        note(2400, 360, 62, 70),
+    ];
+    let expected_retro_notes = [
+        note(3600, 240, 60, 90),
+        note(3360, 480, 64, 80),
+        unselected,
+        note(2760, 120, 67, 100),
+        note(2040, 360, 62, 70),
+    ];
+
+    let clip_a = ctl.append_midi(track_id)?;
+    ctl.paste_notes(&clip(&ctl, clip_a), &forward_notes, 0)?;
+    let forward_clip = clip(&ctl, clip_a);
+    let pcm_forward = freeze::render_native(&forward_clip, &ctl.audio.map, 1_000_000)
+        .map_err(anyhow::Error::msg)?;
+    assert!(pcm_forward.iter().any(|f| f[0] != 0.0 || f[1] != 0.0));
+
+    // Apply retrograde to clip A.
+    ctl.retrograde_notes(&forward_clip, &[4, 1, 3, 0], 960..3840)?;
+    let retro_clip = clip(&ctl, clip_a);
+    let pcm_retro = freeze::render_native(&retro_clip, &ctl.audio.map, 1_000_000)
+        .map_err(anyhow::Error::msg)?;
+
+    // Hand-authored clip B with exact expected retrograde notes.
+    let clip_b = ctl.append_midi(track_id)?;
+    ctl.paste_notes(&clip(&ctl, clip_b), &expected_retro_notes, 0)?;
+    let expected_clip = clip(&ctl, clip_b);
+    let pcm_expected = freeze::render_native(&expected_clip, &ctl.audio.map, 1_000_000)
+        .map_err(anyhow::Error::msg)?;
+
+    // Retrograded clip renders bit-for-bit identical to the hand-authored retrograde clip.
+    assert_eq!(pcm_retro.len(), pcm_expected.len());
+    let max_diff = pcm_retro
+        .iter()
+        .zip(&pcm_expected)
+        .flat_map(|(a, b)| [(a[0] - b[0]).abs(), (a[1] - b[1]).abs()])
+        .fold(0.0_f32, f32::max);
+    assert_eq!(
+        max_diff, 0.0,
+        "retrograde PCM must match hand-authored clip"
+    );
+    assert_ne!(
+        pcm_retro, pcm_forward,
+        "retrograde PCM must differ from original forward phrase"
+    );
+
+    // Verify exact compiled/scheduled onset and release frames for every note:
+    // Tied starts (960) became tied releases (3840); unequal lengths and rests preserved.
+    let placement = ctl.midi_placement(&retro_clip).unwrap();
+    let retro_grid = DocumentController::midi_grid(&retro_clip)?;
+    let f0 = placement
+        .scheduled_frames(retro_grid.notes[0].start, retro_grid.notes[0].duration)
+        .unwrap();
+    let f1 = placement
+        .scheduled_frames(retro_grid.notes[1].start, retro_grid.notes[1].duration)
+        .unwrap();
+    let f3 = placement
+        .scheduled_frames(retro_grid.notes[3].start, retro_grid.notes[3].duration)
+        .unwrap();
+    let f4 = placement
+        .scheduled_frames(retro_grid.notes[4].start, retro_grid.notes[4].duration)
+        .unwrap();
+    // Tied starts at 960 became tied releases at 3840 -> identical release frame, different onset frames.
+    assert_eq!(f0.end, f1.end);
+    assert!(f1.start < f0.start);
+    // Rests preserved: f4 ends at 2400 < f3 starts at 2760; f3 ends at 2880 < f1 starts at 3360.
+    assert!(f4.end < f3.start);
+    assert!(f3.end < f1.start);
+
+    // Double-inverse restores bit-for-bit identical original forward PCM.
+    ctl.retrograde_notes(&retro_clip, &[0, 1, 3, 4], 960..3840)?;
+    let pcm_restored = freeze::render_native(&clip(&ctl, clip_a), &ctl.audio.map, 1_000_000)
+        .map_err(anyhow::Error::msg)?;
+    assert_eq!(pcm_restored, pcm_forward);
+
+    Ok(())
+}
