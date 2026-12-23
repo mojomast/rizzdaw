@@ -21,3 +21,6 @@
 - Exact baseline tests executed against protected copies with `--exact <name> --test-threads=1` (all exit 0, 1 run / 0 failed / 0 ignored): `controller::stretch::tests::pitch_changes_pcm_without_changing_duration`; `controller::forge::tests::live_midi_refuses_print_without_silencing_or_history`; `controller::forge::tests::backing_print_stays_audible_after_toggle_history_and_reopen`; `pattern_panel::tests::edited_phase_wraps_with_pitch_but_accent_and_swing_follow_destination`; `forge::editor::tests::envelope_points_drag_to_new_times_and_cancel_restores`; `automation::tests::write_starts_on_play_and_stops_before_wrap`; `controller::save::tests::probe::intervening_edit_requires_snapshot_specific_completion`.
 - No ordinary GUI launch, full suite, feature-split run, or GPU snapshot was run by the lead at this point.
 
+
+## Storage note (resume)
+During completion, C: reached 0 bytes free while writing docs. Rebuildable cargo target caches (`audit-private/target`, `baseline/target`, ~8.2 GB) were removed; protected executables/hashes/logs and all reports were preserved. Rebuild into a private target directory on a drive with adequate free space before further execution.
