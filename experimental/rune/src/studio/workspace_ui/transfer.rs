@@ -104,16 +104,18 @@ pub fn dispatch_transfer<S: TransferHost>(s: &mut S, action: TransferAction) {
     }
 }
 
+fn transfer_point((xi, yi): (f32, f32)) -> [f32; 2] {
+    let x = if xi.is_finite() { xi.clamp(-1.0, 1.0) } else { 0.0 };
+    let y = if yi.is_finite() { yi.clamp(-1.0, 1.0) } else { 0.0 };
+    [
+        (x * 0.5 + 0.5) * TRANSFER_WIDTH,
+        (1.0 - (y * 0.5 + 0.5)) * TRANSFER_HEIGHT,
+    ]
+}
+
 fn transfer_shape(model: &TransferModel, t: Tokens) -> Shape {
     let mut shape = Shape::new();
-    let to_xy = |(xi, yi): (f32, f32)| -> [f32; 2] {
-        let x = if xi.is_finite() { xi.clamp(-1.0, 1.0) } else { 0.0 };
-        let y = if yi.is_finite() { yi.clamp(-1.0, 1.0) } else { 0.0 };
-        [
-            (x * 0.5 + 0.5) * TRANSFER_WIDTH,
-            (1.0 - (y * 0.5 + 0.5)) * TRANSFER_HEIGHT,
-        ]
-    };
+    let to_xy = transfer_point;
     // Dry reference y = x, always present, visually distinct (dim).
     let steps = 16;
     for i in 0..steps {
@@ -211,10 +213,21 @@ pub fn view_embedded<S: TransferHost + 'static>(t: Tokens, model: &TransferModel
             .w(TRANSFER_WIDTH)
             .h(TRANSFER_HEIGHT),
     );
-    // Exact axis labels and mode disclosure. Every drawn curve uses the same
-    // ±1 display clamp; static analytical curves additionally disclose the
-    // processing stages this memoryless map omits, while a measured capture
-    // makes no such analytical claim.
+    panel.child(
+        text(transfer_axes_caption(model))
+            .font(CAPTION)
+            .color(t.secondary)
+            .w(TRANSFER_WIDTH)
+            .wrap()
+            .key(format!("{key}-axes")),
+    )
+}
+
+/// Exact axis labels and mode disclosure. Every drawn curve uses the same
+/// ±1 display clamp; static analytical curves additionally disclose the
+/// processing stages this memoryless map omits, while a measured capture
+/// makes no such analytical claim.
+fn transfer_axes_caption(model: &TransferModel) -> String {
     let mut axes = format!(
         "{} · input −1..+1 × output −1..+1 · dry reference (y = x) · display clamp ±1",
         model.active_label(),
@@ -222,14 +235,7 @@ pub fn view_embedded<S: TransferHost + 'static>(t: Tokens, model: &TransferModel
     if model.mode == TransferMode::Analytical {
         axes.push_str(" · omits oversampling FIR, DC blocker, latency, smoothing");
     }
-    panel.child(
-        text(axes)
-            .font(CAPTION)
-            .color(t.secondary)
-            .w(TRANSFER_WIDTH)
-            .wrap()
-            .key(format!("{key}-axes")),
-    )
+    axes
 }
 
 #[cfg(test)]
@@ -283,6 +289,41 @@ mod tests {
             measured: measured.to_vec(),
             revision: 7,
         }
+    }
+
+    #[test]
+    fn transfer_points_clamp_out_of_range_and_non_finite_values() {
+        assert_eq!(transfer_point((-2.0, 5.0)), [0.0, 0.0]);
+        assert_eq!(
+            transfer_point((2.0, -5.0)),
+            [TRANSFER_WIDTH, TRANSFER_HEIGHT]
+        );
+        assert_eq!(
+            transfer_point((f32::NAN, f32::INFINITY)),
+            [TRANSFER_WIDTH * 0.5, TRANSFER_HEIGHT * 0.5]
+        );
+        assert_eq!(
+            transfer_point((-0.5, 0.5)),
+            [TRANSFER_WIDTH * 0.25, TRANSFER_HEIGHT * 0.25]
+        );
+    }
+
+    #[test]
+    fn axes_caption_discloses_common_clamp_for_both_modes() {
+        let analytical = model(TransferMode::Analytical, &[(-1.0, -0.5), (1.0, 0.5)], &[]);
+        let caption = transfer_axes_caption(&analytical);
+        assert!(caption.contains("display clamp ±1"), "{caption}");
+        assert!(
+            caption.contains("omits oversampling FIR, DC blocker, latency, smoothing"),
+            "{caption}"
+        );
+        assert!(!caption.contains("measured (experiment)"), "{caption}");
+
+        let measured = model(TransferMode::Measured, &[], &[(-1.0, -0.5), (1.0, 0.5)]);
+        let caption = transfer_axes_caption(&measured);
+        assert!(caption.contains("measured (experiment)"), "{caption}");
+        assert!(caption.contains("display clamp ±1"), "{caption}");
+        assert!(!caption.contains("omits oversampling"), "{caption}");
     }
 
     #[test]

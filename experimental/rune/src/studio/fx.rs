@@ -5910,7 +5910,7 @@ mod tests {
     }
 
     #[cfg(feature = "workspace-experimental")]
-    fn shaper_static_oracle(params: &rizz_core::ParamValues, x: f32) -> f32 {
+    fn shaper_static_raw(params: &rizz_core::ParamValues, x: f32) -> f64 {
         let descs = rizz_dsp::builtin_params(BuiltinKind::Shaper);
         let read = |key: &str| {
             let desc = descs
@@ -5927,8 +5927,12 @@ mod tests {
         let mix = f64::from(read("mix") * 0.01);
         let offset = if curve == 3 { bias.tanh() } else { 0.0 };
         let wet = rizz_dsp::shaper::transfer(curve, drive * f64::from(x), bias) - offset;
-        let y = f64::from(x) * (1.0 - mix) + wet * output * mix;
-        y.clamp(-1.0, 1.0) as f32
+        f64::from(x) * (1.0 - mix) + wet * output * mix
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    fn shaper_static_oracle(params: &rizz_core::ParamValues, x: f32) -> f32 {
+        shaper_static_raw(params, x).clamp(-1.0, 1.0) as f32
     }
 
     #[cfg(feature = "workspace-experimental")]
@@ -5942,19 +5946,22 @@ mod tests {
                 .position(|d| d.key == key)
                 .expect("shaper descriptor")
         };
-        let x = 0.25_f32;
+        let xs = [-0.75_f32, 0.25, 0.75];
+        // Independent literal display values at x = -0.75, 0.25, 0.75,
+        // computed from the documented Shaper equations, for the seven
+        // curves plus a partial-mix/output case.
         let cases = [
-            (0.0, 6.0, 0.0, 0.0, 100.0),
-            (1.0, 12.0, 0.0, -3.0, 100.0),
-            (2.0, 18.0, 0.0, 0.0, 100.0),
-            (3.0, 6.0, 0.6, 0.0, 100.0),
-            (4.0, 0.0, 0.0, -6.0, 100.0),
-            (5.0, 0.0, 0.0, 0.0, 100.0),
-            (6.0, 6.0, 0.0, 0.0, 100.0),
-            (2.0, 18.0, 0.0, 6.0, 50.0),
+            (0.0, 6.0, 0.0, 0.0, 100.0, [-0.9045041, 0.4611852, 0.9045041]),
+            (1.0, 12.0, 0.0, -3.0, 100.0, [-0.7079458, 0.7045957, 0.7079458]),
+            (2.0, 18.0, 0.0, 0.0, 100.0, [-0.0667692, 0.0222711, 0.0667692]),
+            (3.0, 6.0, 0.6, 0.0, 100.0, [-1.0, 0.2630236, 0.4331948]),
+            (4.0, 0.0, 0.0, -6.0, 100.0, [0.3758904, 0.1252968, 0.3758904]),
+            (5.0, 0.0, 0.0, 0.0, 100.0, [0.0, 0.25, 0.75]),
+            (6.0, 6.0, 0.0, 0.0, 100.0, [-1.0, 0.5, 1.0]),
+            (2.0, 18.0, 0.0, 6.0, 50.0, [-0.4416110, 0.1472184, 0.4416110]),
         ];
         let dc_pole = (-std::f64::consts::TAU * 10.0 / 48_000.0).exp();
-        for (curve, drive_db, bias, output_db, mix) in cases {
+        for (curve, drive_db, bias, output_db, mix, literals) in cases {
             let values = rizz_core::ParamValues::new()
                 .with("curve", curve)
                 .with("drive_db", drive_db)
@@ -5970,14 +5977,6 @@ mod tests {
                 (-1.0..=1.0).contains(&xi) && (-1.0..=1.0).contains(&yi)
             }));
             assert!(model.measured.is_empty());
-            let (_, y) = model
-                .analytical
-                .iter()
-                .copied()
-                .find(|(xi, _)| (*xi - x).abs() < 1e-6)
-                .expect("x = 0.25 is a sampled grid point");
-            assert!((y - shaper_static_oracle(&values, x)).abs() <= 1e-6);
-
             let mut block = ParamBlock::from_descs(descs);
             block.set(index("curve"), curve);
             block.set(index("drive_db"), drive_db);
@@ -5985,32 +5984,54 @@ mod tests {
             block.set(index("output_db"), output_db);
             block.set(index("mix"), mix);
             block.set(index("oversample"), 0.0);
-            let mut processor = rizz_dsp::shaper::create();
-            Processor::set_sample_rate(&mut *processor, 48_000, 512);
-            let mut left = [0.0_f32; 256];
-            let mut right = [0.0_f32; 256];
-            left[0] = x;
-            right[0] = x;
-            Processor::process(&mut *processor, &mut left, &mut right, 256, &block);
-            // The 1x path has exactly the documented 120-sample latency and
-            // the first sample out of the 10 Hz DC blocker is pole-scaled.
-            let dry = f64::from(x) * (1.0 - f64::from(mix * 0.01));
-            let wet = f64::from(y) - dry;
-            let expected = dry + dc_pole * wet;
-            assert!(
-                (f64::from(left[120]) - expected).abs() < 2e-5,
-                "curve {curve} left: got {}, want {expected}",
-                left[120]
-            );
-            assert_eq!(left, right, "stereo channels share the transfer");
-            assert!(
-                left[..120].iter().all(|&v| v == 0.0),
-                "curve {curve} must not appear before the 120-sample latency"
-            );
-            assert!(
-                left[120].abs() > 1e-4,
-                "curve {curve} needs a measurable response"
-            );
+            for (x, literal) in xs.into_iter().zip(literals) {
+                let (_, y) = model
+                    .analytical
+                    .iter()
+                    .copied()
+                    .find(|(xi, _)| (*xi - x).abs() < 1e-6)
+                    .unwrap_or_else(|| panic!("x = {x} is a sampled grid point"));
+                assert!(
+                    (y - literal).abs() <= 2e-6,
+                    "curve {curve} x {x}: model {y}, literal {literal}"
+                );
+                assert!((y - shaper_static_oracle(&values, x)).abs() <= 1e-6);
+
+                let mut processor = rizz_dsp::shaper::create();
+                Processor::set_sample_rate(&mut *processor, 48_000, 512);
+                let mut left = [0.0_f32; 256];
+                let mut right = [0.0_f32; 256];
+                left[0] = x;
+                right[0] = x;
+                Processor::process(&mut *processor, &mut left, &mut right, 256, &block);
+                // The 1x path has exactly the documented 120-sample latency and
+                // the first sample out of the 10 Hz DC blocker is pole-scaled.
+                let raw = shaper_static_raw(&values, x);
+                let dry = f64::from(x) * (1.0 - f64::from(mix * 0.01));
+                let wet = raw - dry;
+                let expected = dry + dc_pole * wet;
+                assert!(
+                    (f64::from(left[120]) - expected).abs() < 2e-5,
+                    "curve {curve} x {x} left: got {}, want {expected}",
+                    left[120]
+                );
+                assert_eq!(left, right, "stereo channels share the transfer");
+                assert!(
+                    left[..120].iter().all(|&v| v == 0.0),
+                    "curve {curve} x {x} must not appear before the 120-sample latency"
+                );
+                if literal != 0.0 {
+                    assert!(
+                        left[120].abs() > 1e-4,
+                        "curve {curve} x {x} needs a measurable response"
+                    );
+                } else {
+                    assert!(
+                        left[120].abs() < 1e-6,
+                        "curve {curve} x {x} literal zero must stay silent"
+                    );
+                }
+            }
         }
         Ok(())
     }
