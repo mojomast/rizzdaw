@@ -993,6 +993,7 @@ fn playable_instrument_milestone_chain() -> anyhow::Result<()> {
     rt.click("menu-file");
     rt.frame(0.016);
     rt.click("menu-save");
+    crate::session::settle_save(&mut rt);
     rt.frame(0.1);
     assert!(
         !rt.state.song.ctl.undo_stack().is_dirty(),
@@ -1981,6 +1982,7 @@ fn playable_picker_apply_undo_reopen() -> anyhow::Result<()> {
     rt.click("menu-file");
     rt.frame(0.016);
     rt.click("menu-save");
+    crate::session::settle_save(&mut rt);
     rt.frame(0.1);
     assert!(
         !rt.state.song.ctl.undo_stack().is_dirty(),

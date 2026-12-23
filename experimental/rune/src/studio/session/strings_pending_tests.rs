@@ -304,6 +304,7 @@ fn clean_document_with_strings_draft_defers_replacement_and_exit() -> anyhow::Re
     let dir = Staging::new(&std::env::temp_dir())?;
     let mut rt = mounted(&dir)?;
     rt.update(Studio::save_current);
+    crate::session::settle_save(&mut rt);
     click(&mut rt, "part-tone");
     click(&mut rt, "manifold-preset-1");
     assert!(!rt.state.dirty() && native_part::draft_pending(&rt.state));
@@ -358,6 +359,7 @@ fn strings_print_survives_exit_requests_until_the_clip_commits() -> anyhow::Resu
     let mut rt = mounted(&dir)?;
     let track = rt.state.track;
     rt.update(Studio::save_current);
+    crate::session::settle_save(&mut rt);
     click(&mut rt, "part-print");
     assert!(native_part::print_pending(&rt.state) && !rt.state.dirty());
     blocked(&mut rt, &dir);

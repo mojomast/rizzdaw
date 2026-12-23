@@ -162,6 +162,7 @@ fn write_and_interrupt(root: &Path, song: &Path, save: bool) -> Result<()> {
     ensure!(generated(&verified, 55)? == edited);
     if save {
         rt.update(|s, tx| s.save_current(tx));
+        crate::session::settle_save(&mut rt);
         ensure!(!rt.state.dirty(), "Save failed: {}", rt.state.notice);
         ensure!(fs::read(song)? != original);
     }

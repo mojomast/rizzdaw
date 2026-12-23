@@ -1537,12 +1537,24 @@ pub fn bar(s: &Studio, p: &Palette, w: f32) -> El {
         );
         row = row.child(button.absolute(right, 2. * u));
     }
-    if s.song.ctl.undo_stack().is_dirty() || s.song.ctl.plugin_changes_pending() {
+    if s.saving.is_some()
+        || s.song.ctl.undo_stack().is_dirty()
+        || s.song.ctl.plugin_changes_pending()
+    {
         right -= 62. * u;
         row = row.child(
-            p.label("Edited  ●", 11., 650., p.accent)
-                .key("dirty-indicator")
-                .absolute(right, 9. * u),
+            p.label(
+                if s.saving.is_some() {
+                    "Saving…"
+                } else {
+                    "Edited  ●"
+                },
+                11.,
+                650.,
+                p.accent,
+            )
+            .key("dirty-indicator")
+            .absolute(right, 9. * u),
         );
     }
     row

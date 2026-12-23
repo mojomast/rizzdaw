@@ -249,7 +249,7 @@ pub(super) fn fallback(s: &mut Studio, tx: &mut Tx, ticket: Ticket, action: Acti
 }
 
 fn begin_manual(s: &mut Studio, tx: &mut Tx, action: Action, continuing: bool) {
-    if s.project_path.active() || s.prompt.is_some() != continuing {
+    if s.wait_for_save() || s.project_path.active() || s.prompt.is_some() != continuing {
         return;
     }
     crate::link::before_chooser(s);
