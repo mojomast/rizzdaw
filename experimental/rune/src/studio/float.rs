@@ -55,6 +55,17 @@ impl Panel {
             Panel::Browser => "RizzDAW — Browser",
         }
     }
+    /// Short catalogue title for the Studio surface picker (UIW27). The
+    /// native window title keeps the application name.
+    #[cfg(feature = "workspace-experimental")]
+    pub fn catalogue_title(self) -> &'static str {
+        match self {
+            Panel::Mixer => "Mixer",
+            Panel::Devices => "Devices",
+            Panel::Editor => "Editor dock",
+            Panel::Browser => "Browser",
+        }
+    }
     pub fn floated(self, s: &Studio) -> bool {
         match self {
             Panel::Mixer => s.layout.float_mixer,
