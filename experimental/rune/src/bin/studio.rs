@@ -590,7 +590,7 @@ impl Studio {
         // Capture offset is a user-local recording preference, never project
         // data. Tests call restore_offset explicitly with their isolated dir.
         if !cfg!(test) {
-            restore_offset(&mut s);
+            record::restore_offset(&mut s);
         }
         #[cfg(all(feature = "workspace-experimental", not(test)))]
         workspace::restore_startup(&mut s);

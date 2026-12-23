@@ -771,6 +771,7 @@ mod tests {
 
         // Changing the capture route after measuring makes the review stale.
         rt.state.record.settings.channel = 1;
+        rt.invalidate();
         rt.frame(0.016);
         assert!(rt.find("timing-apply").is_none());
         let elements = rt.elements();
@@ -789,10 +790,12 @@ mod tests {
         // Restoring the route revives the same fresh report; a project edit
         // then stale-checks it again and hides Apply.
         rt.state.record.settings.channel = 0;
+        rt.invalidate();
         rt.frame(0.016);
         assert!(rt.find("timing-apply").is_some());
         let track = rt.state.song.doc().tracks()[0].id();
         rt.state.song.ctl.set_volume(track, -3.0)?;
+        rt.invalidate();
         rt.frame(0.016);
         assert!(rt.find("timing-apply").is_none());
         assert!(apply_report(&mut rt.state).is_err());
