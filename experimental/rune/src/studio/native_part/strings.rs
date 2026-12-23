@@ -223,22 +223,7 @@ fn perform(s: &mut Studio, revision: u64, action: ui::Action) {
     if !allowed {
         return;
     }
-    // The shared reducer optimistically advances applied/undo before the
-    // host sees SetParam. A rejected batch can even rebind the Notes panel.
-    // Keep the exact editor (including its history) if no commit occurred.
-    let rollback = matches!(action, ui::Action::Apply).then(|| (panel.clone(), s.native.bound));
     ui::dispatch(s, action);
-    if let Some((panel, Some(bound))) = rollback
-        && s.song.ctl.document_revision() == bound.2
-        && s.song
-            .doc()
-            .tracks()
-            .get(s.track)
-            .is_some_and(|t| t.id() == bound.0)
-    {
-        s.native.panel = Some(panel);
-        s.native.bound = Some(bound);
-    }
     s.native.strings.model = None;
     workspace_sync(s);
 }

@@ -331,6 +331,42 @@ fn decline_and_refused_apply_preserve_the_full_draft_and_print_guard() -> Result
 }
 
 #[test]
+fn standalone_refused_apply_keeps_the_preset_and_editor_history() -> Result<()> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut s = studio(&dir)?;
+    s.switch(crate::Page::Notes);
+    let (track, _) = selected(&s).unwrap();
+    s.song.ctl.set_track_locked(track, true)?;
+    native_part::sync(&mut s);
+    let before = s.song.doc().clone();
+    let revision = s.song.ctl.document_revision();
+    let bound = s.native.bound;
+    // Use the Notes panel path directly, bypassing Compose's perform().
+    ui::dispatch(&mut s, ui::Action::SelectPreset(3));
+    let panel = s.native.panel.as_ref().unwrap();
+    let draft = panel.presets[3].values;
+    let handle = panel.editor.as_ref().unwrap().instance;
+    let applied = panel.instance(handle).unwrap().applied;
+    ui::dispatch(&mut s, ui::Action::Apply);
+    assert!(s.notice.contains("Unlock"), "{}", s.notice);
+    native_part::sync(&mut s);
+    assert!(std::sync::Arc::ptr_eq(&before, s.song.doc()));
+    assert_eq!(s.song.ctl.document_revision(), revision);
+    assert_eq!(s.native.bound, bound);
+    let panel = s.native.panel.as_ref().unwrap();
+    let editor = panel.editor.as_ref().unwrap();
+    assert_eq!(editor.instance, handle);
+    assert_eq!(editor.draft, draft);
+    assert_eq!(editor.baseline_revision, revision);
+    assert_eq!(panel.instance(handle).unwrap().applied, applied);
+    assert!(editor.undo.is_empty() && editor.redo.is_empty());
+    assert!(draft_pending(&s));
+    let reason = panel.print_status().unwrap_err();
+    assert!(reason.contains("Apply or cancel"));
+    Ok(())
+}
+
+#[test]
 fn numeric_entry_loses_focus_without_committing_or_discarding_other_controls() -> Result<()> {
     let dir = Staging::new(&std::env::temp_dir())?;
     let mut s = studio(&dir)?;

@@ -594,11 +594,15 @@ impl Studio {
         self.link.local();
         let lane_before = self.track;
         let before = self.song.doc().clone();
+        #[cfg(feature = "manifold-experimental")]
+        let revision = self.song.ctl.document_revision();
         self.notice = cmd(&mut self.song.ctl)
             .err()
             .map_or_else(String::new, |e| e.to_string());
         self.pending = 6;
         if !std::sync::Arc::ptr_eq(&before, self.song.doc()) {
+            #[cfg(feature = "manifold-experimental")]
+            native_part::retain_unmodified_owner(self, &before, revision);
             let was = before.tracks();
             let now = self.song.doc().tracks();
             if was.len() != now.len()
@@ -942,6 +946,10 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
     }
     if !s.layout.float_browser {
         finished |= browser::poll(s, tx);
+    }
+    #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+    {
+        finished |= grain_panel::poll_background(s, tx);
     }
     if s.layout.dirty {
         let dir = s.paths.local.clone();
@@ -1575,8 +1583,8 @@ pub(crate) fn studio_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) ->
         rune::Key::Text(k) if event.mods.alt && k == "2" => commands::show(s, tx, Page::Drums),
         rune::Key::Command('e') => s.edit_selected(),
         rune::Key::Command('8') => s.switch(Page::Output),
-        rune::Key::Command('z') if !event.mods.shift => s.history(Controller::undo),
-        rune::Key::Command('z' | 'y') => s.history(Controller::redo),
+        rune::Key::Command('z') if !event.mods.shift => s.undo(),
+        rune::Key::Command('z' | 'y') => s.redo(),
         _ => return edit::shortcut(s, event),
     }
     true

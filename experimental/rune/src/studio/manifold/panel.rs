@@ -666,8 +666,9 @@ fn commit_row<S: Host + 'static>(s: &S, t: Tokens) -> El {
     let instance = state.instance(editor.instance);
     let dirty = instance.map(|i| editor.dirty(i)).unwrap_or(false);
     let stale = editor.stale;
-    let can_undo = !editor.undo.is_empty() && !stale;
-    let can_redo = !editor.redo.is_empty() && !stale;
+    let history_ready = !stale && instance.is_some_and(|i| !editor.editing(i));
+    let can_undo = history_ready && !editor.undo.is_empty();
+    let can_redo = history_ready && !editor.redo.is_empty();
     let mut actions = row()
         .key("manifold-commit")
         .center_y()

@@ -40,6 +40,8 @@ pub(crate) struct State {
     #[cfg(feature = "manifold-experimental")]
     instrument: instrument::State,
     #[cfg(feature = "manifold-experimental")]
+    importing_print: bool,
+    #[cfg(feature = "manifold-experimental")]
     texture_edit: Option<texture::Edit>,
     #[cfg(feature = "manifold-experimental")]
     presets: Option<presets::Picker>,
@@ -258,7 +260,34 @@ pub(crate) fn interrupt(s: &mut Studio) {
     }
 }
 
-/// Only the visible workspace poll may admit or publish a clip job.
+#[cfg(feature = "manifold-experimental")]
+pub(crate) fn print_pending(s: &Studio) -> bool {
+    s.grain_panel.instrument.printing()
+        || (s.grain_panel.importing_print && s.song.ctl.browser_import_active())
+}
+
+/// A print can publish even after leaving Compose. Drain that worker without
+/// starting a hidden clip read or installing a preview. The original stamp
+/// still decides whether to import or disclose the retained WAV.
+#[cfg(feature = "manifold-experimental")]
+pub(crate) fn poll_background(s: &mut Studio, tx: &mut Tx) -> bool {
+    use crate::workspace::{Panel, mounted};
+    // Only a successful handoff owns the browser's single import slot.
+    if !s.song.ctl.browser_import_active() {
+        s.grain_panel.importing_print = false;
+    }
+    if !s.grain_panel.instrument.printing() || mounted(s, Panel::Grains) {
+        return false;
+    }
+    let changed = instrument::poll_job(s, tx);
+    if changed {
+        tx.invalidate_memos_by_prefix("grain-panel");
+        tx.instant();
+    }
+    changed
+}
+
+/// Only the visible workspace poll may admit or publish a clip read.
 pub(crate) fn sync(s: &mut Studio, tx: &mut Tx) -> bool {
     let changed = project::poll(s);
     #[cfg(feature = "manifold-experimental")]

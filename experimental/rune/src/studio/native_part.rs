@@ -186,17 +186,26 @@ fn sync_panel(s: &mut Studio, show_lanes: bool) -> bool {
         return false;
     };
     let owner = part.instance();
+    // Tracks → Edit part can bypass Compose's selection guard. The single
+    // editor must not be rebound while its previous draft needs a decision.
+    let pending = draft_pending(s);
+    if pending
+        && !s
+            .native
+            .bound
+            .is_some_and(|(track, device, _)| (track, device) == (id, owner))
+    {
+        return false;
+    }
     s.native.printed = part.has_backing();
     s.native.last_release = part.notes().iter().map(|n| n.start + n.duration).max();
     s.native.lane_tick = Some(s.anchor);
     let applied = array(part.base());
-    if let Some(panel) = s.native.panel.as_mut()
+    if pending
+        && let Some(panel) = s.native.panel.as_mut()
         && let Some((tid, device, _)) = s.native.bound
         && (tid, device) == (id, owner)
         && let Some(editor) = &panel.editor
-        && panel
-            .instance(editor.instance)
-            .is_some_and(|i| editor.dirty(i))
     {
         let instance = editor.instance;
         supply_lanes(panel, instance, &part, s.anchor);
@@ -285,6 +294,9 @@ impl ui::Host for Studio {
     fn has_print_control(&self) -> bool {
         true
     }
+    fn commit_revision(&self) -> Option<u64> {
+        Some(self.song.ctl.document_revision())
+    }
     fn emit_batch(&mut self, intents: Vec<ui::Intent>) {
         if let [ui::Intent::PrintRequested { instance, revision }] = intents.as_slice() {
             print(self, *instance, *revision);
@@ -337,11 +349,9 @@ impl ui::Host for Studio {
         let snapshot = self.song.doc().clone();
         let attack = patch_attack(self.manifold(), array(base), state.attack());
         self.run(|c| c.apply_string_patch(&snapshot, id, owner, base, attack));
-        if !self.notice.is_empty() {
-            self.native.bound = None;
-            sync(self);
-        } else {
-            self.native.bound = Some((id, owner, self.song.ctl.document_revision()));
+        let committed = self.song.ctl.document_revision();
+        if committed != rev {
+            self.native.bound = Some((id, owner, committed));
             certify_print(self);
         }
     }
@@ -461,6 +471,93 @@ pub(crate) fn draft_pending(s: &Studio) -> bool {
             e.entry.is_some() || p.instance(e.instance).is_some_and(|i| e.dirty(i))
         })
     })
+}
+
+fn draft_owner(s: &Studio) -> Option<usize> {
+    let (id, owner, _) = s.native.bound?;
+    let index = s.song.doc().tracks().iter().position(|t| t.id() == id)?;
+    let track = &s.song.doc().tracks()[index];
+    if !track.clips().is_empty() || !crate::typing::native_candidate(track) {
+        return None;
+    }
+    let Source::Native(part) = inspect(s.song.doc(), id, true).ok()? else {
+        return None;
+    };
+    (part.instance() == owner && !part.has_backing()).then_some(index)
+}
+
+/// Permit independent history steps only when the same immutable track
+/// survives. A pending plugin checkpoint can change which step is next.
+pub(super) fn history_keeps_owner(s: &Studio, undo: bool) -> bool {
+    let Some(index) = draft_owner(s) else {
+        return false;
+    };
+    if s.song.ctl.plugin_changes_pending() || s.song.ctl.undo_stack().in_gesture() {
+        return false;
+    }
+    let owner = &s.song.doc().tracks()[index];
+    let mut history = s.song.ctl.undo_stack().clone();
+    let next = if undo { history.undo() } else { history.redo() };
+    next.is_none_or(|doc| {
+        doc.track(owner.id())
+            .is_some_and(|t| std::sync::Arc::ptr_eq(t, owner))
+    })
+}
+
+/// A tempo or other-track edit did not replace this patch. Keep its draft
+/// usable, without blessing a stale editor or a restored owner after ABA.
+pub(super) fn retain_unmodified_owner(s: &mut Studio, before: &rizz_core::Document, revision: u64) {
+    let Some((id, device, rev)) = s.native.bound else {
+        return;
+    };
+    if rev != revision || !draft_pending(s) {
+        return;
+    }
+    let Some((was, now)) = before.track(id).zip(s.song.doc().track(id)) else {
+        return;
+    };
+    if !std::sync::Arc::ptr_eq(was, now) {
+        return;
+    }
+    let Some(panel) = &mut s.native.panel else {
+        return;
+    };
+    let Some(editor) = panel.editor.as_mut().filter(|e| !e.stale) else {
+        return;
+    };
+    let Some(record) = panel.instances.iter_mut().find(|i| i.id == editor.instance) else {
+        return;
+    };
+    if record.revision != editor.baseline_revision {
+        return;
+    }
+    let current = s.song.ctl.document_revision();
+    editor.baseline_revision = current;
+    record.revision = current;
+    s.native.bound = Some((id, device, current));
+    s.native.lane_tick = None;
+}
+
+/// Return to the actual editor, never an unrelated track at the old index.
+pub(super) fn reveal_draft(s: &mut Studio) {
+    if !draft_pending(s) || s.prompt.is_some() || s.automation.active() {
+        return;
+    }
+    if let Some(index) = draft_owner(s) {
+        s.select_track(index);
+        #[cfg(feature = "workspace-experimental")]
+        if crate::workspace::active(s) {
+            crate::workspace::activate_editor(s, crate::workspace::Panel::Strings);
+            return;
+        }
+    } else if s.page == Page::Arrange {
+        // Bypass the docked piano roll: a missing owner has no instrument
+        // panel there. Standalone Notes provides the explicit discard action.
+        s.switch(Page::Tracks);
+    }
+    s.switch(Page::Notes);
+    s.native.tone = true;
+    sync(s);
 }
 
 /// Only replace Forge's empty state. An opaque or unsupported Forge slot
@@ -692,6 +789,44 @@ pub fn view(s: &Studio, cx: &mut Cx<Studio>, p: &Palette, w: f32, h: f32) -> Opt
     if s.page != Page::Notes {
         return None;
     }
+    if draft_pending(s) && draft_owner(s).is_none() {
+        let scope = (
+            s.session_id,
+            s.native.generation,
+            s.song.ctl.document_revision(),
+        );
+        return Some(
+            col()
+                .size(w, h)
+                .key(format!("strings-unavailable-{scope:?}"))
+                .child(p.label(
+                    "Strings track unavailable · the draft has not been applied",
+                    13.,
+                    600.,
+                    p.ink,
+                ))
+                .child(p.control(
+                    "part-discard-unavailable",
+                    "Discard Strings draft",
+                    192.,
+                    false,
+                    move |s| {
+                        if scope
+                            == (
+                                s.session_id,
+                                s.native.generation,
+                                s.song.ctl.document_revision(),
+                            )
+                            && draft_pending(s)
+                            && draft_owner(s).is_none()
+                        {
+                            ui::dispatch(s, ui::Action::Cancel);
+                            s.notice = "Strings draft discarded".into();
+                        }
+                    },
+                )),
+        );
+    }
     notes_view(s, Some(cx), p, w, h)
 }
 
@@ -849,6 +984,13 @@ pub(super) fn notes_view(
             }))
             .child(
                 p.control("part-tone", "Instrument", 114., s.native.tone, |s| {
+                    if draft_pending(s) && draft_owner(s) != Some(s.track) {
+                        reveal_draft(s);
+                        s.notice =
+                            "Strings: Apply or Cancel this draft before changing instruments"
+                                .into();
+                        return;
+                    }
                     s.native.tone = true;
                     // Grid gestures can advance the revision between timer ticks.
                     // Resolve the editor on this press, before drawing its controls.

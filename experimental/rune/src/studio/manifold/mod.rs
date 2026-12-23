@@ -57,6 +57,11 @@ pub trait Host {
             self.emit(intent);
         }
     }
+    /// Synchronous hosts can acknowledge a parameter batch by advancing this
+    /// revision. Preview hosts keep the reducer's local commits as before.
+    fn commit_revision(&self) -> Option<u64> {
+        None
+    }
     /// Whether the panel renders the hardcoded DEVELOPMENT FIXTURE labeling.
     /// Default true: everything is visibly fixture content until a connected
     /// host opts out. A connected production host overrides this to false
@@ -75,10 +80,25 @@ pub trait Host {
 /// here, so refusals, notices and outward effects can never diverge between
 /// input paths.
 pub fn dispatch<S: Host>(s: &mut S, action: Action) {
-    let intents = reduce(s.manifold_mut(), action).unwrap_or_default();
+    // Apply and local history optimistically change the applied values and
+    // both stacks. Preserve the exact session if the host refuses the batch.
+    let rollback = match action {
+        Action::Apply | Action::Undo | Action::Redo => {
+            s.commit_revision().map(|rev| (rev, s.manifold().clone()))
+        }
+        _ => None,
+    };
+    let Ok(intents) = reduce(s.manifold_mut(), action) else {
+        return; // Keep the reducer's refusal notice.
+    };
     if !intents.is_empty() {
         // One gesture, one batch: everything a single action committed
         // travels together so hosts can apply it as one history step.
         s.emit_batch(intents);
+    }
+    if let Some((rev, panel)) = rollback
+        && s.commit_revision() == Some(rev)
+    {
+        *s.manifold_mut() = panel;
     }
 }

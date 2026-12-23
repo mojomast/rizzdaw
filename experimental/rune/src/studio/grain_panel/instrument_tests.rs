@@ -449,10 +449,29 @@ fn texture_compact_controls_support_drag_exact_entry_and_reset() -> Result<()> {
     Ok(())
 }
 
+fn assert_print_guard(s: &mut Studio, tx: &mut Tx) {
+    let session = s.session_id;
+    s.request(crate::Transition::Open(s.song.ctl.source().to_owned()), tx);
+    assert_eq!(session, s.session_id);
+    assert!(s.prompt.is_none() && s.notice.contains("Grains print"));
+    s.allow_close = true;
+    assert!(matches!(
+        crate::session::close_request(s, tx),
+        rune::CloseResponse::Defer
+    ));
+    assert!(!s.allow_close);
+    assert!(matches!(
+        crate::session::quit_request(s, tx),
+        rune::QuitResponse::Defer
+    ));
+    assert!(s.prompt.is_none());
+}
+
 #[test]
 fn grains_example_phrase_is_explicit_and_print_reopens_as_audio() -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut s = print_fixture(folder.path())?;
+    s.paths.local = folder.path().join("profile");
     s.grain_panel.instrument.phrase = TextEdit::default();
     s.position = 1920;
     let before = s.song.doc().clone();
@@ -474,11 +493,21 @@ fn grains_example_phrase_is_explicit_and_print_reopens_as_audio() -> Result<()> 
     rt.click("grain-print");
     assert!(rt.state.grain_panel.instrument.busy());
     let deadline = Instant::now() + Duration::from_secs(15);
-    while rt.state.grain_panel.instrument.busy() || rt.state.song.ctl.browser_import_active() {
+    // Stop at the handoff so even a fast import can't elide this transition.
+    rt.update(assert_print_guard);
+    while rt.state.grain_panel.instrument.busy() {
         rt.update(|s, tx| {
-            super::super::sync(s, tx);
-            browser::poll(s, tx);
+            workspace::sync(s, tx);
         });
+        assert!(Instant::now() < deadline, "{}", rt.state.notice);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(rt.state.song.ctl.browser_import_active());
+    rt.state.switch(crate::Page::Tracks);
+    rt.update(assert_print_guard);
+    rt.poll = Some(crate::poll);
+    while rt.state.song.ctl.browser_import_active() {
+        rt.frame(0.016);
         assert!(Instant::now() < deadline, "{}", rt.state.notice);
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -487,6 +516,19 @@ fn grains_example_phrase_is_explicit_and_print_reopens_as_audio() -> Result<()> 
         before.tracks().len() + 1
     );
     let id = rt.state.selected().context("Expected printed clip")?.id();
+    // A later browser job must not inherit the print's transition guard.
+    browser::start_file_import(
+        &mut rt.state,
+        &folder.path().join("Source.wav"),
+        None,
+        0,
+        browser::ImportDestination::Arrange,
+    );
+    assert!(rt.state.song.ctl.browser_import_active());
+    rt.update(|s, tx| s.request(crate::Transition::Close, tx));
+    assert!(matches!(rt.state.prompt, Some(crate::Transition::Close)));
+    rt.state.song.ctl.cancel_browser_import();
+    rt.state.prompt = None;
     let saved = folder.path().join("Printed.rizz");
     rt.state.song.ctl.save_as(&saved)?;
     drop(rt);
@@ -553,9 +595,28 @@ fn printed_wav_imports_from_family_folder_at_captured_playhead() -> Result<()> {
 fn stale_print_discloses_kept_wav_and_skips_import() -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut s = print_fixture(folder.path())?;
-    let job = print_job(&mut s)?;
-    super::super::interrupt(&mut s);
-    finish(&mut s, job)?;
+    s.paths.local = folder.path().join("profile");
+    let before = s.song.doc().clone();
+    let revision = s.grain_panel.revision;
+    start(&mut s, revision, true)?;
+    s.emit(Intent::ActivateTab {
+        tab: workspace::Panel::Notes.key().into(),
+    });
+    assert!(!workspace::mounted(&s, workspace::Panel::Grains));
+    let mut rt = rune::Runtime::new(s, crate::view, (1920., 1080.), rune::Env::new(true, 1.));
+    rt.update(assert_print_guard);
+    rt.poll = Some(crate::poll);
+    let until = Instant::now() + Duration::from_secs(15);
+    while rt.state.grain_panel.instrument.busy() {
+        rt.frame(0.016);
+        assert!(Instant::now() < until, "hidden print never retired");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let s = &rt.state;
+    assert!(std::sync::Arc::ptr_eq(&before, s.song.doc()));
+    assert!(rt.elements().iter().any(|e| !e.exiting
+        && e.key.as_deref() == Some("footer-message")
+        && e.text.as_deref() == Some(s.notice.as_str())));
     assert!(s.notice.contains("Rune Media") && s.notice.contains("target changed, import skipped"));
     assert!(!s.song.ctl.browser_import_active());
     let dir = folder
@@ -621,6 +682,7 @@ fn reference_is_inert_and_superseded_preparation_never_installs() -> Result<()> 
     let revision = s.grain_panel.revision;
     assert!(!s.grain_panel.instrument.busy());
     start(&mut s, revision, false)?;
+    assert!(!super::super::print_pending(&s));
     let first = s
         .grain_panel
         .instrument

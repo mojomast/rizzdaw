@@ -1,9 +1,12 @@
 use super::*;
 use crate::{manifold, native_part};
+use manifold::Host;
 use rizzdaw_cli::Staging;
-use rune::{Env, Runtime};
+use rizzdaw_rune::controller::manifold::{Source, inspect};
+use rune::{AppSpec, Env, Key, KeyEvent, Runtime};
 use std::{
     fs,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -13,13 +16,26 @@ fn click(rt: &mut Runtime<Studio>, key: &str) {
     rt.frame(0.016);
 }
 
-fn added(dir: &Staging) -> anyhow::Result<Runtime<Studio>> {
+fn tracks(dir: &Staging) -> anyhow::Result<Runtime<Studio>> {
     let source = Controller::create(&dir.path().join("Strings.rizz"))?;
     let mut s = Studio::new(Score::load(&source, true)?);
     s.paths.local = dir.path().join("config");
     s.switch(Page::Tracks);
-    let mut rt = Runtime::new(s, crate::view, (1920., 1080.), Env::new(true, 1.));
+    let size = (1920., 1080.);
+    let mut rt = AppSpec {
+        on_key: Some(crate::studio_key),
+        ..AppSpec::without_init("Studio", size, crate::view)
+    }
+    .with_state(s)
+    .on_key_capture(crate::studio_key_capture)
+    .modifier_keys()
+    .headless_runtime(size, Env::new(true, 1.));
     rt.frame(0.);
+    Ok(rt)
+}
+
+fn added(dir: &Staging) -> anyhow::Result<Runtime<Studio>> {
+    let mut rt = tracks(dir)?;
     click(&mut rt, "track-manifold");
     Ok(rt)
 }
@@ -28,6 +44,153 @@ fn mounted(dir: &Staging) -> anyhow::Result<Runtime<Studio>> {
     let mut rt = added(dir)?;
     click(&mut rt, "part-12-0");
     Ok(rt)
+}
+
+fn key(rt: &mut Runtime<Studio>, key: Key) {
+    let mut event = KeyEvent::from(key);
+    event.mods.cmd = matches!(event.key, Key::Command(_));
+    rt.key(event.clone());
+    rt.key_up(event);
+    rt.frame(0.016);
+}
+
+fn palette(rt: &mut Runtime<Studio>, command: &str) {
+    key(rt, Key::Command('k'));
+    assert_eq!(rt.presented_focus_key(), Some("command-search"));
+    key(rt, Key::Text(command.to_lowercase()));
+    assert!(rt.find("command-results").is_some());
+    key(rt, Key::Enter);
+    assert!(!rt.state.commands.is_open());
+}
+
+fn ready(s: &Studio) {
+    assert!(!native_part::draft_pending(s));
+    #[cfg(feature = "workspace-experimental")]
+    {
+        assert!(native_part::discovery::eligible(s));
+        assert!(!native_part::discovery::busy(s));
+    }
+}
+
+fn history(s: &Studio) -> (u64, usize, usize) {
+    let ctl = &s.song.ctl;
+    let stack = ctl.undo_stack();
+    (ctl.document_revision(), stack.undo_len(), stack.redo_len())
+}
+
+#[test]
+fn strings_owner_undo_requires_cancel_on_each_new_branch() -> anyhow::Result<()> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut rt = tracks(&dir)?;
+    rt.poll = Some(crate::poll);
+    let blank = rt.state.song.doc().clone();
+    let depth = history(&rt.state).1;
+    // Each Add forks the preceding Undo's redo branch at the same track index.
+    let routes: [fn(&mut Runtime<Studio>); 3] = [
+        |rt| key(rt, Key::Command('z')),
+        |rt| click(rt, "Undo"),
+        |rt| palette(rt, "Undo"),
+    ];
+    for undo in routes {
+        click(&mut rt, "menu-edit");
+        click(&mut rt, "menu-add-strings");
+        ready(&rt.state);
+        let added = rt.state.song.doc().clone();
+        let owner = added.tracks()[rt.state.track].id();
+        assert!(blank.track(owner).is_none());
+        let before = history(&rt.state);
+        assert_eq!((before.1, before.2), (depth + 1, 0));
+        click(&mut rt, "part-tone");
+        click(&mut rt, "manifold-preset-1");
+        assert!(native_part::draft_pending(&rt.state));
+        let draft = rt.state.manifold().editor.as_ref().unwrap().draft;
+        undo(&mut rt);
+        assert!(rt.state.notice.contains("Apply") && rt.state.notice.contains("Cancel"));
+        assert!(Arc::ptr_eq(&added, rt.state.song.doc()));
+        assert_eq!(history(&rt.state), before);
+        assert!(native_part::draft_pending(&rt.state));
+        assert_eq!(rt.state.manifold().editor.as_ref().unwrap().draft, draft);
+        click(&mut rt, "manifold-btn-Cancel");
+        ready(&rt.state);
+        assert_eq!(history(&rt.state), before);
+        undo(&mut rt);
+        assert!(Arc::ptr_eq(&blank, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().redo_len(), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn strings_apply_is_one_document_edit_and_cancel_preserves_redo() -> anyhow::Result<()> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut rt = added(&dir)?;
+    rt.poll = Some(crate::poll);
+    let added = rt.state.song.doc().clone();
+    let owner = added.tracks()[rt.state.track].id();
+    let depth = history(&rt.state).1;
+    click(&mut rt, "part-tone");
+    click(&mut rt, "manifold-preset-1");
+    key(&mut rt, Key::Command('z'));
+    assert!(native_part::draft_pending(&rt.state));
+    assert!(Arc::ptr_eq(&added, rt.state.song.doc()));
+    click(&mut rt, "manifold-btn-Apply");
+    ready(&rt.state);
+    let applied = rt.state.song.doc().clone();
+    let (Source::Native(old), Source::Native(new)) = (
+        inspect(&added, owner, true)?,
+        inspect(&applied, owner, true)?,
+    ) else {
+        anyhow::bail!("Strings owner missing across Apply");
+    };
+    assert_eq!(old.instance(), new.instance());
+    assert_ne!(old.base(), new.base());
+    assert_eq!(history(&rt.state).1, depth + 1);
+    key(&mut rt, Key::Command('z'));
+    assert!(Arc::ptr_eq(&added, rt.state.song.doc()));
+    ready(&rt.state);
+    key(&mut rt, Key::Command('y'));
+    assert!(Arc::ptr_eq(&applied, rt.state.song.doc()));
+    click(&mut rt, "Undo");
+    assert!(Arc::ptr_eq(&added, rt.state.song.doc()));
+    let undone = history(&rt.state);
+    assert_eq!((undone.1, undone.2), (depth, 1));
+    click(&mut rt, "part-tone");
+    click(&mut rt, "manifold-preset-1");
+    assert!(native_part::draft_pending(&rt.state));
+    palette(&mut rt, "Redo");
+    assert!(rt.state.notice.contains("Cancel") && native_part::draft_pending(&rt.state));
+    assert_eq!(history(&rt.state), undone);
+    click(&mut rt, "manifold-btn-Cancel");
+    assert_eq!(history(&rt.state), undone);
+    palette(&mut rt, "Redo");
+    assert!(Arc::ptr_eq(&applied, rt.state.song.doc()));
+    ready(&rt.state);
+    Ok(())
+}
+
+#[test]
+fn unrelated_tempo_history_preserves_the_applicable_strings_draft() -> anyhow::Result<()> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut rt = added(&dir)?;
+    rt.poll = Some(crate::poll);
+    let original = rt.state.song.doc().clone();
+    click(&mut rt, "part-tone");
+    click(&mut rt, "manifold-preset-1");
+    assert!(native_part::draft_pending(&rt.state));
+    rt.update(|s, _| s.run(|ctl| ctl.set_tempo(131.)));
+    rt.frame(0.016);
+    let changed = rt.state.song.doc().clone();
+    assert!(!Arc::ptr_eq(&original, &changed));
+    key(&mut rt, Key::Command('z'));
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+    key(&mut rt, Key::Command('y'));
+    assert!(Arc::ptr_eq(&changed, rt.state.song.doc()));
+    assert!(native_part::draft_pending(&rt.state));
+    click(&mut rt, "manifold-btn-Apply");
+    ready(&rt.state);
+    key(&mut rt, Key::Command('z'));
+    assert!(Arc::ptr_eq(&changed, rt.state.song.doc()));
+    Ok(())
 }
 
 #[test]
@@ -63,6 +226,58 @@ fn undo_cannot_orphan_a_strings_draft_before_a_history_fork() -> anyhow::Result<
     assert!(!rt.state.song.ctl.undo_stack().can_redo());
     rt.update(|s, tx| s.request(Transition::Close, tx));
     assert!(matches!(rt.state.prompt, Some(Transition::Close)));
+    assert_eq!(fs::read(source)?, original);
+    Ok(())
+}
+
+#[test]
+fn strings_close_and_new_resume_after_cancel_and_history_fork() -> anyhow::Result<()> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut rt = added(&dir)?;
+    let source = rt.state.song.ctl.source().to_owned();
+    let original = fs::read(&source)?;
+    let next = dir.path().join("Next.rizz");
+    let new_project = |rt: &mut Runtime<Studio>| {
+        click(rt, "menu-file");
+        click(rt, "new-project");
+        rt.resolve_file_dialog(Some(next.clone())).unwrap();
+        rt.frame(0.016);
+        assert!(!next.exists());
+    };
+    // Exercise the registered callback's decision. Native delivery needs RE2.
+    let close = |rt: &mut Runtime<Studio>| {
+        rt.update(|s, tx| assert!(matches!(close_request(s, tx), CloseResponse::Defer)));
+        rt.frame(0.016);
+    };
+    let added = rt.state.song.doc().clone();
+    let owner = added.tracks()[rt.state.track].id();
+    click(&mut rt, "part-tone");
+    click(&mut rt, "manifold-preset-1");
+    click(&mut rt, "Undo");
+    assert!(native_part::draft_pending(&rt.state));
+    key(&mut rt, Key::Command('q'));
+    assert!(rt.state.prompt.is_none() && !rt.state.allow_close);
+    close(&mut rt);
+    assert!(rt.state.prompt.is_none() && !rt.state.allow_close);
+    new_project(&mut rt);
+    assert!(rt.state.prompt.is_none() && native_part::draft_pending(&rt.state));
+    assert!(Arc::ptr_eq(&added, rt.state.song.doc()));
+    click(&mut rt, "manifold-btn-Cancel");
+    click(&mut rt, "Undo");
+    assert!(rt.state.song.doc().track(owner).is_none());
+    assert!(rt.state.song.ctl.undo_stack().can_redo());
+    click(&mut rt, "menu-transport");
+    click(&mut rt, "menu-tempo-up");
+    assert!(!rt.state.song.ctl.undo_stack().can_redo());
+    key(&mut rt, Key::Command('q'));
+    assert!(matches!(rt.state.prompt, Some(Transition::Quit)));
+    click(&mut rt, "cancel-discard");
+    close(&mut rt);
+    assert!(matches!(rt.state.prompt, Some(Transition::Close)));
+    click(&mut rt, "cancel-discard");
+    new_project(&mut rt);
+    assert!(matches!(&rt.state.prompt, Some(Transition::New(p, None)) if p == &next));
+    click(&mut rt, "cancel-discard");
     assert_eq!(fs::read(source)?, original);
     Ok(())
 }

@@ -13,6 +13,83 @@ fn score_key(rt: &mut Runtime<Studio>, key: Key) {
 }
 
 #[test]
+fn another_strings_track_cannot_replace_a_draft_or_inherit_its_apply() -> anyhow::Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = Controller::create(&dir.path().join("Owners.rizz"))?;
+    let mut s = Studio::new(Score::load(&path, true)?);
+    s.switch(Page::Tracks);
+    add(&mut s);
+    let first = s.track;
+    let (first_id, first_part) = selected(&s).unwrap();
+    add(&mut s);
+    let second = s.track;
+    assert_ne!(first, second);
+    let mut rt = Runtime::new(s, crate::view, (1920., 1080.), Env::new(true, 1.));
+    rt.frame(0.);
+    for key in ["part-tone", "manifold-preset-1"] {
+        rt.click(key);
+        rt.frame(0.016);
+    }
+    assert!(draft_pending(&rt.state));
+    let binding = rt.state.native.bound;
+    let before = rt.state.song.doc().clone();
+    rt.update(|s, _| {
+        s.switch(Page::Tracks);
+        s.select_track(first);
+        open_editor(s);
+    });
+    rt.frame(0.016);
+    assert!(draft_pending(&rt.state));
+    assert_eq!(rt.state.native.bound, binding);
+    assert!(rt.find("manifold-btn-Apply").is_none());
+    rt.click("part-tone");
+    rt.frame(0.016);
+    assert_eq!(rt.state.track, second);
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    rt.click("manifold-btn-Apply");
+    rt.frame(0.016);
+    assert!(!draft_pending(&rt.state));
+    assert_eq!(selected(&rt.state).unwrap().0, before.tracks()[second].id());
+    assert!(!std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(
+        inspect(rt.state.song.doc(), first_id, true)?,
+        Source::Native(first_part)
+    );
+    Ok(())
+}
+
+#[test]
+fn missing_strings_owner_still_offers_explicit_discard() -> anyhow::Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = Controller::create(&dir.path().join("Orphan.rizz"))?;
+    let mut s = Studio::new(Score::load(&path, true)?);
+    s.switch(Page::Tracks);
+    add(&mut s);
+    let mut rt = Runtime::new(s, crate::view, (1920., 1080.), Env::new(true, 1.));
+    rt.frame(0.);
+    for key in ["part-tone", "manifold-preset-1"] {
+        rt.click(key);
+        rt.frame(0.016);
+    }
+    assert!(draft_pending(&rt.state));
+    // Simulate an owner disappearing outside the Studio history commands.
+    rt.update(|s, _| {
+        s.run(|ctl| ctl.undo().map(drop));
+        s.run(|ctl| ctl.set_tempo(131.));
+        reveal_draft(s);
+    });
+    rt.frame(0.016);
+    let before = rt.state.song.doc().clone();
+    assert!(draft_pending(&rt.state));
+    assert!(rt.find("part-discard-unavailable").is_some());
+    rt.click("part-discard-unavailable");
+    rt.frame(0.016);
+    assert!(!draft_pending(&rt.state));
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
 fn strings_score_roves_one_stop_and_activates_notes_and_lanes() -> anyhow::Result<()> {
     let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let path = Controller::create(&dir.path().join("Steps.rizz"))?;

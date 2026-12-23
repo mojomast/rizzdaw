@@ -192,15 +192,24 @@ impl Studio {
         self.song.ctl.undo_stack().is_dirty() || self.song.ctl.plugin_changes_pending()
     }
 
-    // Document history can remove the only owner of an unapplied draft.
-    // Leave both stacks intact until the user decides in the Strings editor.
-    pub(super) fn history(&mut self, step: fn(&mut Controller) -> anyhow::Result<bool>) {
+    pub(super) fn undo(&mut self) {
+        self.history(true);
+    }
+
+    pub(super) fn redo(&mut self) {
+        self.history(false);
+    }
+
+    fn history(&mut self, undo: bool) {
         #[cfg(feature = "manifold-experimental")]
-        if crate::native_part::draft_pending(self) {
+        if crate::native_part::draft_pending(self)
+            && !crate::native_part::history_keeps_owner(self, undo)
+        {
+            crate::native_part::reveal_draft(self);
             self.notice = "Strings: Apply or Cancel the draft before Undo or Redo".into();
             return;
         }
-        self.run(|ctl| step(ctl).map(drop));
+        self.run(|ctl| if undo { ctl.undo() } else { ctl.redo() }.map(drop));
     }
 
     pub fn request(&mut self, action: Transition, tx: &mut Tx) {
@@ -222,17 +231,24 @@ impl Studio {
             self.proceed(action, tx)
         }
     }
-    // A Strings draft has no document revision yet. A rendered print is
-    // likewise not in history until the UI polls its receiver. Don't consume
-    // an existing dirty decision or grant permission to close in either case.
+    // Instrument drafts and prints aren't in history until applied or
+    // imported. Don't consume an existing dirty decision or grant permission
+    // to close while that edit is still outstanding.
     #[cfg(feature = "manifold-experimental")]
-    fn strings_pending(&mut self) -> bool {
-        let message = if crate::native_part::print_pending(self) {
-            "Wait for the Strings print to finish, then retry"
-        } else if crate::native_part::draft_pending(self) {
-            "Strings: Apply the draft or choose Cancel to discard it, then retry"
-        } else {
-            return false;
+    fn instrument_pending(&mut self) -> bool {
+        let message = match &*self {
+            #[cfg(feature = "workspace-experimental")]
+            s if crate::grain_panel::print_pending(s) => {
+                "Wait for the Grains print and import to finish, then retry"
+            }
+            s if crate::native_part::print_pending(s) => {
+                "Wait for the Strings print to finish, then retry"
+            }
+            s if crate::native_part::draft_pending(s) => {
+                crate::native_part::reveal_draft(self);
+                "Strings: Apply the draft or choose Cancel to discard it, then retry"
+            }
+            _ => return false,
         };
         self.allow_close = false;
         self.notice = if self.prompt.is_some() {
@@ -246,7 +262,7 @@ impl Studio {
         // Both request and proceed (including confirmed Discard) check here,
         // as do native close/quit callbacks before honoring allow_close.
         #[cfg(feature = "manifold-experimental")]
-        if self.strings_pending() {
+        if self.instrument_pending() {
             return true;
         }
         if crate::forge::pending(self) {
@@ -778,7 +794,7 @@ fn check_destination(source: &Path, path: &Path) -> anyhow::Result<()> {
 fn publish_as(s: &mut Studio, tx: &mut Tx, path: &Path, continuing: bool) -> bool {
     // A draft can have started in another window while the picker was open.
     #[cfg(feature = "manifold-experimental")]
-    if continuing && s.strings_pending() {
+    if continuing && s.instrument_pending() {
         return false;
     }
     match check_destination(s.song.ctl.source(), path)
@@ -852,7 +868,7 @@ pub(crate) fn save_and_continue(s: &mut Studio, tx: &mut Tx) {
         return;
     }
     #[cfg(feature = "manifold-experimental")]
-    if s.strings_pending() {
+    if s.instrument_pending() {
         return;
     }
     if s.target.is_none() {
@@ -906,7 +922,7 @@ pub fn confirmation(p: &Palette, w: f32, h: f32) -> El {
                 p.control("discard", "Don't save", 96., false, |_| {})
                     .on_press(|s: &mut Studio, tx: &mut Tx| {
                         #[cfg(feature = "manifold-experimental")]
-                        if s.strings_pending() {
+                        if s.instrument_pending() {
                             return;
                         }
                         if let Some(action) = s.prompt.take() {

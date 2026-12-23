@@ -81,6 +81,12 @@ impl State {
     pub(super) fn busy(&self) -> bool {
         self.job.is_some()
     }
+
+    pub(super) fn printing(&self) -> bool {
+        self.job
+            .as_ref()
+            .is_some_and(|job| job.stamp.monitor_epoch.is_none())
+    }
 }
 
 struct Stamp {
@@ -297,7 +303,8 @@ fn finish(s: &mut Studio, job: Job) -> Result<()> {
         .join()
         .map_err(|_| anyhow::anyhow!("Grain worker stopped"))?;
     if !stamp.current(s) {
-        if matches!(output, Ok(Output::Printed(..))) && stamp.selection.session == s.session_id {
+        if stamp.monitor_epoch.is_none() && stamp.selection.session == s.session_id {
+            output?;
             s.notice = "Grain WAV saved in Rune Media · target changed, import skipped".into();
         }
         return Ok(());
@@ -318,6 +325,7 @@ fn finish(s: &mut Studio, job: Job) -> Result<()> {
         Output::Printed(file, tick) => {
             browser::import_grain_print(s, &file, tick)
                 .context("Grain WAV saved in Rune Media · import skipped")?;
+            s.grain_panel.importing_print = true;
             s.grain_panel.instrument.message = "WAV saved in Rune Media · see import status".into();
         }
     }
@@ -448,6 +456,11 @@ pub(super) fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
             tx.wake_after(expires - now);
         }
     }
+    poll_job(s, tx) || changed
+}
+
+pub(super) fn poll_job(s: &mut Studio, tx: &mut Tx) -> bool {
+    let mut changed = false;
     if s.grain_panel
         .instrument
         .job

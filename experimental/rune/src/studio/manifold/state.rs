@@ -286,6 +286,10 @@ impl Editor {
         self.draft != instance.applied
     }
 
+    pub(super) fn editing(&self, instance: &Instance) -> bool {
+        self.entry.is_some() || self.pending_switch.is_some() || self.dirty(instance)
+    }
+
     pub fn print_guard(&self, instance: &Instance) -> Result<(), &'static str> {
         if self.instance != instance.id
             || self.baseline_revision != instance.revision
@@ -295,7 +299,7 @@ impl Editor {
         {
             return Err("Reopen a ready instrument before printing");
         }
-        if self.entry.is_some() || self.pending_switch.is_some() || self.dirty(instance) {
+        if self.editing(instance) {
             return Err("Apply or cancel the instrument draft before printing");
         }
         Ok(())
@@ -518,6 +522,8 @@ pub enum Refusal {
     Inert,
     /// Nothing to undo/redo.
     EmptyHistory,
+    /// Local history only walks applied states, never unfinished edits.
+    DraftPending,
     /// No editor session is open for this action.
     NoEditor,
     /// Region or view request is outside the supplied sample data.
@@ -545,6 +551,7 @@ impl Refusal {
                 "This instrument is unavailable; its saved state is preserved.".to_owned()
             }
             Refusal::EmptyHistory => "Nothing to undo.".to_owned(),
+            Refusal::DraftPending => "Apply or cancel the instrument draft first.".to_owned(),
             Refusal::NoEditor => "No editor session.".to_owned(),
             Refusal::BadRegion => "Outside the supplied sample data.".to_owned(),
             Refusal::DescriptorMismatch => {
@@ -1072,7 +1079,7 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             editor.pending_switch = None;
             Ok(vec![])
         }
-        Undo => {
+        Undo | Redo => {
             let State {
                 editor, instances, ..
             } = state;
@@ -1080,44 +1087,20 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             if editor.stale {
                 return Err(Refusal::StaleDraft);
             }
-            let previous = editor.undo.pop().ok_or(Refusal::EmptyHistory)?;
             let instance_id = editor.instance;
             let instance = instances
                 .iter_mut()
                 .find(|i| i.id == instance_id)
                 .ok_or(Refusal::NoEditor)?;
-            let current = instance.applied;
-            let changed: Vec<Intent> = PARAMS
-                .iter()
-                .enumerate()
-                .filter(|(slot, _)| previous[*slot] != current[*slot])
-                .map(|(slot, p)| Intent::SetParam {
-                    instance: instance_id,
-                    key: p.key,
-                    value: previous[slot],
-                })
-                .collect();
-            instance.applied = previous;
-            instance.revision += 1;
-            editor.redo.push(current);
-            editor.draft = previous;
-            editor.baseline_revision = instance.revision;
-            Ok(changed)
-        }
-        Redo => {
-            let State {
-                editor, instances, ..
-            } = state;
-            let editor = editor.as_mut().ok_or(Refusal::NoEditor)?;
-            if editor.stale {
-                return Err(Refusal::StaleDraft);
+            if editor.editing(instance) {
+                return Err(Refusal::DraftPending);
             }
-            let next = editor.redo.pop().ok_or(Refusal::EmptyHistory)?;
-            let instance_id = editor.instance;
-            let instance = instances
-                .iter_mut()
-                .find(|i| i.id == instance_id)
-                .ok_or(Refusal::NoEditor)?;
+            let (from, to) = if matches!(action, Undo) {
+                (&mut editor.undo, &mut editor.redo)
+            } else {
+                (&mut editor.redo, &mut editor.undo)
+            };
+            let next = from.pop().ok_or(Refusal::EmptyHistory)?;
             let current = instance.applied;
             let changed: Vec<Intent> = PARAMS
                 .iter()
@@ -1131,7 +1114,7 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
                 .collect();
             instance.applied = next;
             instance.revision += 1;
-            editor.undo.push(current);
+            to.push(current);
             editor.draft = next;
             editor.baseline_revision = instance.revision;
             Ok(changed)
@@ -1680,6 +1663,40 @@ mod tests {
         let redone = reduce(&mut s, Action::Redo).unwrap();
         assert!(redone.iter().any(|i| matches!(i, Intent::SetParam { key: "decay", value: 8.0, .. })));
         assert_eq!(s.instance(InstanceId(1)).unwrap().applied[0], 8.0);
+    }
+
+    #[test]
+    fn local_history_preserves_unapplied_preset_and_numeric_entry() {
+        let mut s = open();
+        for index in [1, 2] {
+            reduce(&mut s, Action::SelectPreset(index)).unwrap();
+            reduce(&mut s, Action::Apply).unwrap();
+        }
+        reduce(&mut s, Action::Undo).unwrap(); // Both stacks now have a step.
+        let revision = s.instances[0].revision;
+        reduce(&mut s, Action::SelectPreset(3)).unwrap();
+        for action in [Action::Undo, Action::Redo] {
+            assert_eq!(reduce(&mut s, action), Err(Refusal::DraftPending));
+            assert_eq!(s.editor.as_ref().unwrap().draft, s.presets[3].values);
+        }
+        reduce(&mut s, Action::Cancel).unwrap();
+        let entry = Action::BeginEntry {
+            param: 0,
+            seed: "4.2".into(),
+        };
+        reduce(&mut s, entry).unwrap();
+        for action in [Action::Undo, Action::Redo] {
+            assert_eq!(reduce(&mut s, action), Err(Refusal::DraftPending));
+        }
+        assert_eq!(s.editor.as_ref().unwrap().entry_edit.text, "4.2");
+        assert_eq!(s.instances[0].revision, revision);
+        assert_eq!(s.instances[0].applied, s.presets[1].values);
+        reduce(&mut s, Action::CancelEntry).unwrap();
+        reduce(&mut s, Action::Undo).unwrap();
+        assert_eq!(s.instances[0].applied, s.presets[0].values);
+        reduce(&mut s, Action::Redo).unwrap();
+        reduce(&mut s, Action::Redo).unwrap();
+        assert_eq!(s.instances[0].applied, s.presets[2].values);
     }
 
     #[test]

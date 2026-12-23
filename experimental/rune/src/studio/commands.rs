@@ -111,16 +111,8 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     (PLAY_STOP, "Space", Run(|s, _| s.play_stop())),
     (PLAY_PAUSE, "Shift+Space", Run(|s, _| s.toggle())),
     ("Return to start", "Home", Run(|s, _| s.seek(0))),
-    (
-        "Undo",
-        "Ctrl+Z",
-        Run(|s, _| s.history(crate::Controller::undo)),
-    ),
-    (
-        "Redo",
-        "Ctrl+Y / Ctrl+Shift+Z",
-        Run(|s, _| s.history(crate::Controller::redo)),
-    ),
+    ("Undo", "Ctrl+Z", Run(|s, _| s.undo())),
+    ("Redo", "Ctrl+Y / Ctrl+Shift+Z", Run(|s, _| s.redo())),
     ("Save project", "Ctrl+S", Run(|s, tx| s.save_current(tx))),
     ("Collect project and media…", "", Run(super::collect::start)),
     (
