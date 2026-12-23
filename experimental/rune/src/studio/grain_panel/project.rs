@@ -77,13 +77,11 @@ impl Loader {
         self.message = None;
     }
 
-    pub(super) fn status(&self) -> &'static str {
+    pub(super) fn status(&self) -> Option<&'static str> {
         if self.waiting() {
-            "Verifying selected clip…"
+            Some("Verifying selected clip…")
         } else {
-            self.message.unwrap_or(
-                "Choose an audio clip in Arrange, then press Selected clip to verify it.",
-            )
+            self.message
         }
     }
 }
@@ -102,21 +100,39 @@ pub(super) fn generated(clip: &rizz_core::Clip) -> bool {
         })
 }
 
-fn spawn(s: &Studio, selection: Selection, revision: u64) -> Result<JoinHandle<Result<Capture>>> {
-    // Same native pre-gain clip bounds as the sampler. The resident cache
-    // provides bounds only; read_stereo revalidates the actual media bytes.
-    let (_, range) =
-        s.song.ctl.sampler_region(selection.clip).map_err(
-            |_| "Select available audio trimmed to 16–1,440,000 native frames (8–192 kHz).",
-        )?;
-    let doc = s.song.doc().clone();
-    let media = doc
+// Metadata and resident bounds only. Share the worker admission checks with
+// the chooser, without starting verification or treating peaks as proof.
+fn source(s: &Studio, clip: ClipId, media: MediaId) -> Result<GrainSource> {
+    let media = s
+        .song
+        .doc()
         .media()
-        .get(&selection.media)
-        .ok_or("Clip media is missing.")?;
-    let source = GrainSource::new(media, range.start as u64..range.end as u64).map_err(
-        |_| "Use mono or stereo audio up to 12M frames, trimmed to 16–1,440,000 frames.",
-    )?;
+        .get(&media)
+        .ok_or("Clip media is missing. Choose another recording or import audio.")?;
+    if s.song.ctl.native_audio(media.id()).is_none() {
+        return Err("Audio offline. Relink the source or import audio.");
+    }
+    let (_, range) = s
+        .song
+        .ctl
+        .sampler_region(clip)
+        .map_err(|_| "Choose unlocked audio at 8–192 kHz trimmed to 16–1,440,000 frames.")?;
+    GrainSource::new(media, range.start as u64..range.end as u64)
+        .map_err(|_| "Use mono or stereo audio up to 12M frames, trimmed to 16–1,440,000 frames.")
+}
+
+pub(super) fn unavailable(s: &Studio, clip: &rizz_core::Clip) -> Option<&'static str> {
+    if generated(clip) {
+        return Some(
+            "MIDI patterns and drum racks need audio. Print or record first, or import audio.",
+        );
+    }
+    source(s, clip.id(), clip.media()).err()
+}
+
+fn spawn(s: &Studio, selection: Selection, revision: u64) -> Result<JoinHandle<Result<Capture>>> {
+    let source = source(s, selection.clip, selection.media)?;
+    let doc = s.song.doc().clone();
     std::thread::Builder::new()
         .name("grain-clip".into())
         .spawn(move || decode(doc, selection, source, revision))
@@ -191,7 +207,7 @@ pub(super) fn poll(s: &mut Studio) -> bool {
         super::interrupt(s);
         s.grain_panel.capture = None;
         s.grain_panel.loader.message =
-            Some("Project or selection changed. Verify another audio clip with Selected clip.");
+            Some("Project or selection changed. Load a clip to start again.");
         return true;
     }
     let Some(selection) = &state.loader.requested else {
@@ -276,6 +292,18 @@ mod tests {
         rt.update(crate::commands::open_grains);
         rt.frame(0.016);
         assert!(rt.find("grain-selected-clip").is_some());
+        let disabled = |rt: &Runtime<Studio>| {
+            rt.elements().iter().any(|e| {
+                !e.exiting && e.key.as_deref() == Some("grain-selected-clip") && e.disabled
+            })
+        };
+        assert!(disabled(&rt));
+        assert!(rt.elements().iter().any(|e| {
+            e.key.as_deref() == Some("grain-source-status")
+                && e.text
+                    .as_deref()
+                    .is_some_and(|t| t.contains("Arrange") && t.contains("import audio"))
+        }));
         assert!(rt.find("wui-cloud-f19-surface").is_none());
         assert!(rt.find("grain-prepare").is_none());
         rt.click("grain-import");
@@ -301,6 +329,7 @@ mod tests {
         let imported = rt.state.song.doc().clone();
         assert_eq!(imported.tracks().len(), before.tracks().len());
         assert!(rt.state.grain_panel.capture.is_none());
+        assert!(!disabled(&rt));
         rt.click("grain-selected-clip");
         rt.update(|s, tx| {
             settle(s);

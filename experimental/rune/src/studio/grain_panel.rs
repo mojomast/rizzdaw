@@ -610,9 +610,9 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
     let inner = width - 24.;
     let playable =
         cfg!(feature = "manifold-experimental") && matches!(c.origin, Origin::Clip { .. });
-    // The 760 × 320 split fits a compact wave and three texture rows in
-    // the usual 480pt waveform column. Keys and print sit directly below.
-    let compact = playable && inner >= 736. && h < 468.;
+    // Keep audition and print above the fold even in a short split. At
+    // 760 × 320 the compact wave and texture share the space below them.
+    let compact = playable && inner >= 736. && h < 470.;
     let size = if !compact && inner >= 480. && ((inner >= 736. && h >= 312.) || h >= 482.) {
         CloudSize::Standard
     } else {
@@ -633,35 +633,32 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
         control_w.max(wave_w)
     };
     let left = (width - body_w) * 0.5;
+    let wave_y = 74.;
+    #[cfg(feature = "manifold-experimental")]
+    let instrument_w = if side { source_w } else { body_w };
+    #[cfg(feature = "manifold-experimental")]
+    let wave_y = if playable {
+        wave_y + instrument::height(instrument_w) + 6.
+    } else {
+        wave_y
+    };
     let controls_x = if side { left + source_w + 16. } else { left };
-    let controls_y = if side { 74. } else { 74. + wave_row + 10. };
+    let controls_y = if side { 74. } else { wave_y + wave_row + 10. };
     let controls_h = if matches!(c.origin, Origin::Clip { .. }) {
         222.
     } else {
         170.
     };
-    let height = (controls_y + controls_h).max(74. + wave_row + 10.);
+    let height = (controls_y + controls_h).max(wave_y + wave_row + 10.);
     #[cfg(feature = "manifold-experimental")]
-    let (texture_x, texture_y, texture_w, instrument_y, instrument_w) = if compact {
-        (
-            left + wave_w + 12.,
-            74.,
-            source_w - wave_w - 12.,
-            192.,
-            source_w,
-        )
+    let (texture_x, texture_y, texture_w) = if compact {
+        (left + wave_w + 12., wave_y, source_w - wave_w - 12.)
     } else {
-        (
-            left,
-            height,
-            body_w,
-            height + texture::height(body_w) + 6.,
-            body_w,
-        )
+        (left, height, body_w)
     };
     #[cfg(feature = "manifold-experimental")]
     let height = if playable {
-        height.max(instrument_y + instrument::height(instrument_w))
+        height.max(texture_y + texture::height(texture_w))
     } else {
         height
     };
@@ -692,16 +689,22 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
         }
         Origin::Clip { name, crop, .. } => (
             format!(
-                "Verified · {name} · {} Hz · {} native frames",
-                c.sample_rate, m.frame_count
+                "Verified · {name} · pre-gain · {} Hz · {} native frames · Source {}..{}",
+                c.sample_rate, m.frame_count, crop.bounds.start, crop.bounds.end
             ),
             if playable && s.null {
-                "Pre-gain audio · Null output (silent)"
+                "Dry audition · Null output (silent)"
+            } else if playable {
+                "Dry audition · Keys don’t record"
             } else {
                 "Pre-gain audio · Drag to set position"
             }
             .into(),
-            format!("Source {}..{}", crop.bounds.start, crop.bounds.end),
+            if playable {
+                "Print the phrase for Arrange playback".into()
+            } else {
+                format!("Source {}..{}", crop.bounds.start, crop.bounds.end)
+            },
         ),
     };
     let revision = m.data_revision;
@@ -728,13 +731,22 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
                 .font(LABEL)
                 .color(t.text)
                 .absolute(left, 50.),
-        )
+        );
+    #[cfg(feature = "manifold-experimental")]
+    if let Origin::Clip { texture, .. } = &c.origin {
+        let shown = texture::shown(s, *texture);
+        panel = panel
+            .child(instrument::view(s, t, instrument_w, revision, shown).absolute(left, 74.))
+            .child(presets::bar(s, t, revision).absolute(preset_x, preset_y))
+            .child(texture::view(s, t, texture_w, revision, shown).absolute(texture_x, texture_y));
+    }
+    panel = panel
         .child(
             el().size(wave_w, wave_h)
                 .fill(t.background)
-                .absolute(left, 74.),
+                .absolute(left, wave_y),
         )
-        .child(cloud::view(s, cx, t, m, size).absolute(left, 74.))
+        .child(cloud::view(s, cx, t, m, size).absolute(left, wave_y))
         .child(controls(s, c, m, t, control_w).absolute(controls_x, controls_y))
         .child(
             button(
@@ -768,32 +780,18 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
                 .absolute(controls_x, controls_y + 142.),
         );
     }
-    #[cfg(feature = "manifold-experimental")]
-    if let Origin::Clip { texture, .. } = &c.origin {
-        let shown = texture::shown(s, *texture);
-        panel = panel
-            .child(presets::bar(s, t, revision).absolute(preset_x, preset_y))
-            .child(texture::view(s, t, texture_w, revision, shown).absolute(texture_x, texture_y))
-            .child(
-                instrument::view(s, t, instrument_w, revision, shown).absolute(left, instrument_y),
-            );
-    }
     if body_w >= 360. {
         panel = panel.child(
-            text(if playable {
-                "Dry + print"
-            } else {
-                "Preview only"
-            })
-            .font(LABEL)
-            .color(t.accent)
-            .absolute(left + body_w - 88., 7.),
+            text(if playable { "Grains" } else { "Preview only" })
+                .font(LABEL)
+                .color(t.accent)
+                .absolute(left + body_w - 88., 7.),
         );
     }
     if body_w >= 480. && (!playable || body_w < 664.) {
         panel = panel.child(
             text(if playable {
-                "Grain instrument"
+                "Audition"
             } else {
                 c.hints
                     .as_ref()
@@ -811,7 +809,7 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
             text(detail)
                 .font(CAPTION)
                 .color(t.secondary)
-                .absolute(left + body_w - 188., 50.),
+                .absolute(left + if playable { 244. } else { body_w - 188. }, 50.),
         );
     }
     if width > w {

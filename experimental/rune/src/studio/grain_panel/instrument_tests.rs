@@ -408,6 +408,107 @@ fn narrow_compose_tab_enters_verified_grains_without_starting_a_job() -> Result<
 }
 
 #[test]
+fn mounted_grains_load_audition_and_print_from_laptop_and_desktop() -> Result<()> {
+    for size in [(1366., 768.), (1920., 1080.)] {
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let mut s = print_fixture(folder.path())?;
+        s.paths.local = folder.path().join("profile");
+        s.grain_panel.instrument.phrase = TextEdit::default();
+        s.position = 1920;
+        let before = s.song.doc().clone();
+        let mut rt = rune::Runtime::new(s, crate::view, size, rune::Env::new(true, 1.));
+        rt.poll = Some(crate::poll);
+        rt.frame(0.);
+        rt.settle_all();
+        rt.click("grain-sources");
+        rt.frame(0.016);
+        assert!(rt.find("grain-route").is_some());
+        assert!(rt.state.grain_panel.capture.is_none());
+        rt.click("grain-selected-clip");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let pump = |rt: &mut rune::Runtime<Studio>| {
+            rt.frame(0.016);
+            assert!(Instant::now() < deadline, "{size:?}: {}", rt.state.notice);
+            std::thread::sleep(Duration::from_millis(4));
+        };
+        while rt.state.grain_panel.loader.waiting() {
+            pump(&mut rt);
+        }
+        rt.frame(0.016);
+        rt.settle_all();
+        let disabled = |rt: &rune::Runtime<Studio>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .unwrap()
+                .disabled
+        };
+        assert!(disabled(&rt, "grain-note-60"));
+        assert!(disabled(&rt, "grain-print"));
+        assert!(rt.elements().iter().any(|e| {
+            e.key.as_deref() == Some("grain-print-status")
+                && e.text
+                    .as_deref()
+                    .is_some_and(|t| t.contains("Example") && t.contains("new track at playhead"))
+        }));
+        rt.click("grain-prepare");
+        while !ready(&rt.state) {
+            pump(&mut rt);
+        }
+        rt.frame(0.016);
+        rt.click("grain-note-60");
+        assert!(rt.state.grain_panel.instrument.gate.is_some());
+        assert!(!rt.state.playing);
+        assert!(rt.state.grain_panel.instrument.phrase.text.is_empty());
+        rt.click("grain-use-phrase");
+        rt.frame(0.016);
+        assert!(!disabled(&rt, "grain-print"));
+        assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.click("grain-print");
+        assert!(rt.state.grain_panel.instrument.printing());
+        while super::super::print_pending(&rt.state) {
+            pump(&mut rt);
+        }
+        assert_eq!(
+            rt.state.song.doc().tracks().len(),
+            before.tracks().len() + 1
+        );
+        assert_eq!(rt.state.selected().unwrap().start().get(), 1920);
+        assert!(!rt.state.playing);
+    }
+    Ok(())
+}
+
+#[test]
+fn mounted_phrase_fix_enables_print_without_preparing_keys() -> Result<()> {
+    let mut rt = rune::Runtime::new(
+        selected_project()?,
+        |s, cx: &mut rune::Cx<Studio>| super::super::view(s, cx, 760., 320.),
+        (760., 320.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    rt.click("grain-phrase");
+    rt.frame(0.016);
+    rt.paste("60:");
+    rt.frame(0.016);
+    let print = |rt: &rune::Runtime<Studio>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some("grain-print"))
+            .unwrap()
+    };
+    assert!(print(&rt).disabled);
+    assert!(print(&rt).help.unwrap().contains("velocity"));
+    rt.paste("96");
+    rt.frame(0.016);
+    assert_eq!(rt.state.grain_panel.instrument.phrase.text, "60:96");
+    assert!(!print(&rt).disabled);
+    assert!(!ready(&rt.state) && !rt.state.grain_panel.instrument.busy());
+    Ok(())
+}
+
+#[test]
 fn texture_compact_controls_support_drag_exact_entry_and_reset() -> Result<()> {
     use rune::{Cx, Env, Key, KeyEvent, Runtime};
     let mut rt = Runtime::new(

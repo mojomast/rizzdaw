@@ -84,7 +84,7 @@ fn example(t: Tokens) -> El {
     button(
         t,
         "grain-reference",
-        "F19 · silent",
+        "Silent demo",
         "Show the silent F19 waveform example",
         124.,
         reference,
@@ -93,22 +93,40 @@ fn example(t: Tokens) -> El {
     .press_on_return()
 }
 
-fn selected(s: &Studio, t: Tokens, audio: Option<&rizz_core::Clip>) -> El {
-    let id = audio.map(|c| c.id());
+fn blocked(s: &Studio) -> Option<&'static str> {
+    if s.grain_panel.loader.waiting() {
+        Some("Verifying selected clip…")
+    } else if s.song.ctl.browser_import_active() {
+        Some("Importing audio… Wait for the new clip, then load it.")
+    } else if let Some(clip) = s.selected() {
+        project::unavailable(s, clip)
+    } else {
+        Some("Selected clip: none. Pick an audio clip in Arrange or import audio here.")
+    }
+}
+
+fn selected(s: &Studio, t: Tokens, reason: Option<&'static str>) -> El {
+    let id = s.selected().map(|c| c.id());
+    let help = reason.unwrap_or("Verify and load the selected audio clip before gain or effects");
     button(
         t,
         "grain-selected-clip",
-        "Selected clip",
-        "Verify and load the selected audio clip",
+        if s.grain_panel.loader.waiting() {
+            "Verifying…"
+        } else {
+            "Load selected"
+        },
+        help,
         124.,
         move |s| {
-            if id.is_some() && id == s.selected().map(|c| c.id()) {
+            if id.is_some() && id == s.selected().map(|c| c.id()) && blocked(s).is_none() {
                 request_clip(s);
             }
         },
     )
+    .help(help)
     .press_on_return()
-    .disabled(id.is_none() || s.grain_panel.loader.waiting())
+    .disabled(reason.is_some())
 }
 
 pub(super) fn bar(s: &Studio, t: Tokens, c: &Capture) -> El {
@@ -127,33 +145,34 @@ pub(super) fn bar(s: &Studio, t: Tokens, c: &Capture) -> El {
             .press_on_return(),
         )
         .child(match c.origin {
-            Origin::Reference { .. } => {
-                selected(s, t, s.selected().filter(|c| !project::generated(c)))
-            }
+            Origin::Reference { .. } => selected(s, t, blocked(s)),
             Origin::Clip { .. } => example(t),
         })
 }
 
 pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
-    let width = (w - 24.).clamp(256., 736.);
+    // Compose may host the 760pt canvas in a 560pt scrolling split.
+    let width = (w - 24.).clamp(256., 524.);
     let session = s.session_id;
     let revision = s.song.ctl.document_revision();
     let selected_id = s.selected().map(|c| c.id());
-    let audio = s.selected().filter(|c| !project::generated(c));
+    let reason = blocked(s);
     let target = s.song.doc().tracks().get(s.track);
     let lane = s.track;
     let new_track = target.is_none_or(|track| instrument_lane(track));
-    let selection = match audio {
-        None if selected_id.is_some() => {
-            "Pattern selected · choose recorded or imported audio".into()
-        }
+    let selection = match s.selected() {
         Some(clip) => format!(
-            "Selected · {} · clip {} · {}",
+            "Selected clip · {} · {} · #{} · {}",
+            if project::generated(clip) {
+                "Pattern"
+            } else {
+                "Audio"
+            },
             s.song.doc().tracks()[s.track].name(),
             s.clip + 1,
             clip.name()
         ),
-        None => "No audio clip selected".into(),
+        None => "Start with a recording or an imported audio clip".into(),
     };
     let note = |v: &str| {
         text(v.to_owned())
@@ -163,9 +182,9 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
             .wrap()
     };
     let guidance = if new_track {
-        "Import onto a new audio track, then press Selected clip. For Files or a pasted path, select or add an audio track first."
+        "WAV, FLAC or MP3 → new track at playhead. After import, choose Load selected."
     } else {
-        "Import WAV, FLAC or MP3 at the playhead on the selected track, then press Selected clip."
+        "WAV, FLAC or MP3 → selected track at playhead. After import, choose Load selected."
     };
     let import = button_tx(
         t,
@@ -204,25 +223,44 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
     .press_on_return()
     .help(guidance)
     .disabled(s.grain_panel.loader.waiting() || s.song.ctl.browser_import_active());
+    let import = if reason.is_some() {
+        import.fill(t.accent.alpha(0.24))
+    } else {
+        import
+    };
+    #[cfg(feature = "manifold-experimental")]
+    let route =
+        "Load audio → Prepare keys to audition · Phrase or Example → Print WAV to a new track";
+    #[cfg(not(feature = "manifold-experimental"))]
+    let route =
+        "Waveform preview only in this build. Load audio to explore the crop and grain position.";
     // Keep held clicks from transferring to a replacement project or selection.
     let mut body = col()
-        .gap(7.)
+        .gap(6.)
         .w(width)
         .key(format!(
             "grain-choices-{session}-{revision}-{}-{selected_id:?}",
             s.track
         ))
-        .child(text("Grains · Choose a source").font(SECTION).color(t.text))
+        .child(text("Grains · Choose audio").font(SECTION).color(t.text))
+        .child(note(route).key("grain-route"))
         .child(
             text(selection.clone())
                 .font(LABEL)
-                .color(t.accent)
+                .key("grain-selection")
+                .color(t.text)
                 .w(width)
                 .truncate()
                 .help(selection),
         )
-        .child(row().gap(6.).child(selected(s, t, audio)).child(import))
-        .child(note(s.grain_panel.loader.status()).key("grain-source-status"))
+        .child(row().gap(6.).child(selected(s, t, reason)).child(import))
+        .child(
+            note(reason.or(s.grain_panel.loader.status()).unwrap_or(
+                "Load selected to verify the clip’s original audio before gain and effects.",
+            ))
+            .color(t.accent)
+            .key("grain-source-status"),
+        )
         .child(note(guidance));
     // A bounded set of shortcuts; the full arrangement remains selectable.
     let candidates = s
@@ -243,12 +281,12 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
             Some(clip.id()) != selected_id && s.song.peaks.contains_key(&clip.media())
         })
         .take(8)
-        .filter(|(_, _, _, clip)| !project::generated(clip))
+        .filter(|(_, _, _, clip)| project::unavailable(s, clip).is_none())
         .take(3);
     for (ti, ci, track, clip) in candidates {
         let id = clip.id();
         let face = format!(
-            "Load · {} · clip {} · {}",
+            "Load project audio · {} · clip {} · {}",
             track.name(),
             ci + 1,
             clip.name()
@@ -276,20 +314,26 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
             },
         )
         .press_on_return()
+        .disabled(s.grain_panel.loader.waiting() || s.song.ctl.browser_import_active())
         .help(format!("Select in Arrange and verify · {face}"));
         body = body.child(pick);
     }
-    #[cfg(feature = "manifold-experimental")]
-    let body = body.child(note("Prepare keys, then tap a note. Save/load stores texture locally. Print WAV adds a track; Ctrl+S saves the project."));
-    #[cfg(not(feature = "manifold-experimental"))]
-    let body = body.child(note("Waveform preview only in this build."));
+    let demo = if width >= 480. {
+        row()
+            .gap(8.)
+            .center_y()
+            .child(example(t))
+            .child(note("F19 waveform only · no sound or printing").w(width - 132.))
+    } else {
+        example(t)
+    };
     col()
         .key("grain-panel")
         .size(w, h)
         .fill(t.panel)
         .padding(12.)
         .scroll(ScrollSpec::default())
-        .child(body.child(example(t)))
+        .child(body.child(demo))
 }
 
 #[cfg(test)]

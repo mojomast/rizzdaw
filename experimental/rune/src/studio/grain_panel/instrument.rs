@@ -218,6 +218,7 @@ fn notes(phrase: &str, rate: u32, bpm: f64) -> Result<Vec<print::Note>> {
 fn start(s: &mut Studio, revision: u64, printing: bool) -> Result<()> {
     let state = &s.grain_panel;
     if state.instrument.busy()
+        || (printing && s.song.ctl.browser_import_active())
         || (!printing && state.instrument.ready.is_some())
         || state.loader.waiting()
         || state.editing()
@@ -478,12 +479,38 @@ pub(super) fn poll_job(s: &mut Studio, tx: &mut Tx) -> bool {
     changed
 }
 
+// Printing renders its own voice. A busy monitor or unprepared keys must
+// never prevent an otherwise valid phrase from becoming project audio.
+fn print_block(s: &Studio, editing: bool) -> Option<String> {
+    let state = &s.grain_panel.instrument;
+    if state.printing() {
+        Some("Printing WAV… Keep this source open for import".into())
+    } else if state.busy() {
+        Some("Wait for key preparation".into())
+    } else if s.song.ctl.browser_import_active() {
+        Some("Wait for audio import".into())
+    } else if editing {
+        Some("Finish editing to print".into())
+    } else if state.phrase.text.trim().is_empty() {
+        Some("Type a phrase or choose Example to print".into())
+    } else {
+        notes(
+            &state.phrase.text,
+            s.song.ctl.render_rate(),
+            s.song.doc().tempo().get(),
+        )
+        .err()
+        .map(|err| err.to_string())
+    }
+}
+
 pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Texture) -> El {
     let state = &s.grain_panel.instrument;
     let now = Instant::now();
     let armed = ready(s);
     let epoch = state.monitor_epoch;
     let editing = s.grain_panel.editing() || s.grain_panel.ui.drag.is_some();
+    let monitor_blocked = !monitor_free(s);
     let wide = width >= 480.;
     let entry_hint = super::texture::entry_hint(s);
     let status = if let Some(hint) = entry_hint.as_deref() {
@@ -492,8 +519,16 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         state.message.as_str()
     } else if state.busy() {
         "Finishing old job…"
+    } else if monitor_blocked {
+        if s.lost {
+            "Check audio output"
+        } else {
+            "Close live keyboard or MIDI monitor"
+        }
+    } else if editing {
+        "Finish editing to prepare"
     } else if armed {
-        "Tap a key · 450 ms"
+        "Tap C4–C5 · 450 ms"
     } else {
         "Prepare, then tap C4"
     };
@@ -516,7 +551,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
     )
     .help("Prepare reads the verified crop without playing it. Tap a key to hear the dry grains. Prepare again after edits.")
     .press_on_return()
-    .disabled(!armed && (state.busy() || editing));
+    .disabled(!armed && (state.busy() || editing || monitor_blocked));
     // Rune resolves a held press by path at release. A replacement crop
     // must not inherit a Print press, or turn a held Stop into Prepare.
     let mut piano = row().key(format!("grain-pads-{epoch}")).gap(3.);
@@ -561,6 +596,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         piano = piano.child(key);
     }
     let empty = state.phrase.text.trim().is_empty();
+    let blocked = print_block(s, editing);
     let phrase = text_input(&state.phrase, NUMBER)
         .key("grain-phrase")
         .label("Grain print phrase: MIDI pitch 36–84, optional colon and velocity 1–127, dash for rest, one quarter note each")
@@ -568,7 +604,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         .single_line()
         .max_len(447) // 64 pitch:velocity tokens plus spaces
         .placeholder(if wide { EXAMPLE } else { "60 64 - 67" }, t.secondary)
-        .size(width - 108. - if empty { 80. } else { 0. }, 28.)
+        .size(width - 108. - if empty { 80. } else { 0. } - if wide { 54. } else { 0. }, 28.)
         .padding(4.)
         .fill(t.background)
         .color(t.text)
@@ -576,15 +612,36 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         .on_edit_opt(move |s: &mut Studio| {
             editor::current(s, revision).then_some(&mut s.grain_panel.instrument.phrase)
         });
-    let print_label = if armed && state.busy() {
+    let print_label = if state.printing() {
         "Printing…"
+    } else if s.grain_panel.importing_print && s.song.ctl.browser_import_active() {
+        "Importing…"
     } else {
         "Print WAV"
     };
-    let print = button(t, "grain-print", print_label, "Save WAV and import at the playhead on a new track", 102., move |s| {
-        if let Err(err) = start(s, revision, true) { report(s, err); }
-    }).press_on_return().disabled(state.busy() || editing || empty || s.song.ctl.browser_import_active())
-        .help("Enter a phrase or use Example. Prints dry audio to Rune Media and imports at the playhead on a new track. Save the project to keep that track. Up to 64 beats and 30 s; stops after the last note's release. The WAV remains if import is cancelled.");
+    let print_help = blocked.as_deref().unwrap_or(
+        "Print the typed phrase, not key taps. Up to 64 beats and 30 s. Adds dry audio at the playhead on a new track. Save the project to keep that track. The WAV stays in Rune Media if import is cancelled.",
+    );
+    let print = button(
+        t,
+        "grain-print",
+        print_label,
+        "Save WAV and import at the playhead on a new track",
+        102.,
+        move |s| {
+            if let Err(err) = start(s, revision, true) {
+                report(s, err);
+            }
+        },
+    )
+    .press_on_return()
+    .disabled(blocked.is_some())
+    .fill(if blocked.is_some() {
+        t.raised
+    } else {
+        t.accent.alpha(0.32)
+    })
+    .help(print_help.to_owned());
     let onset = text(format!("First grain ≈ {:.1} ms", texture.onset_ms()))
         .font(CAPTION).color(t.secondary).key("grain-onset")
         .help("First spawn after a fresh gate, not measured latency. Short notes or a silent crop may produce no sound.");
@@ -654,11 +711,14 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
             onset
         })
     };
-    let hint = |v: &'static str| text(v).font(CAPTION).color(t.secondary);
     let mut output = row()
         .key(format!("grain-output-{revision}"))
         .gap(6.)
-        .child(phrase);
+        .center_y();
+    if wide {
+        output = output.child(text("Phrase").font(CAPTION).color(t.text).w(48.));
+    }
+    output = output.child(phrase);
     if empty {
         output = output.child(
             button(
@@ -681,13 +741,22 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
             .help(format!("Fill in {EXAMPLE}. Press Print WAV to render it.")),
         );
     }
+    let guidance = blocked
+        .as_deref()
+        .unwrap_or("MIDI 36–84 · 60:96 velocity · - rest · 1 beat each");
+    let hint = |v: &str| {
+        text(v.to_owned())
+            .font(CAPTION)
+            .color(t.secondary)
+            .w(width)
+            .truncate()
+            .help(v.to_owned())
+    };
     let body = body.child(piano).child(output.child(print));
     if wide {
-        body.child(hint(
-            "MIDI 36–84 · 60:96 velocity · - rest · 1 beat each → new track at playhead",
-        ))
+        body.child(hint(&format!("{guidance} → new track at playhead")).key("grain-print-status"))
     } else {
-        body.child(hint("MIDI 36–84 · 60:96 sets velocity"))
-            .child(hint("1 beat each · - rest → new track"))
+        body.child(hint(guidance).key("grain-print-status"))
+            .child(hint("Print WAV → new track at playhead"))
     }
 }
