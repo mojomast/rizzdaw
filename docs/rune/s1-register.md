@@ -13,6 +13,12 @@ Astra owns `task/astra093-s1-integration`. The commit introducing this register 
 |#204–208|New planning records, no code intake. Astra: reconcile #204 with #22 exclusive publication; #207 with #43 retention safety; #208 with snapshot identity and late save completion. #205 checks separate from qualification; #206 main landing held.|
 |#35 #37|RE1 stays on CP4c. 21 directed green; focus ownership and evaluation media outstanding. Separate dock traversal 25 vs 24 budget (#164); no limit relaxation. No transfer of successor results to CP4c.|
 
+## Dispatch and intake log
+
+[Packets](s1-packets.md) · [RE1](https://github.com/mojomast/rizzdaw/issues/35#issuecomment-7999239313) · [RE2](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-7999240001) · [PRODUCER](https://github.com/mojomast/rizzdaw/issues/149#issuecomment-7999240763) · [INSTRUMENTS](https://github.com/mojomast/rizzdaw/issues/89#issuecomment-7999241559). Twenty existing successor cards ready; #35 retains its CP4c qualification gate. [P1 coordination](https://github.com/mojomast/rizzdaw/issues/140#issuecomment-7999247240): redirect initial CP4c proposal to S0 `d10308dd8227fe53a1600a9aa95902d37e583746`, drums modules only; no overlap with staged changes.
+
+**Astra #21 #30 · staged only** `task/astra093-s1-media-inspector` forked at `62c045c5ef014d26fedd2a1cd855e8c7cb418e23`. Reproduction `66da49852`, repair `39b03e4659e6ada294ae13fa42b85e5ad0e01fdb` (parent of final head), test `87dba14eba28d809b663b2671a3d1b93a250a21f`, tree `7fd5b12b7cc0b7ad40095e97d3416908f944a4e7`. Seven files; product source matches `b13a8955b` and Inspector matches `0c55c2837` byte for byte. Diff check clean. Independent combined Studio execution pending. Keep this staging SHA out of CP4c, worker bases and the recipe branch. No qualification credit from separate binaries.
+
 ## Crossing rules
 
 - RE2 owns engine internals, compensation, callback probes and retirement. No telemetry contract changes. Key peak is not detector engagement. Retain reference renderer and RT-safe processor ownership. Exercise exports and instrument monitoring after shared engine changes.
