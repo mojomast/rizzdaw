@@ -1,43 +1,151 @@
-//! Read-only WAV timing review. Uses the existing engine comparator and never
-//! writes either file, changes the project or applies a recording offset.
+//! WAV timing review and explicit future-take offset apply. Uses the existing
+//! engine comparator and never writes either WAV file, edits the project,
+//! changes existing takes or touches audio state. Apply replaces only the
+//! future-take capture offset in [`Settings`] after source and range checks.
 //!
-//! Applying the proposed offset needs capture support Rune does not have yet:
-//! `controller::record::Settings` has no offset field and the shared capture
-//! adapter leaves `Preferences.offset_ms` at its default 0. The interface and
-//! receipt required from RE2/Astra before any apply path is added are recorded
-//! in `docs/rune/u19-wav-timing.md`.
+//! The controller-side additive contract (`Settings.offset_ms` and
+//! [`Report::apply_with`]) and the Studio preference/persistence boundary are
+//! recorded in `docs/changes/CR-draft-U19.md`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use rizz_core::document::Blake3Hex;
 use rizz_engine::alignment::{Alignment, align_wavs};
 
-/// Largest magnitude of a future-take recording offset, in milliseconds.
-/// Mirrors the Classic recorder's manual and timing-check bound.
-pub const MAX_OFFSET_MS: i32 = 1000;
+pub use super::record::MAX_OFFSET_MS;
+use super::record::Settings;
 
-/// Read-only timing report for two existing WAV files. Positive lag means the
-/// recorded cue arrived after the reference cue; `inverted` means the recorded
-/// cue has opposite polarity. This is advice only: nothing here applies it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Identity of one reviewed WAV file. Content hash and byte length let Apply
+/// refuse a file that was replaced, edited, truncated or removed after the
+/// report was produced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceStamp {
+    path: PathBuf,
+    bytes: u64,
+    hash: Blake3Hex,
+}
+
+impl SourceStamp {
+    fn capture(path: &Path, role: &str) -> Result<Self, String> {
+        let meta = match std::fs::metadata(path) {
+            Ok(meta) if meta.is_file() && meta.len() > 0 => meta,
+            _ => {
+                return Err(format!(
+                    "The {role} WAV is missing or empty. Choose a complete WAV file."
+                ));
+            }
+        };
+        let hash = rizz_media::hash_file(path)
+            .map_err(|_| format!("Could not read the {role} WAV. Choose a readable WAV file."))?;
+        Ok(Self {
+            path: path.to_path_buf(),
+            bytes: meta.len(),
+            hash: rizz_media::to_hex(&hash),
+        })
+    }
+
+    fn verify(&self, role: &str) -> Result<(), String> {
+        let current = Self::capture(&self.path, role)?;
+        if current.bytes != self.bytes || current.hash != self.hash {
+            return Err(format!(
+                "The {role} WAV changed since the timing review. Measure again."
+            ));
+        }
+        Ok(())
+    }
+
+    /// Path of the reviewed WAV.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+/// Future-take offset replaced by a successful Apply. Replacing is absolute:
+/// the new offset is never added to the previous offset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Applied {
+    pub previous_ms: i32,
+    pub offset_ms: i32,
+}
+
+/// Timing report for two existing WAV files, bound to the exact file content
+/// that was measured. Positive lag means the recorded cue arrived after the
+/// reference cue; `inverted` means the recorded cue has opposite polarity.
+/// Measuring alone is advice only: nothing is applied until the caller invokes
+/// [`Report::apply_with`].
+#[derive(Debug, Clone, PartialEq)]
 pub struct Report {
     pub alignment: Alignment,
+    reference: SourceStamp,
+    recorded: SourceStamp,
 }
 
 impl Report {
-    /// Compare the first two seconds of two same-rate WAVs. Reads both files
-    /// and never writes them. Call on a worker thread: this performs file I/O
-    /// and correlation analysis.
+    /// Compare the first two seconds of two same-rate WAVs. Reads and hashes
+    /// both files and never writes them. Call on a worker thread: this
+    /// performs file I/O and correlation analysis.
     pub fn measure(reference: &Path, recorded: &Path) -> Result<Self, String> {
-        align_wavs(reference, recorded)
-            .map(|alignment| Self { alignment })
-            .map_err(|error| error.to_string())
+        let reference_stamp = SourceStamp::capture(reference, "reference")?;
+        let recorded_stamp = SourceStamp::capture(recorded, "recorded")?;
+        let alignment = align_wavs(reference, recorded).map_err(|error| error.to_string())?;
+        // Refuse a report whose inputs changed while the worker was reading
+        // them, so Apply can trust the stamps captured before alignment.
+        reference_stamp.verify("reference")?;
+        recorded_stamp.verify("recorded")?;
+        Ok(Self {
+            alignment,
+            reference: reference_stamp,
+            recorded: recorded_stamp,
+        })
     }
 
     /// Proposed offset for future takes recorded with zero prior offset,
     /// rounded to whole milliseconds and clamped like the Classic recorder.
-    /// Never applied or persisted by this module.
+    /// Never applied or persisted by this method.
     pub fn proposed_offset_ms(&self) -> i32 {
         (self.alignment.correction_ms().round() as i32).clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS)
+    }
+
+    /// Path of the reviewed reference WAV.
+    pub fn reference_path(&self) -> &Path {
+        self.reference.path()
+    }
+
+    /// Path of the reviewed recorded WAV.
+    pub fn recorded_path(&self) -> &Path {
+        self.recorded.path()
+    }
+
+    /// Re-hash both reviewed WAVs and refuse missing, empty, changed or
+    /// replaced files. Reads files only; never writes them.
+    pub fn verify_sources(&self) -> Result<(), String> {
+        self.reference.verify("reference")?;
+        self.recorded.verify("recorded")
+    }
+
+    /// Apply this report's proposed offset to future-take capture settings.
+    ///
+    /// The target is `settings.offset_ms` only: existing takes, clips, media,
+    /// WAV files, engine/audio state and undo history are never touched, so
+    /// this does not create an undo/redo entry. Both sources are re-verified,
+    /// the ±1000 ms bound is checked, then `persist` receives the replacement
+    /// offset. `settings` changes only after `persist` returns `Ok`, so a
+    /// stale report or failed persistence leaves every setting untouched.
+    pub fn apply_with(
+        &self,
+        settings: &mut Settings,
+        persist: impl FnOnce(i32) -> Result<(), String>,
+    ) -> Result<Applied, String> {
+        self.verify_sources()?;
+        let offset_ms = self.proposed_offset_ms();
+        Settings::validate_offset(offset_ms)?;
+        let previous_ms = settings.offset_ms;
+        persist(offset_ms)?;
+        settings.offset_ms = offset_ms;
+        Ok(Applied {
+            previous_ms,
+            offset_ms,
+        })
     }
 
     /// Signed direction and magnitude of the measured lag.
@@ -127,6 +235,8 @@ mod tests {
         assert_eq!(report.alignment.lag_ms(), 12.5);
         assert_eq!(report.alignment.correction_ms(), -12.5);
         assert_eq!(report.proposed_offset_ms(), -13);
+        assert_eq!(report.reference_path(), reference.as_path());
+        assert_eq!(report.recorded_path(), recorded.as_path());
         assert!(report.alignment.inverted);
         assert!(report.alignment.confidence > 0.9999);
         assert_eq!(report.timing_text(), "12.50 ms late");
@@ -187,5 +297,127 @@ mod tests {
             before,
             (fs::read(&reference).unwrap(), fs::read(&recorded).unwrap())
         );
+    }
+
+    #[test]
+    fn proposed_offset_rounds_and_clamps_to_classic_bounds() {
+        let stamp = SourceStamp {
+            path: PathBuf::new(),
+            bytes: 0,
+            hash: Blake3Hex::new("00".repeat(32)).unwrap(),
+        };
+        let report = |lag_frames: i32, sample_rate: u32| Report {
+            alignment: Alignment {
+                lag_frames,
+                sample_rate,
+                confidence: 1.,
+                inverted: false,
+            },
+            reference: stamp.clone(),
+            recorded: stamp.clone(),
+        };
+        // Whole-ms rounding and ±1000 ms clamp, independent of the engine's
+        // own ±1 s OutOfRange guard.
+        assert_eq!(report(600, 48_000).proposed_offset_ms(), -13);
+        assert_eq!(report(-600, 48_000).proposed_offset_ms(), 13);
+        assert_eq!(report(48_000, 48_000).proposed_offset_ms(), -1000);
+        assert_eq!(report(-48_000, 48_000).proposed_offset_ms(), 1000);
+        assert_eq!(report(60_000, 48_000).proposed_offset_ms(), -1000);
+        assert_eq!(report(-60_000, 48_000).proposed_offset_ms(), 1000);
+    }
+
+    #[test]
+    fn apply_replaces_offset_never_adds_and_leaves_files_unchanged() {
+        let (_dir, reference, recorded) = scratch("u19-apply");
+        wav(&reference, 48_000, 1_000, 0.25);
+        wav(&recorded, 48_000, 1_600, -0.25);
+        let before = (fs::read(&reference).unwrap(), fs::read(&recorded).unwrap());
+        let report = Report::measure(&reference, &recorded).unwrap();
+        // A pre-existing 7 ms offset is replaced by -13 ms, never added to -6.
+        let mut settings = Settings {
+            offset_ms: 7,
+            ..Default::default()
+        };
+        let mut persisted = None;
+        let applied = report
+            .apply_with(&mut settings, |offset_ms| {
+                persisted = Some(offset_ms);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(persisted, Some(-13));
+        assert_eq!(
+            applied,
+            Applied {
+                previous_ms: 7,
+                offset_ms: -13
+            }
+        );
+        assert_eq!(settings.offset_ms, -13);
+        assert_eq!(
+            before,
+            (fs::read(&reference).unwrap(), fs::read(&recorded).unwrap())
+        );
+    }
+
+    #[test]
+    fn apply_refuses_stale_source_and_persist_failure_without_mutation() {
+        let (_dir, reference, recorded) = scratch("u19-stale");
+        wav(&reference, 48_000, 1_000, 0.25);
+        wav(&recorded, 48_000, 1_600, -0.25);
+        let report = Report::measure(&reference, &recorded).unwrap();
+        let mut settings = Settings {
+            offset_ms: 7,
+            ..Default::default()
+        };
+
+        let mut persisted = false;
+        let error = report
+            .apply_with(&mut settings, |_| {
+                persisted = true;
+                Err("disk full".into())
+            })
+            .unwrap_err();
+        assert!(error.contains("disk full"), "{error}");
+        assert!(persisted);
+        assert_eq!(settings.offset_ms, 7);
+
+        // Replace the recorded WAV with a same-length WAV whose cue moved.
+        wav(&recorded, 48_000, 1_500, -0.25);
+        let changed_bytes = fs::read(&recorded).unwrap();
+        let mut called = false;
+        let error = report
+            .apply_with(&mut settings, |_| {
+                called = true;
+                Ok(())
+            })
+            .unwrap_err();
+        assert!(error.contains("changed since the timing review"), "{error}");
+        assert!(!called);
+        assert_eq!(settings.offset_ms, 7);
+        assert_eq!(fs::read(&recorded).unwrap(), changed_bytes);
+    }
+
+    #[test]
+    fn apply_refuses_a_deleted_source_without_mutation() {
+        let (_dir, reference, recorded) = scratch("u19-missing");
+        wav(&reference, 48_000, 1_000, 0.25);
+        wav(&recorded, 48_000, 1_600, -0.25);
+        let report = Report::measure(&reference, &recorded).unwrap();
+        fs::remove_file(&reference).unwrap();
+        let mut settings = Settings {
+            offset_ms: 7,
+            ..Default::default()
+        };
+        let mut called = false;
+        let error = report
+            .apply_with(&mut settings, |_| {
+                called = true;
+                Ok(())
+            })
+            .unwrap_err();
+        assert!(error.contains("missing"), "{error}");
+        assert!(!called);
+        assert_eq!(settings.offset_ms, 7);
     }
 }

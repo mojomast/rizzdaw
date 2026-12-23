@@ -1,18 +1,80 @@
-//! Read-only WAV timing review on the Record page. Uses the existing engine
-//! comparator on two chosen files; never opens an input, edits a project,
-//! writes a WAV or applies a capture offset.
+//! WAV timing review and explicit future-take offset apply on the Record page.
+//! Measuring reads two chosen files and never opens an input, edits a project,
+//! writes a WAV or changes a capture offset. Only the explicit Apply control
+//! replaces the future-take offset after a fresh report; existing takes, media
+//! and WAV files stay unchanged.
 use super::{Palette, Studio};
-use rizzdaw_rune::controller::timing::Report;
+use rizzdaw_rune::controller::timing::{Applied, Report};
 use rune::{El, FileDialogOptions, Tx, el};
 use std::path::PathBuf;
 use std::thread::{Builder, JoinHandle};
 use std::time::Duration;
 
+/// Session, document revision, input route and file selection captured when a
+/// review starts. Apply refuses a report whose context changed afterwards;
+/// the report can still be read, but no Apply control is offered.
+#[derive(Clone)]
+struct Guard {
+    session: rizz_core::ProjectId,
+    revision: u64,
+    device: Option<String>,
+    channel: u16,
+    stereo: bool,
+}
+
+impl Guard {
+    fn capture(s: &Studio) -> Self {
+        Self {
+            session: s.session_id,
+            revision: s.song.ctl.document_revision(),
+            device: s.record.settings.device.clone(),
+            channel: s.record.settings.channel,
+            stereo: s.record.settings.stereo,
+        }
+    }
+
+    fn context_error(&self, s: &Studio, report: &Report) -> Option<String> {
+        if self.session != s.session_id {
+            return Some("session changed since the timing review".into());
+        }
+        if self.revision != s.song.ctl.document_revision() {
+            return Some("project changed since the timing review".into());
+        }
+        let cfg = &s.record.settings;
+        if self.device != cfg.device || self.channel != cfg.channel || self.stereo != cfg.stereo {
+            return Some("input route changed since the timing review".into());
+        }
+        if s.record.timing.files[0].as_deref() != Some(report.reference_path())
+            || s.record.timing.files[1].as_deref() != Some(report.recorded_path())
+        {
+            return Some("selected WAV files changed since the timing review".into());
+        }
+        None
+    }
+
+    fn check(&self, s: &Studio, report: &Report) -> Result<(), String> {
+        self.context_error(s, report).map_or(Ok(()), |reason| {
+            Err(format!("Timing review is stale: {reason}. Measure again."))
+        })
+    }
+}
+
 #[derive(Default)]
 pub(super) struct State {
     files: [Option<PathBuf>; 2],
     worker: Option<JoinHandle<Result<Report, String>>>,
+    pending: Option<Guard>,
     report: Option<Result<Report, String>>,
+    guard: Option<Guard>,
+    applied: Option<Applied>,
+    apply_error: Option<String>,
+}
+
+fn clear_review(s: &mut Studio) {
+    s.record.timing.report = None;
+    s.record.timing.guard = None;
+    s.record.timing.applied = None;
+    s.record.timing.apply_error = None;
 }
 
 fn choose(s: &mut Studio, tx: &mut Tx, slot: usize, title: &'static str) {
@@ -29,7 +91,7 @@ fn choose(s: &mut Studio, tx: &mut Tx, slot: usize, title: &'static str) {
         match answer {
             Ok(Some(path)) => {
                 s.record.timing.files[slot] = Some(path);
-                s.record.timing.report = None;
+                clear_review(s);
                 s.notice =
                     "Timing review file selected · no offset or existing take was changed".into();
             }
@@ -48,13 +110,15 @@ pub(super) fn measure(s: &mut Studio) {
     if s.record.timing.worker.is_some() {
         return;
     }
-    s.record.timing.report = None;
+    clear_review(s);
+    let guard = Guard::capture(s);
     match Builder::new()
         .name("rune-timing-review".into())
         .spawn(move || Report::measure(&reference, &recorded))
     {
         Ok(worker) => {
             s.record.timing.worker = Some(worker);
+            s.record.timing.pending = Some(guard);
             s.notice = "Comparing WAVs for timing review…".into();
         }
         Err(error) => {
@@ -82,15 +146,61 @@ pub(super) fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     let Some(worker) = s.record.timing.worker.take() else {
         return false;
     };
+    let guard = s.record.timing.pending.take();
     let result = worker
         .join()
         .unwrap_or_else(|_| Err("Timing review worker failed".to_owned()));
-    s.notice = match &result {
-        Ok(_) => "Timing review complete - not applied".into(),
-        Err(error) => format!("Timing review failed: {error}"),
-    };
+    match &result {
+        Ok(_) => {
+            s.notice = "Timing review complete - not applied".into();
+            s.record.timing.guard = guard;
+        }
+        Err(error) => {
+            s.notice = format!("Timing review failed: {error}");
+            s.record.timing.guard = None;
+        }
+    }
     s.record.timing.report = Some(result);
     true
+}
+
+/// Apply the completed report's proposed offset to future-take settings.
+/// Verifies the report is still context-current, re-checks both WAV stamps and
+/// persists the replacement preference before mutating settings. Returns an
+/// error without touching any state on refusal.
+fn apply_report(s: &mut Studio) -> Result<Applied, String> {
+    let Some(Ok(report)) = s.record.timing.report.clone() else {
+        return Err("No completed timing review to apply".into());
+    };
+    let Some(guard) = s.record.timing.guard.clone() else {
+        return Err("No completed timing review to apply".into());
+    };
+    guard.check(s, &report)?;
+    let dir = s.paths.local.clone();
+    let applied = report.apply_with(&mut s.record.settings, |offset_ms| {
+        super::save_offset(&dir, offset_ms)
+    })?;
+    s.record.timing.report = None;
+    s.record.timing.guard = None;
+    s.record.timing.pending = None;
+    s.record.timing.applied = Some(applied);
+    s.record.timing.apply_error = None;
+    s.notice = format!(
+        "Future-take offset {:+} ms saved · existing takes and WAV files unchanged",
+        applied.offset_ms
+    );
+    Ok(applied)
+}
+
+fn apply(s: &mut Studio) {
+    if let Err(error) = apply_report(s) {
+        s.record.timing.report = None;
+        s.record.timing.guard = None;
+        s.record.timing.pending = None;
+        s.record.timing.applied = None;
+        s.record.timing.apply_error = Some(error.clone());
+        s.notice = format!("Timing offset not applied: {error}");
+    }
 }
 
 pub(super) fn section(s: &Studio, p: &Palette, u: f32, w: f32) -> El {
@@ -107,10 +217,26 @@ pub(super) fn section(s: &Studio, p: &Palette, u: f32, w: f32) -> El {
     // Record panel's supported minimum width (456pt).
     let stacked = w < 600. * u;
     let choose_w = if stacked { 220. } else { 176. };
-    let (recorded_x, recorded_y, measure_x, measure_y, measure_w) = if stacked {
-        (28. * u, 628. * u, 28. * u, 664. * u, 220.)
+    let (recorded_x, recorded_y, measure_x, measure_y, apply_x, apply_y, measure_w) = if stacked {
+        (
+            28. * u,
+            628. * u,
+            28. * u,
+            664. * u,
+            256. * u,
+            664. * u,
+            220.,
+        )
     } else {
-        (212. * u, 592. * u, 396. * u, 592. * u, 140.)
+        (
+            212. * u,
+            592. * u,
+            396. * u,
+            592. * u,
+            544. * u,
+            592. * u,
+            140.,
+        )
     };
     let (ref_name_y, rec_name_y, rec_name_x, rec_name_w) = if stacked {
         (704. * u, 728. * u, 28. * u, text_width)
@@ -122,6 +248,15 @@ pub(super) fn section(s: &Studio, p: &Palette, u: f32, w: f32) -> El {
     } else {
         (660. * u, 686. * u, 710. * u)
     };
+    let context_error = match (&state.report, &state.guard) {
+        (Some(Ok(report)), Some(guard)) => guard.context_error(s, report),
+        (Some(Ok(_)), None) => Some("timing review has no session guard".to_owned()),
+        _ => None,
+    };
+    let proposed = match &state.report {
+        Some(Ok(report)) if context_error.is_none() => Some(report.proposed_offset_ms()),
+        _ => None,
+    };
     let mut root = el()
         .child(
             p.label("Timing review", 16., 700., p.accent)
@@ -130,7 +265,7 @@ pub(super) fn section(s: &Studio, p: &Palette, u: f32, w: f32) -> El {
         )
         .child(
             p.label(
-                "Read-only WAV comparison · first 2 seconds · no input capture or clock sync",
+                "WAV comparison · first 2 seconds · no input capture or clock sync",
                 12.,
                 550.,
                 p.dim,
@@ -164,7 +299,21 @@ pub(super) fn section(s: &Studio, p: &Palette, u: f32, w: f32) -> El {
             p.control("timing-measure", "Measure delay", measure_w, false, |_| {})
                 .on_press(|s: &mut Studio, _tx: &mut Tx| measure(s))
                 .absolute(measure_x, measure_y),
-        )
+        );
+    if let Some(offset) = proposed {
+        root = root.child(
+            p.control(
+                "timing-apply",
+                &format!("Apply {offset:+} ms"),
+                140.,
+                true,
+                |_| {},
+            )
+            .on_press(|s: &mut Studio, _tx: &mut Tx| apply(s))
+            .absolute(apply_x, apply_y),
+        );
+    }
+    root = root
         .child(
             p.label(format!("Reference: {}", name(0)), 12., 550., p.dim)
                 .key("timing-reference-name")
@@ -188,6 +337,12 @@ pub(super) fn section(s: &Studio, p: &Palette, u: f32, w: f32) -> El {
     } else if let Some(result) = &state.report {
         match result {
             Ok(report) => {
+                let note = match &context_error {
+                    Some(reason) => format!(
+                        "Review stale: {reason}. Measure again; nothing applied."
+                    ),
+                    None => "Not applied yet · Apply replaces only the future-take offset. Existing takes and WAV files stay unchanged.".into(),
+                };
                 root = root
                     .child(
                         p.label(report.summary(), 14., 650., p.accent)
@@ -204,17 +359,12 @@ pub(super) fn section(s: &Studio, p: &Palette, u: f32, w: f32) -> El {
                             .absolute(28. * u, detail_y),
                     )
                     .child(
-                        p.label(
-                            "Not applied · review only. Existing takes, offsets and WAV files stay unchanged; applying a future-take offset needs separate authorization.",
-                            12.,
-                            550.,
-                            p.dim,
-                        )
-                        .key("timing-apply-note")
-                        .w(text_width)
-                        .wrap()
-                        .max_lines(2)
-                        .absolute(28. * u, note_y),
+                        p.label(note, 12., 550., p.dim)
+                            .key("timing-apply-note")
+                            .w(text_width)
+                            .wrap()
+                            .max_lines(2)
+                            .absolute(28. * u, note_y),
                     );
             }
             Err(error) => {
@@ -233,10 +383,55 @@ pub(super) fn section(s: &Studio, p: &Palette, u: f32, w: f32) -> El {
                 );
             }
         }
+    } else if let Some(applied) = &state.applied {
+        root = root
+            .child(
+                p.label(
+                    format!(
+                        "Timing offset applied · future takes {:+} ms → {:+} ms",
+                        applied.previous_ms, applied.offset_ms
+                    ),
+                    14.,
+                    650.,
+                    p.accent,
+                )
+                .key("timing-applied")
+                .w(text_width)
+                .wrap()
+                .max_lines(2)
+                .absolute(28. * u, status_y),
+            )
+            .child(
+                p.label(
+                    "Saved for future takes · existing takes and WAV files unchanged.",
+                    12.,
+                    550.,
+                    p.dim,
+                )
+                .key("timing-apply-note")
+                .w(text_width)
+                .wrap()
+                .max_lines(2)
+                .absolute(28. * u, note_y),
+            );
+    } else if let Some(error) = &state.apply_error {
+        root = root.child(
+            p.label(
+                format!("Timing offset not applied: {error}"),
+                13.,
+                600.,
+                p.accent,
+            )
+            .key("timing-error")
+            .w(text_width)
+            .wrap()
+            .max_lines(2)
+            .absolute(28. * u, status_y),
+        );
     } else {
         root = root.child(
             p.label(
-                "Choose a reference WAV and the recorded WAV of the same sharp sound at Offset 0. Nothing is applied.",
+                "Choose a reference WAV and the recorded WAV of the same sharp sound. Nothing is applied until you click Apply.",
                 12.,
                 550.,
                 p.dim,
@@ -258,6 +453,7 @@ mod tests {
     use rune::{Env, Runtime};
     use std::fs;
     use std::path::Path;
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     fn wav(path: &Path, hit: usize, amplitude: f32) {
@@ -276,6 +472,45 @@ mod tests {
                 .unwrap();
         }
         file.finalize().unwrap();
+    }
+
+    fn wait_report(rt: &mut Runtime<Studio>) -> Report {
+        let start = Instant::now();
+        while rt.state.record.timing.report.is_none() {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "timing review did not finish: {}",
+                rt.state.notice
+            );
+            std::thread::sleep(Duration::from_millis(5));
+            rt.frame(0.016);
+        }
+        rt.state
+            .record
+            .timing
+            .report
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .clone()
+    }
+
+    fn mounted(
+        dir: &rizzdaw_cli::Staging,
+        reference: &Path,
+        recorded: &Path,
+    ) -> anyhow::Result<Runtime<Studio>> {
+        let project = Controller::create(&dir.path().join("Take.rizz"))?;
+        let mut s = Studio::new(Score::load(&project, true)?);
+        s.layout = Default::default();
+        s.paths.local = dir.path().join("profile");
+        s.switch(crate::Page::Record);
+        s.record.timing.files = [Some(reference.to_path_buf()), Some(recorded.to_path_buf())];
+        let mut rt = Runtime::new(s, crate::view, (1440., 1400.), Env::new(true, 1.));
+        rt.poll = Some(crate::poll);
+        rt.frame(0.016);
+        Ok(rt)
     }
 
     #[test]
@@ -313,25 +548,7 @@ mod tests {
 
         rt.click("timing-measure");
         rt.frame(0.016);
-        let start = Instant::now();
-        while rt.state.record.timing.report.is_none() {
-            assert!(
-                start.elapsed() < Duration::from_secs(10),
-                "timing review did not finish: {}",
-                rt.state.notice
-            );
-            std::thread::sleep(Duration::from_millis(5));
-            rt.frame(0.016);
-        }
-        let report = rt
-            .state
-            .record
-            .timing
-            .report
-            .as_ref()
-            .unwrap()
-            .as_ref()
-            .unwrap();
+        let report = wait_report(&mut rt);
         assert_eq!(report.alignment.lag_frames, 600);
         assert_eq!(report.alignment.lag_ms(), 12.5);
         assert_eq!(report.alignment.correction_ms(), -12.5);
@@ -353,14 +570,21 @@ mod tests {
             text("timing-detail").is_some_and(|line| line.contains("+600 frames at 48000 Hz")
                 && line.contains("-13 ms (not applied)"))
         );
-        assert!(text("timing-apply-note").is_some_and(|line| line.contains("Not applied")));
-        assert!(rt.find("timing-apply").is_none());
+        assert!(text("timing-apply-note").is_some_and(|line| line.contains("Not applied yet")));
+        assert!(
+            text("timing-apply-note")
+                .is_some_and(|line| line.contains("Existing takes and WAV files stay unchanged"))
+        );
+        assert!(rt.find("timing-apply").is_some());
         assert_eq!(
             rt.state.notice, "Timing review complete - not applied",
             "footer notice leaves the comparing state"
         );
+        // Review alone must not apply or persist the proposal.
+        assert_eq!(rt.state.record.settings.offset_ms, 0);
+        assert!(!rt.state.paths.local.join("recording-offset.txt").exists());
         assert_eq!(rt.state.song.ctl.document_revision(), revision);
-        assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
         assert!(!rt.state.song.ctl.undo_stack().is_dirty());
         assert_eq!(before, (fs::read(&reference)?, fs::read(&recorded)?));
 
@@ -373,9 +597,245 @@ mod tests {
         rt.frame(0.016);
         assert!(rt.state.record.timing.report.is_none());
         assert!(rt.find("timing-status").is_none());
+        assert!(rt.find("timing-apply").is_none());
         assert!(rt.find("timing-idle").is_some());
         assert!(rt.state.notice.contains("selected"));
-        assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[test]
+    fn apply_replaces_offset_persists_and_preserves_document_and_files() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let project = Controller::create(&dir.path().join("Take.rizz"))?;
+        let mut s = Studio::new(Score::load(&project, true)?);
+        s.layout = Default::default();
+        s.paths.local = dir.path().join("profile");
+        s.switch(crate::Page::Record);
+        // An existing 7 ms offset must be replaced by -13 ms, never added to -6.
+        s.record.settings.offset_ms = 7;
+        let reference = dir.path().join("reference.wav");
+        let recorded = dir.path().join("recorded.wav");
+        wav(&reference, 1_000, 0.25);
+        wav(&recorded, 1_600, -0.25);
+        let before = (fs::read(&reference)?, fs::read(&recorded)?);
+        let doc = s.song.doc().clone();
+        let revision = s.song.ctl.document_revision();
+        s.record.timing.files = [Some(reference.clone()), Some(recorded.clone())];
+        let mut rt = Runtime::new(s, crate::view, (1440., 1400.), Env::new(true, 1.));
+        rt.poll = Some(crate::poll);
+        rt.frame(0.016);
+
+        rt.click("timing-measure");
+        rt.frame(0.016);
+        let report = wait_report(&mut rt);
+        assert_eq!(report.proposed_offset_ms(), -13);
+        rt.click("timing-apply");
+        rt.frame(0.016);
+
+        assert_eq!(rt.state.record.settings.offset_ms, -13);
+        assert!(rt.state.record.timing.report.is_none());
+        assert!(rt.find("timing-apply").is_none());
+        let elements = rt.elements();
+        let text = |key: &str| {
+            elements
+                .iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .and_then(|e| e.text.as_deref())
+        };
+        assert!(
+            text("timing-applied").is_some_and(|line| line.contains("+7 ms → -13 ms")),
+            "applied confirmation shows replacement"
+        );
+        assert!(
+            text("timing-apply-note")
+                .is_some_and(|line| line.contains("existing takes and WAV files unchanged"))
+        );
+        assert_eq!(
+            rt.state.notice,
+            "Future-take offset -13 ms saved · existing takes and WAV files unchanged"
+        );
+        assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert!(!rt.state.song.ctl.undo_stack().is_dirty());
+        assert_eq!(before, (fs::read(&reference)?, fs::read(&recorded)?));
+
+        // Save and reopen the project: its document is unchanged and the
+        // user-local offset preference restores separately from the project.
+        let saved = rt.state.song.ctl.save_copy()?;
+        let reopened_score = Score::load(&saved, true)?;
+        assert_eq!(reopened_score.doc().as_ref(), doc.as_ref());
+        let mut reopened = Studio::new(reopened_score);
+        reopened.paths.local = rt.state.paths.local.clone();
+        crate::record::restore_offset(&mut reopened);
+        assert_eq!(reopened.record.settings.offset_ms, -13);
+        assert_eq!(reopened.song.doc().as_ref(), doc.as_ref());
+        assert!(!reopened.song.ctl.undo_stack().is_dirty());
+        Ok(())
+    }
+
+    #[test]
+    fn undo_redo_do_not_change_the_applied_offset() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let project = Controller::create(&dir.path().join("Take.rizz"))?;
+        let mut s = Studio::new(Score::load(&project, true)?);
+        s.layout = Default::default();
+        s.paths.local = dir.path().join("profile");
+        s.switch(crate::Page::Record);
+        let original = s.song.doc().clone();
+        let track = original.tracks()[0].id();
+        s.song.ctl.set_volume(track, -6.0)?;
+        let edited = s.song.doc().clone();
+        let revision = s.song.ctl.document_revision();
+        assert!(s.song.ctl.undo_stack().is_dirty());
+        let reference = dir.path().join("reference.wav");
+        let recorded = dir.path().join("recorded.wav");
+        wav(&reference, 1_000, 0.25);
+        wav(&recorded, 1_600, -0.25);
+        s.record.timing.files = [Some(reference), Some(recorded)];
+        let mut rt = Runtime::new(s, crate::view, (1440., 1400.), Env::new(true, 1.));
+        rt.poll = Some(crate::poll);
+        rt.frame(0.016);
+
+        rt.click("timing-measure");
+        rt.frame(0.016);
+        wait_report(&mut rt);
+        rt.click("timing-apply");
+        rt.frame(0.016);
+        assert_eq!(rt.state.record.settings.offset_ms, -13);
+        assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        assert!(Arc::ptr_eq(&edited, rt.state.song.doc()));
+        assert!(rt.state.song.ctl.undo_stack().is_dirty());
+
+        assert!(rt.state.song.ctl.undo()?);
+        assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+        assert_eq!(rt.state.record.settings.offset_ms, -13);
+        assert!(rt.state.song.ctl.redo()?);
+        assert!(Arc::ptr_eq(&edited, rt.state.song.doc()));
+        assert_eq!(rt.state.record.settings.offset_ms, -13);
+        Ok(())
+    }
+
+    #[test]
+    fn stale_source_change_is_refused_without_partial_writes() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let reference = dir.path().join("reference.wav");
+        let recorded = dir.path().join("recorded.wav");
+        wav(&reference, 1_000, 0.25);
+        wav(&recorded, 1_600, -0.25);
+        let mut rt = mounted(&dir, &reference, &recorded)?;
+        rt.state.record.settings.offset_ms = 7;
+        rt.frame(0.016);
+        rt.click("timing-measure");
+        rt.frame(0.016);
+        wait_report(&mut rt);
+        let reference_before = fs::read(&reference)?;
+        // Replace the recorded WAV with a valid same-size file whose cue moved.
+        wav(&recorded, 1_500, -0.25);
+        let recorded_replaced = fs::read(&recorded)?;
+        let doc = rt.state.song.doc().clone();
+        let revision = rt.state.song.ctl.document_revision();
+
+        rt.click("timing-apply");
+        rt.frame(0.016);
+        assert_eq!(rt.state.record.settings.offset_ms, 7);
+        assert!(
+            rt.state.notice.starts_with("Timing offset not applied:")
+                && rt.state.notice.contains("changed since the timing review"),
+            "{}",
+            rt.state.notice
+        );
+        assert!(rt.find("timing-apply").is_none());
+        assert!(rt.find("timing-error").is_some());
+        assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert!(!rt.state.song.ctl.undo_stack().is_dirty());
+        assert_eq!(fs::read(&reference)?, reference_before);
+        assert_eq!(fs::read(&recorded)?, recorded_replaced);
+        assert!(!rt.state.paths.local.join("recording-offset.txt").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn stale_context_hides_apply_and_refuses_without_mutation() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let reference = dir.path().join("reference.wav");
+        let recorded = dir.path().join("recorded.wav");
+        wav(&reference, 1_000, 0.25);
+        wav(&recorded, 1_600, -0.25);
+        let mut rt = mounted(&dir, &reference, &recorded)?;
+        rt.click("timing-measure");
+        rt.frame(0.016);
+        wait_report(&mut rt);
+        assert!(rt.find("timing-apply").is_some());
+
+        // Changing the capture route after measuring makes the review stale.
+        rt.state.record.settings.channel = 1;
+        rt.frame(0.016);
+        assert!(rt.find("timing-apply").is_none());
+        let elements = rt.elements();
+        let note = elements
+            .iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some("timing-apply-note"))
+            .and_then(|e| e.text.as_deref())
+            .expect("stale note");
+        assert!(
+            note.contains("Review stale") && note.contains("input route changed"),
+            "{note}"
+        );
+        assert!(apply_report(&mut rt.state).is_err());
+        assert_eq!(rt.state.record.settings.offset_ms, 0);
+
+        // Restoring the route revives the same fresh report; a project edit
+        // then stale-checks it again and hides Apply.
+        rt.state.record.settings.channel = 0;
+        rt.frame(0.016);
+        assert!(rt.find("timing-apply").is_some());
+        let track = rt.state.song.doc().tracks()[0].id();
+        rt.state.song.ctl.set_volume(track, -3.0)?;
+        rt.frame(0.016);
+        assert!(rt.find("timing-apply").is_none());
+        assert!(apply_report(&mut rt.state).is_err());
+        assert_eq!(rt.state.record.settings.offset_ms, 0);
+        assert!(!rt.state.paths.local.join("recording-offset.txt").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn apply_persistence_failure_leaves_offset_and_project_unchanged() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let reference = dir.path().join("reference.wav");
+        let recorded = dir.path().join("recorded.wav");
+        wav(&reference, 1_000, 0.25);
+        wav(&recorded, 1_600, -0.25);
+        let mut rt = mounted(&dir, &reference, &recorded)?;
+        rt.state.record.settings.offset_ms = 7;
+        let blocker = dir.path().join("profile-blocker");
+        fs::write(&blocker, b"not a directory")?;
+        rt.state.paths.local = blocker.clone();
+        rt.frame(0.016);
+        let before = (fs::read(&reference)?, fs::read(&recorded)?);
+        let doc = rt.state.song.doc().clone();
+        let revision = rt.state.song.ctl.document_revision();
+        rt.click("timing-measure");
+        rt.frame(0.016);
+        wait_report(&mut rt);
+        rt.click("timing-apply");
+        rt.frame(0.016);
+
+        assert_eq!(rt.state.record.settings.offset_ms, 7);
+        assert!(
+            rt.state.notice.starts_with("Timing offset not applied:"),
+            "{}",
+            rt.state.notice
+        );
+        assert!(rt.find("timing-apply").is_none());
+        assert!(rt.find("timing-error").is_some());
+        assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert!(!rt.state.song.ctl.undo_stack().is_dirty());
+        assert_eq!(before, (fs::read(&reference)?, fs::read(&recorded)?));
+        assert_eq!(fs::read(&blocker)?, b"not a directory");
         Ok(())
     }
 
@@ -398,21 +858,13 @@ mod tests {
         rt.frame(0.016);
         rt.click("timing-measure");
         rt.frame(0.016);
-        let start = Instant::now();
-        while rt.state.record.timing.report.is_none() {
-            assert!(
-                start.elapsed() < Duration::from_secs(10),
-                "timing review did not finish: {}",
-                rt.state.notice
-            );
-            std::thread::sleep(Duration::from_millis(5));
-            rt.frame(0.016);
-        }
+        wait_report(&mut rt);
         let elements = rt.elements();
         for key in [
             "timing-reference",
             "timing-recorded",
             "timing-measure",
+            "timing-apply",
             "timing-reference-name",
             "timing-recorded-name",
             "timing-status",
@@ -440,9 +892,14 @@ mod tests {
         let reference = rect("timing-reference");
         let recorded = rect("timing-recorded");
         let measure = rect("timing-measure");
+        let apply = rect("timing-apply");
         assert!(
             reference[1] + reference[3] <= recorded[1] && recorded[1] + recorded[3] <= measure[1],
             "compact timing controls stack without overlap: {reference:?} {recorded:?} {measure:?}"
+        );
+        assert!(
+            measure[0] + measure[2] <= apply[0],
+            "compact Apply sits beside Measure delay without overlap: {measure:?} {apply:?}"
         );
         Ok(())
     }
@@ -508,7 +965,7 @@ mod tests {
             rt.state.notice
         );
         assert_eq!(rt.state.song.ctl.document_revision(), revision);
-        assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
         assert!(!rt.state.song.ctl.undo_stack().is_dirty());
         assert_eq!(before, (fs::read(&reference)?, fs::read(&recorded)?));
         Ok(())

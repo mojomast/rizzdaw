@@ -229,6 +229,7 @@ pub(super) fn open(
             volume: settings.volume,
         },
         strict: true,
+        offset_ms: settings.offset_ms,
         ..Default::default()
     };
     let trace = progress::Trace::new(&prefs, bpm, tick);

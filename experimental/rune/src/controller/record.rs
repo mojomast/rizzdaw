@@ -34,6 +34,9 @@ pub fn input_devices() -> Result<Vec<InputDevice>, String> {
 
 pub const MAX_BARS: u16 = 128;
 pub const MAX_PASSES: u16 = 8;
+/// Largest magnitude of a future-take recording offset, in milliseconds.
+/// Mirrors the Classic recorder's manual and timing-check bound.
+pub const MAX_OFFSET_MS: i32 = 1000;
 const MAX_WAV_BYTES: u64 = 64 << 20;
 
 // The shipping writer uses hound's 68-byte extensible float WAV header.
@@ -75,6 +78,11 @@ pub struct Settings {
     pub volume: u8,
     pub length: Length,
     pub passes: u16,
+    /// Future-take input timing offset in whole milliseconds, bounded to
+    /// ±[`MAX_OFFSET_MS`]. Negative offsets shift earlier (audio before project
+    /// start is trimmed), positive offsets shift later; existing takes and WAV
+    /// files are never changed by this setting.
+    pub offset_ms: i32,
 }
 
 impl Default for Settings {
@@ -88,6 +96,7 @@ impl Default for Settings {
             volume: 50,
             length: Length::Manual,
             passes: 1,
+            offset_ms: 0,
         }
     }
 }
@@ -100,7 +109,19 @@ struct Plan {
 }
 
 impl Settings {
+    /// Validate a future-take offset against the shared ±1000 ms bound.
+    pub fn validate_offset(offset_ms: i32) -> Result<(), String> {
+        if (-MAX_OFFSET_MS..=MAX_OFFSET_MS).contains(&offset_ms) {
+            Ok(())
+        } else {
+            Err("Recording offset must be within ±1000 ms".into())
+        }
+    }
+
     fn plan(&self, ctl: &Controller) -> Result<Plan> {
+        if let Err(error) = Self::validate_offset(self.offset_ms) {
+            return Err(anyhow::Error::msg(error));
+        }
         ensure!((1..=MAX_PASSES).contains(&self.passes), "Choose 1–8 passes");
         let (punch, duration) = match self.length {
             Length::Manual => {
@@ -982,7 +1003,22 @@ mod tests {
             .plan(&ctl)
         };
         assert!(!Settings::default().stereo);
+        assert_eq!(Settings::default().offset_ms, 0);
+        assert!(Settings::validate_offset(-MAX_OFFSET_MS).is_ok());
+        assert!(Settings::validate_offset(MAX_OFFSET_MS).is_ok());
+        assert!(Settings::validate_offset(-MAX_OFFSET_MS - 1).is_err());
+        assert!(Settings::validate_offset(MAX_OFFSET_MS + 1).is_err());
         assert_eq!(plan(Length::Bars(16), 8)?.duration, Some(61_440));
+        for offset_ms in [-MAX_OFFSET_MS, MAX_OFFSET_MS] {
+            assert!(
+                Settings {
+                    offset_ms,
+                    ..Default::default()
+                }
+                .plan(&ctl)
+                .is_ok()
+            );
+        }
         for (length, passes) in [
             (Length::Manual, 2),
             (Length::Bars(1), 0),
@@ -1015,6 +1051,15 @@ mod tests {
             };
             let error = take.start_configured(&mut ctl, settings).unwrap_err();
             assert!(error.to_string().contains(reason));
+            assert!(take.phase() == Phase::Armed);
+        }
+        for offset_ms in [-MAX_OFFSET_MS - 1, MAX_OFFSET_MS + 1] {
+            let settings = Settings {
+                offset_ms,
+                ..Settings::default()
+            };
+            let error = take.start_configured(&mut ctl, settings).unwrap_err();
+            assert!(error.to_string().contains("offset"), "{error}");
             assert!(take.phase() == Phase::Armed);
         }
         Ok(())

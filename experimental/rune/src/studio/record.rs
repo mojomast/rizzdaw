@@ -10,9 +10,24 @@ use std::time::Duration;
 #[cfg(feature = "workspace-experimental")]
 #[path = "record/header.rs"]
 mod header;
+#[path = "record/offset.rs"]
+mod offset;
 #[cfg(feature = "workspace-experimental")]
 #[path = "record/timing.rs"]
 mod timing;
+
+/// Restore the user-local future-take offset preference into capture settings.
+/// Never reads or changes the project document or any take/media file.
+pub(crate) fn restore_offset(s: &mut Studio) {
+    s.record.settings.offset_ms = offset::load(&s.paths.local);
+}
+
+/// Persist the replacement future-take offset during an explicit Apply. The
+/// caller mutates settings only after this succeeds.
+#[cfg_attr(not(feature = "workspace-experimental"), allow(dead_code))]
+pub(super) fn save_offset(dir: &std::path::Path, offset_ms: i32) -> Result<(), String> {
+    offset::save(dir, offset_ms)
+}
 
 #[derive(Default)]
 pub struct State {

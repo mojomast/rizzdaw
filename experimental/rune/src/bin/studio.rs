@@ -587,6 +587,11 @@ impl Studio {
         // The settings panel's pending selection starts from the remembered
         // output, so the panel reflects reality before the first Refresh.
         s.settings.seed_request(&s.layout);
+        // Capture offset is a user-local recording preference, never project
+        // data. Tests call restore_offset explicitly with their isolated dir.
+        if !cfg!(test) {
+            restore_offset(&mut s);
+        }
         #[cfg(all(feature = "workspace-experimental", not(test)))]
         workspace::restore_startup(&mut s);
         // First-launch guidance: the silent driver otherwise surfaces only as
