@@ -57,7 +57,7 @@ fn changed_folder_copy(root: &std::path::Path) -> Result<()> {
     };
     let torn = sibling(stamp + 1);
     fs::write(&torn, b"torn")?;
-    let modified = fs::metadata(&torn)?.modified()?;
+    let torn_mtime = fs::metadata(&torn)?.modified()?;
     let mut studio = Studio::new(Score::load(&seed, true)?);
     studio.paths.local = root.join("profile");
     studio.layout = Default::default();
@@ -140,7 +140,7 @@ fn changed_folder_copy(root: &std::path::Path) -> Result<()> {
         fs::OpenOptions::new()
             .write(true)
             .open(&torn)?
-            .set_modified(modified)?;
+            .set_modified(torn_mtime)?;
         assert_eq!(pin.checked(offer, &alive).is_ok(), bytes == b"torn");
     }
     fs::write(sibling(stamp + 2), b"torn")?;
