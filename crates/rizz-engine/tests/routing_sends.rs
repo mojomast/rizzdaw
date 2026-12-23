@@ -1,8 +1,8 @@
 //! B1: delayed parallel copies and pre-fader isolation on the real callback.
 mod common;
 use common::*;
-use rizz_core::BuiltinKind;
 use rizz_core::engine_api::EngineCommandSink;
+use rizz_core::{BuiltinKind, Db};
 use rizz_engine::OfflineRenderer;
 use rizz_engine::mix::Point;
 use rizz_engine::mix::v2::{Patch, Role, Send, Tap};
@@ -122,7 +122,9 @@ fn pre_post_tap_change_follows_volume_automation_across_swap() {
             .unwrap(),
         );
         let media = p.add_media(vec![dc(0.5, 24000), dc(0.5, 24000)]);
-        let source = track(vec![clip(media, 0, BEAT)]);
+        let source = track(vec![clip(media, 0, BEAT)])
+            .with_volume_db(Db::new(-12.).unwrap())
+            .unwrap();
         let pre = Patch {
             sends: vec![Send {
                 target,
@@ -142,6 +144,7 @@ fn pre_post_tap_change_follows_volume_automation_across_swap() {
         let source_id = p.add_track(source);
         let frames = 2400;
         let split = 600;
+        let (pre_reference_l, pre_reference_r) = render(p.compile(block), block, frames);
         let mut r = OfflineRenderer::new(Arc::new(p.compile(block)), block).unwrap();
         let (mut l, mut right) = (vec![0.; frames], vec![0.; frames]);
         assert_no_alloc(|| r.render_into(&mut l[..split], &mut right[..split]));
@@ -161,21 +164,24 @@ fn pre_post_tap_change_follows_volume_automation_across_swap() {
         let (reference_l, reference_r) = render(reference_proj.compile(block), block, frames);
         assert_eq!(l[split..], reference_l[split..]);
         assert_eq!(right[split..], reference_r[split..]);
+        assert_eq!(l[..split], pre_reference_l[..split]);
+        assert_eq!(right[..split], pre_reference_r[..split]);
         let pre_level = l[500];
+        let pre_at_post_early = pre_reference_l[700];
         let post_early = l[700];
         let post_late = l[2300];
-        assert_eq!(pre_level, 0.5);
-        assert_eq!(right[500], 0.5);
+        let tap_ratio = post_early / pre_at_post_early;
+        assert!(pre_level > 0.2 && pre_level < 0.5, "{pre_level}");
         assert!(
-            post_early < pre_level * 0.9,
-            "post tap did not follow volume automation: {post_early}"
+            (tap_ratio - 10f32.powf(-12. / 20.)).abs() < 0.02,
+            "post tap did not apply the -12 dB fader under automation: ratio {tap_ratio}"
         );
         assert!(
             post_late < post_early * 0.5,
             "post tap did not continue falling: {post_early} -> {post_late}"
         );
         eprintln!(
-            "routing_sends_tap_automation block={block} pre_level={pre_level} post_early={post_early} post_late={post_late} replacement_reference_equal=1 allocation_free=1"
+            "routing_sends_tap_automation block={block} pre_level={pre_level} post_early={post_early} post_late={post_late} tap_ratio={tap_ratio} pre_reference_equal=1 replacement_reference_equal=1 allocation_free=1"
         );
     }
 }
