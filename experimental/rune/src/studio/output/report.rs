@@ -18,6 +18,14 @@ fn dbfs(level: f64) -> f32 {
     (20. * level.log10()) as f32
 }
 
+fn channel_db(side: &str, value: f32) -> String {
+    if value == f32::NEG_INFINITY {
+        format!("{side} zero")
+    } else {
+        format!("{side}{value:+.1}")
+    }
+}
+
 fn stereo(levels: StereoLevels) -> StereoMeasure {
     StereoMeasure {
         peak: levels.peak.map(|v| dbfs(v.into())),
@@ -74,13 +82,13 @@ fn master_text(
                 "silent pre-dither".to_owned()
             } else {
                 let [l, r] = m.rms;
-                format!("RMS L{l:+.1} R{r:+.1} dBFS")
+                format!("RMS {} {} dBFS", channel_db("L", l), channel_db("R", r))
             };
             let peak = if silent {
                 String::new()
             } else {
                 let [l, r] = m.peak;
-                format!(" · peak L{l:+.1} R{r:+.1} dBFS")
+                format!(" · peak {} {} dBFS", channel_db("L", l), channel_db("R", r))
             };
             let overs = pre_clamp.map_or_else(
                 || "Pre-clamp clipping unavailable".to_owned(),
@@ -436,6 +444,15 @@ fn master_summary_keeps_delivered_stereo_and_pre_clamp_aggregate_separate() {
     );
     assert!(one_sided_text.contains("peak L"), "{one_sided_text}");
     assert!(one_sided_text.contains("R-6.0 dBFS"), "{one_sided_text}");
+    assert!(
+        one_sided_text.contains("RMS L zero R-12.0 dBFS"),
+        "{one_sided_text}"
+    );
+    assert!(
+        one_sided_text.contains("peak L zero R-6.0 dBFS"),
+        "{one_sided_text}"
+    );
+    assert!(!one_sided_text.contains("-inf"), "{one_sided_text}");
 }
 
 #[test]

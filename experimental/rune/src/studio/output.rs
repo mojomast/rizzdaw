@@ -62,7 +62,8 @@ impl Destination {
 struct RenderStamp {
     // A replaced project may start again at revision zero; bind the report to
     // the exact immutable document snapshot as well as its numeric revision.
-    doc: std::sync::Weak<rizz_core::Document>,
+    // A strong handle prevents Arc address reuse until the next export.
+    doc: Arc<rizz_core::Document>,
     revision: u64,
     gain: f32,
     rate: u32,
@@ -73,7 +74,7 @@ struct RenderStamp {
 
 impl RenderStamp {
     fn matches(&self, s: &Studio) -> bool {
-        self.doc.ptr_eq(&Arc::downgrade(s.song.doc()))
+        Arc::ptr_eq(&self.doc, s.song.doc())
             && self.revision == s.song.ctl.document_revision()
             && self.rate == s.song.ctl.render_rate()
             && Some(self.range) == range(s)
@@ -421,7 +422,7 @@ fn start(s: &mut Studio, path: &Path, range: WavRange, depth: WavDepth) {
     match job {
         Ok(job) => {
             s.output.stamp = Some(RenderStamp {
-                doc: Arc::downgrade(s.song.doc()),
+                doc: Arc::clone(s.song.doc()),
                 revision: ctl.document_revision(),
                 gain: ctl.project().master().volume_db().get(),
                 rate: ctl.render_rate(),
