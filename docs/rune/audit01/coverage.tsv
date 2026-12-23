@@ -1,0 +1,135 @@
+id	wave	group	question	status	worker	scope	dependency	evidence	reviewer	next_action
+BC01	1	Broken connections — follow the action through cold reopen	Forge LIVE/PRINT refusal versus real backing creation and legacy switching.	queued						
+BC02	1	Broken connections — follow the action through cold reopen	Pattern pitch edit through preview, append and MIDI reopen; distinguish U01 branch.	queued						
+BC03	1	Broken connections — follow the action through cold reopen	Mixer sends, tap position, mute and return contribution.	queued						
+BC04	1	Broken connections — follow the action through cold reopen	Plugin parameter request versus acknowledgement and dirty state.	queued						
+BC05	1	Broken connections — follow the action through cold reopen	Automation write/read versus actual rendered event timing.	queued						
+BC06	1	Broken connections — follow the action through cold reopen	Preset apply versus draft, undo and retained parameter owners.	queued						
+BC07	1	Broken connections — follow the action through cold reopen	Floating versus docked action delivery and shared history.	queued						
+BC08	1	Broken connections — follow the action through cold reopen	Save acknowledgement while a later edit is in flight.	queued						
+BC09	1	Broken connections — follow the action through cold reopen	Menu, palette and shortcut equivalence under text entry and modals.	queued						
+BC10	1	Broken connections — follow the action through cold reopen	Preferences and saved layouts after a fresh process starts.	queued						
+BC11	1	Broken connections — follow the action through cold reopen	Browser drop destination versus imported track, media and tick.	queued						
+BC12	1	Broken connections — follow the action through cold reopen	Export options versus actual delivered file headers and samples.	queued						
+TV01	1	Test validity — identify what a green result really proves	Discover empty test targets and filters selecting zero cases.	queued						
+TV02	1	Test validity — identify what a green result really proves	Compare default, workspace, Manifold and combined test inventories.	queued						
+TV03	1	Test validity — identify what a green result really proves	Inventory ignored tests, prerequisites and unreported skips.	queued						
+TV04	1	Test validity — identify what a green result really proves	Find test-injected actions with no ordinary user entry.	queued						
+TV05	1	Test validity — identify what a green result really proves	Trace assertions on labels without checking the underlying action.	queued						
+TV06	1	Test validity — identify what a green result really proves	Detect audio tests that accept silence, NaNs or unchanged PCM.	queued						
+TV07	1	Test validity — identify what a green result really proves	Check mocks and synthetic projects for impossible production states.	queued						
+TV08	1	Test validity — identify what a green result really proves	Distinguish in-memory serialization from a genuine cold reopen.	queued						
+TV09	1	Test validity — identify what a green result really proves	Find dropped or weakened regressions across merge resolutions.	queued						
+TV10	1	Test validity — identify what a green result really proves	Challenge an important assertion with a known-bad disposable input and a good control.	queued						
+DSP01	1	Forgotten DSP — build a parameter matrix	Oscillator modes, tuning and manual base values.	queued						
+DSP02	1	Forgotten DSP — build a parameter matrix	Filters, cutoff ranges, modulation and sample-rate limits.	queued						
+DSP03	1	Forgotten DSP — build a parameter matrix	Envelope parameters and inverse gesture mapping.	queued						
+DSP04	1	Forgotten DSP — build a parameter matrix	LFO shapes, synchronization and reset behavior.	queued						
+DSP05	1	Forgotten DSP — build a parameter matrix	Matrix sources, destinations, signed depth and range.	queued						
+DSP06	1	Forgotten DSP — build a parameter matrix	Macro reassignment versus modulation and automation ownership.	queued						
+DSP07	1	Forgotten DSP — build a parameter matrix	Processor catalog versus insert menus and working editors.	queued						
+DSP08	1	Forgotten DSP — build a parameter matrix	Stereo width, channel modes and mono compatibility.	queued						
+DSP09	1	Forgotten DSP — build a parameter matrix	Oversampling, quality controls and latency reporting.	queued						
+DSP10	1	Forgotten DSP — build a parameter matrix	Detector, crossover and transfer displays versus real data providers.	queued						
+HR01	1	Historical regressions — check retained files too	Trace historical backing provenance and stale-load warnings through current readers.	queued						
+HR02	1	Historical regressions — check retained files too	Compare registered menus, commands and shortcuts before and after migration.	queued						
+HR03	1	Historical regressions — check retained files too	Compare precise entry, defaults and reset affordances.	queued						
+HR04	1	Historical regressions — check retained files too	Check lost parameter automation and persisted IDs across revisions.	queued						
+HR05	1	Historical regressions — check retained files too	Check old project fixtures and migration warnings against current loading.	queued						
+HR06	1	Historical regressions — check retained files too	Trace removed save, recovery and publication guards.	queued						
+HR07	1	Historical regressions — check retained files too	Identify lost performance optimizations and recoverable measurement probes.	queued						
+HR08	1	Historical regressions — check retained files too	Compare historical view models with current grouped inspection and metering.	queued						
+AT01	2	Audio truth — compare independent expectations with actual output	Equivalent playback graph versus reference offline render.	queued						
+AT02	2	Audio truth — compare independent expectations with actual output	Master versus independently summed stems in a linear fixture.	queued						
+AT03	2	Audio truth — compare independent expectations with actual output	Unequal parallel path latency and compensated impulse position.	queued						
+AT04	2	Audio truth — compare independent expectations with actual output	Automation step and ramp timing across block boundaries.	queued						
+AT05	2	Audio truth — compare independent expectations with actual output	MIDI note-on/off, retrigger ordering and tick-to-frame conversion.	queued						
+AT06	2	Audio truth — compare independent expectations with actual output	Track and bus gain; compare amplitude with `10^(dB/20)`.	queued						
+AT07	2	Audio truth — compare independent expectations with actual output	Specified pan law, hard-side isolation and stereo polarity.	queued						
+AT08	2	Audio truth — compare independent expectations with actual output	Sample-rate conversion duration, pitch and edge handling.	queued						
+AT09	2	Audio truth — compare independent expectations with actual output	Loop boundaries, discontinuities and sustained tails.	queued						
+AT10	2	Audio truth — compare independent expectations with actual output	Bypass transition, phase continuity and reported delay.	queued						
+AT11	2	Audio truth — compare independent expectations with actual output	Voice limits, stealing, release and stuck-note recovery.	queued						
+AT12	2	Audio truth — compare independent expectations with actual output	Repeatability across seeds, fresh processes and block sizes.	queued						
+PS01	2	Project survival — disposable fixtures only	Interrupt a staged save before publication.	queued						
+PS02	2	Project survival — disposable fixtures only	Simulate short writes, out-of-space and permission refusal.	queued						
+PS03	2	Project survival — disposable fixtures only	Cancel a render after WAV publication but before project import.	queued						
+PS04	2	Project survival — disposable fixtures only	Move a sample folder and relink without guessing identity.	queued						
+PS05	2	Project survival — disposable fixtures only	Replace media with different bytes under an identical name and length.	queued						
+PS06	2	Project survival — disposable fixtures only	Open a corrupt copy and check fallback preserves originals.	queued						
+PS07	2	Project survival — disposable fixtures only	Unavailable instrument/plugin round trip preserves opaque state and playback.	queued						
+PS08	2	Project survival — disposable fixtures only	Simultaneous saves and destination collision; verify retry ownership.	queued						
+PS09	2	Project survival — disposable fixtures only	Save As, close and switch while a worker owns publication.	queued						
+PS10	2	Project survival — disposable fixtures only	Undo during import and late completion against a replaced project.	queued						
+PS11	2	Project survival — disposable fixtures only	Restore checkpoint, Save As, cold reopen, checkpoint again; check unknown fields.	queued						
+PS12	2	Project survival — disposable fixtures only	Collect duplicate basenames and relocate with original sources unavailable.	queued						
+WC01	2	Workflow combinations — vary order and interruption point	Granular recall × tempo change × undo × independent reprint.	queued						
+WC02	2	Workflow combinations — vary order and interruption point	Forge preset replacement × automated macro ownership.	queued						
+WC03	2	Workflow combinations — vary order and interruption point	Floating Mixer × project switch × stale focus.	queued						
+WC04	2	Workflow combinations — vary order and interruption point	Sidechain × solo × stem delivery.	queued						
+WC05	2	Workflow combinations — vary order and interruption point	Simulated recording completion × autosave; synthetic input only.	queued						
+WC06	2	Workflow combinations — vary order and interruption point	Pattern duplication × linked edit × independent variation.	queued						
+WC07	2	Workflow combinations — vary order and interruption point	Instrument printing × media collection × relocation.	queued						
+WC08	2	Workflow combinations — vary order and interruption point	MIDI edit × loop playback × transport stop.	queued						
+WC09	2	Workflow combinations — vary order and interruption point	Plugin-state fixture × automation × cold reopen.	queued						
+WC10	2	Workflow combinations — vary order and interruption point	Stretch × reverse × export; include unsupported-action handling.	queued						
+MF01	3	Musician friction — measure the production journey	Start blank and create an instrument track.	queued						
+MF02	3	Musician friction — measure the production journey	Compose and revise a four-bar drum pattern.	queued						
+MF03	3	Musician friction — measure the production journey	Edit a chord, velocities and precise values without losing selection.	queued						
+MF04	3	Musician friction — measure the production journey	Find and automate a filter.	queued						
+MF05	3	Musician friction — measure the production journey	Establish a sidechain and identify its source.	queued						
+MF06	3	Musician friction — measure the production journey	Preview, compare, cancel and apply a sound.	queued						
+MF07	3	Musician friction — measure the production journey	Discover, float, redock and restore a panel at 1280×720.	queued						
+MF08	3	Musician friction — measure the production journey	Traverse dialogs, text/IME, disabled actions and focus restoration.	queued						
+MF09	3	Musician friction — measure the production journey	Deliver master and stems and understand failures.	queued						
+MF10	3	Musician friction — measure the production journey	Return to a prior production and recover interrupted work.	queued						
+PG01	3	Professional workflow gaps — clean-room musician needs	Creative session organization and alternate sections.	queued						
+PG02	3	Professional workflow gaps — clean-room musician needs	Piano Roll, pattern entry and musical constraints.	queued						
+PG03	3	Professional workflow gaps — clean-room musician needs	Fast repeated edits, keyboard efficiency and customization.	queued						
+PG04	3	Professional workflow gaps — clean-room musician needs	Modulation discovery and sound design.	queued						
+PG05	3	Professional workflow gaps — clean-room musician needs	Arrangement transitions and integrated production.	queued						
+PG06	3	Professional workflow gaps — clean-room musician needs	MIDI expression, voicing and composition.	queued						
+PG07	3	Professional workflow gaps — clean-room musician needs	Punch, takes and musical correction using synthetic fixtures.	queued						
+PG08	3	Professional workflow gaps — clean-room musician needs	Precision recording alignment and mix delivery.	queued						
+PG09	3	Professional workflow gaps — clean-room musician needs	Rack signal flow and instrument layering.	queued						
+PG10	3	Professional workflow gaps — clean-room musician needs	Discoverability, compact editing and contextual help.	queued						
+PG11	3	Professional workflow gaps — clean-room musician needs	Routing, session recovery and interchange.	queued						
+PG12	3	Professional workflow gaps — clean-room musician needs	Numeric sequencing and keyboard-first navigation.	queued						
+PF01	3	Performance archaeology — isolate causes before proposing changes	Idle redraws and invalidation during visible edits.	queued						
+PF02	3	Performance archaeology — isolate causes before proposing changes	Document cloning and save capture cost across project sizes.	queued						
+PF03	3	Performance archaeology — isolate causes before proposing changes	Waveform recalculation, cache invalidation and zoom.	queued						
+PF04	3	Performance archaeology — isolate causes before proposing changes	Repeated decode and source sharing across clips.	queued						
+PF05	3	Performance archaeology — isolate causes before proposing changes	Memory retention after project close and repeated opens.	queued						
+PF06	3	Performance archaeology — isolate causes before proposing changes	Instrument preparation, cancellation and stale workers.	queued						
+PF07	3	Performance archaeology — isolate causes before proposing changes	UI-thread blocking and large-session responsiveness.	queued						
+PF08	3	Performance archaeology — isolate causes before proposing changes	Callback cost, heap events and retirement under plan swaps.	queued						
+PF09	3	Performance archaeology — isolate causes before proposing changes	Duplicate compilation, binary sizes and safe cache reuse.	queued						
+PF10	3	Performance archaeology — isolate causes before proposing changes	Slow or redundant regression targets and historical benchmark recovery.	queued						
+AR01	4	Architecture and technical debt — propose reversible boundaries	Duplicate implementations across classic, CLI and Rune.	queued						
+AR02	4	Architecture and technical debt — propose reversible boundaries	Competing document, engine, history or selection owners.	queued						
+AR03	4	Architecture and technical debt — propose reversible boundaries	Oversized modules and change-coupling hotspots.	queued						
+AR04	4	Architecture and technical debt — propose reversible boundaries	Dependency direction, cycles and feature leakage.	queued						
+AR05	4	Architecture and technical debt — propose reversible boundaries	Multiple edit paths with inconsistent validation or undo.	queued						
+AR06	4	Architecture and technical debt — propose reversible boundaries	Error handling, cancellation and inconsistent recovery states.	queued						
+AR07	4	Architecture and technical debt — propose reversible boundaries	Shared-state synchronization and real-time safety boundaries.	queued						
+AR08	4	Architecture and technical debt — propose reversible boundaries	Experimental isolation and dependency-aware #206 rollback sequence.	queued						
+RR01	4	Release readiness — evidence review only	First launch, defaults and actionable setup errors.	queued						
+RR02	4	Release readiness — evidence review only	Audio-device choice and unavailable-device recovery evidence.	queued						
+RR03	4	Release readiness — evidence review only	Preferences, user directories and denied writes.	queued						
+RR04	4	Release readiness — evidence review only	Packaging inputs, dependencies, associations and install paths.	queued						
+RR05	4	Release readiness — evidence review only	High-DPI, disconnected displays and window restoration.	queued						
+RR06	4	Release readiness — evidence review only	Portable projects, offline operation and upgrade compatibility.	queued						
+RR07	4	Release readiness — evidence review only	Licensing, third-party notices and attribution gaps.	queued						
+RR08	4	Release readiness — evidence review only	Diagnostics, troubleshooting and platform-specific evidence gaps.	queued						
+CO01	4	Creative possibilities — hypotheses, never capability claims	Scale-aware chord assistant.	queued						
+CO02	4	Creative possibilities — hypotheses, never capability claims	Generative accompaniment from bounded patterns.	queued						
+CO03	4	Creative possibilities — hypotheses, never capability claims	Safe preset morphing and parameter interpolation.	queued						
+CO04	4	Creative possibilities — hypotheses, never capability claims	Audio-reactive modulation from genuine detector data.	queued						
+CO05	4	Creative possibilities — hypotheses, never capability claims	Groove extraction from existing MIDI timing.	queued						
+CO06	4	Creative possibilities — hypotheses, never capability claims	Nondestructive pattern mutation and comparison.	queued						
+CO07	4	Creative possibilities — hypotheses, never capability claims	Resampling instrument using verified printed audio.	queued						
+CO08	4	Creative possibilities — hypotheses, never capability claims	Instrument layering with shared MIDI and independent routing.	queued						
+CO09	4	Creative possibilities — hypotheses, never capability claims	Reversible mix comparison snapshots.	queued						
+CO10	4	Creative possibilities — hypotheses, never capability claims	Loudness-based gain matching with explicit headroom.	queued						
+CO11	4	Creative possibilities — hypotheses, never capability claims	Performance macro mapping and recall.	queued						
+CO12	4	Creative possibilities — hypotheses, never capability claims	Arrangement planning with bounded, reviewable edits.	queued						
