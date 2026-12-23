@@ -220,6 +220,12 @@ fn guarded<F: Fn(&mut Studio) + 'static>(s: &Studio, action: F) -> impl Fn(&mut 
             s.notice = "Finish the current edit or take first".into();
             return;
         }
+        // Wheel and routing previews can be live without an undo gesture.
+        // Leave their controls intact so the mixer can commit on release.
+        if crate::mix::busy(s) {
+            s.notice = "Finish the mixer edit first".into();
+            return;
+        }
         if crate::forge::pending(s) || s.forge.replace.is_some() {
             s.notice = "Finish the Forge edit or print first".into();
             return;
@@ -355,16 +361,24 @@ fn grid_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             )
             .child(p.label(hint, 14., 600., p.dim).absolute(20. * u, 63. * u))
             .child(
-                p.control("drum-add-track", "+ Drum Rack", 132., true, |s| {
-                    add_beat(s, None)
-                })
+                p.control(
+                    "drum-add-track",
+                    "+ Drum Rack",
+                    132.,
+                    true,
+                    guarded(s, |s| add_beat(s, None)),
+                )
                 .absolute(20. * u, 103. * u),
             );
     }
     panel = panel.child(
-        p.control("drum-add-track", "+ Drum Rack", 100., false, |s| {
-            add_beat(s, None)
-        })
+        p.control(
+            "drum-add-track",
+            "+ Drum Rack",
+            100.,
+            false,
+            guarded(s, |s| add_beat(s, None)),
+        )
         .absolute(20. * u, 14. * u),
     );
     let current = clips
@@ -527,9 +541,13 @@ fn grid_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let paint = s.drums.paint;
     panel = panel
         .child(
-            p.control("drum-variation", "+ Variation", 106., false, move |s| {
-                add_beat(s, Some(id))
-            })
+            p.control(
+                "drum-variation",
+                "+ Variation",
+                106.,
+                false,
+                guarded(s, move |s| add_beat(s, Some(id))),
+            )
             .label(format!(
                 "Append a variation of {} to {}",
                 clip.name(),
@@ -1183,6 +1201,64 @@ mod tests {
                 .any(|e| e.key.as_deref() == Some("drum-steps")
                     && e.label.as_deref().unwrap().contains("2:2:120"))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn channel_actions_preserve_an_uncommitted_mixer_wheel_preview() -> anyhow::Result<()> {
+        let (blank, _dir) = blank_runtime()?;
+        let mut s = blank.state;
+        assert!(insert_beat(&mut s, None));
+        assert!(insert_beat(&mut s, None));
+        let lane = s.track;
+        let mut rt = Runtime::new(
+            s,
+            |s, _: &mut Cx<Studio>| {
+                let p = Palette::new(s.style, 1100., 620., 1.);
+                el().size(1100., 1050.)
+                    .child(view(s, &p, 1100., 620.).absolute(0., 0.))
+                    .child(crate::mix::view(s, 1100., 430.).absolute(0., 620.))
+            },
+            (1100., 1050.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        let before = rt.state.song.doc().clone();
+        rt.click("mix-volume-master");
+        let (x, y) = rt.find("mix-volume-master").unwrap();
+        rt.wheel_xy(x, y, 0., -40.);
+        rt.frame(0.016);
+        assert!(!rt.state.song.ctl.undo_stack().in_gesture());
+        for key in ["drum-track-prev", "drum-track-mute"] {
+            assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None));
+            rt.frame(0.016);
+            assert_eq!(rt.state.track, lane);
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        }
+        rt.wheel_event(
+            rune::WheelEvent::new(0., 0.)
+                .at(x, y)
+                .phase(rune::GesturePhase::Ended),
+        );
+        rt.frame(0.016);
+        assert!(rt.state.song.doc().master().volume_db().get() > before.master().volume_db().get());
+        Ok(())
+    }
+
+    #[test]
+    fn track_mix_targets_the_displayed_rack_when_audio_is_selected() -> anyhow::Result<()> {
+        let (mut rt, _dir) = blank_runtime()?;
+        assert!(insert_beat(&mut rt.state, None));
+        let rack = rt.state.track;
+        let audio = rt.state.song.ctl.add_track("Audio")?;
+        rt.state.select_track(rack + 1);
+        rt.frame(0.);
+        rt.click("drum-track-solo");
+        rt.frame(0.016);
+        let doc = rt.state.song.doc();
+        assert!(doc.tracks()[rack].solo());
+        assert!(!doc.track(audio).unwrap().solo());
+        assert_eq!(rt.state.track, rack + 1);
         Ok(())
     }
 
