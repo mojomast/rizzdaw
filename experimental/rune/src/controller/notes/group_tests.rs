@@ -686,7 +686,10 @@ fn retrograde_audited_baseline_preserves_order_passthrough_history_and_cold_reop
     // Identical doubles (same pitch, start, end) may move together and invert.
     let double_id = ctl.append_midi(ctl.project().tracks()[0].id())?;
     let doubles = [note(960, 240, 60, 90), note(960, 240, 60, 60)];
-    assert_eq!(ctl.paste_notes(&clip(&ctl, double_id), &doubles, 960)?, 0..2);
+    assert_eq!(
+        ctl.paste_notes(&clip(&ctl, double_id), &doubles, 960)?,
+        0..2
+    );
     assert_eq!(
         ctl.retrograde_notes(&clip(&ctl, double_id), &[1, 0], 960..3840)?,
         2
@@ -806,11 +809,17 @@ fn retrograde_atomic_refusals_preserve_document_revision_and_redo() -> Result<()
     assert_unchanged(&ctl);
     // Empty, repeated, out-of-bounds indices.
     for bad_indices in [&[][..], &[12, 12], &[99]] {
-        assert!(ctl.retrograde_notes(&source, bad_indices, 960..3840).is_err());
+        assert!(
+            ctl.retrograde_notes(&source, bad_indices, 960..3840)
+                .is_err()
+        );
         assert_unchanged(&ctl);
     }
     // Stale clip snapshot.
-    assert!(ctl.retrograde_notes(&stale_after, &[12], 960..3840).is_err());
+    assert!(
+        ctl.retrograde_notes(&stale_after, &[12], 960..3840)
+            .is_err()
+    );
     assert_unchanged(&ctl);
 
     // Unselected note crossing a bound stays put and does NOT block a different pitch.
@@ -828,9 +837,15 @@ fn retrograde_atomic_refusals_preserve_document_revision_and_redo() -> Result<()
     let trimmed_rev = ctl.document_revision();
     let trimmed_undo = ctl.undo_stack().undo_len();
     // Note 2 ([100, 300)) is hidden before slip start 480.
-    assert!(ctl.retrograde_notes(&trimmed_source, &[2], 0..3840).is_err());
+    assert!(
+        ctl.retrograde_notes(&trimmed_source, &[2], 0..3840)
+            .is_err()
+    );
     // Note 10 ([1080, 1320)) is playable, but mirrors to [3000, 3240) > playable end 2880.
-    assert!(ctl.retrograde_notes(&trimmed_source, &[10], 480..3840).is_err());
+    assert!(
+        ctl.retrograde_notes(&trimmed_source, &[10], 480..3840)
+            .is_err()
+    );
     assert!(Arc::ptr_eq(&trimmed_doc, ctl.project()));
     assert_eq!(ctl.document_revision(), trimmed_rev);
     assert_eq!(ctl.undo_stack().undo_len(), trimmed_undo);
@@ -964,7 +979,10 @@ fn retrograde_numerical_render_and_timing_match_hand_authored_expectation() -> R
         .zip(&pcm_expected)
         .flat_map(|(a, b)| [(a[0] - b[0]).abs(), (a[1] - b[1]).abs()])
         .fold(0.0_f32, f32::max);
-    assert_eq!(max_diff, 0.0, "retrograde PCM must match hand-authored clip");
+    assert_eq!(
+        max_diff, 0.0,
+        "retrograde PCM must match hand-authored clip"
+    );
     assert_ne!(
         pcm_retro, pcm_forward,
         "retrograde PCM must differ from original forward phrase"
