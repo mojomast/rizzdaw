@@ -536,8 +536,8 @@ fn report(label: &str, trial: Trial, samples: &mut [Sample]) -> u64 {
             missed(s.ns, frames) && s.sched.is_some_and(|d| missed(u128::from(d.cpu), frames))
         })
         .count();
-    let exact_cpu_pairs = samples.iter().filter(|s| s.thread_cpu.is_some()).count();
-    let exact_cpu_misses = samples
+    let thread_cpu_pairs = samples.iter().filter(|s| s.thread_cpu.is_some()).count();
+    let thread_cpu_misses = samples
         .iter()
         .filter(|s| {
             missed(s.ns, frames)
@@ -545,7 +545,7 @@ fn report(label: &str, trial: Trial, samples: &mut [Sample]) -> u64 {
                     .is_some_and(|cpu| cpu * u128::from(RATE) > frames as u128 * 1_000_000_000)
         })
         .count();
-    let exact_cpu_majority_misses = samples
+    let thread_cpu_majority_misses = samples
         .iter()
         .filter(|s| missed(s.ns, frames) && s.thread_cpu.is_some_and(|cpu| cpu * 2 >= s.ns))
         .count();
@@ -607,7 +607,7 @@ fn report(label: &str, trial: Trial, samples: &mut [Sample]) -> u64 {
     // realloc and dealloc together. Zero rules out every kind of call.
     let calls: u64 = samples.iter().map(|s| s.heap_calls).sum();
     eprintln!(
-        "studio_mixed phase={label} rate={RATE} frames={frames} n={n} p50_ns={} p95_ns={} p99_ns={} max_ns={} deadline_ns={deadline:.2} overruns={overruns} alloc_realloc_dealloc_calls={calls} mean_load_pct={:.3} p99_load_pct={:.3} max_block={} repeat={repeat} probe={probe} sched_pairs={observed} cpu_advanced={cpu_advanced} misses_with_runqueue_delta={wait_misses} misses_with_cpu_delta_over_period={cpu_misses} exact_cpu_pairs={exact_cpu_pairs} exact_cpu_misses_over_period={exact_cpu_misses} exact_cpu_majority_misses={exact_cpu_majority_misses} ctx_pairs={ctx_pairs} involuntary_ctx_callbacks={involuntary_callbacks} involuntary_ctx_misses={involuntary_misses} steal_ticks={steal_ticks} steal_tick_misses={steal_tick_misses} cpu_pressure_some_us={pressure_some_us} cpu_pressure_some_misses={pressure_some_misses} cpu_pressure_full_us={pressure_full_us} cpu_pressure_full_misses={pressure_full_misses} miss_attr_scheduler={scheduler_attributed} miss_attr_steal={steal_attributed} miss_attr_cpu={cpu_attributed} miss_attr_unresolved={unresolved_attributed}",
+        "studio_mixed phase={label} rate={RATE} frames={frames} n={n} p50_ns={} p95_ns={} p99_ns={} max_ns={} deadline_ns={deadline:.2} overruns={overruns} alloc_realloc_dealloc_calls={calls} mean_load_pct={:.3} p99_load_pct={:.3} max_block={} repeat={repeat} probe={probe} sched_pairs={observed} cpu_advanced={cpu_advanced} misses_with_runqueue_delta={wait_misses} misses_with_cpu_delta_over_period={cpu_misses} thread_cpu_pairs={thread_cpu_pairs} thread_cpu_misses_over_period={thread_cpu_misses} thread_cpu_majority_misses={thread_cpu_majority_misses} ctx_pairs={ctx_pairs} involuntary_ctx_callbacks={involuntary_callbacks} involuntary_ctx_misses={involuntary_misses} steal_ticks={steal_ticks} steal_tick_misses={steal_tick_misses} cpu_pressure_some_us={pressure_some_us} cpu_pressure_some_misses={pressure_some_misses} cpu_pressure_full_us={pressure_full_us} cpu_pressure_full_misses={pressure_full_misses} miss_attr_scheduler={scheduler_attributed} miss_attr_steal={steal_attributed} miss_attr_cpu={cpu_attributed} miss_attr_unresolved={unresolved_attributed}",
         percentile(50),
         percentile(95),
         percentile(99),
