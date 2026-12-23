@@ -2444,3 +2444,110 @@ fn mounted_grain_print_keeps_capture_live_for_consecutive_reprints() -> Result<(
     );
     Ok(())
 }
+
+#[test]
+fn interrupted_save_as_preserves_last_good_bytes_and_granular_recall() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let orig = folder.path().join("Original");
+    fs::create_dir_all(&orig)?;
+    let mut s = print_fixture(&orig)?;
+    let job = print_job(&mut s)?;
+    let take = finish_print_import(&mut s, job)?;
+    let print_media = s
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .find_map(|t| t.clip(take.clip))
+        .context("missing printed clip")?
+        .media();
+    let pcm = s
+        .song
+        .ctl
+        .native_audio(print_media)
+        .unwrap()
+        .channels()
+        .to_vec();
+    let copy = s.song.ctl.collect_copy(folder.path())?;
+    drop(s);
+
+    let good_dir = copy.parent().unwrap().to_path_buf();
+    let good_bytes = fs::read(&copy)?;
+
+    // Attempt Save As onto an existing project path (fails at atomic publication).
+    let mut s = mount(crate::Score::load(&copy, true)?)?;
+    let unsaved = s.song.ctl.add_track("Unsaved")?;
+    assert!(s.song.ctl.undo_stack().is_dirty());
+    assert!(
+        s.song.ctl.save_as_verified(&copy).is_err(),
+        "Save As must refuse to overwrite an existing project at publication"
+    );
+    assert_eq!(
+        fs::read(&copy)?,
+        good_bytes,
+        "last good .rizz bytes must remain byte-for-byte untouched"
+    );
+    assert!(
+        s.song.ctl.undo_stack().is_dirty(),
+        "failed Save As must keep session dirty"
+    );
+    let leftover_stages: Vec<_> = fs::read_dir(&good_dir)?
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with(".rune-"))
+        })
+        .collect();
+    assert!(
+        leftover_stages.is_empty(),
+        "failed Save As must clean up its private staging folder"
+    );
+
+    // Simulate an interrupted private stage left on disk before public hard_link.
+    let interrupted_dir = good_dir.join(format!(".rune-{}", rizz_core::ProjectId::new()));
+    fs::create_dir(&interrupted_dir)?;
+    let interrupted_file = interrupted_dir.join("verified.rizz");
+    fs::write(&interrupted_file, &good_bytes)?;
+    let interrupted_score = crate::Score::load(&interrupted_file, true)?;
+    assert!(
+        rizzdaw_rune::controller::save::SaveTarget::adopt(&interrupted_score.ctl).is_err(),
+        "interrupted stage verified.rizz must never be adopted for in-place Save"
+    );
+    drop(interrupted_score);
+
+    // Last good project still opens cold with exact printed PCM and working recall.
+    let mut reopened = mount(crate::Score::load(&copy, true)?)?;
+    assert!(reopened.song.doc().track(unsaved).is_none());
+    assert!(
+        reopened
+            .song
+            .ctl
+            .native_audio(print_media)
+            .unwrap()
+            .channels()
+            == pcm.as_slice()
+    );
+    recall_take(&mut reopened, take.clip)?;
+    assert!(reopened.grain_panel.capture.is_some());
+    drop(reopened);
+
+    // Fresh sibling Save As succeeds after the failed publication and recalls cleanly.
+    let published = good_dir.join("Published.rizz");
+    assert!(s.song.ctl.save_as_verified(&published)?.is_some());
+    drop(s);
+    let mut reopened_pub = mount(crate::Score::load(&published, true)?)?;
+    assert!(reopened_pub.song.doc().track(unsaved).is_some());
+    assert!(
+        reopened_pub
+            .song
+            .ctl
+            .native_audio(print_media)
+            .unwrap()
+            .channels()
+            == pcm.as_slice()
+    );
+    recall_take(&mut reopened_pub, take.clip)?;
+    assert!(reopened_pub.grain_panel.capture.is_some());
+    Ok(())
+}
