@@ -1,5 +1,10 @@
 # S1 integration and conflict register
 
+## Cycle 8 · safety probes
+
+* #204 local test-only child `c8e651fbbe324cf8a867dbc3ef2741671323d682` of `56a778734`. Standalone Linux GNU 8/8 including simultaneous link/link, link/no-replace move and move/move. One winner, losing stage intact, both identities and bytes verified after retry. Forced hard-link unavailability; actual FAT remains open. Protected test copy 7,451,792 bytes SHA-256 `9d3a0d4e8c5aa08aeedea40aba254c1448c163d793f56958a498d6fc8a55761f`.
+* I8 `10bcb9e0f` direct child of `b9e2cdc9e`: owned Compare rollback before revision advance. Clean trial merge tree `f0a06d44259d76b5221a5c5ff82dcd8ce77f6f67` against `412fc5d63`; combined execution pending. RE2 E12 `c2cb8f543` requires explicit opt-in before intake; ordinary tests cannot assume pressure increases misses or Linux counters exist.
+
 ## Cycle 7 · isolated reviews
 
 * E6 local `7eff74a67c5f8d4186382d1fb42b1b23f1a1d557`, tree `7f9c3de7725716b338376f9177bcb97421cc45a2`, parent `afa702af8e863b22210d216f6fc5c598d9f2a18a`. Three engine files and two routing tests match `5115e09a8` exactly, excluding earlier detector and retirement suites. Both locks preserved. Locked offline metadata identified both targets; rustfmt passed on both tests. Execution and callback qualification pending.

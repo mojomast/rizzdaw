@@ -1,5 +1,10 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 8 · publication and UI ownership
+
+* RE1 CP4d independent execution pending. [UI01 acknowledged](https://github.com/mojomast/rizzdaw/issues/107#issuecomment-8004415032) U01–03 on `afa702af8`; coordinate U01 pitch input with PRODUCER P8. PRODUCER P3 and Gate 4f replay still pending.
+* [RE2 E12](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8004388596) reported 2/192 unloaded vs 34/192 pressured deadline misses in synthetic light work. [E13–21 queued](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8004434659). I8 correction received; I7 Stop and I15–20 remain. [#204 concurrent publication regression](s1-register.md) passed.
+
 ### Cycle 7 · qualification and intake
 
 * [RE1 built CP4d](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8004041335) `1951cd622`: protected ordinary executable 98,563,928 bytes, SHA-256 `1b9eb99e116c4e96d461db434891f73d5b9b13d014365ccac907f10f207148b7`. Warning stream lost. Baba awaits independent keyboard, PRINT, history, export and reopen results.
