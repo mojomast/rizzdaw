@@ -3,6 +3,51 @@ use rune::{Cx, Env, Runtime};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
+#[test]
+fn imported_last_bar_uses_source_time_even_with_one_bar_append_default() -> anyhow::Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = Controller::create(&dir.path().join("Late.rizz"))?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    let midi = dir.path().join("Late.mid");
+    // 480 PPQ. A single attack 121 pulses into bar 32, well past the
+    // previous import ceiling. The first 31 bars are intentional silence.
+    fs::write(&midi, b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk\0\0\0\x0e\x83\xd1\x79\x90\x40\x5a\x78\x80\x40\0\0\xff\x2f\0")?;
+    let track = s.song.doc().tracks()[0].id();
+    let id = s.song.ctl.import_midi(track, &midi)?;
+    s.song.reindex();
+    s.select_clip(0, 0);
+    s.switch(Page::Notes);
+    let mut rt = Runtime::new(
+        s,
+        |s, _: &mut Cx<Studio>| view(s, &Palette::new(s.style, 1600., 860., 1.), 1600., 620.),
+        (1600., 620.),
+        Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    let text = |key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+            .unwrap()
+            .text
+            .unwrap()
+    };
+    assert_eq!(text("notes-new-length"), "New bars");
+    assert_eq!(text("notes-bar-range"), "29–32/32");
+    assert_eq!(text("notes-ruler-119040"), "32.1");
+    assert!(rt.find("notes-timing").is_some());
+    rt.click(&format!("notes-cell-{id}-64-119280"));
+    rt.frame(0.016);
+    let clip = current(&rt.state).unwrap();
+    assert_eq!(selected_note_index(&rt.state, clip), Some(0));
+    let note = Controller::midi_grid(clip)?.notes[0];
+    assert_eq!(
+        (note.start, note.duration, note.velocity),
+        (119_282, 240, 90)
+    );
+    Ok(())
+}
+
 // CLI new-song's Lead is a 512-attack arpeggio at 64 bars. Use the CLI
 // notes replacement operation's exact row format; keep the final swung hit.
 fn starter_lead() -> Value {

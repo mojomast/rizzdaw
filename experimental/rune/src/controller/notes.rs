@@ -1455,9 +1455,9 @@ impl DocumentController {
         })
     }
 
-    /// Quantize whole playable notes. Unlike selected Snap, the historical
-    /// pattern command may shorten a release at the score end. Neither
-    /// command may merge distinct attacks or shorten to a placement trim.
+    /// Quantize whole playable notes. At the score end, use the last grid
+    /// line that fits the full sustain. Placement trims still reject moves
+    /// beyond the playable window, and distinct attacks must stay distinct.
     pub fn quantize_midi(&mut self, source: &Arc<Clip>) -> Result<()> {
         self.ensure_midi_batch_ready()?;
         let window = self.midi_window(source);
@@ -1469,8 +1469,8 @@ impl DocumentController {
             for note in &mut grid.notes {
                 let before = *note;
                 if note.start >= window.start && note.fits(window.end) {
-                    note.start = ((note.start + step / 2) / step * step).min(length - step);
-                    note.duration = note.duration.min(length - note.start);
+                    let last = (length - note.duration) / step * step;
+                    note.start = ((note.start + step / 2) / step * step).min(last);
                     before.check_timing(&window, *note)?;
                     changed |= before != *note;
                 }
@@ -2360,9 +2360,10 @@ mod tests {
         assert_eq!(grid.step, 320);
         let a = grid.notes[0];
         let b = grid.notes[1];
+        // The nearest later triplet would cut 160 ticks from the release.
         assert_eq!(
             (a.start, a.duration, a.key, a.velocity),
-            (3520, 320, 59, 91)
+            (3200, 480, 59, 91)
         );
         assert_eq!((b.start, b.duration, b.key, b.velocity), (0, 320, 115, 39));
         Ok(())

@@ -1,5 +1,20 @@
 //! Label cadence in absolute beats. Subdivision lines and hit targets never
 //! depend on how many labels fit. Also used by the whole-clip inspector.
+use std::ops::Range;
+
+/// Project both endpoints in the visible source window, independent of
+/// grid division. Keep even a one-tick sliver inside the last pixel.
+pub(super) fn note_pixels(note: Range<i64>, window: Range<i64>, width: f32) -> Option<Range<f32>> {
+    let first = note.start.max(window.start);
+    let end = note.end.min(window.end);
+    if first >= end || width < 1. {
+        return None;
+    }
+    let x = |tick| (tick - window.start) as f32 / (window.end - window.start) as f32 * width;
+    let left = x(first).min(width - 1.);
+    Some(left..x(end).max(left + 1.).min(width))
+}
+
 pub(crate) struct Ruler {
     pub stride: u64,
     pub width: f32,
@@ -31,6 +46,18 @@ impl Ruler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tick_projection_distinguishes_two_attacks_in_one_cell_and_clips_both_edges() {
+        // Bar 64, 10 ticks per point. Both attacks are in cell zero at 1/16.
+        let project = |note| note_pixels(note, 241_920..245_760, 384.);
+        assert_eq!(project(241_950..242_020), Some(3.0..10.0));
+        assert_eq!(project(242_040..242_140), Some(12.0..22.0));
+        assert_eq!(project(241_000..242_160), Some(0.0..24.0));
+        assert_eq!(project(245_759..245_760), Some(383.0..384.0));
+        assert_eq!(project(240_000..241_920), None);
+        assert_eq!(project(245_760..245_770), None);
+    }
 
     #[test]
     fn midi_parity_1080p_whole_clip_labels_span_the_song_without_touching() {

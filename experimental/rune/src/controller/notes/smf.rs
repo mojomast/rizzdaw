@@ -1,6 +1,6 @@
 //! Note-only interchange, matching apps/rizzdaw/src/midi/smf.rs. Use the
 //! shipping midly codec directly; the app's dialog and draft are GUI-owned.
-use super::{BAR, DocumentController, Grid, Note};
+use super::{BAR, DocumentController, EXISTING_BARS, Grid, MAX_NOTES, Note};
 use anyhow::{Context, Result, ensure};
 use midly::{Format, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind};
 use rizz_core::{Clip, ClipId, PPQ};
@@ -54,6 +54,9 @@ fn decode(bytes: &[u8]) -> Result<(i64, Vec<Note>)> {
             && (header.format != Format::SingleTrack || expected == 1),
         "Use type 0/1 MIDI with nonzero PPQ"
     );
+    // Check the file clock before rounding to project ticks. Even a sparse
+    // conductor track's final rest contributes to the musical length.
+    let last_pulse = EXISTING_BARS * (BAR / PPQ) * ppq;
     let mut count = 0;
     let mut length = 0;
     let mut starts = 0;
@@ -67,8 +70,11 @@ fn decode(bytes: &[u8]) -> Result<(i64, Vec<Note>)> {
             ensure!(!ended, "Unexpected data after MIDI track end");
             let event = event?;
             absolute += i64::from(event.delta.as_int());
+            ensure!(
+                absolute <= last_pulse,
+                "MIDI exceeds {EXISTING_BARS} bars of 4/4 including rests · split the file into shorter sections"
+            );
             let tick = (absolute * PPQ + ppq / 2) / ppq;
-            ensure!(tick <= BAR * 16, "Import up to 16 bars");
             length = length.max(tick);
             let TrackEventKind::Midi { channel, message } = event.kind else {
                 ended = event.kind == TrackEventKind::Meta(MetaMessage::EndOfTrack);
@@ -77,7 +83,10 @@ fn decode(bytes: &[u8]) -> Result<(i64, Vec<Note>)> {
             match message {
                 MidiMessage::NoteOn { key, vel } if vel.as_int() != 0 => {
                     starts += 1;
-                    ensure!(starts <= 4096, "Import up to 4096 notes");
+                    ensure!(
+                        starts <= MAX_NOTES,
+                        "MIDI exceeds {MAX_NOTES} notes · split the file into smaller sections"
+                    );
                     pending
                         .entry((channel, key))
                         .or_default()
@@ -107,9 +116,11 @@ fn decode(bytes: &[u8]) -> Result<(i64, Vec<Note>)> {
         );
     }
     ensure!(expected == count, "Incorrect MIDI track count");
+    ensure!(!notes.is_empty(), "No usable MIDI phrase");
+    // A sub-tick strike at the very end still needs a whole project tick.
     ensure!(
-        !notes.is_empty() && length <= BAR * 16,
-        "No usable MIDI phrase"
+        length <= EXISTING_BARS * BAR,
+        "Last note needs a tick beyond {EXISTING_BARS} bars · split the file into shorter sections"
     );
     notes.sort_by_key(|n| n.start);
     Ok(((length + BAR - 1) / BAR, notes))
@@ -199,5 +210,64 @@ impl DocumentController {
         })();
         let _ = fs::remove_file(staging);
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controller::notes::tests::Folder;
+
+    #[test]
+    fn long_smf_keeps_conductor_rests_and_late_off_grid_note_at_project_tempo() -> Result<()> {
+        // Type 1, 480 PPQ. The conductor specifies 60 BPM and ends on pulse
+        // 122880. Track two has just one attack, at pulse 121019, for 471.
+        let raw = b"MThd\0\0\0\x06\0\x01\0\x02\x01\xe0\
+                    MTrk\0\0\0\x0d\0\xff\x51\x03\x0f\x42\x40\x87\xc0\0\xff\x2f\0\
+                    MTrk\0\0\0\x0f\x87\xb1\x3b\x92\x40\x5d\x83\x57\x82\x40\0\0\xff\x2f\0";
+        let dir = Folder(std::env::temp_dir().join(format!("long-smf-{}", ClipId::new())));
+        fs::create_dir(&dir.0)?;
+        let path = DocumentController::create(&dir.0.join("Long.rizz"))?;
+        let mut ctl = DocumentController::open(path, true)?;
+        let track = ctl.project().tracks()[0].id();
+        let input = dir.0.join("long.mid");
+        let before = ctl.project().clone();
+        let mut over = *raw;
+        over[31] = 1; // Conductor rest exceeds the pattern by one pulse.
+        fs::write(&input, over)?;
+        let err = ctl.import_midi(track, &input).unwrap_err();
+        assert!(err.to_string().contains("64 bars"), "{err}");
+        assert!(Arc::ptr_eq(&before, ctl.project()));
+
+        fs::write(&input, raw)?;
+        let id = ctl.import_midi(track, &input)?;
+        let source = ctl.project().tracks()[0].clip(id).unwrap().clone();
+        assert_eq!(ctl.project().tempo().get(), 120.);
+        assert_eq!(source.length().get(), 245_760);
+        assert_eq!(ctl.note_span(&source, &[0])?.frames, 6_050_950..6_074_500);
+        let expected = Note {
+            start: 242_038,
+            duration: 942,
+            key: 64,
+            velocity: 93,
+        };
+        let output = dir.0.join("export.mid");
+        ctl.export_midi(&source, &output)?;
+        assert_eq!(load(&output)?, (64, vec![expected]));
+        let reopened = DocumentController::open(ctl.save_copy()?, true)?;
+        let saved = reopened.project().tracks()[0].clip(id).unwrap();
+        assert_eq!(DocumentController::midi_grid(saved)?.notes, [expected]);
+        ctl.quantize_midi(&source)?;
+        let snapped = ctl.project().tracks()[0].clip(id).unwrap();
+        assert_eq!(
+            DocumentController::midi_grid(snapped)?.notes,
+            [Note {
+                start: 241_920,
+                ..expected
+            }]
+        );
+        assert!(ctl.undo()? && ctl.undo()?);
+        assert!(Arc::ptr_eq(&before, ctl.project()));
+        Ok(())
     }
 }

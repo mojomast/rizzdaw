@@ -495,7 +495,12 @@ impl MidiFile {
                     s.select_clip(s.track, index);
                     batch::reset_clip(s);
                     s.switch(Page::Notes);
-                    s.notice = "Imported MIDI notes at project tempo".into();
+                    let bars = s.song.doc().tracks()[s.track].clips()[index].length().get() / BAR;
+                    s.notice = format!(
+                        "Imported MIDI notes · {bars} {} of 4/4 at project tempo ({} BPM) · no grid snap",
+                        if bars == 1 { "bar" } else { "bars" },
+                        s.song.doc().tempo().get()
+                    );
                     tx.instant();
                 }
                 true
@@ -2621,6 +2626,10 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         toolbar = toolbar.child(
             toolbar_wire(
                 p.control("notes-import", "Import .mid", 94., false, |_| {})
+                    .help(format!(
+                        "Append MIDI notes at project tempo (4/4), without snapping. Up to {} bars including rests and {} notes. File tempo and controllers are ignored.",
+                        rizz_engine::music::MAX_PATTERN_BARS, rizz_engine::music::pattern::MAX_NOTES
+                    ))
                     .on_press(import),
                 "notes-import",
                 cursor_key.as_deref() == Some("notes-import"),
@@ -2653,14 +2662,16 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .absolute(w - 300. * u, 10. * u),
     );
     panel = panel.child(
-        p.label("Bars", 12., 600., p.dim)
-            .absolute(w - 190. * u, 17. * u),
+        p.label("New bars", 11., 600., p.dim)
+            .key("notes-new-length")
+            .absolute(w - 194. * u, 17. * u),
     );
     for (i, (key, bars)) in NEW_LENGTHS.into_iter().enumerate() {
         let active = s.notes.new_bars.unwrap_or(1) == bars;
         toolbar = toolbar.child(
             toolbar_wire(
-                p.control(key, &bars.to_string(), 31., active, |_| {})
+                p.control(key, &bars.to_string(), 28., active, |_| {})
+                    .help("Length for + MIDI at end only. Existing clips and imports keep their own length.")
                     .label(format!(
                         "New MIDI clip length: {bars} {}",
                         if bars == 1 { "bar" } else { "bars" }
@@ -2673,7 +2684,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 cursor_key.as_deref() == Some(key),
                 p.accent,
             )
-            .absolute(w - (152. - i as f32 * 35.) * u, 10. * u),
+            .absolute(w - (140. - i as f32 * 32.) * u, 10. * u),
         );
     }
     let Some((clip, recipe)) = roll else {
@@ -2735,7 +2746,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         let available = right - summary_x - 4. * u;
         let count = format!("{} notes{selection}", grid.notes.len());
         let label = if available >= 330. * u {
-            format!("{} · {count} · {} ticks / step", grid.tone, grid.step)
+            format!(
+                "{} · {count} · {} {} · {} ticks / step",
+                grid.tone,
+                grid.bars,
+                if grid.bars == 1 { "bar" } else { "bars" },
+                grid.step
+            )
         } else if selected.is_some() && available < 210. * u {
             format!("{} / {} selected", s.notes.batch.count(), grid.notes.len())
         } else {
@@ -2967,20 +2984,27 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .absolute(x * u, 48. * u),
         );
     }
+    let last_bar = (bar + zoom + i64::from(vp.inset > 0)).min(grid.bars);
+    let time_scale = format!(
+        "Viewing source bars {}–{} of {} · 4/4 at {} BPM · {} ticks per beat",
+        bar + 1,
+        last_bar,
+        grid.bars,
+        s.song.doc().tempo().get(),
+        BAR / 4
+    );
     panel = panel
         .child(
             p.label(
-                format!(
-                    "{}–{}/{}",
-                    bar + 1,
-                    (bar + zoom + i64::from(vp.inset > 0)).min(grid.bars),
-                    grid.bars
-                ),
-                12.,
+                format!("{}–{last_bar}/{}", bar + 1, grid.bars),
+                11.,
                 650.,
                 p.accent,
             )
-            .absolute(80. * u, 55. * u),
+            .key("notes-bar-range")
+            .label(time_scale.clone())
+            .help(time_scale)
+            .absolute(78. * u, 55. * u),
         )
         .child(
             p.label(
@@ -3016,7 +3040,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         batch::edit_selection(s, &source, |ctl, _| {
                             ctl.set_midi_step(&source, step)
                         });
-                    }),
+                    }).help("Set the editing grid. Notes keep their timing until you use Snap or Quantize all."),
                     &key,
                     cursor_key.as_deref() == Some(key.as_str()),
                     p.accent,
@@ -3045,7 +3069,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         });
                     })
                     .label(if delta == 0 {
-                        "Quantize all notes".to_owned()
+                        "Quantize all fully playable attacks to the nearest grid line that fits their duration".to_owned()
                     } else {
                         format!("Transpose all notes {delta:+} semitone")
                     })
@@ -3242,12 +3266,37 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .create
         .as_ref()
         .filter(|c| c.matches(clip, (base, zoom)));
-    // Bin attacks only for hit testing. Never snap an imported onset, change
-    // note order, or split a note that sustains across a bar line.
+    // The cells remain generous hit targets, but the brighter bars are
+    // projected from both original endpoints, including intra-cell repeats.
+    let roll_width = cell_w * vis_cols as f32;
+    let mut timing = rune::Shape::new();
     for (index, n) in grid.notes.iter().enumerate() {
         if !(low..low + rows).contains(&n.key) {
             continue;
         }
+        let Some(pixels) =
+            ruler::note_pixels(n.start..n.start + n.duration, base..base + span, roll_width)
+        else {
+            continue;
+        };
+        let top = row_h * f32::from(rows - 1 - (n.key - low));
+        let color = if s.notes.batch.contains(selected, index) {
+            p.ink
+        } else {
+            p.accent
+        };
+        let played = sounded
+            .as_ref()
+            .is_some_and(|r| r.start < (n.start + n.duration) as f64 && r.end > n.start as f64);
+        timing = timing.rect(
+            [
+                pixels.start,
+                top + cell_height * 0.2,
+                pixels.end - pixels.start,
+                cell_height * 0.6,
+            ],
+            color.alpha(if played { 0.9 } else { 0.35 }),
+        );
         let offset = (n.key - low) as i64 * vis_cols;
         let relative = n.start - base;
         if (0..span).contains(&relative) {
@@ -3525,10 +3574,10 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             let fill = if preview {
                 p.dim.mix(p.accent, 0.75)
             } else if active {
-                p.accent
+                p.panel.mix(p.accent, 0.68)
             } else if let Some(i) = hit {
                 p.panel
-                    .mix(p.accent, 0.38 + f32::from(velocity_at(i)) / 230.)
+                    .mix(p.accent, 0.18 + f32::from(velocity_at(i)) / 360.)
             } else if insertion == Some(tick) {
                 p.panel.mix(p.accent, 0.32)
             } else if tails[slot] {
@@ -3564,6 +3613,14 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             };
             let source = clip.clone();
             let count = grid.notes.len();
+            let action: std::borrow::Cow<'_, str> = if let Some(i) = hit {
+                let note = grid.notes[i];
+                format!("Attack tick {} · {} ticks · velocity {} · Select or move · Shift-click to toggle · Shift-drag to resize", note.start, note.duration, note.velocity).into()
+            } else if !writable {
+                "Outside the playable clip · adjust the clip trim to add a note here".into()
+            } else {
+                "Add note · Shift-click to place paste · Shift-drag to select".into()
+            };
             let mut cell = el()
                 .key(format!("notes-cell-{id}-{key}-{tick}"))
                 .size(cell_width, cell_height)
@@ -3580,7 +3637,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 .row_index(usize::from(row) + 1)
                 .column_index(col as usize + 1)
                 .label(format!(
-                    "{} · tick {tick}{} · {}",
+                    "{} · cell tick {tick}{} · {action}",
                     pitch(key),
                     if coverage == 0. {
                         " · outside playback"
@@ -3588,13 +3645,6 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         " · partial playback"
                     } else {
                         ""
-                    },
-                    if hit.is_some() {
-                        "Select or move · Shift-click to toggle · Shift-drag to resize"
-                    } else if !writable {
-                        "Outside the playable clip · adjust the clip trim to add a note here"
-                    } else {
-                        "Add note · Shift-click to place paste · Shift-drag to select"
                     }
                 ))
                 .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
@@ -3822,6 +3872,14 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             note_grid = note_grid.child(cell.absolute(x - left, y - top));
         }
     }
+    let roll_height = row_h * f32::from(rows);
+    note_grid = note_grid.child(
+        rune::canvas(timing.view_box(roll_width, roll_height))
+            .key("notes-timing")
+            .size(roll_width, roll_height)
+            .a11y_hidden()
+            .absolute(0., 0.),
+    );
     // The comparison is paint only. It never contributes hit cells, note
     // indices, velocities, pitch bounds or clipboard entries.
     #[cfg(feature = "workspace-experimental")]
