@@ -227,6 +227,7 @@ impl DocumentController {
     /// values, shapes, relative timing, manual base parameters, and unrelated
     /// lanes. Rejects stale snapshots/revisions, overlapping intervals, empty
     /// selections, and occupied destination ticks atomically without history.
+    #[allow(clippy::too_many_arguments)]
     pub fn copy_automation_segment(
         &mut self,
         snapshot: &std::sync::Arc<Document>,
