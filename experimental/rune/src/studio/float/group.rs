@@ -228,7 +228,7 @@ pub(super) fn configure(
         spec = spec
             .on_window_event(|s, event, tx| event.is_consumable() && !current(s, tx.window_key()));
     }
-    spec.on_key(|s, event, tx| current(s, tx.window_key()) && crate::studio_key(s, event, tx))
+    spec.on_key(|s, event, tx| current(s, tx.window_key()) && super::shared_key(s, event, tx))
         .on_key_capture(|s, event, tx| {
             if !current(s, tx.window_key()) {
                 return true;
@@ -325,7 +325,7 @@ fn retire(s: &mut Studio, panel: Panel) {
         }
         Panel::Devices => release_devices(s),
         Panel::Editor => {
-            s.edit.cancel_fade(true);
+            super::cancel_inspector(s, true);
         }
         Panel::Browser => {}
     }

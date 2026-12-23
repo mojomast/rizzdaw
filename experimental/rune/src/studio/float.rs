@@ -311,10 +311,36 @@ fn editor_view(s: &Studio, cx: &mut Cx<Studio>) -> El {
             return;
         }
         // Native deactivation retains the text field's logical focus in Rune.
-        if !focused && s.edit.cancel_fade(true) {
+        if !focused && cancel_inspector(s, true) {
             tx.instant();
         }
     })
+}
+
+// Only one contextual inspector is mounted. Never transfer an unsubmitted
+// text edit (or its snapshot) across the native window boundary.
+fn cancel_inspector(s: &mut Studio, floating: bool) -> bool {
+    let renamed = s.edit.rename_entry.take().is_some();
+    s.edit.cancel_fade(floating) || renamed
+}
+
+fn shared_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    use rune::Key;
+    // The page belongs to the primary window. Don't let its edit::shortcut
+    // fallback or Consolidate act on a whole clip when Delete, Cut, etc.
+    // came from the floating Editor (including its chrome). Decline rather
+    // than consume: Rune may still offer the key to the local grid or field.
+    if Panel::from_window_key(tx.window_key()) == Some(Panel::Editor) {
+        match &event.key {
+            Key::Delete
+            | Key::Command('a' | 'c' | 'x' | 'v' | 'd' | 'j' | '+' | '=' | '-' | '0') => {
+                return false;
+            }
+            Key::Text(k) if k == "s" || k == "l" || k == "i" => return false,
+            _ => {}
+        }
+    }
+    crate::studio_key(s, event, tx)
 }
 
 fn browser_view(s: &Studio, cx: &mut Cx<Studio>) -> El {
@@ -425,7 +451,7 @@ fn close_devices(s: &mut Studio, _tx: &mut Tx) {
 }
 #[cfg(not(feature = "workspace-experimental"))]
 fn close_editor(s: &mut Studio, _tx: &mut Tx) {
-    s.edit.cancel_fade(true);
+    cancel_inspector(s, true);
     Panel::Editor.set_floated(s, false);
     s.layout.mark();
 }
@@ -468,6 +494,9 @@ fn detach(s: &mut Studio, panel: Panel, tx: &mut Tx, inactive: bool) {
     if panel == Panel::Editor && crate::workspace::active(s) && !crate::workspace::can_leave(s) {
         return;
     }
+    if panel == Panel::Editor {
+        cancel_inspector(s, false);
+    }
     panel.set_floated(s, true);
     s.layout.mark();
     open_host(s, panel, tx, inactive);
@@ -489,7 +518,7 @@ fn open_host(s: &mut Studio, panel: Panel, tx: &mut Tx, inactive: bool) {
     {
         spec = spec
             .on_close(close_for(panel))
-            .on_key(crate::studio_key)
+            .on_key(shared_key)
             .on_key_capture(crate::studio_key_capture)
             .on_key_up_capture(|s, event, tx| {
                 crate::forge::keybed::physical_up(s, event, tx) || crate::typing::up(s, event, tx)
@@ -536,6 +565,110 @@ pub fn toggle_float(s: &mut Studio, panel: Panel, tx: &mut Tx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rune::{Env, Key, KeyEvent, Runtime};
+    use std::sync::Arc;
+
+    fn editor(mut studio: Studio) -> Runtime<Studio> {
+        studio.layout.bottom_open = true;
+        studio.layout.bottom_tab = BottomTab::Editor;
+        let size = (1280., 800.);
+        let mut rt = rune::AppSpec::without_init("Studio", size, crate::view)
+            .with_state(studio)
+            .headless_runtime(size, Env::new(true, 1.));
+        rt.frame(0.);
+        rt.update(|s, tx| float(s, Panel::Editor, tx));
+        rt.frame(0.016);
+        rt
+    }
+
+    fn press(w: &mut Runtime<Studio>, key: Key) {
+        let event = KeyEvent::from(key);
+        w.key(event.clone());
+        w.key_up(event);
+        w.frame(0.016);
+    }
+
+    #[test]
+    fn floating_editor_delete_targets_a_drum_step_never_the_arranged_clip() -> anyhow::Result<()> {
+        // Drum edits print WAV siblings. Keep them beside a private project.
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("Beat.rizz"))?;
+        let mut song = crate::Score::load(&path, true)?;
+        let id = song.ctl.add_drum_track()?;
+        song.ctl.set_drum_step(id, 0, 0, 93)?;
+        let mut studio = Studio::new(song);
+        studio.select_clip(studio.song.doc().tracks().len() - 1, 0);
+        let mut rt = editor(studio);
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        rt.with_window(Panel::Editor.key(), |w| {
+            w.window_focus(true);
+            w.frame(0.);
+            assert!(w.state.page == crate::Page::Arrange);
+            w.update(|_, tx| tx.focus("float-dock", true));
+            w.frame(0.016);
+            assert_eq!(w.presented_focus_key(), Some("float-dock"));
+            for key in [
+                Key::Delete,
+                Key::Command('x'),
+                Key::Command('d'),
+                Key::Text("i".into()),
+            ] {
+                press(w, key);
+                assert!(Arc::ptr_eq(&before, w.state.song.doc()));
+                assert!(w.state.layout.bottom_open);
+                assert_eq!(w.state.song.ctl.undo_stack().undo_len(), depth);
+            }
+
+            w.update(|_, tx| tx.focus("drum-steps", true));
+            w.frame(0.016);
+            assert_eq!(w.presented_focus_key(), Some("drum-steps"));
+            press(w, Key::Delete);
+            assert_eq!(w.state.song.ctl.drum_rack(id).unwrap().pads[0].steps[0], 0);
+            assert_eq!(w.state.song.ctl.undo_stack().undo_len(), depth + 1);
+            press(w, Key::Command('z'));
+        })
+        .unwrap();
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.drum_rack(id)?.pads[0].steps[0], 93);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        Ok(())
+    }
+
+    #[test]
+    fn floating_rename_draft_does_not_survive_blur_or_redock() -> anyhow::Result<()> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut rt = editor(Studio::new(crate::Score::load(&path, true)?));
+        let before = rt.state.song.doc().clone();
+        rt.with_window(Panel::Editor.key(), |w| {
+            let rename = |w: &mut Runtime<Studio>| {
+                w.window_focus(true);
+                w.frame(0.016);
+                w.click("inspector-name");
+                w.frame(0.016);
+                w.paste("Unsubmitted");
+                w.frame(0.016);
+                assert_eq!(
+                    w.state.edit.rename_entry.as_ref().unwrap().edit.text,
+                    "Unsubmitted"
+                );
+            };
+            rename(w);
+            w.window_focus(false);
+            w.frame(0.016);
+            assert!(w.state.edit.rename_entry.is_none());
+            rename(w);
+        })
+        .unwrap();
+        assert!(rt.request_close_window(Panel::Editor.key()));
+        rt.frame(0.016);
+        assert!(!rt.state.layout.float_editor);
+        assert!(rt.state.edit.rename_entry.is_none());
+        assert!(rt.find("inspector-name").is_some());
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
+    }
 
     #[test]
     fn float_restore_accepts_negative_monitors_but_rejects_invalid_surface_sizes() {
