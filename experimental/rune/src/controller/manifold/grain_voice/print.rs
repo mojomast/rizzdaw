@@ -176,6 +176,108 @@ fn render(mut voice: GrainVoice, rate: u32, edges: &[Edge], file: File) -> Resul
     Ok(())
 }
 
+/// Pre-rendered stereo dry audition buffer for a MIDI donor phrase.
+/// All allocation and synthesis happen on the worker thread; the audio
+/// callback only copies bounded slices and advances a cursor.
+pub struct PhraseAudition {
+    left: Vec<f32>,
+    right: Vec<f32>,
+    cursor: usize,
+}
+
+impl PhraseAudition {
+    pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let len = left.len().min(right.len());
+        let avail = self.left.len().saturating_sub(self.cursor);
+        let n = len.min(avail);
+        if n > 0 {
+            left[..n].copy_from_slice(&self.left[self.cursor..self.cursor + n]);
+            right[..n].copy_from_slice(&self.right[self.cursor..self.cursor + n]);
+            self.cursor += n;
+        }
+        if n < len {
+            left[n..len].fill(0.);
+            right[n..len].fill(0.);
+        }
+    }
+
+    pub fn idle(&self) -> bool {
+        self.cursor >= self.left.len()
+    }
+
+    pub fn panic(&mut self) {
+        self.cursor = self.left.len();
+    }
+
+    pub fn samples(&self) -> (&[f32], &[f32]) {
+        (&self.left, &self.right)
+    }
+}
+
+/// Render a dry audition buffer on the worker thread without touching disk
+/// or mutating the project document.
+pub fn render_audition(mut voice: GrainVoice, rate: u32, notes: &[Note]) -> Result<PhraseAudition> {
+    let edges = schedule(rate, notes)?;
+    let end = edges
+        .last()
+        .context("Empty grain schedule")?
+        .frame
+        .checked_add(voice.release as u64)
+        .context("Grain release overflow")?;
+    let total = usize::try_from(end).context("Grain audition length overflow")?;
+    let mut out_l = Vec::with_capacity(total);
+    let mut out_r = Vec::with_capacity(total);
+    let mut left = [0.; 1024];
+    let mut right = [0.; 1024];
+    let mut position = 0;
+    let mut remaining = edges.as_slice();
+    let mut signal = false;
+    while position < end {
+        while let Some((edge, rest)) = remaining.split_first() {
+            if edge.frame != position {
+                break;
+            }
+            match edge.velocity {
+                Some(v) => voice.note_on(edge.pitch, v),
+                None => voice.note_off(edge.pitch),
+            }
+            remaining = rest;
+        }
+        let next = remaining.first().map_or(end, |edge| edge.frame);
+        let n = (next - position).min(left.len() as u64) as usize;
+        left[..n].fill(f32::NAN);
+        right[..n].fill(f32::NAN);
+        voice.render(&mut left[..n], &mut right[..n]);
+        for i in 0..n {
+            for sample in [left[i], right[i]] {
+                ensure!(sample.is_finite(), "Nonfinite grain audition sample");
+                ensure!(
+                    sample.abs() < 1.,
+                    "Grain audition reached full scale at frame {} · lower velocity or wet mix",
+                    position + i as u64
+                );
+                signal |= sample != 0.;
+            }
+            out_l.push(left[i]);
+            out_r.push(right[i]);
+        }
+        position += n as u64;
+    }
+    ensure!(
+        signal,
+        "Silent grain audition · choose an audible crop or adjust Position and Spray"
+    );
+    ensure!(
+        remaining.is_empty() && out_l.len() == total && out_r.len() == total,
+        "Incomplete grain audition"
+    );
+    Ok(PhraseAudition {
+        left: out_l,
+        right: out_r,
+        cursor: 0,
+    })
+}
+
 /// The browser worker holds a strong pin through verified snapshot capture.
 pub struct Published(pub(in crate::controller) Arc<Receipt>);
 

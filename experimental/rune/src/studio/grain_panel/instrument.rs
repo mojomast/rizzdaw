@@ -94,7 +94,13 @@ impl State {
     fn printing_region(&self) -> bool {
         self.job
             .as_ref()
-            .is_some_and(|job| job.stamp.region.is_some())
+            .is_some_and(|job| job.stamp.monitor_epoch.is_none() && job.stamp.region.is_some())
+    }
+
+    fn auditioning_region(&self) -> bool {
+        self.job
+            .as_ref()
+            .is_some_and(|job| job.stamp.monitor_epoch.is_some() && job.stamp.region.is_some())
     }
 }
 
@@ -180,6 +186,7 @@ struct Job {
 
 enum Output {
     Prepared(Box<GrainVoice>),
+    Auditioned(Box<print::PhraseAudition>),
     Printed(print::Published, i64),
 }
 
@@ -317,21 +324,30 @@ fn start(s: &mut Studio, revision: u64, printing: bool) -> Result<()> {
 enum PrintSource {
     Phrase,
     Region(TrackId, ClipId),
+    AuditionRegion(TrackId, ClipId),
 }
 
 // All offline sources share the same conflict checks, crop verification,
 // publication and handoff. None prepares keys and never prints.
 fn start_for(s: &mut Studio, revision: u64, request: Option<PrintSource>) -> Result<()> {
-    let printing = request.is_some();
+    let printing = matches!(
+        request,
+        Some(PrintSource::Phrase | PrintSource::Region(_, _))
+    );
+    let auditioning = matches!(request, Some(PrintSource::AuditionRegion(_, _)));
     let state = &s.grain_panel;
     if state.instrument.busy()
-        || (!printing && state.instrument.ready.is_some())
+        || (!printing && !auditioning && state.instrument.ready.is_some())
         || state.loader.waiting()
         || state.editing()
         || state.ui.drag.is_some()
     {
         return Ok(());
     }
+    if auditioning && state.instrument.ready.is_some() {
+        interrupt(s);
+    }
+    let state = &s.grain_panel;
     let Some(capture) = state.capture.as_ref() else {
         return Ok(());
     };
@@ -350,7 +366,9 @@ fn start_for(s: &mut Studio, revision: u64, request: Option<PrintSource>) -> Res
         revision,
         rate,
         region: match &request {
-            Some(PrintSource::Region(owner, clip)) => Some((*owner, *clip)),
+            Some(PrintSource::Region(owner, clip) | PrintSource::AuditionRegion(owner, clip)) => {
+                Some((*owner, *clip))
+            }
             _ => None,
         },
         monitor_epoch: (!printing).then_some(state.instrument.monitor_epoch),
@@ -383,10 +401,14 @@ fn start_for(s: &mut Studio, revision: u64, request: Option<PrintSource>) -> Res
     let phrase = match request {
         Some(PrintSource::Phrase) => Some((
             notes(&state.instrument.phrase.text, rate, doc.tempo().get())?,
-            s.position,
+            Some(s.position),
         )),
-        Some(PrintSource::Region(owner, clip)) => {
-            Some((print::region_notes(&s.song.ctl, owner, clip)?, s.position))
+        Some(PrintSource::Region(owner, clip)) => Some((
+            print::region_notes(&s.song.ctl, owner, clip)?,
+            Some(s.position),
+        )),
+        Some(PrintSource::AuditionRegion(owner, clip)) => {
+            Some((print::region_notes(&s.song.ctl, owner, clip)?, None))
         }
         None => None,
     };
@@ -394,18 +416,25 @@ fn start_for(s: &mut Studio, revision: u64, request: Option<PrintSource>) -> Res
         .name("grain-instrument".into())
         .spawn(move || {
             let voice = prepare(&doc, &source, &path, rate, position, spray, texture)?;
-            if let Some((notes, tick)) = phrase {
-                // write publishes a unique, no-replace name via an exclusive link.
-                let file = print::write(voice, rate, &notes, &path, doc.meta().id)?;
-                Ok(Output::Printed(file, tick))
-            } else {
-                Ok(Output::Prepared(Box::new(voice)))
+            match phrase {
+                Some((notes, Some(tick))) => {
+                    // write publishes a unique, no-replace name via an exclusive link.
+                    let file = print::write(voice, rate, &notes, &path, doc.meta().id)?;
+                    Ok(Output::Printed(file, tick))
+                }
+                Some((notes, None)) => {
+                    let audition = print::render_audition(voice, rate, &notes)?;
+                    Ok(Output::Auditioned(Box::new(audition)))
+                }
+                None => Ok(Output::Prepared(Box::new(voice))),
             }
         })?;
     let state = &mut s.grain_panel.instrument;
     state.job = Some(Job { stamp, handle });
     state.message = if printing {
         "Printing phrase…"
+    } else if auditioning {
+        "Auditioning MIDI…"
     } else {
         "Preparing keys…"
     }
@@ -433,6 +462,18 @@ fn finish(s: &mut Studio, job: Job) -> Result<()> {
                 .song
                 .ctl
                 .install_metered_grain_preview(voice, stamp.rate)?;
+            let state = &mut s.grain_panel.instrument;
+            state.reset_gate();
+            state.cue = Some(cue);
+            state.ready = Some(stamp);
+        }
+        Output::Auditioned(audition) => {
+            ensure!(monitor_free(s), "Monitor busy · audition again");
+            typing::cancel(s);
+            let cue = s
+                .song
+                .ctl
+                .install_grain_phrase_audition(audition, stamp.rate)?;
             let state = &mut s.grain_panel.instrument;
             state.reset_gate();
             state.cue = Some(cue);

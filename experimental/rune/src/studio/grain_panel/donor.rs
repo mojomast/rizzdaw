@@ -103,17 +103,47 @@ fn choose(s: &mut Studio, revision: u64) {
         track.name(),
         clip.name()
     );
+    let source = capture.original.key.clone();
     s.notice = format!("Grain · {label}");
+    if auditioning(s) {
+        super::interrupt(s);
+    }
     s.grain_panel.instrument.donor = Some(Choice {
         session: s.session_id,
         document: s.song.ctl.document_revision(),
         rate: s.song.ctl.render_rate(),
-        source: capture.original.key.clone(),
+        source,
         owner,
         clip: id,
         label,
         playable: result.is_ok(),
     });
+}
+
+fn auditioning(s: &Studio) -> bool {
+    super::ready(s)
+        && s.grain_panel
+            .instrument
+            .ready
+            .as_ref()
+            .is_some_and(|st| st.region.is_some())
+}
+
+fn audition(s: &mut Studio, revision: u64, target: Option<ClipId>) {
+    if auditioning(s) {
+        super::interrupt(s);
+        return;
+    }
+    if !available(s, revision) {
+        return;
+    }
+    let Some(c) = selected(s).filter(|c| c.playable && Some(c.clip) == target) else {
+        return;
+    };
+    let request = super::PrintSource::AuditionRegion(c.owner, c.clip);
+    if let Err(error) = super::start_for(s, revision, Some(request)) {
+        report(s, error);
+    }
 }
 
 fn submit(s: &mut Studio, revision: u64, target: Option<ClipId>) {
@@ -133,6 +163,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64) -> El {
     let choice = selected(s);
     let target = choice.map(|c| c.clip);
     let disabled = !available(s, revision);
+    let playing = auditioning(s);
     let conflict = super::import_conflict(s);
     let label = choice.map_or("Use project notes", |c| c.label.as_str());
     let pick = button(t, "grain-donor-next", if choice.is_some() { "Next MIDI" } else { "Pick MIDI" },
@@ -140,6 +171,28 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64) -> El {
         move |s| choose(s, revision))
         .disabled(disabled).press_on_return()
         .help("Choose notes from another region. Press again to cycle. The original tracks keep playing unless muted.");
+    let audition_face = if playing {
+        "Stop"
+    } else if s.grain_panel.instrument.auditioning_region() {
+        "Auditioning…"
+    } else {
+        "Audition"
+    };
+    let listen = button(
+        t,
+        "grain-donor-audition",
+        audition_face,
+        if playing {
+            "Stop MIDI donor audition"
+        } else {
+            "Audition selected MIDI region through this crop without saving a WAV"
+        },
+        76.,
+        move |s| audition(s, revision, target),
+    )
+    .disabled(!playing && (disabled || !super::monitor_free(s) || !choice.is_some_and(|c| c.playable)))
+    .press_on_return()
+    .help("Dry preview of the selected MIDI region through this crop. Retires on Stop, crop edit or donor change.");
     let face = if s.grain_panel.instrument.printing_region() {
         "Printing…"
     } else {
@@ -150,7 +203,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64) -> El {
         .disabled(disabled || conflict.is_some() || !choice.is_some_and(|c| c.playable)).press_on_return()
         .help(conflict.unwrap_or("Dry WAV at the playhead. Last note wins; pitch including trim is limited to ±24 st. Up to 4096 notes and 30 s, ending after the last note’s 80 ms release."));
     // Keep keyboard focus on Next as the choice changes. Rune resolves a held
-    // press by path, so only Print must move to a new path for each target.
+    // press by path, so only Audition and Print must move to a new path for each target.
     row()
         .key(format!(
             "grain-donor-{}-{revision}-{}",
@@ -165,14 +218,15 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64) -> El {
             text(label.to_owned())
                 .font(CAPTION)
                 .color(t.secondary)
-                .w(width - 194.)
+                .w((width - 276.).max(40.))
                 .truncate()
                 .help(label.to_owned()),
         )
         .child(
             row()
                 .key(format!("grain-donor-target-{target:?}"))
-                .size(98., 28.)
+                .gap(6.)
+                .child(listen)
                 .child(print),
         )
 }
@@ -282,5 +336,180 @@ fn region_buttons_preserve_audio_selection_and_print_only_the_chosen_notes() -> 
     assert!(selected(&rt.state).is_none() && !job.stamp.current(&rt.state));
     submit(&mut rt.state, revision, Some(b));
     assert!(!rt.state.grain_panel.instrument.busy());
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn donor_audition_compares_velocity_timing_rest_without_committing_and_retires_on_stop_crop_and_donor_change()
+-> anyhow::Result<()> {
+    use super::{Output, project};
+    use crate::workspace_ui::{Host, Intent};
+    use rizzdaw_rune::controller::MidiNote;
+    use std::time::{Duration, Instant};
+
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&dir.path().join("DonorAudition.rizz"))?;
+    let mut song = crate::Score::load(&path, true)?;
+    song.ctl.set_tempo(120.)?;
+    let audio = dir.path().join("Source.wav");
+    let mut wav = hound::WavWriter::create(
+        &audio,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )?;
+    for i in 0..9600 {
+        wav.write_sample(((i as f32 * 0.08).sin() * 10_000.0) as i16)?;
+    }
+    wav.finalize()?;
+    let source = song.doc().tracks()[0].id();
+    let _input = song.ctl.import_audio(&audio, source, 0)?;
+    let owner = song.ctl.add_track("Donors")?;
+
+    // Donor A: loud short note at tick 0 (velocity 115, duration 240 ticks).
+    let loud_short = song.ctl.record_midi(
+        owner,
+        0,
+        vec![MidiNote {
+            start: 0,
+            duration: 240,
+            key: 60,
+            velocity: 115,
+        }],
+    )?;
+    // Donor B: quiet note at tick 0 (velocity 32, duration 240 ticks).
+    let quiet_short = song.ctl.record_midi(
+        owner,
+        3840,
+        vec![MidiNote {
+            start: 0,
+            duration: 240,
+            key: 60,
+            velocity: 32,
+        }],
+    )?;
+    // Donor C: leading rest of 240 ticks (= 6000 frames @ 120 BPM, 48 kHz) + longer note (480 ticks).
+    let rested_long = song.ctl.record_midi(
+        owner,
+        7680,
+        vec![MidiNote {
+            start: 240,
+            duration: 480,
+            key: 64,
+            velocity: 100,
+        }],
+    )?;
+    song.reindex();
+
+    let before = song.doc().clone();
+    let depth = song.ctl.undo_stack().undo_len();
+    let mut s = Studio::new(song);
+    s.switch(crate::Page::Arrange);
+    s.layout = Default::default();
+    s.select_clip(0, 0);
+    workspace::open(&mut s);
+    s.emit(Intent::ActivateTab {
+        tab: workspace::Panel::Grains.key().into(),
+    });
+    project::request(&mut s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(&mut s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    let mut rt = rune::Runtime::new(
+        s,
+        |s: &Studio, cx: &mut rune::Cx<Studio>| super::super::view(s, cx, 760., 460.),
+        (760., 460.),
+        rune::Env::new(true, 1.),
+    );
+    rt.poll = Some(crate::poll);
+    rt.frame(0.);
+
+    let peak = |buf: &[f32]| buf.iter().fold(0.0f32, |m, &x| m.max(x.abs()));
+
+    // Render audition buffers for A, B, and C through the UI button and compare actual PCM.
+    let mut capture_audition = |rt: &mut rune::Runtime<Studio>,
+                                expected: ClipId|
+     -> anyhow::Result<(Vec<f32>, Vec<f32>)> {
+        rt.click("grain-donor-next");
+        rt.frame(0.016);
+        assert_eq!(selected(&rt.state).unwrap().clip, expected);
+        rt.click("grain-donor-audition");
+        let job = rt.state.grain_panel.instrument.job.take().unwrap();
+        assert!(job.stamp.current(&rt.state));
+        let Output::Auditioned(aud) = job.handle.join().unwrap()? else {
+            panic!("expected Output::Auditioned");
+        };
+        let (l, r) = aud.samples();
+        Ok((l.to_vec(), r.to_vec()))
+    };
+
+    let (loud_l, _) = capture_audition(&mut rt, loud_short)?;
+    let (quiet_l, _) = capture_audition(&mut rt, quiet_short)?;
+    let (rested_l, _) = capture_audition(&mut rt, rested_long)?;
+
+    // 1. Velocity comparison: loud velocity > quiet velocity in rendered PCM.
+    let loud_peak = peak(&loud_l);
+    let quiet_peak = peak(&quiet_l);
+    assert!(
+        loud_peak > quiet_peak * 1.5 && quiet_peak > 1e-4,
+        "expected loud_peak ({loud_peak}) > 1.5 * quiet_peak ({quiet_peak})"
+    );
+    // 2. Leading rest comparison: first 5,900 frames of rested_long are exact digital silence,
+    //    followed by audible signal after the 6,000-frame (240-tick) attack.
+    assert_eq!(peak(&rested_l[..5_900]), 0.0);
+    assert!(peak(&rested_l[6_000..]) > 1e-4);
+    // 3. Timing comparison: rested_long (240 rest + 480 note) is strictly longer than loud_short (240 note).
+    assert!(rested_l.len() > loud_l.len() + 10_000);
+    // 4. Non-committing: document pointer & undo stack unchanged.
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+
+    // 5. Full live install + retirement on Stop, crop edit, and donor change.
+    let start_and_wait = |rt: &mut rune::Runtime<Studio>| {
+        rt.click("grain-donor-audition");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !auditioning(&rt.state) {
+            assert!(Instant::now() < deadline, "{}", rt.state.notice);
+            rt.frame(0.016);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rt.frame(0.016);
+    };
+
+    // 5a. Retire on Stop button.
+    start_and_wait(&mut rt);
+    assert!(auditioning(&rt.state));
+    rt.click("grain-donor-audition");
+    rt.frame(0.016);
+    assert!(!auditioning(&rt.state));
+    assert!(rt.state.grain_panel.instrument.ready.is_none());
+
+    // 5b. Retire on crop change.
+    start_and_wait(&mut rt);
+    assert!(auditioning(&rt.state));
+    rt.click("grain-start-more");
+    rt.frame(0.016);
+    assert!(!auditioning(&rt.state));
+    assert!(rt.state.grain_panel.instrument.ready.is_none());
+
+    // 5c. Retire on donor change.
+    start_and_wait(&mut rt);
+    assert!(auditioning(&rt.state));
+    rt.click("grain-donor-next");
+    rt.frame(0.016);
+    assert!(!auditioning(&rt.state));
+    assert!(rt.state.grain_panel.instrument.ready.is_none());
+
+    // Still completely non-committing after all auditions and retirements.
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
     Ok(())
 }

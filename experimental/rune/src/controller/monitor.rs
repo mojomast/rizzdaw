@@ -27,6 +27,10 @@ enum Player {
         Box<super::manifold::grain_voice::GrainVoice>,
         Arc<AtomicU64>,
     ),
+    GrainPhrase(
+        Box<super::manifold::grain_voice::print::PhraseAudition>,
+        Arc<AtomicU64>,
+    ),
 }
 
 /// One reader per installed crop. Both channels come from the same rendered
@@ -69,6 +73,10 @@ impl Player {
                 // A replaced crop may still have a reader and an unread peak.
                 meter.store(u64::MAX, Ordering::Relaxed);
             }
+            Self::GrainPhrase(v, meter) => {
+                v.panic();
+                meter.store(u64::MAX, Ordering::Relaxed);
+            }
         }
     }
     fn is_idle(&self) -> bool {
@@ -76,6 +84,7 @@ impl Player {
             Self::Forge(v) => v.is_idle(),
             Self::Dry(v) => v.is_idle(),
             Self::Grain(v, _) => v.idle(),
+            Self::GrainPhrase(v, _) => v.idle(),
         }
     }
     fn process_following(
@@ -104,6 +113,15 @@ impl Player {
                         }
                         Input::Panic { .. } | Input::AllNotesOff { .. } => v.panic(),
                         _ => {}
+                    }
+                }
+                v.render(left, right);
+                Ok(())
+            }
+            Self::GrainPhrase(v, _) => {
+                for &event in events {
+                    if matches!(event, Input::Panic { .. } | Input::AllNotesOff { .. }) {
+                        v.panic();
                     }
                 }
                 v.render(left, right);
@@ -407,7 +425,7 @@ impl Output {
             }
             self.inputs.clear();
             #[cfg(feature = "manifold-experimental")]
-            if let Player::Grain(_, meter) = voice {
+            if let Player::Grain(_, meter) | Player::GrainPhrase(_, meter) = voice {
                 let peak = |samples: &[f32]| {
                     let v = samples
                         .iter()
@@ -499,6 +517,24 @@ impl super::DocumentController {
         self.audio
             .monitor
             .publish(Player::Grain(voice, meter.0.clone()), None)?;
+        Ok(meter)
+    }
+
+    #[cfg(feature = "manifold-experimental")]
+    pub fn install_grain_phrase_audition(
+        &mut self,
+        audition: Box<super::manifold::grain_voice::print::PhraseAudition>,
+        rate: u32,
+    ) -> Result<GrainCue> {
+        self.audio.ensure_ready()?;
+        ensure!(
+            rate == self.render_rate(),
+            "Audio device rate changed · audition grains again"
+        );
+        let meter = GrainCue::new();
+        self.audio
+            .monitor
+            .publish(Player::GrainPhrase(audition, meter.0.clone()), None)?;
         Ok(meter)
     }
 
