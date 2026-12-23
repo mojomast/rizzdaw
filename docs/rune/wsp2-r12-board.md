@@ -123,6 +123,17 @@ E4 `82fc03b7f` **held** after K2 identified unresolved directory initialization,
 
 **Queue:** RE2 independent CP1 release execution, RE1 CP2 first-use challenge, E4 managed-storage correction, E5 `970e22013` media-anchor and name tests on the isolated shelf branch, 3a live fixture checks and serialized controlled retirement measurements. With 646 MiB disk, 239 MiB temporary and 169 MiB shared memory free, further coordinator linking is suspended. Use the existing verification hosts. [A decision](../changes/CR-draft-R12-A.md) · [E decision](../changes/CR-draft-R12-E.md).
 
+### Independent CP1 test receipt and follow-up
+
+[RE2 F baseline](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7989798857) reproduced selection leaking after dismissal and during the second tempo press, late MIDI completion after cancellation and cutoff rollback on release. The focused path field itself selected its text correctly. See [#18](https://github.com/mojomast/rizzdaw/issues/18), [#19](https://github.com/mojomast/rizzdaw/issues/19) and [#20](https://github.com/mojomast/rizzdaw/issues/20).
+
+[RE2 CP1 release-profile tests](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7990823542), `83a1d4bbd`: 494 library names (18 ignored) and 1061 Studio names (six ignored) discovered. All 10 + 23 expected additions found exactly once. **58/58 library, 120/124 Studio; four repeatable failures.** Counts exclude the ignored CLI parity control. This receipt establishes test execution only. The floating roll and two chooser cases match the 2a rows above. CP2b development passes have no effect on CP1's result.
+
+- [#28](https://github.com/mojomast/rizzdaw/issues/28) · `forge_access_pedal_return_and_bypass_status` still expected the pre-`2c19eb525` enabled footer. Integration `109193dc6ae76973a78aaac8a2d566eff4396048` (tree `30650c93d5fede6c15e704696aa656aae8472bc5`, parent `752a74749`) checks both presence and absence of the bypass warning and cutoff hint after each toggle. Retains state, history and focus assertions. Test-only change; exact rerun required.
+- [#17](https://github.com/mojomast/rizzdaw/issues/17) · isolated E5 `c1b49aa220072d860e6b36dc9cd975ecae3b555a` (tree `f332abd01631804b37683baf38366f2aa68b7c83`, parent `970e22013`) guards Favourite and Reveal against an unverified display path after relocation. Added pending, verified fallback and failure assertions to `recovered_project_row_previews_and_imports_only_its_recording`. E5 predates the E4 writer hold. Do not integrate the branch wholesale. Require the marked-shelf fixture with writing disabled, Windows stage release and replacement tests, and a newer unreadable sibling versus a usable recovery offer. Keep historical generations intact.
+
+Both edits passed targeted Rust 1.100.1 `rustfmt --check` and `git diff --check`. E5 metadata stopped twice on missing sparse checkout inputs (coach, then capture). Local capacity stopped further work. Neither edit has compile or execution clearance. Retain the immutable candidate identities above.
+
 ### 10:32 UTC · verification queue and custody update
 
 1. [RE2 acknowledged](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7989040868) F custody, 84 GiB free and beginning the private baseline. RE2 owns the first compilation slot for checkpoint 1. No build completion claimed.
