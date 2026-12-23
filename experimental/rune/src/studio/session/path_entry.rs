@@ -123,6 +123,8 @@ pub(super) fn fallback(s: &mut Studio, tx: &mut Tx, ticket: Ticket, action: Acti
     if !ticket.current_for(s, &action) {
         return;
     }
+    // A native failure can arrive after another gesture has already started.
+    crate::notes::interrupt_pointer(s);
     let suggested = match &action {
         Action::Open(missing) => missing.clone(),
         Action::New(_) => Some(crate::projects_dir().join(super::UNTITLED)),

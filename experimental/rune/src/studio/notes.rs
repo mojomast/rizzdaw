@@ -225,7 +225,6 @@ fn reveal_note(s: &mut Studio, clip: &Arc<Clip>, start: i64, key: u8) {
 
 #[derive(Default)]
 pub struct State {
-    #[cfg(feature = "workspace-experimental")]
     pointer: RollPointer,
     #[cfg(feature = "workspace-experimental")]
     comparison: comparison::State,
@@ -273,14 +272,12 @@ pub struct State {
     wheel_pitch_zoom: f32,
 }
 
-#[cfg(feature = "workspace-experimental")]
 #[derive(Default)]
 struct RollPointer {
     epoch: u32,
     released_cell: Option<(u8, i64)>,
 }
 
-#[cfg(feature = "workspace-experimental")]
 impl RollPointer {
     // Rune may route the release through a rebuilt handler at the same key.
     // Carry the mount generation in gesture scratch, not the view closure.
@@ -301,11 +298,8 @@ impl RollPointer {
 /// even if the chooser has been cancelled and the same clip is still visible.
 pub(crate) fn interrupt_pointer(s: &mut Studio) {
     let notes = &mut s.notes;
-    #[cfg(feature = "workspace-experimental")]
-    {
-        notes.pointer.epoch = notes.pointer.epoch.wrapping_add(1);
-        notes.pointer.released_cell = None;
-    }
+    notes.pointer.epoch = notes.pointer.epoch.wrapping_add(1);
+    notes.pointer.released_cell = None;
     notes.drag = None;
     notes.create = None;
     notes.stroke = None;
@@ -3609,7 +3603,6 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     }
                     // A stationary pointer queues Press after Drag Up. Only a
                     // live release arms it; keyboard and AT invoke directly.
-                    #[cfg(feature = "workspace-experimental")]
                     if tx.press_point().is_some()
                         && s.notes.pointer.released_cell.take() != Some((key, tick))
                     {
@@ -3643,7 +3636,6 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 let length = (grid.bars * BAR).min(playable.end);
                 let first_tick = playable.start;
                 cell = cell.on_drag(move |s: &mut Studio, d, tx| {
-                    #[cfg(feature = "workspace-experimental")]
                     if !s.notes.pointer.accepts(d) {
                         return;
                     }
@@ -3685,10 +3677,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         // A press that never left the click slop belongs to
                         // on_press, which adds the same one-step note.
                         if d.dx.abs() <= 4. && d.dy.abs() <= 4. {
-                            #[cfg(feature = "workspace-experimental")]
-                            {
-                                s.notes.pointer.released_cell = Some((key, tick));
-                            }
+                            s.notes.pointer.released_cell = Some((key, tick));
                         } else {
                             let start = base + sketch.span.0 as i64 * step;
                             if let Some(last) = sketch.marquee_to {
@@ -3748,7 +3737,6 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                             .child(p.label(velocity_at(i).to_string(), 11., 750., p.bg));
                 }
                 cell = cell.on_drag(move |s: &mut Studio, d, tx| {
-                    #[cfg(feature = "workspace-experimental")]
                     if !s.notes.pointer.accepts(d) {
                         return;
                     }
@@ -3810,10 +3798,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         // Dense grids can fit a step inside the click slop.
                         // Leave a click (especially Shift-toggle) to on_press.
                         if d.dx.abs() <= 4. && d.dy.abs() <= 4. {
-                            #[cfg(feature = "workspace-experimental")]
-                            {
-                                s.notes.pointer.released_cell = Some((key, tick));
-                            }
+                            s.notes.pointer.released_cell = Some((key, tick));
                             return;
                         }
                         if (change.ticks, change.length, change.semitones) == (0, 0, 0) {
@@ -3955,7 +3940,6 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .absolute(left + edge, top)
             .hover_fill(p.dim.alpha(0.15))
             .on_drag(move |s: &mut Studio, d, tx| {
-                #[cfg(feature = "workspace-experimental")]
                 if !s.notes.pointer.accepts(d) {
                     return;
                 }
@@ -4038,7 +4022,6 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         panel = panel.child(
             lane.child(rune::canvas(shape.view_box(lane_w, lane_h)).size(lane_w, lane_h))
                 .on_drag(move |s: &mut Studio, d, tx| {
-                    #[cfg(feature = "workspace-experimental")]
                     if !s.notes.pointer.accepts(d) {
                         return;
                     }

@@ -124,6 +124,43 @@ fn mounted_midi_error_retries_and_round_trips_one_undoable_append() -> anyhow::R
 }
 
 #[test]
+fn cancelled_midi_chooser_disarms_stationary_press_and_existing_note_move() -> anyhow::Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut rt = mount(dir.path())?;
+    let doc = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let selected = rt.state.notes.selected.as_ref().map(|(_, i)| *i);
+    for (from, to) in [(960, 960), (240, 240), (240, 1920)] {
+        let start = rt
+            .find(&super::tests::cell_key(&rt.state, 64, from))
+            .unwrap();
+        let end = rt.find(&super::tests::cell_key(&rt.state, 64, to)).unwrap();
+        rt.pointer_down(start.0, start.1);
+        settle(&mut rt);
+        if from != to {
+            rt.pointer_move(end.0, end.1);
+            settle(&mut rt);
+        }
+        assert!(rt.state.notes.create.is_some() || rt.state.notes.drag.is_some());
+        rt.update(import);
+        settle(&mut rt);
+        rt.resolve_file_dialog(None).unwrap();
+        settle(&mut rt);
+        rt.pointer_up(end.0, end.1);
+        settle(&mut rt);
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        assert_eq!(rt.state.notes.selected.as_ref().map(|(_, i)| *i), selected);
+    }
+    rt.click(&super::tests::cell_key(&rt.state, 64, 960));
+    settle(&mut rt);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    assert!(rt.state.song.ctl.undo()?);
+    assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
 fn midi_chooser_retires_held_piano_roll_draw_before_cancel() -> anyhow::Result<()> {
     let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut rt = mount(dir.path())?;
