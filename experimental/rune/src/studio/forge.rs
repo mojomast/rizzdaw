@@ -48,6 +48,8 @@ mod lfosection;
 mod macstrip;
 #[path = "forge/matrix.rs"]
 mod matrix;
+#[path = "forge/matrix_inspect.rs"]
+mod matrix_inspect;
 #[path = "forge/osection.rs"]
 mod osection;
 #[path = "forge/picker.rs"]

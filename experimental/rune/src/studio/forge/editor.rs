@@ -3,7 +3,7 @@
 use super::{
     Studio, controls,
     dock::{self, Dock, Gesture},
-    fx, matrix,
+    fx, matrix, matrix_inspect,
 };
 use rizz_core::{Document, TrackId};
 use rizz_dsp::forge::presets;
@@ -1022,8 +1022,15 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
         height = height.max(78. + 34. + needed);
     } else if e.page == Page::Matrix {
         // The cohesive matrix grows with occupied rows; the viewport scrolls
-        // the full canonical height rather than clipping routes.
-        let needed = matrix::required_height(&e.draft, width - 16.);
+        // the full canonical height rather than clipping routes. The read-only
+        // destination inspection below it adds its own measured height.
+        let inspect = matrix_inspect::required_height(&e.draft, width - 16.);
+        let inspect = if inspect > 0. {
+            inspect + matrix_inspect::PAGE_GAP
+        } else {
+            0.
+        };
+        let needed = matrix::required_height(&e.draft, width - 16.) + inspect;
         height = height.max(78. + needed);
     } else if e.page == Page::Perform && !enlarge && !comparing {
         height = height.max(78. + 200.);
@@ -1065,7 +1072,19 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
             Page::Sound => controls::view(s, &e.draft, &e.viz, t, (bw, bh), ready, &dock)
                 .key("forge-sound-page"),
             Page::Matrix => {
-                matrix::view(s, &e.draft, t, bw, bh, ready, &dock).key("forge-matrix-page")
+                let inspect = matrix_inspect::required_height(&e.draft, bw);
+                let gap = if inspect > 0. {
+                    matrix_inspect::PAGE_GAP
+                } else {
+                    0.
+                };
+                col()
+                    .size(bw, bh)
+                    .gap(gap)
+                    .child(
+                        matrix::view(s, &e.draft, t, bw, bh, ready, &dock).key("forge-matrix-page"),
+                    )
+                    .child(matrix_inspect::view(&e.draft, t, bw, ready, &dock))
             }
             Page::Perform => col()
                 .items_center()
