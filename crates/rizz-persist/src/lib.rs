@@ -36,6 +36,7 @@ pub mod migrate;
 pub mod paths;
 pub mod preset;
 pub mod project;
+pub mod publish;
 pub mod save;
 
 pub use autosave::{AutosavePolicy, RecoveryCandidate, discover_recovery, write_autosave};
