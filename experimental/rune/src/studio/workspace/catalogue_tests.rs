@@ -390,7 +390,12 @@ fn chooser_modal_and_text_entry_block_the_catalogue_shortcut() -> anyhow::Result
     press(&mut rt, Key::Escape);
     assert!(!workspace::menu_open(&rt.state));
 
-    click(&mut rt, "wui-tab-sounds");
+    if rt.find("wui-tab-sounds").is_none() {
+        click(&mut rt, "wui-overflow");
+        click(&mut rt, "wui-of-sounds");
+    } else {
+        click(&mut rt, "wui-tab-sounds");
+    }
     rt.update(|s, tx| {
         workspace::sync(s, tx);
     });

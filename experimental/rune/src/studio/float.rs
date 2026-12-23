@@ -30,7 +30,7 @@ pub(crate) use group::{GroupState, SavedGroup, detached_page, project_replaced, 
 const PRIMARY_KEY: &str = "studio-main";
 
 /// Which panel a float window hosts. Keys double as shared-window keys.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
     Mixer,
     Devices,
