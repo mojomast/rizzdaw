@@ -198,15 +198,20 @@ pub fn churn(dir: &Path, iterations: usize) -> Result<()> {
     let final_drained = retired.drain();
     let final_drain_ns = drain_start.elapsed().as_nanos();
     let after_drain_rss = rss_kib().unwrap_or(0);
-    let shutdown_start = Instant::now();
+    // Drop the compile-side reference first so the engine owns the final
+    // active-plan reference and its drop measures real graph destruction.
+    drop(current);
+    let handle_shutdown_start = Instant::now();
     drop(handle);
+    let handle_drop_ns = handle_shutdown_start.elapsed().as_nanos();
+    let engine_shutdown_start = Instant::now();
     drop(engine);
-    let engine_drop_ns = shutdown_start.elapsed().as_nanos();
+    let engine_drop_ns = engine_shutdown_start.elapsed().as_nanos();
     let first_rss = rss.first().copied().unwrap_or(0);
     let end_rss = rss.last().copied().unwrap_or(0);
     let max_rss = rss.iter().copied().max().unwrap_or(0);
     println!(
-        "R-PERF-CHURN iterations={iterations} wall_s={:.3} compile_p50_us={} compile_p95_us={} compile_max_us={} render_p50_us={} render_p95_us={} render_max_us={} rss_start_kib={first_rss} rss_end_kib={end_rss} rss_max_kib={max_rss} rss_delta_kib={} rss_after_final_drain_kib={after_drain_rss} queue_highwater={queue_highwater} final_drained={final_drained} final_drain_ns={final_drain_ns} engine_drop_ns={engine_drop_ns}",
+        "R-PERF-CHURN iterations={iterations} wall_s={:.3} compile_p50_us={} compile_p95_us={} compile_max_us={} render_p50_us={} render_p95_us={} render_max_us={} rss_start_kib={first_rss} rss_end_kib={end_rss} rss_max_kib={max_rss} rss_delta_kib={} rss_after_final_drain_kib={after_drain_rss} queue_highwater={queue_highwater} final_drained={final_drained} final_drain_ns={final_drain_ns} handle_drop_ns={handle_drop_ns} engine_drop_ns={engine_drop_ns}",
         start.elapsed().as_secs_f64(),
         percentile(&compile_ns, 50) / 1000,
         percentile(&compile_ns, 95) / 1000,
