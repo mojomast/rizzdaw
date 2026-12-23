@@ -41,6 +41,8 @@ pub mod save;
 mod stretch;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod time_edit_tests;
 mod tracks;
 mod transport;
 
