@@ -57,7 +57,7 @@ impl Destination {
     /// from a saved media path or follow a redirected relative reference.
     pub(super) fn resume(owner: ProjectId, media: &MediaRef) -> Result<Self> {
         let (root, name) = Self::existing_root(owner, media)?;
-        Self::open(root, owner, &name, false)
+        Self::open(&root, owner, &name, false)
     }
 
     /// Read-only ownership classification query for collection review:
@@ -67,7 +67,7 @@ impl Destination {
         let Ok((root, name)) = Self::existing_root(owner, media) else {
             return false;
         };
-        Self::open(root, owner, &name, false).is_ok()
+        Self::open(&root, owner, &name, false).is_ok()
     }
 
     fn existing_root(owner: ProjectId, media: &MediaRef) -> Result<(PathBuf, String)> {
