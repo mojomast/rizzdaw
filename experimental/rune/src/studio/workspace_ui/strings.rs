@@ -27,8 +27,10 @@ pub const STRING_PARAMS: [(&str, &str, f32, f32, f32, f32); 7] = [
 #[derive(Clone, Debug, PartialEq)]
 pub struct StringsModel {
     pub key: String,
-    /// Values in STRING_PARAMS order; length must be exactly 7.
+    /// Proposed/draft values in STRING_PARAMS order; length must be exactly 7.
     pub values: [f32; 7],
+    /// Currently applied/saved values in STRING_PARAMS order.
+    pub saved: [f32; 7],
     /// Current preset display name supplied by the host, if any.
     pub preset: Option<String>,
     pub revision: u64,
@@ -44,6 +46,21 @@ impl StringsModel {
         } else {
             "Hybrid — plucked and bowed articulations"
         }
+    }
+
+    /// Compact saved-vs-proposed summary for pick position and bow pressure.
+    pub fn excitation_summary(&self) -> String {
+        let pick = if (self.saved[2] - self.values[2]).abs() > 1e-4 {
+            format!("Pick {:.3} -> {:.3}", self.saved[2], self.values[2])
+        } else {
+            format!("Pick {:.3}", self.values[2])
+        };
+        let bow = if (self.saved[4] - self.values[4]).abs() > 1e-4 {
+            format!("Bow {:.3} -> {:.3}", self.saved[4], self.values[4])
+        } else {
+            format!("Bow {:.3}", self.values[4])
+        };
+        format!("{pick} · {bow}")
     }
 }
 
@@ -102,7 +119,11 @@ pub trait StringsHost {
 
 fn clamp_param(index: usize, v: f32) -> f32 {
     let (_, _, min, max, _, _) = STRING_PARAMS[index];
-    if v.is_finite() { v.clamp(min, max) } else { min }
+    if v.is_finite() {
+        v.clamp(min, max)
+    } else {
+        min
+    }
 }
 
 fn seq(s: &mut impl StringsHost) -> u64 {
@@ -204,18 +225,33 @@ pub const STRIP_HEIGHT: f32 = 64.0;
 
 fn strip_shape(model: &StringsModel, t: Tokens) -> Shape {
     let mut shape = Shape::new();
-    // String line across the strip; pick position marker placed by the
-    // exact parameter fraction within its own range, bow pressure as an
-    // intensity wash beneath — no invented visualization.
+    // String line across the strip; saved vs proposed pick markers placed by
+    // the exact parameter fraction within its own range, bow pressure as an
+    // intensity wash — no invented visualization.
     let mid = STRIP_HEIGHT / 2.0;
     shape = shape.rect([0.0, mid - 0.5, STRIP_WIDTH, 1.0], t.secondary);
     let (_, _, pmin, pmax, _, _) = STRING_PARAMS[2];
+    if (model.saved[2] - model.values[2]).abs() > 1e-4 {
+        let sfrac = (model.saved[2] - pmin) / (pmax - pmin);
+        let sx = sfrac.clamp(0.0, 1.0) * STRIP_WIDTH;
+        shape = shape.rect(
+            [sx - 1.0, 12.0, 2.0, STRIP_HEIGHT - 24.0],
+            t.secondary.alpha(0.65),
+        );
+    }
     let frac = (model.values[2] - pmin) / (pmax - pmin);
     let px = frac.clamp(0.0, 1.0) * STRIP_WIDTH;
     shape = shape.rect([px - 1.5, 8.0, 3.0, STRIP_HEIGHT - 16.0], t.accent);
-    // Bow pressure wash: alpha exactly the pressure value, so zero
-    // pressure is visibly nothing — matching the silent-bow truth.
+    // Saved vs proposed bow pressure wash: alpha matches pressure, so zero
+    // pressure is visibly absent — matching the silent-bow truth.
+    let saved_pressure = model.saved[4].clamp(0.0, 1.0);
     let pressure = model.values[4].clamp(0.0, 1.0);
+    if saved_pressure > 0.0 && (saved_pressure - pressure).abs() > 1e-4 {
+        shape = shape.rect(
+            [0.0, mid - 8.0, STRIP_WIDTH, 4.0],
+            t.secondary.alpha(saved_pressure * 0.45),
+        );
+    }
     if pressure > 0.0 {
         shape = shape.rect(
             [0.0, mid + 4.0, STRIP_WIDTH, 6.0],
@@ -225,7 +261,12 @@ fn strip_shape(model: &StringsModel, t: Tokens) -> Shape {
     shape
 }
 
-pub fn view<S: StringsHost + 'static>(_s: &S, _cx: &mut Cx<S>, t: Tokens, model: &StringsModel) -> El {
+pub fn view<S: StringsHost + 'static>(
+    _s: &S,
+    _cx: &mut Cx<S>,
+    t: Tokens,
+    model: &StringsModel,
+) -> El {
     let key = format!("wui-strings-{}", model.key);
     let revision = model.revision;
     let skey = model.key.clone();
@@ -264,7 +305,12 @@ pub fn view<S: StringsHost + 'static>(_s: &S, _cx: &mut Cx<S>, t: Tokens, model:
                     .radius(4.0)
                     .border(1.0, t.stroke)
                     .on_press(move |s: &mut S, _tx: &mut rune::Tx| {
-                        dispatch_strings(s, StringsAction::RequestPresets { strings: skey2.clone() });
+                        dispatch_strings(
+                            s,
+                            StringsAction::RequestPresets {
+                                strings: skey2.clone(),
+                            },
+                        );
                     })
                     .child(text("Presets").font(CAPTION).color(t.text)),
             ),
@@ -279,7 +325,11 @@ pub fn view<S: StringsHost + 'static>(_s: &S, _cx: &mut Cx<S>, t: Tokens, model:
         .w(STRIP_WIDTH)
         .h(STRIP_HEIGHT)
         .focusable(true)
-        .label(format!("excitation strip · {}", model.articulation()))
+        .label(format!(
+            "excitation strip · {} · {}",
+            model.excitation_summary(),
+            model.articulation()
+        ))
         .on_drag(move |s: &mut S, d: &mut rune::Drag, _tx| {
             if matches!(d.phase, Phase::Down | Phase::Move) {
                 let frac = (d.x / STRIP_WIDTH).clamp(0.0, 1.0);
@@ -341,10 +391,18 @@ pub fn view<S: StringsHost + 'static>(_s: &S, _cx: &mut Cx<S>, t: Tokens, model:
                     let fine = ev.mods.shift;
                     let delta = match ev.key {
                         Key::Right | Key::Up => {
-                            if fine { step / 10.0 } else { step }
+                            if fine {
+                                step / 10.0
+                            } else {
+                                step
+                            }
                         }
                         Key::Left | Key::Down => {
-                            if fine { -step / 10.0 } else { -step }
+                            if fine {
+                                -step / 10.0
+                            } else {
+                                -step
+                            }
                         }
                         Key::Delete | Key::Backspace => {
                             dispatch_strings(
