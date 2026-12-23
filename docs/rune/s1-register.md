@@ -1,0 +1,22 @@
+# S1 integration and conflict register
+
+Astra owns `task/astra093-s1-integration`. The commit introducing this register (S0) is a documentation-only child of frozen CP4c `3e3f2dee5869ec1e6aa4ce6608c227350a7b35fa` (tree `f98aedb9d9dd1563a3ddd16b463173e92f6d933c`, parent `718158bf51b84dd74cfb7e73b43a29c5fd30fea0`). Main stays at `0baab77ecffe394c8d6ac7697ab7958d112ef2d9`. Older integration `0cf045365` shares `d39538b44cc913beba730eb5e9d3db0e0bec5e92`; use its [history review](https://github.com/mojomast/rizzdaw/blob/0cf045365/docs/rune/wsp2-r12-divergence.md) as evidence only.
+
+## Intake at cut
+
+|Source|Disposition and crossing test|
+|---|---|
+|#21 #170 `f18d6c07e` → `b13a8955b`|CP4c descendant, 3 local passes. Stage reproduction and Browser fix together; independently replay relocated, recovered, replaced media, stale preview cancellation and imports before promotion. Astra owns `controller/browser*`, Studio Browser, context menu and sampler bridge.|
+|#30 `46db5bda2` → `ea31e088b`, `0c55c2837`|Preserve diagnostics separately. Stage only the sibling test correction; independently verify exiting inert rows disappear and enabled input still works. No processor acknowledgement credit. AWK owns PR #16 `a16145164`, Astra runtime bridge.|
+|#40 #92 `db892c7d1`, `beda9ddc2`, `75152e38e`, `0d86eefd2` → `53e9061e9` → `3232ee2f5` → `d436e925b` → `1f3381e9e`|Baseline, probe, old reader and isolated recipe lineage only. [77-case evidence](https://github.com/mojomast/rizzdaw/blob/0cf045365/docs/rune/wsp2-r12-grain-review.md) awaits Kyle. Conflicts: controller/browser.rs with #21, project/relink with storage, grain panel with instruments. Reconcile semantically and repeat old/new reader, move, offline and publication checks only after adoption approval.|
+|#9 `f7cb5bae9`, #8 `bbb079b3c`, #7 `23ace27e9`, #6 `58928671b`, #5 `0d47be0f2`, #3 `ae67b07af`|Retain original history and platform, routing, Forge and qualification evidence; no wholesale intake. #12 `9d08adbae` and #13 `db39b66d5` stay Mac-specific pending native qualification. #14 Lucas remains upstream; no dependency movement.|
+|#204–208|New planning records, no code intake. Astra: reconcile #204 with #22 exclusive publication; #207 with #43 retention safety; #208 with snapshot identity and late save completion. #205 checks separate from qualification; #206 main landing held.|
+|#35 #37|RE1 stays on CP4c. 21 directed green; focus ownership and evaluation media outstanding. Separate dock traversal 25 vs 24 budget (#164); no limit relaxation. No transfer of successor results to CP4c.|
+
+## Crossing rules
+
+- RE2 owns engine internals, compensation, callback probes and retirement. No telemetry contract changes. Key peak is not detector engagement. Retain reference renderer and RT-safe processor ownership. Exercise exports and instrument monitoring after shared engine changes.
+- PRODUCER owns Studio drums, patterns, notes and local arrangement/automation edits. INSTRUMENTS owns grain panel and Strings local UI. Producer owns note selection; instruments consume immutable snapshots. Neither changes the other's backing, routing or shared command dispatch. Compare selected IDs, one undo, print and reopen after crossings.
+- Astra owns project identity, recovery, schema, file publication, shared document/engine/history boundaries, workspace, focus/router, presets of the workspace and all shared wiring. Keep `ParamBlock`, Forge DSP, mappings, automation, preferences, layouts, text/IME, modal, performance, floating precedence and Windows accessibility. No external plugins, capture, source or private artifact transfers.
+- Rust 1.100.1; locked Studio `workspace-experimental,manifold-experimental`; Rune `be411453add75cc6c9fae62d627a54d7a4e9a8a3`, Manifold `cc42fb663b94811eea403b369a63cc8c53659d03`. SHA-256 root lock `3b07e723292a175ad666206c556fc82b34b1dca9690ed2787050a72a703a35cb`, Rune lock `b0c654d61f0bea29001dd3d168298299ab7e828f9b67662b6270e71c5abde916`.
+- For each receipt append issue, owner, base/head/tree/parent, touched boundary, conflicting pending heads, disposition, independent witness and replay result. Compare against current integration tip and all open deliveries, retain failed evidence. Stage per concern, replay intersecting paths on combined tree, promote independently verified slices one at a time. New SHA required for a changed base. Project 1 owns live status; implementation, compile, independent verification, musician and release decisions are distinct.
