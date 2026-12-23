@@ -524,6 +524,8 @@ impl Gesture {
     }
 
     fn point(&self, s: &mut Studio, tick: i64, old: Option<Point>, new: Option<Point>) {
+        #[cfg(test)]
+        POINT_ENTRIES.set(POINT_ENTRIES.get() + 1);
         let DeviceTarget::Track(track) = self.target.owner else {
             return;
         };
@@ -540,6 +542,8 @@ impl Gesture {
             return;
         }
         let doc = s.song.doc().clone();
+        #[cfg(test)]
+        POINT_WRITES.set(POINT_WRITES.get() + 1);
         s.run(|ctl| {
             ctl.edit_plugin_automation(
                 &doc,
@@ -604,6 +608,12 @@ impl Gesture {
 #[cfg(test)]
 #[path = "bridge_qualification.rs"]
 mod bridge_qualification;
+
+#[cfg(test)]
+thread_local! {
+    static POINT_ENTRIES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static POINT_WRITES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(test)]
 mod tests {
@@ -836,6 +846,22 @@ mod tests {
                 .is_some_and(|l| l.starts_with("Write Gain · Output · #43 "))
         }));
         for reason in ["Stop playback", "Unlock", "Enable", "Unfreeze"] {
+            let mut rt = mount((310., 104.))?;
+            let write = rt
+                .elements()
+                .into_iter()
+                .find(|n| n.key.as_deref().is_some_and(|k| k.ends_with("-write")))
+                .unwrap()
+                .key
+                .clone()
+                .unwrap();
+            let before = rt.state.song.doc().clone();
+            POINT_ENTRIES.set(0);
+            POINT_WRITES.set(0);
+            assert!(rt.accessibility_action(&write, rune::accesskit::Action::Click, None));
+            rt.frame(0.016);
+            assert_eq!(POINT_ENTRIES.get(), 1);
+            POINT_ENTRIES.set(0);
             rt.update(|s, _| {
                 s.playing = reason == "Stop playback";
                 let state = &mut s.plugins.inspector;
@@ -852,11 +878,35 @@ mod tests {
                     .any(|n| n.key.as_deref() == Some("param-point-status")
                         && n.label.as_deref().is_some_and(|l| l.starts_with(reason)))
             );
-            assert!(!nodes.iter().any(|n| {
-                n.key
-                    .as_deref()
-                    .is_some_and(|k| k.starts_with("param-lane-"))
-            }));
+            let retained = nodes
+                .iter()
+                .filter(|n| {
+                    n.key
+                        .as_deref()
+                        .is_some_and(|k| k.starts_with("param-lane-"))
+                })
+                .count();
+            let accepted = rt.accessibility_action(&write, rune::accesskit::Action::Click, None);
+            rt.frame(0.016);
+            rt.settle_all();
+            rt.frame(0.016);
+            let settled = rt
+                .elements()
+                .iter()
+                .filter(|n| {
+                    n.key
+                        .as_deref()
+                        .is_some_and(|k| k.starts_with("param-lane-"))
+                })
+                .count();
+            eprintln!(
+                "{reason}: retained={retained} accepted={accepted} entries={} writes={} settled={settled}",
+                POINT_ENTRIES.get(),
+                POINT_WRITES.get()
+            );
+            assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+            assert_eq!(POINT_WRITES.get(), 0);
+            assert_eq!(settled, 0);
         }
         Ok(())
     }
