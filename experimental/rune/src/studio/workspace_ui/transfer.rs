@@ -200,6 +200,8 @@ pub fn view_embedded<S: TransferHost + 'static>(t: Tokens, model: &TransferModel
         })
         .font(CAPTION)
         .color(if other_available { t.accent } else { t.secondary })
+        .w(TRANSFER_WIDTH)
+        .wrap()
         .key(format!("{key}-switch-label")),
     ));
 
@@ -209,17 +211,16 @@ pub fn view_embedded<S: TransferHost + 'static>(t: Tokens, model: &TransferModel
             .w(TRANSFER_WIDTH)
             .h(TRANSFER_HEIGHT),
     );
-    // Exact axis labels and mode disclosure. Static analytical curves also
-    // disclose the ±1 display clamp and the processing stages this memoryless
-    // map omits; a measured capture makes no such analytical claim.
+    // Exact axis labels and mode disclosure. Every drawn curve uses the same
+    // ±1 display clamp; static analytical curves additionally disclose the
+    // processing stages this memoryless map omits, while a measured capture
+    // makes no such analytical claim.
     let mut axes = format!(
-        "{} · input −1..+1 × output −1..+1 · dry reference (y = x)",
+        "{} · input −1..+1 × output −1..+1 · dry reference (y = x) · display clamp ±1",
         model.active_label(),
     );
     if model.mode == TransferMode::Analytical {
-        axes.push_str(
-            " · display clamp ±1 · omits oversampling FIR, DC blocker, latency, smoothing",
-        );
+        axes.push_str(" · omits oversampling FIR, DC blocker, latency, smoothing");
     }
     panel.child(
         text(axes)
