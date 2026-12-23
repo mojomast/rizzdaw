@@ -61,13 +61,18 @@ impl Scale {
     }
 }
 
+fn gain_mark_left(g: Geometry) -> f32 {
+    // On a narrow strip shorten the tick, not the three-character label.
+    (g.fader_x - 19.0_f32.max(g.cap_w * 0.5)).max(6.0 + 18.0 + 3.0)
+}
+
 pub(super) fn rulers(mut shape: Shape, g: Geometry, height: f32, t: Tokens) -> (Shape, El) {
     let mut overlay = el().absolute(0.0, 0.0).size(g.width, height).a11y_hidden();
     let right = g.fader_x - 7.0;
     for (db, y, label) in Scale::Gain.ticks(g) {
         let unity = db == 0.0;
         let left = if label.is_some() {
-            right - 12.0
+            gain_mark_left(g)
         } else {
             right - 6.0
         };
@@ -200,7 +205,10 @@ mod tests {
                 (200.0, true),
             ] {
                 let g = Geometry::routed(width, height, master, routing_budget(height).min(98.0));
-                assert!(g.meter_label_x + 18.0 <= width - 2.0);
+                assert!(gain_mark_left(g) - 3.0 - 18.0 >= 6.0);
+                assert!(gain_mark_left(g) - 3.0 <= g.fader_x - g.cap_w * 0.5 - 3.0);
+                assert!(g.meter_label_x + 18.0 <= width - 6.0);
+                assert!(g.meter_label_x >= g.meter_x + g.meter_pair_w() + 4.0);
                 assert!(g.meter_x >= g.fader_x + g.cap_w * 0.5 + 5.0);
                 for scale in [Scale::Gain, Scale::Level] {
                     let mut labels = Vec::new();

@@ -36,6 +36,9 @@ mod group;
 #[cfg(feature = "workspace-experimental")]
 #[path = "mix/history.rs"]
 mod history;
+#[cfg(feature = "workspace-experimental")]
+#[path = "mix/inserts.rs"]
+mod inserts;
 #[cfg(test)]
 #[path = "mix/mounted_tests.rs"]
 mod mounted_tests;
@@ -189,6 +192,8 @@ struct RoutingEntry {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RoutingPopup {
+    #[cfg(feature = "workspace-experimental")]
+    Insert(precision::Binding),
     #[cfg(feature = "workspace-experimental")]
     Routes(routes::Owner),
     Send {
@@ -886,6 +891,17 @@ fn handle_routing_change(
     }
 }
 
+// winit's positive Y scroll reveals content above (WM_MOUSEWHEEL +120,
+// X11 button 4). Rune preserves Y in ticks and pixel deltas, even before
+// Shift routing. The shared binding negates it for content motion; mixer
+// values should instead increase on wheel-up, just like Page Up.
+fn mixer_binding_input(mut input: Input) -> Input {
+    if let Input::Wheel { ticks, .. } = &mut input {
+        *ticks = -*ticks;
+    }
+    input
+}
+
 fn dispatch_routing_input(s: &mut Studio, target: RoutingTarget, input: Input, tx: &mut Tx) {
     // Routing rows are denser than the main fader. Keep the console's familiar
     // double-click reset there; exact entry remains the focused Enter gesture.
@@ -1091,9 +1107,13 @@ pub fn cancel_gestures(s: &mut Studio) {
 pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     let stale_group = group::discard_stale(s, tx);
     #[cfg(feature = "workspace-experimental")]
-    if let Some(RoutingPopup::Routes(owner)) = s.mix.popup
-        && !owner.current(s)
-    {
+    let stale_popup = match s.mix.popup {
+        Some(RoutingPopup::Insert(binding)) => !binding.current(s),
+        Some(RoutingPopup::Routes(owner)) => !owner.current(s),
+        _ => false,
+    };
+    #[cfg(feature = "workspace-experimental")]
+    if stale_popup {
         close_routing_popup(s, tx, true);
     }
     let stale_entry = s
@@ -1151,7 +1171,7 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
         dispatch_routing_input(s, target, Input::Poll(now), tx);
     }
     #[cfg(feature = "workspace-experimental")]
-    let had_active = s.mix.history.take_repaint() || had_active;
+    let had_active = s.mix.history.take_repaint() || stale_popup || had_active;
     had_active
 }
 
@@ -1465,7 +1485,11 @@ impl Geometry {
             34.0
         } + if master { 4.0 } else { 0.0 };
         let cap_h = if master { 21.0 } else { 19.0 };
-        let fader_x = (width * 0.43).clamp(43.0, width - 61.0);
+        let fader_x = if WORKSPACE && narrow {
+            42.0
+        } else {
+            (width * 0.43).clamp(43.0, width - 61.0)
+        };
         let meter_x = fader_x + cap_w / 2.0 + 11.0;
         let meter_w = if narrow {
             6.0
@@ -1478,8 +1502,10 @@ impl Geometry {
         let (meter_x, meter_w) = if WORKSPACE {
             let gap = if narrow { 5.0 } else { (width * 0.075).round() };
             let x = (fader_x + cap_w / 2.0 + gap).round();
-            let lane = ((width - x - meter_gap - 25.0) * 0.5).floor();
-            (x, lane.clamp(7.0, if master { 16.0 } else { 12.0 }))
+            // Reserve the label gutter, three mono digits and an outer
+            // inset before dividing the remaining space between L and R.
+            let lane = ((width - x - meter_gap - 4.0 - 18.0 - 6.0) * 0.5).floor();
+            (x, lane.clamp(6.0, if master { 16.0 } else { 12.0 }))
         } else {
             (meter_x, meter_w)
         };
@@ -2594,7 +2620,7 @@ fn send_level_control(
                     s.mix.routing_controls.borrow_mut().remove(&target);
                     return;
                 }
-                dispatch_routing_input(s, target, input, tx)
+                dispatch_routing_input(s, target, mixer_binding_input(input), tx)
             },
             "mix-bank"
         ),
@@ -2789,7 +2815,17 @@ fn duck_row(s: &Studio, strip: &RoutingStrip, width: f32, roving: &StripRoving, 
         Some(id) => track_label(&strip.sources, id).unwrap_or("Missing"),
     };
     let active = duck.source.is_some();
-    let value_width = 31.0;
+    // At 104 pt strip pitch the detector has just 90 pt. Only an active
+    // source needs a dB column; never fade the short, fixed Off state.
+    let value_width = if active { 31.0 } else { 14.0 };
+    let source_text = text(source).font(CAPTION).color(t.text);
+    let source_text = if active {
+        source_text
+            .w((width - 42.0 - value_width).max(14.0))
+            .truncate_fade()
+    } else {
+        source_text
+    };
     let face = el()
         .key(duck_row_key(track))
         .role("button")
@@ -2812,14 +2848,7 @@ fn duck_row(s: &Studio, strip: &RoutingStrip, width: f32, roving: &StripRoving, 
                 .color(if active { t.accent } else { t.secondary })
                 .absolute(4.0, 4.0),
         )
-        .child(
-            text(source)
-                .font(CAPTION)
-                .w((width - 42.0 - value_width).max(14.0))
-                .truncate_fade()
-                .color(t.text)
-                .absolute(38.0, 1.0),
-        )
+        .child(source_text.absolute(38.0, 1.0))
         .child(
             text(if active {
                 compact_db(duck.amount_db)
@@ -3221,7 +3250,7 @@ fn routing_slider_control(
         label,
         Studio,
         move |s: &mut Studio, input: Input, tx: &mut Tx| {
-            dispatch_routing_input(s, target, input, tx)
+            dispatch_routing_input(s, target, mixer_binding_input(input), tx)
         }
     );
     bound.on_drag(move |s: &mut Studio, d, tx| {
@@ -3500,6 +3529,8 @@ fn routing_overlay(s: &Studio, w: f32, h: f32, t: Tokens, strips: &[RoutingStrip
         return el();
     };
     let popup_el = match popup {
+        #[cfg(feature = "workspace-experimental")]
+        RoutingPopup::Insert(binding) => inserts::popup(s, binding, w, h, t),
         #[cfg(feature = "workspace-experimental")]
         RoutingPopup::Routes(owner) => routes::popup(s, owner, w, h, t),
         RoutingPopup::Send { track, index } => {
@@ -4018,7 +4049,7 @@ fn strip(
                     format!("{} pan", track.name()),
                     Studio,
                     move |s: &mut Studio, input: Input, tx: &mut Tx| {
-                        dispatch_input(s, target, input, tx)
+                        dispatch_input(s, target, mixer_binding_input(input), tx)
                     },
                     "mix-bank"
                 )
@@ -4070,7 +4101,7 @@ fn strip(
                 format!("{name} volume"),
                 Studio,
                 move |s: &mut Studio, input: Input, tx: &mut Tx| {
-                    dispatch_input(s, volume_target, input, tx)
+                    dispatch_input(s, volume_target, mixer_binding_input(input), tx)
                 },
                 "mix-bank"
             ),
@@ -4476,6 +4507,11 @@ fn bank_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx, strip_height: f
     let Some(cursor) = resolve_mixer_cursor(s, &order) else {
         return false;
     };
+    #[cfg(feature = "workspace-experimental")]
+    if matches!(&event.key, Key::Text(k) if k.eq_ignore_ascii_case("i")) {
+        inserts::open(s, precision::Binding::for_strip(s, cursor), tx);
+        return true;
+    }
     let routing_strips = s.song.ctl.mixer_strips();
     let active = resolve_mixer_control(
         s.song.doc().tracks(),
@@ -4955,6 +4991,16 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                     point::trigger(s, active_control.as_ref().and_then(|c| c.points), t)
                         .absolute(w - t.inset - title_space, (top - 24.) / 2.),
                 );
+                if console_w - title_space >= 300.
+                    && let MixerStrip::Track(id) = active_strip
+                    && let Some(track) = s.song.doc().track(id)
+                {
+                    title_space += 84.;
+                    root = root.child(
+                        inserts::trigger(s, track, t)
+                            .absolute(w - t.inset - title_space, (top - 24.) / 2.),
+                    );
+                }
             }
         }
         let title = text(format!("Mixer   /   {} channels", tracks.len()))
@@ -8771,6 +8817,73 @@ mod tests {
     }
 
     #[test]
+    fn narrow_duck_off_leaves_space_before_the_plus() -> anyhow::Result<()> {
+        let (mut rt, source, _) = routing_runtime(0)?;
+        rt.frame(0.);
+        let elements = rt.elements();
+        let key = duck_row_key(source);
+        let [x, y, w, h] = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(key.as_str()))
+            .unwrap()
+            .rect;
+        assert_eq!(w, 90.);
+        let label = |name: &str| {
+            elements
+                .iter()
+                .find(|e| {
+                    e.text.as_deref() == Some(name)
+                        && (x..x + w).contains(&e.rect[0])
+                        && (y..y + h).contains(&e.rect[1])
+                })
+                .unwrap()
+                .rect
+        };
+        let off = label("Off");
+        let plus = label("+");
+        assert!(plus[0] - off[0] >= 32.);
+        assert!(off[0] + off[2] + 4. <= plus[0]);
+        assert!(plus[0] + plus[2] <= x + w);
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn insert_appends_once_to_the_roving_channel_and_rejects_a_stale_picker() -> anyhow::Result<()>
+    {
+        let (mut rt, source, returns) = routing_runtime(0)?;
+        let bus = returns[0];
+        rt.state.mix.cursor = Some(MixerStrip::Track(bus));
+        rt.frame(0.);
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        rt.click("mix-add-insert");
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.click("mix-insert-filter");
+        rt.frame(0.016);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        let slots = rt.state.song.doc().track(bus).unwrap().devices();
+        assert_eq!(slots.len(), 1);
+        assert_eq!(
+            slots[0].kind(),
+            &rizz_core::DeviceKind::Builtin(rizz_core::BuiltinKind::Filter)
+        );
+        assert!(rt.state.song.ctl.undo()?);
+        rt.frame(0.016);
+        let restored = rt.state.song.doc().clone();
+        assert!(restored.track(bus).unwrap().devices().is_empty());
+        rt.click("mix-add-insert");
+        rt.frame(0.016);
+        assert!(rt.find("mix-insert-filter").is_some());
+        rt.state.mix.cursor = Some(MixerStrip::Track(source));
+        rt.click("mix-insert-filter");
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&restored, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[test]
     fn focused_fader_wheel_gestures_preview_then_commit_once() -> anyhow::Result<()> {
         let mut rt = studio_runtime()?;
         rt.frame(0.0);
@@ -8778,7 +8891,11 @@ mod tests {
         let before = before_doc.master().volume_db().get();
         rt.click("mix-volume-master");
         let (x, y) = rt.find("mix-volume-master").unwrap();
-        rt.wheel_xy(x, y, 0.0, -40.0);
+        // Four high-resolution quarter detents. The line-to-point factor
+        // depends on host settings; ticks, not scaled dy, set the amount.
+        for _ in 0..4 {
+            rt.wheel_event(WheelEvent::new(0., 30.).ticks(Some(0.25)).at(x, y));
+        }
         rt.frame(0.016);
         assert!(Arc::ptr_eq(rt.state.song.doc(), &before_doc));
         rt.wheel_event(
@@ -8787,9 +8904,17 @@ mod tests {
                 .phase(GesturePhase::Ended),
         );
         rt.frame(0.016);
-        assert!(rt.state.song.doc().master().volume_db().get() > before);
+        assert_eq!(rt.state.song.doc().master().volume_db().get(), before + 0.5);
         assert!(rt.state.song.ctl.undo()?);
         assert_eq!(rt.state.song.doc().master().volume_db().get(), before);
+        rt.frame(0.016);
+        rt.wheel_event(WheelEvent::new(0., -20.).precise(true).at(x, y));
+        rt.wheel_event(WheelEvent::new(0., 0.).at(x, y).phase(GesturePhase::Ended));
+        rt.frame(0.016);
+        assert_eq!(
+            rt.state.song.doc().master().volume_db().get(),
+            before - 0.25
+        );
         Ok(())
     }
 

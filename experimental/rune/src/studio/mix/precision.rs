@@ -2,22 +2,29 @@
 //! hidden value a real readout and editor above the bank, outside virtualization.
 use super::*;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Binding {
     session: rizz_core::ProjectId,
     revision: u64,
-    strip: MixerStrip,
+    pub(super) strip: MixerStrip,
 }
 
 impl Binding {
     pub(super) fn capture(s: &Studio, target: Target) -> Self {
-        Self {
-            session: s.session_id,
-            revision: s.song.ctl.document_revision(),
-            strip: match target {
+        Self::for_strip(
+            s,
+            match target {
                 Target::Pan(id) | Target::Volume(Some(id)) => MixerStrip::Track(id),
                 Target::Volume(None) => MixerStrip::Master,
             },
+        )
+    }
+
+    pub(super) fn for_strip(s: &Studio, strip: MixerStrip) -> Self {
+        Self {
+            session: s.session_id,
+            revision: s.song.ctl.document_revision(),
+            strip,
         }
     }
 
