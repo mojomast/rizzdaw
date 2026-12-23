@@ -538,6 +538,63 @@ mod tests {
     }
 
     #[test]
+    fn runtime_trim_invalidates_stale_choice_without_applying() -> anyhow::Result<()> {
+        let (_dir, mut rt) = runtime()?;
+        rt.click("takes-choice-1");
+        rt.frame(0.016);
+        assert_eq!(
+            rt.state
+                .takes
+                .comparison
+                .as_ref()
+                .and_then(|comparison| comparison.active()),
+            Some(TakeVariant::Octave)
+        );
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let clip_id = rt.state.selected().expect("selected take source").id();
+
+        rt.update(move |s, _| {
+            s.song
+                .ctl
+                .trim_clip(clip_id, rizz_core::edit::TrimEdge::End, -240)
+                .expect("trim take source");
+        });
+        rt.frame(0.016);
+        assert!(rt.find("takes-stale").is_some());
+        assert_eq!(
+            rt.state
+                .takes
+                .comparison
+                .as_ref()
+                .and_then(|comparison| comparison.active()),
+            Some(TakeVariant::Octave),
+            "the stale choice remains visible for diagnosis but must not apply"
+        );
+        let trimmed = rt.state.song.doc().clone();
+        let trimmed_depth = rt.state.song.ctl.undo_stack().undo_len();
+        assert!(!Arc::ptr_eq(&before, &trimmed));
+        assert_eq!(trimmed_depth, depth + 1);
+
+        rt.click("takes-audition");
+        rt.frame(0.016);
+        assert!(rt.state.takes.feedback.contains("changed"));
+        assert!(rt.state.takes.last_audition.is_none());
+        rt.click("takes-apply");
+        rt.frame(0.016);
+        assert!(rt.state.takes.feedback.contains("changed"));
+        assert!(Arc::ptr_eq(&trimmed, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), trimmed_depth);
+        assert_eq!(
+            rt.state.selected().expect("trimmed selection").id(),
+            clip_id,
+            "trim preserves the musician's selected clip identity"
+        );
+        assert!(rt.state.takes.comparison.is_some());
+        Ok(())
+    }
+
+    #[test]
     fn runtime_refuses_stale_source_without_changing_history() -> anyhow::Result<()> {
         let (_dir, mut rt) = runtime()?;
         let before = rt.state.song.doc().clone();
