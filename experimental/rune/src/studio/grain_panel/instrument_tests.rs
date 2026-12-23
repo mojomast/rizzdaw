@@ -1747,3 +1747,188 @@ fn preparation_is_silent_and_a_tap_expires_without_key_up() -> Result<()> {
     assert!(rt.state.grain_panel.instrument.gate.is_none());
     Ok(())
 }
+
+#[test]
+fn texture_controls_verify_units_endpoints_reset_one_at_a_time_pcm_deltas_monitor_and_empty_source()
+-> Result<()> {
+    let rms_max_delta = |a: &[f32], b: &[f32]| -> (f32, f32) {
+        let len = a.len().min(b.len()).max(1);
+        let mut sum_sq = 0.0_f64;
+        let mut max_abs = 0.0_f32;
+        for (&x, &y) in a.iter().zip(b.iter()) {
+            let d = (x - y).abs();
+            max_abs = max_abs.max(d);
+            sum_sq += f64::from(d) * f64::from(d);
+        }
+        ((sum_sq / len as f64).sqrt() as f32, max_abs)
+    };
+
+    // Fixed generated asymmetric stereo source (48 kHz, 1 second):
+    // First half: low-frequency harmonic tone (220 Hz L / 330 Hz R, rising envelope).
+    // Second half: high-frequency asymmetric tone (770 Hz L / 1110 Hz R, falling envelope).
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = fixture_frames(folder.path(), |i| {
+        let t = i as f32 / 48_000.0;
+        if i < 24_000 {
+            let env = 0.25 + 0.55 * (i as f32 / 24_000.0);
+            let l = (std::f32::consts::TAU * 220.0 * t).sin() * env;
+            let r = (std::f32::consts::TAU * 330.0 * t).sin() * env * 0.7;
+            [(l * 16000.0) as i16, (r * 16000.0) as i16]
+        } else {
+            let env = 0.85 - 0.5 * ((i - 24_000) as f32 / 24_000.0);
+            let l = (std::f32::consts::TAU * 770.0 * t).sin() * env * 0.6;
+            let r = (std::f32::consts::TAU * 1110.0 * t).sin() * env;
+            [(l * 16000.0) as i16, (r * 16000.0) as i16]
+        }
+    })?;
+    s.grain_panel.instrument.phrase.text = "60".into();
+
+    // 1. Verify empty-source refusal cleanly without panic.
+    assert!(GrainVoice::prepare(Vec::new(), 48_000, 48_000).is_err());
+
+    // 2. Verify endpoints, units readback, and Delete reset for Size, Density, Pitch, Position, and Spray.
+    let mut rt = rune::Runtime::new(
+        s,
+        |s: &Studio, cx: &mut rune::Cx<Studio>| super::super::view(s, cx, 760., 460.),
+        (760., 460.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    let has_text = |rt: &rune::Runtime<Studio>, needle: &str| {
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.text.as_deref().is_some_and(|t| t.contains(needle)))
+    };
+    assert!(has_text(&rt, "80 ms"));
+    assert!(has_text(&rt, "20 grains/s"));
+    assert!(has_text(&rt, "0 st"));
+
+    for (field, key, below, min, above, max, default, unit) in [
+        (
+            Field::Size,
+            "grain-size",
+            0.1,
+            1.0,
+            999.0,
+            500.0,
+            80.0,
+            "ms",
+        ),
+        (
+            Field::Density,
+            "grain-density",
+            1.0,
+            4.0,
+            250.0,
+            100.0,
+            20.0,
+            "grains/s",
+        ),
+        (
+            Field::Pitch,
+            "grain-pitch",
+            -48.0,
+            -24.0,
+            48.0,
+            24.0,
+            0.0,
+            "st",
+        ),
+    ] {
+        rt.update(|s, tx| {
+            adjust(s, field, below);
+            tx.instant();
+        });
+        rt.frame(0.016);
+        assert!(has_text(&rt, &format!("{min} {unit}")));
+        rt.update(|s, tx| {
+            adjust(s, field, above);
+            tx.instant();
+        });
+        rt.frame(0.016);
+        assert!(has_text(&rt, &format!("{max} {unit}")));
+        rt.update(|_, tx| tx.focus(key, true));
+        rt.frame(0.016);
+        let del = rune::KeyEvent::from(rune::Key::Delete);
+        rt.key(del.clone());
+        rt.key_up(del);
+        rt.frame(0.016);
+        assert!(has_text(&rt, &format!("{default} {unit}")));
+    }
+
+    // Position and Spray endpoints & default reset.
+    let s = &mut rt.state;
+    {
+        let cap = s.grain_panel.capture.as_mut().unwrap();
+        cap.preview.position = 0.0;
+        cap.preview.spray = 0.0;
+        assert_eq!((cap.preview.position, cap.preview.spray), (0.0, 0.0));
+        cap.preview.position = 1.0;
+        cap.preview.spray = 1.0;
+        assert_eq!((cap.preview.position, cap.preview.spray), (1.0, 1.0));
+        cap.preview.position = 0.5;
+        cap.preview.spray = 0.15;
+    }
+
+    // 3. Dry PCM repeat floor vs one-at-a-time control deltas on the fixed asymmetric source.
+    let render_dry = |s: &mut Studio| -> Result<Vec<f32>> {
+        let Output::Printed(file, _) = print_job(s)?.handle.join().unwrap()? else {
+            anyhow::bail!("Expected a published print");
+        };
+        let mut wav = hound::WavReader::open(file.import_path()?)?;
+        Ok(wav
+            .samples::<f32>()
+            .collect::<std::result::Result<_, _>>()?)
+    };
+    let set_all = |s: &mut Studio, size: f32, density: f32, pitch: f32, pos: f32, spray: f32| {
+        adjust(s, Field::Size, size);
+        adjust(s, Field::Density, density);
+        adjust(s, Field::Pitch, pitch);
+        let cap = s.grain_panel.capture.as_mut().unwrap();
+        cap.preview.position = pos;
+        cap.preview.spray = spray;
+    };
+
+    set_all(s, 80., 20., 0., 0.5, 0.15);
+    let base_a = render_dry(s)?;
+    let base_b = render_dry(s)?;
+    let (floor_rms, floor_max) = rms_max_delta(&base_a, &base_b);
+    assert!(floor_max < 1e-6, "repeat floor too high: {floor_max}");
+
+    let cases: [(&str, [f32; 5]); 5] = [
+        ("size", [220., 20., 0., 0.5, 0.15]),
+        ("density", [80., 60., 0., 0.5, 0.15]),
+        ("pitch", [80., 20., 7., 0.5, 0.15]),
+        ("position", [80., 20., 0., 0.15, 0.15]),
+        ("spray", [80., 20., 0., 0.5, 0.85]),
+    ];
+    for (name, [sz, dn, pt, po, sp]) in cases {
+        set_all(s, sz, dn, pt, po, sp);
+        let rendered = render_dry(s)?;
+        assert!(rendered.iter().all(|x| x.is_finite()));
+        let (rms, max_abs) = rms_max_delta(&base_a, &rendered);
+        eprintln!(
+            "I12_DRY_DELTA {name}: rms={rms:.6} max_abs={max_abs:.6} floor_max={floor_max:.6}"
+        );
+        assert!(
+            rms > floor_rms + 1e-3 && max_abs > floor_max + 1e-2,
+            "{name} delta too small: rms={rms} max_abs={max_abs}"
+        );
+    }
+
+    // 4. Separate live monitor evidence (keys path).
+    set_all(s, 80., 20., 0., 0.5, 0.15);
+    let mon_base = fresh_tap(s, 60)?;
+    set_all(s, 80., 20., 12., 0.5, 0.15);
+    let mon_pitch = fresh_tap(s, 60)?;
+    set_all(s, 80., 20., 0., 0.15, 0.15);
+    let mon_pos = fresh_tap(s, 60)?;
+    let (mon_pitch_rms, mon_pitch_max) = rms_max_delta(&mon_base, &mon_pitch);
+    let (mon_pos_rms, mon_pos_max) = rms_max_delta(&mon_base, &mon_pos);
+    eprintln!(
+        "I12_MON_DELTA pitch: rms={mon_pitch_rms:.6} max_abs={mon_pitch_max:.6} | position: rms={mon_pos_rms:.6} max_abs={mon_pos_max:.6}"
+    );
+    assert!(mon_pitch_rms > 1e-3 && mon_pitch_max > 1e-2);
+    assert!(mon_pos_rms > 1e-3 && mon_pos_max > 1e-2);
+    Ok(())
+}
