@@ -759,6 +759,19 @@ fn key_overlay(s: &Studio, w: f32, h: f32, t: Tokens) -> El {
 }
 
 const LIBRARY: f32 = 286.;
+const CARD_GUTTER: f32 = 10.;
+const PARAM_PANEL_MIN: f32 = 310.; // plugins::device_panel's minimum width
+
+fn compact_columns(w: f32, external_cards: bool) -> (f32, f32) {
+    let board = ((w - LIBRARY - 52.) * 0.30).clamp(230., 330.);
+    // Keep the board and drop targets stationary across selection and folding.
+    let library = if external_cards && w - board - LIBRARY - 52. - CARD_GUTTER < PARAM_PANEL_MIN {
+        156.
+    } else {
+        LIBRARY
+    };
+    (board, library)
+}
 const COMPACT_CAPTION: TextStyle = TextStyle::new(10.5, 450.0).lh(12.0);
 const COMPACT_NUMBER: TextStyle = TextStyle::new(11.0, 550.0).mono().lh(12.0);
 
@@ -920,8 +933,18 @@ impl Rack<'_> {
         }
         // Only the open card owns the live inspector (and its unique action keys).
         const HEAD: f32 = 30.;
-        let width = (w - 10.).max(1.);
-        let body = (h - HEAD - 34.).clamp(200., 440.);
+        let width = (w - CARD_GUTTER).max(1.);
+        // Budget for the shared inspector's title, optional key strip, pager
+        // and three stacked parameter rows. The card list owns overflow;
+        // never fetch or cache a second set of host values here.
+        let min_body = if width >= PARAM_PANEL_MIN
+            && matches!(self.slots[self.index].kind(), DeviceKind::Clap {instance, ..} if s.song.ctl.plugin_live(*instance))
+        {
+            34. + 34. + 2. + 40. + 3. * 68.
+        } else {
+            200.
+        };
+        let body = (h - HEAD - 34.).clamp(min_body, 440.);
         let mut stack = el();
         let mut y = 0.;
         for (i, slot) in self.slots.iter().enumerate() {
@@ -1175,7 +1198,13 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     // in the compact bottom slot it is a full-height left column so the pedal
     // inspector keeps every point of vertical space it has today.
     let (out, board_origin) = if h < 620.0 {
-        let board_w = ((w - LIBRARY - 52.) * 0.30).clamp(230., 330.);
+        let external_cards = bottom_cards(s)
+            && !master
+            && !rack.forge
+            && slots
+                .iter()
+                .any(|d| matches!(d.kind(), DeviceKind::Clap { .. }));
+        let (board_w, library_w) = compact_columns(w, external_cards);
         (
             panel
                 .child(
@@ -1183,10 +1212,13 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                         .absolute(14., content_y),
                 )
                 .child(
-                    rack.details(s, (w - board_w - LIBRARY - 52.).max(1.), height)
+                    rack.details(s, (w - board_w - library_w - 52.).max(1.), height)
                         .absolute(board_w + 26., content_y),
                 )
-                .child(rack.library(height).absolute(w - LIBRARY - 14., content_y)),
+                .child(
+                    rack.library(height, library_w)
+                        .absolute(w - library_w - 14., content_y),
+                ),
             [14.0, content_y],
         )
     } else {
@@ -1200,7 +1232,10 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                     rack.details(s, (w - LIBRARY - 42.).max(1.), below_h)
                         .absolute(14., below_y),
                 )
-                .child(rack.library(below_h).absolute(w - LIBRARY - 14., below_y)),
+                .child(
+                    rack.library(below_h, LIBRARY)
+                        .absolute(w - LIBRARY - 14., below_y),
+                ),
             [14.0, 54.0],
         )
     };
@@ -2344,12 +2379,13 @@ fn footswitch(
 }
 
 impl Rack<'_> {
-    fn library(&self, h: f32) -> El {
+    fn library(&self, h: f32, width: f32) -> El {
         let t = self.t;
         let target = self.target;
         let index = self.slots.len();
+        let columns = if width < LIBRARY { 1 } else { 2 };
         let mut library = el()
-            .size(LIBRARY, h)
+            .size(width, h)
             .fill(t.panel)
             .radius(t.panel_radius)
             .child(
@@ -2358,6 +2394,7 @@ impl Rack<'_> {
                     .color(t.secondary)
                     .absolute(14., 15.),
             );
+        let mut bottom = 45.;
         for (i, kind) in rizz_dsp::available_builtins().enumerate() {
             let key = kind.type_str().trim_start_matches("builtin.");
             let mut add = button(
@@ -2387,8 +2424,16 @@ impl Rack<'_> {
             if !self.locked {
                 add = add.drag_payload(board::LibraryDrag { kind });
             }
-            library = library
-                .child(add.absolute(12. + (i % 2) as f32 * 134., 45. + (i / 2) as f32 * 38.));
+            let y = 45. + (i / columns) as f32 * 38.;
+            bottom = y + 38.;
+            library = library.child(add.absolute(12. + (i % columns) as f32 * 134., y));
+        }
+        if columns == 1 {
+            return el()
+                .key("fx-card-library")
+                .size(width, h)
+                .scroll(ScrollSpec::default())
+                .child(library.size(width, bottom.max(h)));
         }
         library
     }
@@ -4790,6 +4835,58 @@ mod tests {
     use rune::{Cx, Env, Key, KeyEvent, Mods, PhysicalInput, Runtime};
     use std::fs;
     use std::path::PathBuf;
+
+    #[test]
+    fn compact_external_card_mounts_only_the_open_device_panel() -> anyhow::Result<()> {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut s = Studio::new(crate::score::Score::load(&path, true)?);
+        s.page = crate::Page::Arrange;
+        s.layout.bottom_open = true;
+        s.layout.bottom_tab = crate::layout::BottomTab::Devices;
+        let before = s.song.doc().clone();
+        static IDS: std::sync::LazyLock<(DeviceId, rizz_core::PluginInstanceId)> =
+            std::sync::LazyLock::new(|| (DeviceId::new(), rizz_core::PluginInstanceId::new()));
+        let (id, instance) = *IDS;
+        let panel = format!("fx-external-{instance}");
+        let mut rt = Runtime::new(
+            s,
+            |s: &Studio, _: &mut Cx<Studio>| {
+                let (id, instance) = *IDS;
+                let slots = [Arc::new(DeviceSlot::new(
+                    id,
+                    DeviceKind::Clap {
+                        instance,
+                        plugin_id: "org.example.offline".into(),
+                        plugin_name: "Offline effect".into(),
+                        state: None,
+                    },
+                ))];
+                let rack = Rack {
+                    t: Direction::Precision.tokens(),
+                    target: DeviceTarget::Track(s.song.doc().tracks()[0].id()),
+                    slots: &slots,
+                    index: 0,
+                    locked: false,
+                    compact: true,
+                    forge: false,
+                };
+                let (board, library) = compact_columns(800., true);
+                rack.details(s, 800. - board - library - 52., 240.)
+            },
+            (800., 240.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.016);
+        assert!(rect(&rt, &panel).unwrap()[2] >= 310.);
+        assert!(rt.find("plugin-param-status").is_none());
+        rt.click(&format!("fx-card-{id}"));
+        rt.frame(0.016);
+        assert!(rt.find(&panel).is_none());
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(compact_columns(1100., true), compact_columns(1100., false));
+        Ok(())
+    }
 
     #[test]
     fn bottom_cards_follow_chain_order_and_share_one_inspector() -> anyhow::Result<()> {
