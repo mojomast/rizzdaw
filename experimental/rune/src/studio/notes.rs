@@ -269,22 +269,20 @@ fn reveal_note(s: &mut Studio, clip: &Arc<Clip>, start: i64, key: u8) {
     }
 }
 
-fn note_visible(note: &MidiNote, vp: Viewport, rows: u8) -> bool {
-    (vp.low..vp.low + rows).contains(&note.key)
-        && (vp.start()..vp.start() + vp.span()).contains(&note.start)
-}
-
 fn group_visible(
     grid: &rizzdaw_rune::controller::Grid,
     group: &[usize],
     vp: Viewport,
     rows: u8,
+    fold: bool,
 ) -> bool {
+    let keys = roll_scale::rows(grid.root, grid.scale, vp.low, rows, fold);
     !group.is_empty()
         && group.iter().all(|&index| {
-            grid.notes
-                .get(index)
-                .is_some_and(|note| note_visible(note, vp, rows))
+            grid.notes.get(index).is_some_and(|note| {
+                keys.contains(&note.key)
+                    && (vp.start()..vp.start() + vp.span()).contains(&note.start)
+            })
         })
 }
 
@@ -295,7 +293,7 @@ fn visible_group(
     vp: Viewport,
 ) -> Option<Vec<usize>> {
     let group = batch::indices(s, clip);
-    group_visible(grid, &group, vp, visible_rows(s)).then_some(group)
+    group_visible(grid, &group, vp, visible_rows(s), s.notes.fold).then_some(group)
 }
 
 /// Zoom and resolution changes must not push an already-visible chord out of
@@ -308,7 +306,8 @@ fn reveal_group(
 ) {
     let rows = visible_rows(s);
     let mut vp = viewport(s, clip, grid);
-    if group_visible(grid, group, vp, rows) {
+    let fold = s.notes.fold;
+    if group_visible(grid, group, vp, rows, fold) {
         return;
     }
     let notes: Vec<_> = group
@@ -328,7 +327,9 @@ fn reveal_group(
     let lower = (max_start - vp.span() + 1).max(0);
     let first = lower + (step - lower.rem_euclid(step)) % step;
     let time_fits = first <= min_start;
-    let pitch_fits = max_key - min_key < rows;
+    // A folded window spans scale degrees, not consecutive semitones.
+    let keys = roll_scale::rows(grid.root, grid.scale, min_key, rows, fold);
+    let pitch_fits = notes.iter().all(|note| keys.contains(&note.key));
     if time_fits {
         let mut origin = vp.start();
         if min_start < origin {
@@ -340,20 +341,20 @@ fn reveal_group(
         vp.inset = origin.rem_euclid(BAR);
     }
     if pitch_fits {
-        if min_key < vp.low {
-            vp.low = min_key;
-        } else if max_key >= vp.low + rows {
-            vp.low = max_key - (rows - 1);
+        for key in [min_key, max_key] {
+            vp.low = roll_scale::reveal_low(grid.root, grid.scale, vp.low, rows, key, fold);
         }
     }
     if !time_fits || !pitch_fits {
         if let Some(primary) = selected_note_index(s, clip)
             && let Some(note) = grid.notes.get(primary)
         {
-            vp.reveal(grid.bars, rows, note.start, note.key);
+            vp.reveal_for(
+                grid.bars, rows, note.start, note.key, grid.root, grid.scale, fold,
+            );
         }
     }
-    vp = vp.clamped(grid.bars, rows);
+    vp = vp.clamped_for(grid.bars, rows, grid.root, grid.scale, fold);
     if vp != viewport(s, clip, grid) {
         s.notes.window = Some(vp);
     }

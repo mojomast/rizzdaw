@@ -141,7 +141,7 @@ pub(super) fn edit_selection(
             {
                 let rows = super::visible_rows(s);
                 let vp = viewport(s, &clip, &grid);
-                if !group_visible(&grid, &group, vp, rows) {
+                if !group_visible(&grid, &group, vp, rows, s.notes.fold) {
                     reveal_group(s, &clip, &grid, &group);
                 }
             }
