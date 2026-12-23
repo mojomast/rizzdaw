@@ -1,6 +1,6 @@
-# S1 integration dashboard · 2026-12-23 17:28 UTC
+# S1 integration dashboard · 2026-12-23
 
-**Current engineering baseline:** `3b4ee6c1e9bc9203c8e42ef89d4bc3ab9970477e` incorporates [Gate 4b](s1-gate4.md) `f6a695d59` (119/119 targeted) with no non-document differences. The latest ordinary journey is Gate 4 `12e98f99b`: 130/130 targeted, three launches, relocated master and five stems. Coordination cycle 1 completed 17:29 UTC. Five-minute event scan, active cycle due 17:35 UTC, longer build/quiet intervals. Next: independent CP4d admission review and ordinary Gate 4b replay.
+**Current engineering baseline:** `3b4ee6c1e9bc9203c8e42ef89d4bc3ab9970477e` incorporates [Gate 4b](s1-gate4.md) `f6a695d59` (119/119 targeted). Ordinary Gate 4b verified direct-MIDI PRINT refusal, focused Space, cold reopen and nonzero export. The broader Gate 4 journey remains on `12e98f99b`: 130/130 targeted, three launches, relocated master and five stems. Cycle 2 completed 17:42 UTC; five-minute event clock. Next: independent CP4d admission review, I7 correction and separate I8 replay.
 
 |Host|Latest receipt / active revision|Queue and next action|
 |---|---|---|
