@@ -4246,12 +4246,26 @@ mod tests {
         rt.frame(0.);
         right_click(&mut rt, "browser-row-0");
         assert!(rt.find("ctx-menu-popup").is_some());
-        let path = rt
-            .state
-            .browser
-            .selected_path
-            .clone()
-            .expect("right-click marks the row selected");
+        assert!(rt.state.browser.selected_path.is_some());
+        assert!(rt.find("ctx-browser-location-pending").is_some());
+        assert!(rt.find("ctx-browser-favourite").is_none());
+        assert!(rt.find("ctx-browser-reveal").is_none());
+        rt.click("ctx-browser-preview");
+        rt.frame(0.016);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while rt.state.browser.preview.is_busy() {
+            assert!(std::time::Instant::now() < deadline, "preview timed out");
+            rt.state.browser.preview.poll();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        rt.frame(0.016);
+        let path = favourite_target(&rt.state)
+            .expect("preview verified the project recording")
+            .to_path_buf();
+        right_click(&mut rt, "browser-row-0");
+        assert!(rt.find("ctx-browser-location-pending").is_none());
+        assert!(rt.find("ctx-browser-reveal").is_some());
+        assert!(rt.find("ctx-browser-favourite").is_some());
         assert!(!rt.state.browser.core.is_favourite(&path));
         rt.click("ctx-browser-favourite");
         rt.frame(0.016);
