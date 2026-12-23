@@ -3,10 +3,63 @@ mod common;
 
 use common::*;
 use rizz_core::engine_api::{EngineCommandSink, TransportCmd};
+use rizz_core::processor::{ParamBlock, Processor};
 use rizz_core::{BuiltinKind, Track};
 use rizz_engine::OfflineRenderer;
+use rizz_engine::mix::v2::{DeviceKey, Patch as PatchV2, Role as RoleV2, Send, Tap};
 use rizz_engine::mix::{Patch, Point, Role};
 use std::sync::Arc;
+
+struct Coincidence;
+impl Processor for Coincidence {
+    fn params(&self) -> &'static [rizz_core::params::ParamDesc] {
+        &[]
+    }
+    fn reset(&mut self) {}
+    fn set_sample_rate(&mut self, _: u32, _: usize) {}
+    fn process(&mut self, l: &mut [f32], r: &mut [f32], n: usize, _: &ParamBlock) {
+        l[..n].fill(0.);
+        r[..n].fill(0.);
+    }
+    fn process_with_key(
+        &mut self,
+        l: &mut [f32],
+        r: &mut [f32],
+        n: usize,
+        _: &ParamBlock,
+        key: Option<(&[f32], &[f32])>,
+    ) {
+        let Some((kl, kr)) = key else {
+            l[..n].fill(0.);
+            r[..n].fill(0.);
+            return;
+        };
+        for i in 0..n {
+            let k = kl
+                .get(i)
+                .copied()
+                .unwrap_or_default()
+                .abs()
+                .max(kr.get(i).copied().unwrap_or_default().abs());
+            l[i] *= k;
+            r[i] *= k;
+        }
+    }
+}
+
+fn same_bits(a: &[f32], b: &[f32]) {
+    assert_eq!(a.len(), b.len());
+    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+        assert_eq!(x.to_bits(), y.to_bits(), "frame {i}: {x} vs {y}");
+    }
+}
+
+fn impulse_offsets(l: &[f32]) -> (usize, Vec<usize>) {
+    let positions = nonzero(l);
+    let first = positions.first().copied().unwrap_or(usize::MAX);
+    let spacing = positions.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    (first, spacing)
+}
 
 fn source(p: &mut Proj, samples: Vec<f32>) -> Track {
     let media = p.mono(samples);
@@ -37,6 +90,148 @@ fn impulse_uses_its_own_gain_after_device_latency() {
     let (l, _) = render(p.compile_with(&factory, 64), 64, 128);
     assert_eq!(nonzero(&l), [37]);
     assert_eq!(l[37], 1.);
+}
+
+#[test]
+fn dry_and_return_impulses_align_through_loop_swap_seek_and_blocks() {
+    let frames = 250;
+    let mut first_offsets = vec![];
+    for block in [1, 64, 97, 512] {
+        let mut p = Proj::new();
+        let source_delay = builtin(BuiltinKind::GainPan);
+        let return_delay = builtin(BuiltinKind::GainPan);
+        let factory = TestFactory::default()
+            .with(source_delay.id(), || Box::new(LatencyProc::new(37)))
+            .with(return_delay.id(), || Box::new(LatencyProc::new(21)));
+        let bus = hard_left(track(vec![])).with_devices(vec![Arc::new(return_delay)]);
+        let return_patch = PatchV2 {
+            role: RoleV2::Return,
+            ..Default::default()
+        };
+        let return_track = p.add_track(return_patch.apply(&bus).unwrap());
+        let input = source(&mut p, impulse(24000)).with_devices(vec![Arc::new(source_delay)]);
+        let patch = PatchV2 {
+            sends: vec![Send {
+                target: return_track,
+                db: 0.,
+                tap: Tap::PostFader,
+            }],
+            ..Default::default()
+        };
+        p.add_track(patch.apply(&input).unwrap());
+        p.set_loop(0, 1);
+        let plan = || Arc::new(p.compile_with(&factory, block));
+
+        let mut swapped = OfflineRenderer::new(plan(), block).unwrap();
+        let (mut swapped_l, mut swapped_r) = (vec![0.; frames], vec![0.; frames]);
+        assert_no_alloc(|| swapped.render_into(&mut swapped_l[..83], &mut swapped_r[..83]));
+        swapped.handle_mut().submit_plan(plan()).unwrap();
+        assert_no_alloc(|| swapped.render_into(&mut swapped_l[83..], &mut swapped_r[83..]));
+
+        let (reference_l, reference_r) = render(p.compile_with(&factory, block), block, frames);
+        same_bits(&swapped_l, &reference_l);
+        same_bits(&swapped_r, &reference_r);
+        let positions = nonzero(&swapped_l);
+        let (first, spacing) = impulse_offsets(&swapped_l);
+        assert!(
+            first != usize::MAX,
+            "no dry/return impulse at block {block}"
+        );
+        assert!(
+            spacing.iter().all(|&x| x == 25),
+            "loop impulse spacing at block {block}: {positions:?}"
+        );
+        first_offsets.push(first);
+
+        swapped.start_at(17);
+        let (mut sought_l, mut sought_r) = (vec![0.; frames], vec![0.; frames]);
+        assert_no_alloc(|| swapped.render_into(&mut sought_l, &mut sought_r));
+        let mut fresh = OfflineRenderer::new(plan(), block).unwrap();
+        fresh.start_at(17);
+        let (mut fresh_l, mut fresh_r) = (vec![0.; frames], vec![0.; frames]);
+        assert_no_alloc(|| fresh.render_into(&mut fresh_l, &mut fresh_r));
+        same_bits(&sought_l, &fresh_l);
+        same_bits(&sought_r, &fresh_r);
+        let (seek_first, seek_spacing) = impulse_offsets(&sought_l);
+        eprintln!(
+            "routing_time_dry_return block={block} first_offset={first} spacing={spacing:?} positions={positions:?} seek_first_offset={seek_first} seek_spacing={seek_spacing:?} swap_equal=1 seek_reference_equal=1"
+        );
+    }
+    assert!(
+        first_offsets.windows(2).all(|pair| pair[0] == pair[1]),
+        "block-dependent dry/return impulse offsets: {first_offsets:?}"
+    );
+}
+
+#[test]
+fn detector_impulse_aligns_through_loop_swap_seek_and_blocks() {
+    let frames = 250;
+    let mut first_offsets = vec![];
+    for block in [1, 64, 97, 512] {
+        let mut p = Proj::new();
+        let main_delay = builtin(BuiltinKind::GainPan);
+        let key_delay = builtin(BuiltinKind::GainPan);
+        let probe = builtin(BuiltinKind::Compressor);
+        let factory = TestFactory::default()
+            .with(main_delay.id(), || Box::new(LatencyProc::new(37)))
+            .with(key_delay.id(), || Box::new(LatencyProc::new(11)))
+            .with(probe.id(), || Box::new(Coincidence));
+        let key = source(&mut p, impulse(24000)).with_devices(vec![Arc::new(key_delay)]);
+        let key_track = p.add_track(key.with_mute(true));
+        let probe = Arc::new(probe);
+        let main =
+            source(&mut p, impulse(24000)).with_devices(vec![Arc::new(main_delay), probe.clone()]);
+        let patch = PatchV2 {
+            device_keys: vec![DeviceKey {
+                device: probe.id(),
+                source: key_track,
+                tap: Tap::PreFader,
+            }],
+            ..Default::default()
+        };
+        p.add_track(patch.apply(&main).unwrap());
+        p.set_loop(0, 1);
+        let plan = || Arc::new(p.compile_with(&factory, block));
+
+        let mut swapped = OfflineRenderer::new(plan(), block).unwrap();
+        let (mut swapped_l, mut swapped_r) = (vec![0.; frames], vec![0.; frames]);
+        assert_no_alloc(|| swapped.render_into(&mut swapped_l[..83], &mut swapped_r[..83]));
+        swapped.handle_mut().submit_plan(plan()).unwrap();
+        assert_no_alloc(|| swapped.render_into(&mut swapped_l[83..], &mut swapped_r[83..]));
+
+        let (reference_l, reference_r) = render(p.compile_with(&factory, block), block, frames);
+        same_bits(&swapped_l, &reference_l);
+        same_bits(&swapped_r, &reference_r);
+        let positions = nonzero(&swapped_l);
+        let (first, spacing) = impulse_offsets(&swapped_l);
+        assert!(
+            first != usize::MAX,
+            "detector impulse missing at block {block}"
+        );
+        assert!(
+            spacing.iter().all(|&x| x == 25),
+            "loop detector impulse spacing at block {block}: {positions:?}"
+        );
+        first_offsets.push(first);
+
+        swapped.start_at(17);
+        let (mut sought_l, mut sought_r) = (vec![0.; frames], vec![0.; frames]);
+        assert_no_alloc(|| swapped.render_into(&mut sought_l, &mut sought_r));
+        let mut fresh = OfflineRenderer::new(plan(), block).unwrap();
+        fresh.start_at(17);
+        let (mut fresh_l, mut fresh_r) = (vec![0.; frames], vec![0.; frames]);
+        assert_no_alloc(|| fresh.render_into(&mut fresh_l, &mut fresh_r));
+        same_bits(&sought_l, &fresh_l);
+        same_bits(&sought_r, &fresh_r);
+        let (seek_first, seek_spacing) = impulse_offsets(&sought_l);
+        eprintln!(
+            "routing_time_detector block={block} first_offset={first} spacing={spacing:?} positions={positions:?} seek_first_offset={seek_first} seek_spacing={seek_spacing:?} swap_equal=1 seek_reference_equal=1"
+        );
+    }
+    assert!(
+        first_offsets.windows(2).all(|pair| pair[0] == pair[1]),
+        "block-dependent detector impulse offsets: {first_offsets:?}"
+    );
 }
 
 #[test]
