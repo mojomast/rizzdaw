@@ -1041,6 +1041,15 @@ mod tests {
             max_curve_diff < 1e-4,
             "copied curve PCM diverged from source by {max_curve_diff}"
         );
+        println!(
+            "render_evidence before_blake3={} after_blake3={} reopened_blake3={} max_reopen_diff={} max_src_diff={} max_curve_diff={:.6e}",
+            before_hash.to_hex(),
+            after_hash.to_hex(),
+            reopened_hash.to_hex(),
+            max_reopen_diff,
+            max_src_diff,
+            max_curve_diff,
+        );
 
         // Check concrete probe points on Curved (240 / 2160), Linear (720 / 2640),
         // and Step (1200 / 3120) against expected dB-to-linear ratios.
