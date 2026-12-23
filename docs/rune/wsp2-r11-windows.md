@@ -1,6 +1,6 @@
 # Windows · Round 11 private admission card
 
-**Planning only.** Windows Integrator owns execution; [operator handoff](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7971609075). Kyle's [previous launch](wsp2-owner-session.md) remains available. If another run is admitted, complete it unchanged. Wait for engineering admission of the exact revision and an operator-confirmed idle window before using the laptop. Record only sanitized dispositions in coordination.
+**[K admitted for isolated qualification](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7975015793).** Windows Integrator owns execution; [operator handoff](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7971609075). Kyle's [previous launch](wsp2-owner-session.md) remains available. If another run is admitted, complete it unchanged. Require an operator-confirmed idle window and verified containment before using the laptop. Record only sanitized dispositions in coordination.
 
 ## Two launch choices
 
@@ -9,7 +9,7 @@ Keep the original private command intact. In a **new** local card, show two unmi
 |Choice|Target|Working music|
 |---|---|---|
 |**Play now · previous · d39538b44**|Existing tested command on original card|Existing working project; no qualification edits|
-|**Evaluation · Round 11 · 543e67529**|Unavailable until explicitly admitted, built and smoke-tested|Fresh, separately collected copy and separate blank project|
+|**Evaluation · Round 11 · 543e67529**|Awaiting isolated Windows build and first playable handoff|Fresh, separately collected copy and separate blank project|
 
 The operator puts one tested, literal, fully quoted PowerShell invocation under the second heading once ready. Use the executable path and one explicit `.rizz` path in the private R11 environment. Example shape: `& $R11Studio $R11WorkingCopy` after local verification of both variables. Never rely on PATH, file association, last project, `--version`, a moving branch or two similarly named executables. Keep the R11 build identity, local working directory, separate application-data root and project root with this invocation. Use separate shells; do not change the previous shell. Close only an operator-owned evaluation process. Never terminate Kyle's process for a cold start.
 

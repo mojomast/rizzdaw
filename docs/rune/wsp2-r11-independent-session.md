@@ -1,6 +1,6 @@
 # Round 11 · Independent musician session
 
-**Brief only. Wait for Astra's explicit admission on PR #2.** Use the existing authorized evaluation host. Preserve previous music, renders, scores, executable identities and notes. Keep raw work private. Only sanitized text goes back to coordination.
+**[K admitted for independent evaluation on PR #2](https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7975015792).** Use the existing authorized evaluation host. Preserve previous music, renders, scores, executable identities and notes. Keep raw work private. Only sanitized text goes back to coordination.
 
 ## Custody before launch
 
