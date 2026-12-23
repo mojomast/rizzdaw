@@ -233,7 +233,10 @@ pub(super) fn prepare_rack(
         .get(RACK_KEY)
         .and_then(stock_ranges)
         .filter(|_| rack == default_rack(rack.macros));
-    let protected = protected_macros(track, stock.is_some(), &rack)?;
+    // Explicit sound replacement restores the portable bases through the
+    // destination's existing mappings. A manual override of the *old* sound
+    // is not an automation lane. Incremental edits use live::patch_rack.
+    let protected = protected_macros(track, false, &rack)?;
     // 13 factory cutoffs and one glide exceed the historic knob sweeps.
     // Never rescale an existing automation lane or reinterpret custom maps.
     if let Some((wide, second, glide)) = stock {

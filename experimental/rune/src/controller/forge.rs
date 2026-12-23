@@ -1216,6 +1216,37 @@ mod tests {
     }
 
     #[test]
+    fn explicit_preset_restores_manual_oscillator_level_in_one_edit() -> Result<()> {
+        let dir = folder("preset-manual-level")?;
+        let path = DocumentController::create(&dir.0.join("Song.rizz"))?;
+        let mut ctl = DocumentController::open(path, true)?;
+        let id = ctl.add_forge_track("Ballast")?;
+        ctl.start_forge_edit(
+            id,
+            ForgeEdit::SetMacro {
+                index: 4,
+                value: 0.,
+            },
+        )?;
+        let muted = ctl.project().clone();
+        assert_eq!(ctl.music_rack(id)?.unwrap().macros[4], 0.);
+        ctl.assign_live_preset(id, "Gold Finch")?;
+        let level = ctl.music_rack(id)?.unwrap().macros[4];
+        let patch = rizz_dsp::forge::presets::find("Gold Finch")
+            .unwrap()
+            .patch_json();
+        assert!(level > 0.);
+        assert_eq!(
+            level,
+            rizz_engine::forge_live::patch_parameters(&patch)[4] as f32
+        );
+        assert!(ctl.undo()? && Arc::ptr_eq(&muted, ctl.project()));
+        assert!(ctl.redo()?);
+        assert_eq!(ctl.music_rack(id)?.unwrap().macros[4], level);
+        Ok(())
+    }
+
+    #[test]
     fn factory_range_all_presets_reach_their_manual_bases() -> Result<()> {
         let dir = folder("factory-ranges")?;
         let path = DocumentController::create(&dir.0.join("Song.rizz"))?;
