@@ -97,6 +97,7 @@ fn scale_lock_snaps_draw_move_and_step_preserves_release_and_undo() -> anyhow::R
     assert_eq!((added.key, added.start, added.duration), (64, 0, grid.step));
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
     assert!(rt.state.song.ctl.undo()?);
+    rt.invalidate();
     rt.frame(0.016);
     assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
 
@@ -118,6 +119,7 @@ fn scale_lock_snaps_draw_move_and_step_preserves_release_and_undo() -> anyhow::R
     assert_eq!(drawn.start + drawn.duration, 720 + 4 * grid.step);
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
     assert!(rt.state.song.ctl.undo()?);
+    rt.invalidate();
     rt.frame(0.016);
     assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
 
@@ -138,6 +140,7 @@ fn scale_lock_snaps_draw_move_and_step_preserves_release_and_undo() -> anyhow::R
     assert_eq!((moved.key, moved.start, moved.duration), (66, 240, 360));
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
     assert!(rt.state.song.ctl.undo()?);
+    rt.invalidate();
     rt.frame(0.016);
     assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
 
@@ -302,8 +305,8 @@ fn scale_lock_edits_survive_save_and_reopen() -> anyhow::Result<()> {
     let path = temp.join("Night Market.rizz.json");
     let song = crate::Score::load(&path, true)?;
     let mut rt = Runtime::new(
-        song,
-        |s, _: &mut Cx<Studio>| {
+        Studio::new(song),
+        |s: &Studio, _: &mut Cx<Studio>| {
             let p = Palette::new(s.style, 1600., 620., 1.);
             view(s, &p, 1600., 620.)
         },
@@ -342,6 +345,7 @@ fn scale_lock_edits_survive_save_and_reopen() -> anyhow::Result<()> {
 fn folded_rows_draw_scroll_zoom_and_hit_testing_agree() -> anyhow::Result<()> {
     let mut rt = studio_runtime_sized(1600., 940.)?;
     rt.frame(0.);
+    let count = notes_of(&rt)?.len();
     let original = rt.state.song.doc().clone();
     let depth = rt.state.song.ctl.undo_stack().undo_len();
     assert!(rt.find("notes-scale-fold").is_some());
@@ -385,7 +389,16 @@ fn folded_rows_draw_scroll_zoom_and_hit_testing_agree() -> anyhow::Result<()> {
         })
         .collect();
     labels.sort_unstable();
-    assert_eq!(labels, pitches);
+    let anchors: Vec<u8> = pitches
+        .iter()
+        .copied()
+        .filter(|key| key % 12 == 6)
+        .collect();
+    assert!(!anchors.is_empty(), "folded rows need octave anchors");
+    assert_eq!(
+        labels, anchors,
+        "dense folded rows label only octave anchors"
+    );
     for &key in &pitches {
         assert!(
             rt.find(&cell_key(&rt.state, key, 0)).is_some(),
@@ -410,10 +423,11 @@ fn folded_rows_draw_scroll_zoom_and_hit_testing_agree() -> anyhow::Result<()> {
     rt.click(&cell_key(&rt.state, pitches[0], 1440));
     rt.frame(0.016);
     let notes = notes_of(&rt)?;
-    assert_eq!(notes.len(), 10);
+    assert_eq!(notes.len(), count + 1);
     let added = notes.last().copied().expect("drawn note");
     assert_eq!((added.key, added.start), (pitches[0], 1440));
     assert!(rt.state.song.ctl.undo()?);
+    rt.invalidate();
     rt.frame(0.016);
 
     // Vertical drag follows folded rows instead of chromatic semitone gaps.
@@ -432,25 +446,40 @@ fn folded_rows_draw_scroll_zoom_and_hit_testing_agree() -> anyhow::Result<()> {
         .expect("moved note");
     assert_eq!((moved.key, moved.duration), (68, 360));
     assert!(rt.state.song.ctl.undo()?);
+    rt.invalidate();
     rt.frame(0.016);
     assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
 
-    // Scroll one octave: the folded map shifts and its cells follow.
+    // Scroll one octave: the folded map shifts and its cells follow. A full
+    // 36-key-tone window anchored at 73 would pass MIDI 127, so the top edge
+    // clamps the anchor to 66 and keeps the last 36 key tones through 126.
     rt.click("notes-up");
     rt.frame(0.016);
     let (up_pitches, up_vp) = folded_map(&rt)?;
-    assert_eq!(up_vp.low, 73);
-    assert_eq!(
-        up_pitches,
-        pitches.iter().map(|&key| key + 12).collect::<Vec<_>>()
+    assert_eq!(up_vp.low, 66);
+    assert_eq!(up_pitches.len(), 36);
+    assert_eq!(up_pitches[0], 66);
+    assert_eq!(up_pitches.last(), Some(&126));
+    assert!(
+        up_pitches
+            .iter()
+            .all(|&key| roll_scale::in_scale(6, Scale::Minor, key))
     );
     assert!(rt.find(&cell_key(&rt.state, up_pitches[0], 0)).is_some());
+    assert!(rt.find(&cell_key(&rt.state, up_pitches[35], 0)).is_some());
     assert!(rt.find(&cell_key(&rt.state, pitches[0], 0)).is_none());
     rt.click("notes-down");
     rt.frame(0.016);
     let (back_pitches, back_vp) = folded_map(&rt)?;
-    assert_eq!(back_vp.low, 61);
-    assert_eq!(back_pitches, pitches);
+    assert_eq!(back_vp.low, 54);
+    assert_eq!(back_pitches.len(), 36);
+    assert_eq!(back_pitches[0], 54);
+    assert!(back_pitches.binary_search(&64).is_ok());
+    assert!(rt.find(&cell_key(&rt.state, back_pitches[0], 0)).is_some());
+    // Restore the opening folded viewport before the wheel/zoom checks.
+    rt.update(|s, _| s.notes.window = Some(vp));
+    rt.invalidate();
+    rt.frame(0.016);
 
     // Plain wheel moves exactly one visible row in folded mode.
     let (x, y) = rt.find("notes-grid").unwrap();

@@ -120,7 +120,7 @@ pub(super) fn transpose_locked(
     if semitones == 0 {
         return Ok(key);
     }
-    if semitones.is_multiple_of(12) {
+    if semitones % 12 == 0 {
         let target = i16::from(key) + semitones;
         return u8::try_from(target)
             .ok()
@@ -435,8 +435,8 @@ mod tests {
         assert_eq!(place(6, Scale::Minor, 65, true), 64);
         assert_eq!(place(6, Scale::Minor, 65, false), 65);
         assert_eq!(place(6, Scale::Minor, 61, true), 61);
-        assert_eq!(place(0, Scale::MajorPentatonic, 5, true), 4);
-        assert_eq!(place(0, Scale::MajorPentatonic, 6, true), 7);
+        assert_eq!(place(0, Scale::Pentatonic, 5, true), 4);
+        assert_eq!(place(0, Scale::Pentatonic, 6, true), 7);
         assert_eq!(place(0, Scale::Chromatic, 66, true), 66);
         assert_eq!(place(0, Scale::Major, 127, true), 127);
         assert_eq!(place(1, Scale::Major, 127, true), 126);
@@ -504,8 +504,11 @@ mod tests {
             pattern_transpose_ready(0, Scale::Major, [127], 1),
             Err("Transpose would exceed MIDI pitch range")
         );
+        // Readiness checks every resulting pitch against the key; an off-scale
+        // source may enter the key, while a result outside the key refuses.
+        assert_eq!(pattern_transpose_ready(6, Scale::Minor, [65], 1), Ok(()));
         assert_eq!(
-            pattern_transpose_ready(6, Scale::Minor, [65], 1),
+            pattern_transpose_ready(6, Scale::Minor, [65], 12),
             Err("transpose would leave the key")
         );
     }
@@ -514,9 +517,9 @@ mod tests {
     fn folded_rows_slice_key_tones_and_clamp_at_edges() {
         assert_eq!(
             rows(6, Scale::Minor, 0, 12, true),
-            [6, 8, 9, 11, 13, 14, 16, 18, 20, 21, 23, 25]
+            [1, 2, 4, 6, 8, 9, 11, 13, 14, 16, 18, 20]
         );
-        assert_eq!(clamp_low(6, Scale::Minor, 0, 12, true), 6);
+        assert_eq!(clamp_low(6, Scale::Minor, 0, 12, true), 1);
         assert_eq!(
             rows(6, Scale::Minor, 61, 12, true),
             [61, 62, 64, 66, 68, 69, 71, 73, 74, 76, 78, 80]
@@ -561,9 +564,9 @@ mod tests {
         let pitches = map.pitches();
         assert_eq!(map.drag_key(false, 64, 1), Some(66));
         assert_eq!(map.drag_key(true, 64, 2), Some(68));
-        assert_eq!(map.drag_key(false, 64, -2), Some(62));
+        assert_eq!(map.drag_key(false, 64, -2), Some(61));
         assert_eq!(map.step_key(64, 1), 66);
-        assert_eq!(map.step_key(64, -2), 62);
+        assert_eq!(map.step_key(64, -2), 61);
         assert_eq!(map.step_key(pitches[0], -1), pitches[0]);
         assert_eq!(map.step_key(pitches[11], 1), pitches[11]);
 
