@@ -674,7 +674,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     };
     let slot = match model::read_forge_slot(track) {
         Ok(Some(slot)) => slot,
-        Ok(None) => return empty_panel(t, w, h, "No Forge instrument on this track"),
+        Ok(None) => return empty_panel(t, w, h, "Select a Forge track or add one in Tracks"),
         Err(_error) => {
             return empty_panel(t, w, h, "Unsupported Forge instrument · original preserved");
         }
