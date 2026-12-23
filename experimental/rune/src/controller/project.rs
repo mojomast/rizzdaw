@@ -208,13 +208,24 @@ pub(super) fn publish_generation(
         "expected .rizz"
     );
     // save_atomic replaces its target. Give it a fresh private directory;
-    // only publish_new exposes the requested name (atomic create-new,
+    // only the final publication exposes the requested name (atomic create-new,
     // even for concurrent writers, aliases, or dangling destination links).
     let stage = dir.join(format!(".rune-{}", ProjectId::new()));
-    fs::create_dir(&stage).context("creating copy staging directory")?;
-    let file = stage.join("verified.rizz");
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    let stage = rizz_persist::publish::ProjectStage::create(&stage)
+        .context("creating pinned copy staging directory")?;
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    let file = stage.file();
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    let file = {
+        fs::create_dir(&stage).context("creating copy staging directory")?;
+        stage.join("verified.rizz")
+    };
     let mut pin = None;
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
     let mut moved = false;
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    let moved = false;
     let result = (|| -> Result<String> {
         // Only a durable snapshot needs its generated siblings. Ordinary
         // admission checks (import, print, new MIDI) must stay read-only.
@@ -226,9 +237,19 @@ pub(super) fn publish_generation(
         let verified = pin.insert(fs::File::open(&file)?);
         let digest = rizz_persist::paths::hash_file(&file)?;
         super::generated::Scratch::verify_file(verified, &file)?;
-        moved = rizz_persist::publish::publish_new(&file, &target)
-            .with_context(|| format!("publishing {}", target.display()))?
-            == rizz_persist::publish::Publication::Moved;
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        {
+            moved = stage
+                .publish(
+                    verified,
+                    target.file_name().context("missing project filename")?,
+                )
+                .with_context(|| format!("publishing {}", target.display()))?
+                == rizz_persist::publish::Publication::Moved;
+        }
+        #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+        fs::hard_link(&file, &target)
+            .with_context(|| format!("publishing {}", target.display()))?;
         super::generated::Scratch::verify_file(verified, &target)?;
         Ok(digest)
     })();
@@ -240,6 +261,9 @@ pub(super) fn publish_generation(
         let _ = fs::remove_file(file);
     }
     drop(pin);
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    stage.remove_empty();
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
     let _ = fs::remove_dir(stage);
     let digest = result?;
     #[cfg(unix)]

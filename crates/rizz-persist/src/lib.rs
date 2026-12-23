@@ -36,6 +36,7 @@ pub mod migrate;
 pub mod paths;
 pub mod preset;
 pub mod project;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub mod publish;
 pub mod save;
 

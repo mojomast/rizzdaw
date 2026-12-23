@@ -1,181 +1,181 @@
-//! Create-new publication of completed, private regular-file stages.
+//! Linux GNU project snapshots only. The move source is always a fixed child
+//! of a newly created, pinned directory, never a caller-supplied file path.
+//! Assumes a trusted kernel/filesystem and processes sharing the effective UID.
 
-use std::{fs, io, path::Path};
+use std::ffi::{CString, OsStr, c_char, c_int, c_uint};
+use std::fs::{self, File};
+use std::io;
+use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::path::{Path, PathBuf};
 
-/// A moved stage's old name is immediately available to other writers.
-#[must_use = "only clean up the staging name after a link"]
+unsafe extern "C" {
+    fn geteuid() -> c_uint;
+    fn renameat2(
+        from_dir: c_int,
+        from: *const c_char,
+        to_dir: c_int,
+        to: *const c_char,
+        flags: c_uint,
+    ) -> c_int;
+}
+
+fn pinned(dir: &File) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()))
+}
+
+fn matches_pin(path: &Path, pin: &File) -> io::Result<bool> {
+    let named = fs::symlink_metadata(path)?;
+    let held = pin.metadata()?;
+    Ok((named.dev(), named.ino()) == (held.dev(), held.ino()))
+}
+
+fn owned(dir: &File) -> io::Result<bool> {
+    let meta = dir.metadata()?;
+    // SAFETY: no parameters or memory access by the caller.
+    let uid = unsafe { geteuid() };
+    Ok(meta.is_dir() && meta.uid() == uid)
+}
+
+fn private(dir: &File) -> io::Result<bool> {
+    Ok(owned(dir)? && dir.metadata()?.mode() & 0o777 == 0o700)
+}
+
+#[must_use]
 #[derive(Debug, PartialEq, Eq)]
 pub enum Publication {
     Linked,
     Moved,
 }
 
-/// Atomically claim `target` without replacing an existing entry. The caller
-/// owns and controls `stage` and its directory throughout publication, handles
-/// verification and durability, and must allow delete sharing on Windows.
-/// Never use this on a live source file: the fallback consumes the stage.
-pub fn publish_new(stage: &Path, target: &Path) -> io::Result<Publication> {
-    publish_with(stage, target, || fs::hard_link(stage, target), move_new)
+pub struct ProjectStage {
+    parent: File,
+    directory: File,
+    name: PathBuf,
+    initially_private: bool,
 }
 
-fn check_stage(stage: &Path) -> io::Result<fs::Metadata> {
-    let meta = fs::symlink_metadata(stage)?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if meta.file_attributes() & 0x400 != 0 {
-            return Err(io::Error::other("Cannot publish a reparse point"));
+impl ProjectStage {
+    /// Exclusively reserve a fresh staging directory. Even on mounts that
+    /// ignore mkdir permissions, normal hard linking remains available.
+    pub fn create(path: &Path) -> io::Result<Self> {
+        let parent = File::open(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+        // mkdir and open are separate. A parent writable by another principal
+        // cannot establish exclusive provenance for a move, even with a UUID.
+        let protected_parent = owned(&parent)? && parent.metadata()?.mode() & 0o022 == 0;
+        let name = pinned(&parent).join(path.file_name().ok_or(io::ErrorKind::InvalidInput)?);
+        fs::DirBuilder::new().mode(0o700).create(&name)?;
+        if !fs::symlink_metadata(&name)?.is_dir() {
+            return Err(io::Error::other("Project staging directory redirected"));
         }
-    }
-    if !meta.is_file() {
-        return Err(io::Error::other("Expected a regular staging file"));
-    }
-    Ok(meta)
-}
-
-// Reject observable substitutions during the failed link. As with link(),
-// the final syscall still requires a caller-controlled source name.
-fn recheck_stage(stage: &Path, original: &fs::Metadata) -> io::Result<()> {
-    let current = check_stage(stage)?;
-    #[cfg(unix)]
-    let same = {
-        use std::os::unix::fs::MetadataExt;
-        (current.dev(), current.ino()) == (original.dev(), original.ino())
-    };
-    #[cfg(not(unix))]
-    let same = current.created()? == original.created()?;
-    if !same || current.len() != original.len() {
-        return Err(io::Error::other("Publication stage changed"));
-    }
-    Ok(())
-}
-
-fn link_unavailable(error: &io::Error) -> bool {
-    // Linux FAT can report EPERM. Do not treat EACCES or a general
-    // PermissionDenied as a missing filesystem capability.
-    #[cfg(target_os = "linux")]
-    if error.raw_os_error() == Some(1) {
-        return true;
-    }
-    #[cfg(windows)]
-    if matches!(error.raw_os_error(), Some(1 | 50)) {
-        // ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED
-        return true;
-    }
-    error.kind() == io::ErrorKind::Unsupported
-}
-
-fn publish_with(
-    stage: &Path,
-    target: &Path,
-    link: impl FnOnce() -> io::Result<()>,
-    move_file: impl FnOnce(&Path, &Path) -> io::Result<()>,
-) -> io::Result<Publication> {
-    let original = check_stage(stage)?;
-    match link() {
-        Ok(()) => return Ok(Publication::Linked),
-        Err(e) if link_unavailable(&e) => (),
-        Err(e) => return Err(e),
-    }
-    recheck_stage(stage, &original)?;
-    move_file(stage, target).map_err(|e| {
-        if e.kind() == io::ErrorKind::AlreadyExists {
-            e
-        } else {
-            io::Error::new(
-                e.kind(),
-                format!("Hard links unavailable; safe no-replace move failed: {e}"),
-            )
+        let directory = File::open(&name)?;
+        if !matches_pin(&name, &directory)? || !directory.metadata()?.is_dir() {
+            return Err(io::Error::other("Project staging directory changed"));
         }
-    })?;
-    Ok(Publication::Moved)
-}
+        let initially_private = protected_parent && private(&directory)?;
+        Ok(Self {
+            parent,
+            directory,
+            name,
+            initially_private,
+        })
+    }
 
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-fn move_new(stage: &Path, target: &Path) -> io::Result<()> {
-    use std::ffi::{CString, c_char, c_int, c_uint};
-    use std::os::unix::ffi::OsStrExt;
-    unsafe extern "C" {
-        fn renameat2(
-            from_dir: c_int,
-            from: *const c_char,
-            to_dir: c_int,
-            to: *const c_char,
-            flags: c_uint,
-        ) -> c_int;
+    /// For save_atomic, verification and guarded cleanup while this pin lives.
+    pub fn file(&self) -> PathBuf {
+        pinned(&self.directory).join("verified.rizz")
     }
-    const AT_FDCWD: c_int = -100;
-    const RENAME_NOREPLACE: c_uint = 1;
-    let from = CString::new(stage.as_os_str().as_bytes())?;
-    let to = CString::new(target.as_os_str().as_bytes())?;
-    // SAFETY: both C strings remain live for the synchronous call. Never
-    // retry without NOREPLACE, including on older kernels/filesystems.
-    if unsafe {
-        renameat2(
-            AT_FDCWD,
-            from.as_ptr(),
-            AT_FDCWD,
-            to.as_ptr(),
-            RENAME_NOREPLACE,
-        )
-    } == 0
-    {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
-}
 
-#[cfg(windows)]
-fn move_new(stage: &Path, target: &Path) -> io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
+    pub fn publish(&self, pin: &File, leaf: &OsStr) -> io::Result<Publication> {
+        self.publish_with(pin, leaf, |src, dst| fs::hard_link(src, dst), || Ok(()))
     }
-    fn wide(path: &Path) -> io::Result<Vec<u16>> {
-        let mut units: Vec<_> = path.as_os_str().encode_wide().collect();
-        if units.contains(&0) {
+
+    fn publish_with(
+        &self,
+        pin: &File,
+        leaf: &OsStr,
+        link: impl FnOnce(&Path, &Path) -> io::Result<()>,
+        before_move: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<Publication> {
+        if Path::new(leaf).file_name() != Some(leaf) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        units.push(0);
-        Ok(units)
+        let file = self.file();
+        if !pin.metadata()?.is_file() || !matches_pin(&file, pin)? {
+            return Err(io::Error::other("Project stage changed"));
+        }
+        match link(&file, &pinned(&self.parent).join(leaf)) {
+            Ok(()) => return Ok(Publication::Linked),
+            // Linux FAT can return EPERM. EACCES is not a capability signal.
+            Err(e) if e.raw_os_error() == Some(1) || e.kind() == io::ErrorKind::Unsupported => (),
+            Err(e) => return Err(e),
+        }
+        if !self.initially_private
+            || !private(&self.directory)?
+            || !matches_pin(&file, pin)?
+            || !owned(&self.parent)?
+            || self.parent.metadata()?.mode() & 0o022 != 0
+            || pin.metadata()?.nlink() != 1
+        {
+            return Err(io::Error::other(
+                "Hard links unavailable; cannot prove private project stage",
+            ));
+        }
+        let target = CString::new(leaf.as_bytes())?;
+        const RENAME_NOREPLACE: c_uint = 1;
+        before_move()?;
+        // SAFETY: both descriptors and both terminated leaf names are live.
+        // Neither public directory path is resolved again. Never retry with
+        // plain rename, even when the filesystem rejects NOREPLACE.
+        if unsafe {
+            renameat2(
+                self.directory.as_raw_fd(),
+                c"verified.rizz".as_ptr(),
+                self.parent.as_raw_fd(),
+                target.as_ptr(),
+                RENAME_NOREPLACE,
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Publication::Moved)
     }
-    let from = wide(stage)?;
-    let to = wide(target)?;
-    // SAFETY: terminated buffers live through the call. Zero flags means
-    // neither MOVEFILE_REPLACE_EXISTING nor MOVEFILE_COPY_ALLOWED.
-    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } != 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
-}
 
-#[cfg(not(any(windows, all(target_os = "linux", target_env = "gnu"))))]
-fn move_new(_: &Path, _: &Path) -> io::Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
+    /// Best effort only; do not follow a renamed or substituted directory.
+    pub fn remove_empty(self) {
+        if matches_pin(&self.name, &self.directory).unwrap_or(false) {
+            let _ = fs::remove_dir(&self.name);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::ErrorKind;
-    use std::path::PathBuf;
+    use std::os::unix::fs::{PermissionsExt, symlink};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Folder(PathBuf);
-
     impl Folder {
         fn new() -> io::Result<Self> {
             static NEXT: AtomicUsize = AtomicUsize::new(0);
             let path = std::env::temp_dir().join(format!(
-                "rizz-publish-{}-{}",
+                "rizz-private-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
-            fs::create_dir(&path)?;
+            fs::DirBuilder::new().mode(0o700).create(&path)?;
             Ok(Self(path))
+        }
+
+        fn stage(&self, name: &str, data: &[u8]) -> io::Result<(ProjectStage, File)> {
+            let stage = ProjectStage::create(&self.0.join(name))?;
+            fs::write(stage.file(), data)?;
+            let pin = File::open(stage.file())?;
+            Ok((stage, pin))
         }
     }
 
@@ -185,167 +185,111 @@ mod tests {
         }
     }
 
-    fn unsupported() -> io::Result<()> {
-        Err(ErrorKind::Unsupported.into())
+    fn unavailable(_: &Path, _: &Path) -> io::Result<()> {
+        Err(io::Error::from_raw_os_error(1))
     }
 
     #[test]
-    fn unrelated_link_errors_never_attempt_a_move() -> io::Result<()> {
+    fn final_boundary_substitution_of_both_directory_names_cannot_redirect_move_or_cleanup()
+    -> io::Result<()> {
         let dir = Folder::new()?;
-        let stage = dir.0.join("stage");
-        let dest = dir.0.join("dest");
-        fs::write(&stage, b"original")?;
-        for kind in [
-            ErrorKind::AlreadyExists,
-            ErrorKind::PermissionDenied,
-            ErrorKind::Other,
-        ] {
-            let err = publish_with(
-                &stage,
-                &dest,
-                || Err(kind.into()),
-                |_, _| panic!("unexpected move"),
-            )
+        let parent = dir.0.join("original");
+        fs::DirBuilder::new().mode(0o700).create(&parent)?;
+        let stage = ProjectStage::create(&parent.join("stage"))?;
+        fs::write(stage.file(), b"ours")?;
+        let pin = File::open(stage.file())?;
+        let relocated = dir.0.join("relocated");
+        let result = stage.publish_with(&pin, OsStr::new("out.rizz"), unavailable, || {
+            fs::rename(&parent, &relocated)?;
+            fs::rename(relocated.join("stage"), relocated.join("private"))?;
+            // Empty replacement tests the remove_empty identity guard.
+            fs::create_dir(relocated.join("stage"))?;
+            fs::create_dir_all(parent.join("stage"))?;
+            fs::write(parent.join("stage/verified.rizz"), b"fake")
+        })?;
+        assert_eq!(result, Publication::Moved);
+        stage.remove_empty();
+        assert!(relocated.join("stage").is_dir());
+        assert!(matches_pin(&relocated.join("out.rizz"), &pin)?);
+        assert_eq!(fs::read(parent.join("stage/verified.rizz"))?, b"fake");
+        assert!(!parent.join("out.rizz").try_exists()?);
+        Ok(())
+    }
+
+    #[test]
+    fn competitor_at_syscall_keeps_its_file_and_stage_can_retry() -> io::Result<()> {
+        let dir = Folder::new()?;
+        let (stage, pin) = dir.stage("stage", b"mine")?;
+        let target = dir.0.join("out");
+        let err = stage
+            .publish_with(&pin, OsStr::new("out"), unavailable, || {
+                fs::write(&target, b"theirs")
+            })
             .unwrap_err();
-            assert_eq!(err.kind(), kind);
-        }
-        assert_eq!(fs::read(stage)?, b"original");
-        assert!(!dest.try_exists()?);
+        assert_eq!(err.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(target)?, b"theirs");
+        assert!(matches_pin(&stage.file(), &pin)?);
+        assert_eq!(
+            stage.publish_with(&pin, OsStr::new("retry"), unavailable, || Ok(()))?,
+            Publication::Moved
+        );
+        assert_eq!(fs::read(dir.0.join("retry"))?, b"mine");
         Ok(())
     }
 
     #[test]
-    fn unsupported_move_leaves_verified_stage_for_retry() -> io::Result<()> {
+    fn directory_permissions_and_source_identity_gate_the_fallback() -> io::Result<()> {
         let dir = Folder::new()?;
-        let stage = dir.0.join("verified.rizz");
-        let dest = dir.0.join("new.rizz");
-        fs::write(&stage, b"verified")?;
-        let err = publish_with(&stage, &dest, unsupported, |_, _| unsupported()).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::Unsupported);
-        assert!(err.to_string().contains("no-replace"));
-        assert!(!dest.try_exists()?);
-        assert_eq!(fs::read(&stage)?, b"verified");
-        let result = publish_new(&stage, &dest)?;
-        assert_eq!(stage.try_exists()?, result == Publication::Linked);
-        assert_eq!(fs::read(dest)?, b"verified");
-        Ok(())
-    }
-
-    #[cfg(any(windows, all(target_os = "linux", target_env = "gnu")))]
-    #[test]
-    fn unsupported_links_racing_for_one_name_keep_loser_and_winner_intact() -> io::Result<()> {
-        let dir = Folder::new()?;
-        let dest = dir.0.join("mix.wav");
-        let barrier = std::sync::Barrier::new(2);
-        let a = dir.0.join("a.tmp");
-        let b = dir.0.join("b.tmp");
-        fs::write(&a, [1; 8192])?;
-        fs::write(&b, [2; 8192])?;
-        let race = |stage: &Path| {
-            publish_with(stage, &dest, unsupported, |s, t| {
-                barrier.wait();
-                move_new(s, t)
+        let (stage, pin) = dir.stage("stage", b"mine")?;
+        assert!(ProjectStage::create(&dir.0.join("stage")).is_err());
+        let reject = || {
+            stage.publish_with(&pin, OsStr::new("out"), unavailable, || {
+                panic!("move reached")
             })
         };
-        let (first, second) = std::thread::scope(|scope| {
-            let thread = scope.spawn(|| race(&a));
-            let second = race(&b);
-            (thread.join().unwrap(), second)
-        });
-        let (winner, loser, error, byte) = match (first, second) {
-            (Ok(Publication::Moved), Err(e)) => (a, b, e, 1),
-            (Err(e), Ok(Publication::Moved)) => (b, a, e, 2),
-            other => panic!("expected exactly one winner: {other:?}"),
-        };
-        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
-        assert!(!winner.try_exists()?);
-        assert_eq!(fs::read(dest)?, vec![byte; 8192]);
-        assert_eq!(fs::read(loser)?, vec![3 - byte; 8192]);
+        stage
+            .directory
+            .set_permissions(fs::Permissions::from_mode(0o755))?;
+        assert!(reject().is_err());
+        stage
+            .directory
+            .set_permissions(fs::Permissions::from_mode(0o700))?;
+        stage
+            .parent
+            .set_permissions(fs::Permissions::from_mode(0o770))?;
+        assert!(reject().is_err());
+        stage
+            .parent
+            .set_permissions(fs::Permissions::from_mode(0o700))?;
+        fs::rename(stage.file(), dir.0.join("original"))?;
+        fs::write(stage.file(), b"fake")?;
+        assert!(reject().is_err());
+        assert_eq!(fs::read(stage.file())?, b"fake");
+        assert!(!dir.0.join("out").try_exists()?);
         Ok(())
     }
 
-    #[cfg(any(windows, all(target_os = "linux", target_env = "gnu")))]
     #[test]
-    fn native_link_error_moves_pinned_project_out_of_private_directory() -> io::Result<()> {
-        use std::io::Read;
+    fn dangling_target_and_unrelated_link_error_do_not_consume_source() -> io::Result<()> {
         let dir = Folder::new()?;
-        let private = dir.0.join(".stage");
-        fs::create_dir(&private)?;
-        let stage = private.join("verified.rizz");
-        let target = dir.0.join("take-♪.rizz");
-        fs::write(&stage, b"verified")?;
-        let mut pin = fs::File::open(&stage)?;
-        let result = publish_with(
-            &stage,
-            &target,
-            || Err(io::Error::from_raw_os_error(1)),
-            move_new,
-        )?;
-        assert_eq!(result, Publication::Moved);
-        fs::remove_dir(private)?;
-        let mut bytes = Vec::new();
-        pin.read_to_end(&mut bytes)?;
-        assert_eq!(bytes, fs::read(target)?);
-        Ok(())
-    }
-
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    #[test]
-    fn same_size_replacement_between_attempts_is_not_moved() -> io::Result<()> {
-        let dir = Folder::new()?;
-        let stage = dir.0.join("stage");
-        let original = dir.0.join("original");
-        let target = dir.0.join("dest");
-        fs::write(&stage, b"ours")?;
-        let result = publish_with(
-            &stage,
-            &target,
-            || {
-                fs::rename(&stage, &original)?;
-                fs::write(&stage, b"fake")?;
-                unsupported()
-            },
-            move_new,
-        );
-        assert!(result.is_err());
-        assert!(!target.try_exists()?);
-        assert_eq!(fs::read(stage)?, b"fake");
-        assert_eq!(fs::read(original)?, b"ours");
-        Ok(())
-    }
-
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    #[test]
-    fn dangling_target_and_redirected_stage_are_never_followed() -> io::Result<()> {
-        use std::os::unix::fs::symlink;
-        let dir = Folder::new()?;
-        let stage = dir.0.join("stage");
-        let target = dir.0.join("target");
-        fs::write(&stage, b"mine")?;
-        symlink("missing", &target)?;
-        assert_eq!(
-            publish_with(&stage, &target, unsupported, move_new)
-                .unwrap_err()
-                .kind(),
-            ErrorKind::AlreadyExists
-        );
-        assert_eq!(fs::read_link(&target)?, Path::new("missing"));
-        let other = dir.0.join("other");
-        assert!(
-            publish_with(
-                &stage,
-                &other,
-                || {
-                    fs::rename(&stage, dir.0.join("moved"))?;
-                    symlink("moved", &stage)?;
-                    unsupported()
-                },
-                move_new
+        let (stage, pin) = dir.stage("stage", b"mine")?;
+        let name = OsStr::new("out");
+        let err = stage
+            .publish_with(
+                &pin,
+                name,
+                |_, _| Err(ErrorKind::PermissionDenied.into()),
+                || panic!("move reached"),
             )
-            .is_err()
-        );
-        assert!(!other.try_exists()?);
-        assert!(stage.is_symlink());
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::PermissionDenied);
+        symlink("missing", dir.0.join(name))?;
+        let err = stage
+            .publish_with(&pin, name, unavailable, || Ok(()))
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_link(dir.0.join(name))?, Path::new("missing"));
+        assert!(matches_pin(&stage.file(), &pin)?);
         Ok(())
     }
 }
