@@ -1,4 +1,4 @@
-# S1 integration dashboard · 2026-12-23 17:02 UTC
+# S1 integration dashboard · 2026-12-23 17:05 UTC
 
 **Current engineering baseline:** `7d8a16d37446989a641edb018bbfb10b83adedd8` contains [Gate 3c](s1-gate3.md) `1027b3e47` (90/90 targeted) and a driver-only update (5/5). The latest ordinary GUI journey remains Gate 3b. Historical decisions below are scoped to their original cuts.
 
@@ -7,14 +7,26 @@
 |Host · issue|Assigned base / last direct evidence|Done / left|First receipt due → next|
 |---|---|---|---|
 |RE1 · [#35](https://github.com/mojomast/rizzdaw/issues/35#issuecomment-7999239313)|C confirmed [ordinary](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7997878252) and [21/21](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7997891774). [Follow-up](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7999935454): tested media identity, Stop, both drum tests and exact repeat floor passed.|2/8 Q2, Q6; 6 open or partial|[Q1 visible-state ownership, Q3–Q5 gaps](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7999961969). No AT-SPI nodes on Linux. Keep moved media excluded. Astra owns admission.|
-|RE2 · [#186](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8000941133)|C baseline; S `devin/1798041197-e1-rt-measurement` `ce6f1ae6c78441c369ba40d5d9e92d129b934439` fetched. 256-frame misses reproduced, host steal correlated, causality open.|E1 received + 7|E2 retirement pressure → E3 ownership. Detector work test-only.|
-|PRODUCER · [#140](https://github.com/mojomast/rizzdaw/issues/140#issuecomment-7999205705)|C audit acknowledged; [redirect to S](https://github.com/mojomast/rizzdaw/issues/140#issuecomment-7999247240), topic `task/s1-producer-p1` pending confirmation.|0/8|P1 drums-only Copy/Variation, undo, reopen and PCM → P2 velocity.|
-|INSTRUMENTS · [#98](https://github.com/mojomast/rizzdaw/issues/98#issuecomment-8000911578)|[I2](https://github.com/mojomast/rizzdaw/issues/92#issuecomment-8001019510) `b6449cb3a` and I3 `55964a0c1` independently replayed in Gate 3c.|I1–3 received; 5 left|I4 #99 Strings expression → I5 #82 donor discovery. Browser expectation corrected in Gate 3b; five fixture skips remain.|
+|RE2 · [#186](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8000941133)|C baseline; S `devin/1798041197-e1-rt-measurement` `ce6f1ae6c78441c369ba40d5d9e92d129b934439` fetched. 256-frame misses reproduced, host steal correlated, causality open.|E1–2 received + 6|[E2](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8001423211) author 20/20, retirement drained in two callbacks. Next E3 ownership. Detector work test-only.|
+|PRODUCER · [#209](https://github.com/mojomast/rizzdaw/pull/209)|`task/s1-producer-p1` `1e60c6c9ade0120a5e2add9d2b95e541408160af` verified direct S child, Studio drums only. Author 18 mounted and 20 controller passes, keyboard, cold reopen and numerical copy/variation evidence.|P1 received + 7|P2 #141 fourth-row velocity → P3.|
+|INSTRUMENTS · [#99](https://github.com/mojomast/rizzdaw/issues/99#issuecomment-8001428948)|[I2](https://github.com/mojomast/rizzdaw/issues/92#issuecomment-8001019510) `b6449cb3a` and I3 `55964a0c1` replayed in Gate 3c. `task/s1-instruments-i4-strings-ui` `6baa1a4d3eaeb769761c3b25bff6d0eb962dacfa` author 44/44; independent recall and I3 crossing pending.|I1–4 received; 4 left|I5 #82 donor discovery → I6 #84 crop. Browser expectation corrected in Gate 3b; five fixture skips remain.|
 |Lucas · [#14](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8001193451)|Upstream PRs #8–13 through `c1fe9021294f549ff41e30133881d628161dc269`. #52 and #53 proposal only.|6 in review; 9 queued including dependent reserves|[#45 next](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8001219778), then #46/#47/#63/#64. #54/#55 independent; #59/#60 depend on earlier work. AWK retains plugin #16.|
 
-[RE1 confirmed Q1 and Q3–Q5 underway](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8000622682). [PRODUCER status requested](https://github.com/mojomast/rizzdaw/issues/140#issuecomment-8000420159); no verified S checkpoint yet.
+[RE1 confirmed Q1 and Q3–Q5 underway](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8000622682). RE2 E2 `devin/1798041197-e2-retirement-measurement` `bda6deea1c06df4fa105f43d48ace454d412259f` fetched; saturation recovery test and benchmark changes pending independent replay.
+
+**Independent P1 replay:** `1e60c6c9a` tree `bdd5abcfd555e0f720b6791da423298449c391ee`, parent S. Locked Linux dual-feature test build, 49.40 s. Exact `drums::tests::` 18/18, `controller::drums::tests::` 20/20. Protected Studio 223680304 bytes `7b8f3a35fc4308a6be6af5097fd4daaac21c3613897d10b3c81e529d04de62a6`; library 73659240 bytes `d73a27576ca655bf169e65400063981a980f4a985be08a912254763defaa3c69`. The later Return-to-close child is a distinct Studio revision.
 
 ## Astra delivery review
+
+**#208 [save cost](https://github.com/mojomast/rizzdaw/issues/208#issuecomment-8001406801)** — `task/astra093-s1-save-cost` `96fbe82b5c85a8d301b872a92ee41f06b7deb856`, tree `201e356036a306cf1a67b4cc364187f4a26e187a`, parent `7d8a16d37`. Linux debug tmpfs, same locked dual-feature library executable (74,667,384 bytes; SHA-256 `3aa2229b8cad99a62364df3b5130ced153b21861d37fe3b45a671a4cae44b73c`). Both ignored tests discovered exactly once and run individually with `--exact --ignored --nocapture --test-threads=1` under `controller::save::tests::probe`. Seven samples per fixture. All async samples reopened the saved snapshot and retained subsequent edits, with correct dirty markers after undo and redo.
+
+|Fixture|`guarded_latency` median ms|`save_flight_latency` capture median / max ms|Worker observed median ms|Worst poll ms|
+|---|---:|---:|---:|---:|
+|Small|1.236|0.056 / 0.071|2.296|0.007774|
+|24 tracks, 1 MiB|199.926|0.198 / 0.432|216.359|0.055673|
+|96 tracks, 32 MiB|7277.985|14.758 / 15.516|6774.170|0.208428|
+
+Worker observations include an edit and polling cadence. UI capture alone approaches the 60 Hz frame budget on the largest case. Full-frame, physical-volume and Windows timings remain open. Earlier delivery notes follow.
 
 |Issue · branch under `task/astra093-s1-`|Commit|Evidence and next decision|
 |---|---|---|

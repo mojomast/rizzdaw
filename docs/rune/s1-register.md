@@ -1,5 +1,11 @@
 # S1 integration and conflict register
 
+## Gate 3c follow-ups
+
+* `task/s1-instruments-i4-strings-ui` `6baa1a4d3` versus `7d8a16d37`: `git merge-tree` reports only `native_part/strings/parity.rs`. Both versions start with the complete 20,797-byte S file. Retain both independent test suffixes; require the new saved/proposed and silent Bow PCM case alongside both Restore tests before intake.
+* `task/s1-producer-p1` `1e60c6c9a` has no textual conflict with `7d8a16d37`. The subsequent `0b4c42887` adds Return on the channel overlay close control. Retest the changed Studio target and preserve the independent parent controller receipt.
+* RE2 `ce6f1ae6c` → `bda6deea1` is measurement work. `mixed_callback` is test-only and reads Linux counters outside the guarded render interval. The interval between counter samples also includes probe overhead. Avoid inferring CPU attribution or device xruns from those samples. Retirement saturation uses a separate engine integration test.
+
 Astra owns `task/astra093-s1-integration`. The commit introducing this register (S0) is a documentation-only child of frozen CP4c `3e3f2dee5869ec1e6aa4ce6608c227350a7b35fa` (tree `f98aedb9d9dd1563a3ddd16b463173e92f6d933c`, parent `718158bf51b84dd74cfb7e73b43a29c5fd30fea0`). Main stays at `0baab77ecffe394c8d6ac7697ab7958d112ef2d9`. Older integration `0cf045365` shares `d39538b44cc913beba730eb5e9d3db0e0bec5e92`; use its [history review](https://github.com/mojomast/rizzdaw/blob/0cf045365/docs/rune/wsp2-r12-divergence.md) as evidence only.
 
 ## Gate 3 source register (supersedes initial intake)
