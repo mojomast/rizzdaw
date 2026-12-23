@@ -847,6 +847,10 @@ mod tests {
         }));
         for reason in ["Stop playback", "Unlock", "Enable", "Unfreeze"] {
             let mut rt = mount((310., 104.))?;
+            rt.update(|s, _| s.plugins.param = 1);
+            rt.frame(0.016);
+            rt.settle_all();
+            rt.frame(0.016);
             let write = rt
                 .elements()
                 .into_iter()
@@ -861,6 +865,20 @@ mod tests {
             assert!(rt.accessibility_action(&write, rune::accesskit::Action::Click, None));
             rt.frame(0.016);
             assert_eq!(POINT_ENTRIES.get(), 1);
+            rt.update(|_, tx| tx.focus(write.clone(), true));
+            rt.frame(0.016);
+            let key = rune::KeyEvent::from(rune::Key::Enter);
+            rt.key(key.clone());
+            rt.key_up(key.clone());
+            rt.frame(0.016);
+            assert_eq!(POINT_ENTRIES.get(), 2);
+            let (x, y) = rt.find(&write).unwrap();
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.016);
+            assert_eq!(POINT_ENTRIES.get(), 3);
+            rt.update(|_, tx| tx.focus(write.clone(), true));
+            rt.frame(0.016);
             POINT_ENTRIES.set(0);
             rt.update(|s, _| {
                 s.playing = reason == "Stop playback";
@@ -887,6 +905,11 @@ mod tests {
                 })
                 .count();
             let accepted = rt.accessibility_action(&write, rune::accesskit::Action::Click, None);
+            assert!(!accepted);
+            rt.key(key.clone());
+            rt.key_up(key);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
             rt.frame(0.016);
             rt.settle_all();
             rt.frame(0.016);
@@ -905,6 +928,7 @@ mod tests {
                 POINT_WRITES.get()
             );
             assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+            assert_eq!(POINT_ENTRIES.get(), 0);
             assert_eq!(POINT_WRITES.get(), 0);
             assert_eq!(settled, 0);
         }
