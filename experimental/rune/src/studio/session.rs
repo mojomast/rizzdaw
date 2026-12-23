@@ -201,6 +201,24 @@ impl Studio {
     }
 
     fn history(&mut self, undo: bool) {
+        // A pending take can need Undo to clear an overlapping clip. Allow
+        // that step, but never remove its only commit destination.
+        let owners = [self.midiin.take_owner(), self.record.take_owner()];
+        if owners.iter().any(Option::is_some) {
+            let mut history = self.song.ctl.undo_stack().clone();
+            let next = if undo { history.undo() } else { history.redo() };
+            if self.song.ctl.plugin_changes_pending()
+                || next.is_some_and(|doc| {
+                    owners
+                        .into_iter()
+                        .flatten()
+                        .any(|id| doc.track(id).is_none())
+                })
+            {
+                self.notice = "Finish the take in Record before changing its track history".into();
+                return;
+            }
+        }
         #[cfg(feature = "manifold-experimental")]
         if crate::native_part::draft_pending(self)
             && !crate::native_part::history_keeps_owner(self, undo)

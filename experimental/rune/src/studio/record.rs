@@ -55,6 +55,10 @@ impl State {
         self.take.phase() != Phase::Idle
     }
 
+    pub(super) fn take_owner(&self) -> Option<rizz_core::TrackId> {
+        self.take.track()
+    }
+
     fn selected(&self) -> Option<usize> {
         let id = self.settings.device.as_ref()?;
         self.devices.iter().position(|device| &device.id == id)

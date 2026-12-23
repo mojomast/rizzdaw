@@ -224,6 +224,10 @@ impl State {
         self.input.recording() || self.pending.is_some()
     }
 
+    pub(super) fn take_owner(&self) -> Option<rizz_core::TrackId> {
+        self.pending.as_ref().map(|p| p.track)
+    }
+
     pub(super) fn pending_notes(&self) -> Option<usize> {
         self.pending
             .as_ref()
@@ -283,10 +287,19 @@ fn start(s: &mut Studio) {
         s.notice = "Stop playback before recording MIDI".into();
         return;
     }
-    let Some(track) = s.song.doc().tracks().get(s.track).map(|t| t.id()) else {
+    let Some(target) = s.song.doc().tracks().get(s.track) else {
         s.notice = "Select a track first".into();
         return;
     };
+    // Strings can monitor live keys, but record_midi cannot commit a
+    // generic MIDI clip into the part's reserved print slot.
+    #[cfg(feature = "manifold-experimental")]
+    if crate::typing::native_candidate(target) {
+        s.notice =
+            "Choose another track for MIDI recording · use Notes for the Strings score".into();
+        return;
+    }
+    let track = target.id();
     let bpm = s.song.doc().tempo().get();
     let start = s.position.max(0);
     // start_take drains the pre-roll. Close its monitored gates too; keep
@@ -897,6 +910,38 @@ mod tests {
     }
 
     #[test]
+    fn undo_cannot_remove_the_destination_of_a_pending_take() -> anyhow::Result<()> {
+        let (_folder, mut s) = studio("take-owner")?;
+        crate::tracks::create(&mut s, crate::tracks::Create::Audio);
+        let owner = s.song.doc().tracks()[s.track].id();
+        let mut writer = s.midiin.input.inject("Keys");
+        start(&mut s);
+        writer.receive(0, &[0x90, 60, 89], Instant::now());
+        stop(&mut s);
+        assert_eq!(s.midiin.pending_notes(), Some(1));
+        let before = s.song.doc().clone();
+        s.undo();
+        assert!(std::sync::Arc::ptr_eq(&before, s.song.doc()));
+        assert_eq!(s.midiin.take_owner(), Some(owner));
+        commit(&mut s);
+        assert!(!s.midiin.active(), "{}", s.notice);
+        assert_eq!(s.song.doc().track(owner).unwrap().clips().len(), 1);
+        Ok(())
+    }
+
+    #[cfg(feature = "manifold-experimental")]
+    #[test]
+    fn monitoring_strings_does_not_offer_an_uncommittable_midi_take() -> anyhow::Result<()> {
+        let (_folder, mut s) = studio("strings-preflight")?;
+        crate::native_part::add(&mut s);
+        let _writer = s.midiin.input.inject("Keys");
+        start(&mut s);
+        assert!(!s.midiin.active());
+        assert!(s.notice.contains("Strings") && s.notice.contains("another track"));
+        Ok(())
+    }
+
+    #[test]
     fn late_stop_and_cancel_cannot_erase_a_take_waiting_for_retry() -> anyhow::Result<()> {
         let (_folder, mut s) = studio("late-stop")?;
         let mut writer = s.midiin.input.inject("Keys");
@@ -917,7 +962,7 @@ mod tests {
         assert_eq!(pending.notes[0].key, 67);
         assert_eq!(pending.start, 3840);
         assert_eq!(pending.track, s.song.doc().tracks()[0].id());
-        s.run(|ctl| ctl.undo().map(|_| ()));
+        s.undo();
         commit(&mut s);
         assert!(!s.midiin.active(), "{}", s.notice);
         let clip = &s.song.doc().tracks()[0].clips()[0];
