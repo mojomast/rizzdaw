@@ -768,6 +768,99 @@ struct Rack<'a> {
     forge: bool,
 }
 
+fn insert_name(slot: &DeviceSlot) -> &str {
+    match slot.kind() {
+        DeviceKind::Builtin(kind) => kind.label(),
+        DeviceKind::Clap { plugin_name, .. } if !plugin_name.is_empty() => plugin_name,
+        DeviceKind::Clap { .. } => "External",
+    }
+}
+
+impl Rack<'_> {
+    /// A fixed view of the inspected insert even when the board has scrolled
+    /// away. Only the immediate neighbours are shown; their numbers distinguish
+    /// repeated effects. The arrows and end labels never share a text box.
+    fn flow(&self, slot: &DeviceSlot, w: f32, h: f32) -> El {
+        let t = self.t;
+        let i = self.index;
+        let count = self.slots.len();
+        let name = insert_name(slot);
+        let (state, status, color) = if slot.enabled() {
+            ("enabled", "ON", t.text)
+        } else {
+            ("bypassed", "OFF", t.warning)
+        };
+        let label = format!(
+            "Show {name} on the board, insert {} of {count}, {state}",
+            i + 1
+        );
+        let id = slot.id();
+        let side = ((w - 200.) / 2.).clamp(46., 146.);
+        let middle = w - side * 2.;
+        let text_width = side - 20.;
+        let neighbour = |key: &'static str, end: &str, index: Option<usize>| {
+            let caption = match index.filter(|&j| j < count) {
+                Some(j) if text_width >= 68. => {
+                    format!("{:02} {}", j + 1, insert_name(&self.slots[j]))
+                }
+                Some(j) => format!("{:02}", j + 1),
+                None => end.to_owned(),
+            };
+            el().size(text_width, h).center().child(
+                text(caption.clone())
+                    .key(key)
+                    .font(CAPTION)
+                    .color(t.secondary)
+                    .max_w(text_width)
+                    .truncate()
+                    .help_when_truncated(caption),
+            )
+        };
+        let arrow = || {
+            el().size(20., h)
+                .center()
+                .a11y_hidden()
+                .child(text("→").font(LABEL).color(t.secondary))
+        };
+        let current = el()
+            .key("fx-current")
+            .role("button")
+            .label(label.clone())
+            .help(label)
+            .size(middle, h)
+            .center()
+            .radius(t.control_radius)
+            .fill(t.raised)
+            .border(1., t.accent)
+            .hover_border(t.text)
+            .focusable(true)
+            .focus_ring(2., 1., t.text)
+            .press_on_return()
+            .on_press(move |_: &mut Studio, tx: &mut rune::Tx| {
+                let key = format!("board-node-{id}");
+                tx.scroll_into_view_in("fx-board-strip", key.clone());
+                tx.focus(key, true);
+                tx.instant();
+            })
+            .child(
+                text(format!("{:02}/{count:02}  ·  {status}  ·  {name}", i + 1))
+                    .font(LABEL)
+                    .color(color)
+                    .max_w(middle - 12.)
+                    .truncate()
+                    .a11y_hidden(),
+            );
+        row()
+            .key("fx-flow")
+            .size(w, h)
+            .child(neighbour("fx-before", "In", i.checked_sub(1)))
+            .child(arrow())
+            .child(current)
+            .child(arrow())
+            .child(neighbour("fx-after", "Out", Some(i + 1)))
+    }
+}
+
 /// Same selected slot and Forge priority as the mounted inspector. Only the
 /// main poll reads the plugin, even for a native floating Devices window.
 pub(super) fn external_selection(s: &Studio) -> Option<(DeviceTarget, &DeviceSlot, bool)> {
@@ -848,19 +941,13 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         "Master output".to_owned()
     } else if let (Some(tr), Some(sound)) = (track, &instrument) {
         format!(
-            "Instrument: Forge · {sound}    /    Track {:02}: {}",
+            "Track {:02}: {}    /    Instrument: Forge · {sound}",
             s.track + 1,
             tr.name()
         )
     } else {
         track
-            .map(|tr| {
-                format!(
-                    "{:02}    {}",
-                    s.track + 1,
-                    tr.name().chars().take(26).collect::<String>()
-                )
-            })
+            .map(|tr| format!("{:02} · {}", s.track + 1, tr.name()))
             .unwrap_or_default()
     };
     // The bottom slot can clamp to about 150 pt total, leaving this view only
@@ -881,8 +968,19 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     let title_x = 370. + forge.width() + 10.;
     const HINT_W: f32 = 520.;
     let hint_x = w - HINT_W;
-    let show_hint = !tight && (locked || instrument.is_none()) && hint_x - title_x - 12.0 >= 120.0;
-    let title_w = (if show_hint {
+    // Preserve the frozen warning and the Forge editor's own identity. On a
+    // populated chain use the advisory space for the actual processing order.
+    let flow_w = (w - 14. - title_x - 96. - 12.).min(HINT_W);
+    let current = slots
+        .get(index)
+        .filter(|_| !locked && !rack.forge && flow_w >= 284.);
+    let show_hint = current.is_none()
+        && !tight
+        && (locked || instrument.is_none())
+        && hint_x - title_x - 12.0 >= 120.0;
+    let title_w = (if current.is_some() {
+        w - 14. - flow_w - 12. - title_x
+    } else if show_hint {
         hint_x - title_x - 12.0
     } else {
         w - 14.0 - title_x
@@ -950,7 +1048,12 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         "Drag pedals to reorder   ·   drag vertically for control   ·   Shift fine   ·   double-click resets"
     };
     let height = (h - content_y - bottom_pad).max(1.0);
-    if show_hint {
+    if let Some(slot) = current {
+        panel = panel.child(
+            rack.flow(slot, flow_w, control_h)
+                .absolute(w - 14. - flow_w, chrome_y),
+        );
+    } else if show_hint {
         panel = panel.child(
             text(hint)
                 .key("fx-hint")
@@ -4419,26 +4522,34 @@ impl Rack<'_> {
         let footer_h = if compact { 34.0 } else { 44.0 };
 
         let mut operations = row().center_y().gap(5.0);
-        for (key, name, dest) in [
-            ("fx-up", "Up", i.checked_sub(1)),
-            ("fx-down", "Down", Some(i + 1)),
+        for (key, arrow, direction, dest) in [
+            ("fx-up", "←", "earlier", i.checked_sub(1)),
+            ("fx-down", "→", "later", Some(i + 1)),
         ] {
             let dest = dest.filter(|n| *n < self.slots.len());
+            let action = format!(
+                "Move {} (insert {}) {direction} in the chain",
+                kind.label(),
+                i + 1
+            );
             operations = operations.child(
                 button(
                     t,
                     key,
-                    name,
+                    arrow,
                     if compact { 40.0 } else { 48.0 },
                     false,
                     movable && dest.is_some(),
                     move |s| {
                         if let Some(index) = dest {
                             s.fx.device = Some(device);
+                            s.fx.reveal = Some(device);
                             s.run(|c| c.move_builtin(target, device, index));
                         }
                     },
                 )
+                .label(action.clone())
+                .help(action)
                 .h(24.0),
             );
         }
@@ -4467,9 +4578,9 @@ impl Rack<'_> {
             .center_y()
             .gap(if compact { 6.0 } else { 10.0 })
             .child(
-                text("RIZZ")
-                    .font(CAPTION)
-                    .color(colors.ink.mix(colors.enclosure, 0.25)),
+                text(format!("{:02}/{:02}", i + 1, self.slots.len()))
+                    .font(COMPACT_NUMBER)
+                    .color(colors.ink),
             )
             .child(
                 text(kind.label())
@@ -4519,7 +4630,12 @@ impl Rack<'_> {
         let mut pedal = col()
             .key(format!("fx-pedal-{}", kind.type_str()))
             .role("group")
-            .label(format!("{} device", kind.label()))
+            .label(format!(
+                "{} device, insert {} of {}",
+                kind.label(),
+                i + 1,
+                self.slots.len()
+            ))
             .size(pedal_w, pedal_h)
             .padding(if compact { 8.0 } else { 14.0 })
             .gap(if compact { 3.0 } else { 8.0 })
@@ -5036,9 +5152,9 @@ mod tests {
             title[0] + title[2] <= 1024.0 - 14.0 + 0.75,
             "title {title:?} escapes the window"
         );
-        // Both mount at 1280, side by side with no overlap.
+        // The empty-chain hint and the populated flow share the same lane.
         let mut rt = devices_window(1280., 720.)?;
-        rt.click("fx-add-reverb");
+        rt.click("fx-next-track");
         rt.frame(0.016);
         let title = rect(&rt, "fx-title").expect("title mounts at 1280");
         let hint = rect(&rt, "fx-hint").expect("hint mounts at 1280");
@@ -5050,6 +5166,12 @@ mod tests {
             hint[0] + hint[2] <= 1280.0 + 0.75,
             "hint {hint:?} escapes the window"
         );
+        rt.click("fx-add-reverb");
+        rt.frame(0.016);
+        assert!(rect(&rt, "fx-hint").is_none());
+        let flow = rect(&rt, "fx-flow").expect("flow replaces the hint");
+        let title = rect(&rt, "fx-title").unwrap();
+        assert!(title[0] + title[2] <= flow[0] && flow[0] + flow[2] <= 1280.);
         // A longest-case track name elides inside its zone instead of
         // colliding with the hint — 1100 is where the hint reserve starts
         // biting, so the elision path is exercised there.
@@ -5076,6 +5198,47 @@ mod tests {
                 "long title {title:?} escapes the window at {w}x{h}"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn flow_separates_out_and_reveals_the_inspected_duplicate_after_reorder() -> anyhow::Result<()>
+    {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut rt = Runtime::new(
+            Studio::new(crate::score::Score::load(&path, true)?),
+            |s, _: &mut Cx<Studio>| view(s, 1024., 430.),
+            (1024., 430.),
+            Env::new(true, 1.),
+        );
+        rt.click("fx-next-track");
+        rt.click("fx-add-filter");
+        rt.click("fx-add-filter");
+        rt.frame(0.016);
+        let inspected = rt.state.song.doc().tracks()[1].devices()[1].id();
+        let current = rect(&rt, "fx-current").unwrap();
+        let out = rect(&rt, "fx-after").unwrap();
+        assert!(current[0] + current[2] + 16. <= out[0]);
+        assert!(out[2] > 0. && out[0] + out[2] <= 1024. - 14. + 0.75);
+        rt.click("fx-up");
+        rt.click("fx-bypass");
+        rt.frame(0.016);
+        let doc = rt.state.song.doc().clone();
+        assert_eq!(doc.tracks()[1].devices()[0].id(), inspected);
+        assert!(rt.elements().into_iter().any(|e| {
+            e.key.as_deref() == Some("fx-current")
+                && e.label
+                    .as_deref()
+                    .is_some_and(|l| l.contains("insert 1 of 2, bypassed"))
+        }));
+        rt.click("fx-current");
+        rt.frame(0.016);
+        let node = format!("board-node-{inspected}");
+        assert_eq!(rt.presented_focus_key(), Some(node.as_str()));
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        rt.click("fx-master");
+        assert!(rect(&rt, "fx-current").is_none());
         Ok(())
     }
 
