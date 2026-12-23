@@ -11,7 +11,7 @@ use crate::{
 };
 use rizz_core::{ClipId, Document, TrackId, time::TICKS_PER_BAR};
 use rizzdaw_rune::controller::manifold::pattern::{
-    Rhythm, Take, TargetRefusal, append_midi_variation, target_refusal,
+    Rhythm, Take, TargetRefusal, append_midi_variation, clip_has_rack, target_refusal,
 };
 use rune::{Cx, El, Key, ScrollSpec, col, el, text};
 use std::sync::{Arc, Weak};
@@ -466,7 +466,15 @@ fn open_refusal_editor(
         return;
     }
     match refusal {
-        TargetRefusal::DrumRackPrint => s.switch(crate::Page::Drums),
+        TargetRefusal::DrumRackPrint => {
+            if let Some(track) = s.song.doc().tracks().get(s.track)
+                && !track.clips().get(s.clip).is_some_and(|c| clip_has_rack(c))
+                && let Some(rack_idx) = track.clips().iter().position(|c| clip_has_rack(c))
+            {
+                s.clip = rack_idx;
+            }
+            s.switch(crate::Page::Drums);
+        }
         TargetRefusal::StringsTrack => s.switch(crate::Page::Notes),
         _ => {}
     }
@@ -1488,7 +1496,6 @@ mod tests {
         });
         rt.frame(0.016);
         rt.settle_all();
-        let drum_before = rt.state.song.doc().track(drum_track_id).unwrap().clone();
 
         // Precise accessible refusal for printed Drum Rack target
         let scene = rt.elements();
@@ -1506,10 +1513,58 @@ mod tests {
         );
         blocked(&mut rt, "Drum Rack print");
 
-        // Pointer path to open the Drum Rack's dedicated editor
+        // Pointer path to open the Drum Rack's dedicated editor selects a rack clip on this track
+        // even when a non-rack audio clip is currently selected.
+        let wav_path = folder.path().join("Extra.wav");
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&wav_path, spec)?;
+        for _ in 0..4800 {
+            writer.write_sample(0_i16)?;
+            writer.write_sample(0_i16)?;
+        }
+        writer.finalize()?;
+        let audio_clip =
+            rt.state
+                .song
+                .ctl
+                .import_audio(&wav_path, drum_track_id, 4 * TICKS_PER_BAR)?;
+        rt.state.song.reindex();
+        let audio_idx = rt
+            .state
+            .song
+            .doc()
+            .track(drum_track_id)
+            .unwrap()
+            .clips()
+            .iter()
+            .position(|c| c.id() == audio_clip)
+            .unwrap();
+        let rack_idx = rt
+            .state
+            .song
+            .doc()
+            .track(drum_track_id)
+            .unwrap()
+            .clips()
+            .iter()
+            .position(|c| c.id() == drum_clip)
+            .unwrap();
+        rt.update(|s, _| {
+            s.clip = audio_idx;
+            sync(s);
+        });
+        rt.frame(0.016);
+        rt.settle_all();
+        let drum_before = rt.state.song.doc().track(drum_track_id).unwrap().clone();
         rt.click("pattern-open-drums");
         rt.frame(0.016);
         assert!(matches!(rt.state.page, crate::Page::Drums));
+        assert_eq!(rt.state.clip, rack_idx);
         rt.state.page = crate::Page::Arrange;
         rt.frame(0.016);
 
