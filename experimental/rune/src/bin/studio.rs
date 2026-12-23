@@ -185,6 +185,7 @@ pub struct Studio {
     commands: commands::State,
     menus: menus::State,
     target: Option<rizzdaw_rune::controller::save::SaveTarget>,
+    saving: Option<rizzdaw_rune::controller::save::SaveFlight>,
     notes: notes::State,
     drums: drums::State,
     recovery: rizzdaw_rune::controller::recovery::Recovery,
@@ -507,6 +508,7 @@ impl Studio {
             commands: Default::default(),
             menus: Default::default(),
             target: None,
+            saving: None,
             notes: Default::default(),
             drums: Default::default(),
             recovery: Default::default(),
@@ -897,6 +899,7 @@ impl Studio {
 }
 
 fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
+    let mut finished = s.poll_save();
     // The window title carries the project name and an unsaved-changes dot,
     // the way musicians expect from every document-based application.
     let stem = s
@@ -916,6 +919,8 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
     let dirty = s.song.ctl.undo_stack().is_dirty() || s.song.ctl.plugin_changes_pending();
     let title = if s.welcome.is_some() {
         "RizzDAW".to_string()
+    } else if s.saving.is_some() {
+        format!("{name} — Saving… — RizzDAW")
     } else if dirty {
         format!("{name} • — RizzDAW")
     } else {
@@ -925,7 +930,7 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
         s.last_title = title.clone();
         tx.set_title(title);
     }
-    let mut finished = output::poll(s, tx);
+    finished |= output::poll(s, tx);
     finished |= link::poll(s, tx);
     finished |= plugins::poll(s, tx);
     finished |= record::poll(s, tx);

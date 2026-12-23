@@ -5846,6 +5846,7 @@ mod tests {
         check(&rt, "-17.8 dB", "-17.77 dB");
         assert!(rt.state.target.is_some() && rt.state.song.ctl.undo_stack().is_dirty());
         rt.update(|s, tx| s.save_current(tx));
+        crate::session::settle_save(&mut rt);
         rt.frame(0.016);
         assert!(
             !rt.state.song.ctl.undo_stack().is_dirty(),

@@ -8,7 +8,23 @@ use super::Controller;
 use anyhow::Result;
 
 #[cfg(any(unix, windows))]
-pub use guarded::SaveTarget;
+pub use guarded::{SaveFlight, SaveTarget};
+
+#[cfg(not(any(unix, windows)))]
+pub enum SaveFlight {}
+
+#[cfg(not(any(unix, windows)))]
+impl SaveFlight {
+    pub fn start(_: &mut Option<SaveTarget>, _: &mut Controller) -> Result<Self> {
+        anyhow::bail!("Use Save As")
+    }
+    pub fn queue(&mut self, _: &mut Controller) {
+        match *self {}
+    }
+    pub fn poll(&mut self, _: &mut Controller) -> Option<Result<SaveTarget>> {
+        match *self {}
+    }
+}
 
 // Stable std does not expose file IDs and hard-link counts everywhere.
 #[cfg(not(any(unix, windows)))]
@@ -134,6 +150,113 @@ mod guarded {
         dirty: bool,
     }
 
+    type Completion = Result<(SaveTarget, Arc<Document>)>;
+
+    /// The worker exclusively owns the pin. Only its private reply channel
+    /// can return that authority; a failed generation is never retried.
+    pub struct SaveFlight {
+        owner: Weak<()>,
+        path: PathBuf,
+        reply: std::sync::mpsc::Receiver<Completion>,
+        queued: Option<Result<CapturedSave>>,
+    }
+
+    impl SaveFlight {
+        pub fn start(slot: &mut Option<SaveTarget>, ctl: &mut Controller) -> Result<Self> {
+            let capture = slot.as_ref().context(STALE)?.capture(ctl)?;
+            Self::spawn(slot.take().context(STALE)?, capture)
+        }
+
+        fn spawn(mut target: SaveTarget, capture: CapturedSave) -> Result<Self> {
+            let (send, reply) = std::sync::mpsc::channel();
+            let flight = Self {
+                owner: target.session.clone(),
+                path: target.path.clone(),
+                reply,
+                queued: None,
+            };
+            std::thread::Builder::new()
+                .name("rune-save".into())
+                .spawn(move || {
+                    let result = target.publish(capture).map(|doc| (target, doc));
+                    let _ = send.send(result);
+                })
+                .context("Cannot start save worker")?;
+            Ok(flight)
+        }
+
+        fn owns(&self, ctl: &Controller) -> bool {
+            self.path == ctl.source()
+                && self
+                    .owner
+                    .ptr_eq(&Arc::downgrade(&ctl.history.save_session))
+        }
+
+        /// Keep only the last explicit request, never edits made after it.
+        pub fn queue(&mut self, ctl: &mut Controller) {
+            self.queued = Some(if self.owns(ctl) {
+                CapturedSave::new(ctl)
+            } else {
+                Err(anyhow::anyhow!(STALE))
+            });
+        }
+
+        /// None means still pending. Consume the flight on either terminal result.
+        pub fn poll(&mut self, ctl: &mut Controller) -> Option<Result<SaveTarget>> {
+            use std::sync::mpsc::TryRecvError;
+            let result = match self.reply.try_recv() {
+                Ok(result) => result,
+                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) => {
+                    Err(anyhow::anyhow!("Save worker stopped unexpectedly"))
+                }
+            };
+            let (target, committed) = match result {
+                Ok(pair) => pair,
+                Err(error) => {
+                    // Failure may follow rename. Even an undo to the old
+                    // saved marker can no longer prove the disk contents.
+                    if self.owns(ctl) {
+                        ctl.history.inner.mark_unsaved();
+                    }
+                    return Some(Err(error));
+                }
+            };
+            if let Err(error) = target.acknowledge(ctl, &committed) {
+                return Some(Err(error));
+            }
+            let Some(next) = self.queued.take() else {
+                return Some(Ok(target));
+            };
+            let mut next = match next {
+                Ok(next) => next,
+                Err(error) => return Some(Err(error)),
+            };
+            // Rebase the no-op check on the newly acknowledged generation.
+            next.dirty = !Arc::ptr_eq(&next.history, &committed);
+            match Self::spawn(target, next) {
+                Ok(flight) => {
+                    *self = flight;
+                    None
+                }
+                Err(error) => Some(Err(error)),
+            }
+        }
+    }
+
+    impl CapturedSave {
+        fn new(ctl: &mut Controller) -> Result<Self> {
+            ctl.commit_plugin_changes()?;
+            Ok(Self {
+                history: ctl.project().clone(),
+                serialized: ctl.captured_project()?,
+                extensions: ctl.extensions().clone(),
+                rate: ctl.render_rate(),
+                dirty: ctl.undo_stack().is_dirty(),
+            })
+        }
+    }
+
     struct Generation {
         // Pin the inode: deleting and recreating identical bytes must not pass
         // even if the filesystem would otherwise recycle its inode number.
@@ -143,6 +266,34 @@ mod guarded {
         file: File,
         stamp: Metadata,
         digest: String,
+        // At most one retry receipt. Replacing the source generation forgets
+        // it automatically. Never discover candidates by scanning filenames.
+        #[cfg(unix)]
+        retry: Option<BackupReceipt>,
+    }
+
+    // Stable Windows std cannot establish independent file IDs and link
+    // counts. Keep making fresh copies there rather than guessing ownership.
+    #[cfg(unix)]
+    struct BackupReceipt {
+        path: PathBuf,
+        stamp: Metadata,
+    }
+
+    #[cfg(unix)]
+    impl BackupReceipt {
+        fn matches(&self) -> bool {
+            use std::os::unix::fs::MetadataExt;
+            fs::symlink_metadata(&self.path).is_ok_and(|m| {
+                m.is_file()
+                    && m.nlink() == 1
+                    && m.dev() == self.stamp.dev()
+                    && m.ino() == self.stamp.ino()
+                    && m.len() == self.stamp.len()
+                    && m.ctime() == self.stamp.ctime()
+                    && m.ctime_nsec() == self.stamp.ctime_nsec()
+            })
+        }
     }
 
     impl Generation {
@@ -163,6 +314,8 @@ mod guarded {
                 file,
                 stamp,
                 digest: digest.context(STALE)?,
+                #[cfg(unix)]
+                retry: None,
             };
             generation.check(path)?;
             Ok(generation)
@@ -211,7 +364,20 @@ mod guarded {
         // A current-schema container can have different JSON whitespace or
         // compression from our writer. Back up the exact generation we opened,
         // not a re-encoding. Copy to a new inode so old handles cannot change it.
-        fn backup(&self, destination: &Path) -> Result<()> {
+        fn backup(&mut self) -> Result<PathBuf> {
+            #[cfg(unix)]
+            if let Some(receipt) = &self.generation.retry
+                && receipt.matches()
+                && hash_file(&receipt.path).is_ok_and(|d| d == self.generation.digest)
+                && receipt.matches()
+            {
+                return Ok(receipt.path.clone());
+            }
+            let destination = backup_path(
+                &self.path,
+                self.saved.meta().id,
+                std::time::SystemTime::now(),
+            );
             #[cfg(unix)]
             let mut input = &self.generation.file;
             #[cfg(windows)]
@@ -227,11 +393,33 @@ mod guarded {
                 STALE
             );
             output.sync_all()?;
+            #[cfg(unix)]
+            let published = output.metadata().ok();
             drop(output);
             ensure!(hash_file(&stage.path)? == self.generation.digest, STALE);
             stage.verify()?;
-            fs::hard_link(&stage.path, destination).context("Publishing project backup")?;
-            stage.verify_at(destination)
+            fs::hard_link(&stage.path, &destination).context("Publishing project backup")?;
+            stage.verify_at(&destination)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                // Removing the scratch link changes ctime. Record the new
+                // stamp only if it still names the published scratch inode.
+                drop(stage);
+                self.generation.retry = published.and_then(|original| {
+                    let stamp = fs::symlink_metadata(&destination).ok()?;
+                    (stamp.is_file()
+                        && stamp.nlink() == 1
+                        && stamp.dev() == original.dev()
+                        && stamp.ino() == original.ino()
+                        && stamp.len() == len)
+                        .then(|| BackupReceipt {
+                            path: destination.clone(),
+                            stamp,
+                        })
+                });
+            }
+            Ok(destination)
         }
 
         /// Call only when the in-memory document verifiably matches the file
@@ -301,14 +489,7 @@ mod guarded {
 
         fn capture(&self, ctl: &mut Controller) -> Result<CapturedSave> {
             self.check_owner(ctl)?;
-            ctl.commit_plugin_changes()?;
-            Ok(CapturedSave {
-                history: ctl.project().clone(),
-                serialized: ctl.captured_project()?,
-                extensions: ctl.extensions().clone(),
-                rate: ctl.render_rate(),
-                dirty: ctl.undo_stack().is_dirty(),
-            })
+            CapturedSave::new(ctl)
         }
 
         pub fn save(&mut self, ctl: &mut Controller) -> Result<()> {
@@ -342,8 +523,8 @@ mod guarded {
 
             // Both generations are verified and published create-new as
             // siblings so relative media still resolves.
-            let backup = backup_path(path, self.saved.meta().id, std::time::SystemTime::now());
-            self.backup(&backup)?;
+            let backup = self.backup()?;
+            let path = &self.path;
             project::admission(&history, rate, path)?;
             let staged = project::publish(
                 path,
@@ -363,6 +544,10 @@ mod guarded {
             // the final check/rename window. Never unlink an untrusted path on
             // failure: a verified staged copy may remain for recovery.
             ensure!(hash_file(&backup)? == self.generation.digest, STALE);
+            #[cfg(unix)]
+            if let Some(receipt) = &self.generation.retry {
+                ensure!(receipt.matches(), STALE);
+            }
             let _guard = rizz_persist::save::try_guard_replacement(path, &self.generation.digest)
                 .context(STALE)?;
             next.check_identity(&staged)?;
@@ -394,6 +579,27 @@ mod guarded {
             self.saved = saved;
             Ok(history)
         }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn disconnected_worker_invalidates_only_its_own_saved_marker() -> Result<()> {
+        let dir = super::tests::Folder::new()?;
+        let path = Controller::create(&dir.0.join("disconnect.rizz"))?;
+        let mut ctl = Controller::open_preserving(&path, true)?;
+        let mut other = Controller::open_preserving(&path, true)?;
+        let disconnected = || SaveFlight {
+            owner: Arc::downgrade(&ctl.history.save_session),
+            path: path.clone(),
+            reply: std::sync::mpsc::channel().1,
+            queued: None,
+        };
+        assert!(disconnected().poll(&mut other).unwrap().is_err());
+        assert!(!other.undo_stack().is_dirty());
+        let mut job = disconnected();
+        assert!(job.poll(&mut ctl).unwrap().is_err());
+        assert!(ctl.undo_stack().is_dirty());
+        Ok(())
     }
 
     #[cfg(test)]
@@ -513,6 +719,88 @@ mod tests {
             group(&a),
             group(&guarded::backup_path(&source, ProjectId::new(), UNIX_EPOCH))
         );
+    }
+
+    #[cfg(unix)]
+    fn backups(folder: &Folder) -> Result<Vec<PathBuf>> {
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(&folder.0)? {
+            let entry = entry?;
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("Rune Backup ")
+            {
+                paths.push(entry.path());
+            }
+        }
+        Ok(paths)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn busy_writer_retries_share_one_backup_until_commit() -> Result<()> {
+        let folder = Folder::new()?;
+        let path = Controller::create(&folder.0.join("original.rizz"))?;
+        let original = fs::read(&path)?;
+        let mut ctl = Controller::open_preserving(&path, true)?;
+        let mut target = SaveTarget::adopt(&ctl)?;
+        ctl.set_tempo(151.)?;
+        let digest = rizz_persist::paths::hash_file(&path)?;
+        let busy = rizz_persist::save::try_guard_replacement(&path, &digest)?;
+        for _ in 0..3 {
+            assert!(target.save(&mut ctl).is_err());
+            assert!(ctl.undo_stack().is_dirty());
+            assert_eq!(fs::read(&path)?, original);
+        }
+        drop(busy);
+        target.save(&mut ctl)?;
+        let first = backups(&folder)?;
+        assert_eq!(first.len(), 1);
+        assert_eq!(fs::read(&first[0])?, original);
+        let next = fs::read(&path)?;
+        assert_ne!(next, original);
+        ctl.set_tempo(155.)?;
+        target.save(&mut ctl)?;
+        let all = backups(&folder)?;
+        assert_eq!(all.len(), 2);
+        assert_eq!(
+            fs::read(all.iter().find(|p| !first.contains(p)).unwrap())?,
+            next
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn retry_ignores_linked_and_modified_backups_without_cleanup() -> Result<()> {
+        let folder = Folder::new()?;
+        let path = Controller::create(&folder.0.join("original.rizz"))?;
+        let original = fs::read(&path)?;
+        let mut ctl = Controller::open_preserving(&path, true)?;
+        let mut target = SaveTarget::adopt(&ctl)?;
+        ctl.set_tempo(151.)?;
+        let digest = rizz_persist::paths::hash_file(&path)?;
+        let busy = rizz_persist::save::try_guard_replacement(&path, &digest)?;
+        assert!(target.save(&mut ctl).is_err());
+        let first = backups(&folder)?.pop().unwrap();
+        let alias = folder.0.join("other.rizz");
+        fs::hard_link(&first, &alias)?;
+        assert!(target.save(&mut ctl).is_err());
+        let second = backups(&folder)?.into_iter().find(|p| p != &first).unwrap();
+        let altered = vec![0; original.len()];
+        fs::write(&second, &altered)?;
+        drop(busy);
+        target.save(&mut ctl)?;
+        assert_eq!(fs::read(&first)?, original);
+        assert_eq!(fs::read(alias)?, original);
+        assert_eq!(fs::read(&second)?, altered);
+        let third = backups(&folder)?
+            .into_iter()
+            .find(|p| p != &first && p != &second)
+            .unwrap();
+        assert_eq!(fs::read(third)?, original);
+        Ok(())
     }
 
     #[test]

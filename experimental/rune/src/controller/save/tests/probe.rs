@@ -43,7 +43,20 @@ fn blocked_commit_leaves_two_recoverable_generations() -> Result<()> {
     target.save(&mut ctl)?;
     assert!(!ctl.undo_stack().is_dirty());
     assert_eq!(Controller::open(&path, true)?.project(), ctl.project());
-    assert_eq!(siblings(&dir, "Rune Backup ")?.len(), 2);
+    let retried = siblings(&dir, "Rune Backup ")?;
+    #[cfg(unix)]
+    assert_eq!(retried, backups, "retry must reuse the verified generation");
+    #[cfg(windows)]
+    assert_eq!(retried.len(), 2);
+    assert_eq!(fs::read(&backups[0])?, original);
+    assert_eq!(Controller::open(&stages[0], true)?.project(), &pending);
+    let prior = fs::read(&path)?;
+    ctl.set_tempo(155.)?;
+    target.save(&mut ctl)?;
+    let latest = siblings(&dir, "Rune Backup ")?;
+    assert_eq!(latest.len(), retried.len() + 1);
+    let added = latest.iter().find(|file| !retried.contains(file)).unwrap();
+    assert_eq!(fs::read(added)?, prior);
     assert_eq!(fs::read(&backups[0])?, original);
     assert_eq!(Controller::open(&stages[0], true)?.project(), &pending);
     Ok(())
