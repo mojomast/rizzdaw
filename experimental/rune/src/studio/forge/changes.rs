@@ -4,6 +4,7 @@ use super::{Dock, Draft, Editor, Page, Studio, Tokens, controls, dock, fx};
 use rizz_vm::forge::compare::DraftCompareView;
 use rizz_vm::forge::control::{ControlSection, ScalarControl};
 use rune::{El, Tx, row, text};
+use serde_json::Value;
 
 #[path = "restore.rs"]
 mod restore;
@@ -31,6 +32,48 @@ pub(super) struct Navigation {
 fn changed(original: &Draft, draft: &Draft, key: &str) -> bool {
     matches!((ScalarControl::bind(original, key), ScalarControl::bind(draft, key)),
         (Some(a), Some(b)) if a.value() != b.value())
+}
+
+fn applied_route(draft: &Draft, slot: u64) -> Option<&Value> {
+    draft.original()["route"]
+        .as_array()?
+        .iter()
+        .find(|row| row["slot"] == slot)
+}
+
+// These are the stored rows in the compared patches. A manual depth
+// override is a separate scalar; playback automation belongs to the track.
+fn describe_route(row: Option<&Value>) -> String {
+    let Some(row) = row else {
+        return "empty".into();
+    };
+    let via = row["via"]
+        .as_str()
+        .map(|v| format!(" via {v}"))
+        .unwrap_or_default();
+    format!(
+        "{}{via} → {} ({:+.1}%)",
+        row["source"].as_str().unwrap_or_default(),
+        row["dest"].as_str().unwrap_or_default(),
+        row["depth"].as_f64().unwrap_or_default() * 100.
+    )
+}
+
+pub(super) fn route_differences(draft: &Draft) -> impl Iterator<Item = (u64, String)> + '_ {
+    (1..=16).filter_map(move |slot| {
+        let loaded = applied_route(draft, slot);
+        let current = draft.routes().iter().find(|row| row["slot"] == slot);
+        (loaded != current).then(|| {
+            (
+                slot,
+                format!(
+                    "Matrix {slot} · loaded {} · draft {}",
+                    describe_route(loaded),
+                    describe_route(current)
+                ),
+            )
+        })
+    })
 }
 
 // Build only on explicit navigation. The inspection text is capped at eight
@@ -209,7 +252,21 @@ pub(super) fn view(s: &Studio, e: &Editor, view: &DraftCompareView, t: Tokens, d
         nav = nav.child(button);
     }
     if let Some(stop) = selected {
-        nav = nav.child(restore::button(s, e, stop, t, dock));
+        // The same visible button can name another slot on the next frame.
+        // Retire its held pointer together with the selection and draft.
+        let selected_key = match stop {
+            Stop::Sound { key, .. } => key.to_owned(),
+            Stop::Route(slot) => format!("route-{slot}"),
+            Stop::Depth(slot) => format!("depth-{slot}"),
+        };
+        nav = nav.child(
+            row()
+                .key(format!(
+                    "{}-restore-{selected_key}",
+                    super::comparison::key(e)
+                ))
+                .child(restore::button(s, e, stop, t, dock)),
+        );
     }
     nav
 }

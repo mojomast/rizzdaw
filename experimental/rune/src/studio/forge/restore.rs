@@ -1,4 +1,4 @@
-//! Restore the scalar selected by changed-control navigation, never a whole
+//! Restore the scalar or route selected by changed-control navigation, never a whole
 //! preset or the last control that happened to receive a gesture.
 use super::{
     ControlSection, Dock, Draft, Editor, El, Page, ScalarControl, Stop, Studio, Tokens, dock, fx,
@@ -31,7 +31,13 @@ fn check_activity(draft: &Draft, key: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn available(s: &Studio, e: &Editor, stop: Stop) -> Result<&'static str, (&'static str, String)> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Scalar(&'static str),
+    Route(u64),
+}
+
+fn available(s: &Studio, e: &Editor, stop: Stop) -> Result<Action, (&'static str, String)> {
     if e.compare.comparing() {
         return Err((
             "Inspecting",
@@ -73,16 +79,31 @@ fn available(s: &Studio, e: &Editor, stop: Stop) -> Result<&'static str, (&'stat
                 .ok_or_else(stale)?
                 .key()
         }
-        Stop::Route(_) => {
-            return Err((
-                "Route only",
-                "Restore works on individual controls, including matrix depths, but not whole routes.".into(),
-            ));
+        Stop::Route(slot) if e.page == Page::Matrix => {
+            let Some(applied) = super::applied_route(&e.draft, slot) else {
+                return Err((
+                    "New route",
+                    format!(
+                        "Matrix {slot} was empty in the applied patch. Use Remove to delete the new route and its manual override."
+                    ),
+                ));
+            };
+            if !e
+                .draft
+                .routes()
+                .iter()
+                .any(|r| r["slot"] == slot && r != applied)
+            {
+                return Err(stale());
+            }
+            crate::forge::matrix::check_route_automation(s, e.draft.target(), slot)
+                .map_err(|reason| ("Route locked", reason))?;
+            return Ok(Action::Route(slot));
         }
         _ => return Err(stale()),
     };
     check_activity(&e.draft, key).map_err(|reason| ("Inactive", reason))?;
-    Ok(key)
+    Ok(Action::Scalar(key))
 }
 
 /// The VM owns defaults, route-depth fallback, validation and edit metadata.
@@ -103,8 +124,8 @@ fn restore(draft: &mut Draft, key: &str) -> Result<bool, String> {
 }
 
 pub(super) fn button(s: &Studio, e: &Editor, stop: Stop, t: Tokens, dock: &Dock) -> El {
-    let key = match available(s, e, stop) {
-        Ok(key) => key,
+    let action = match available(s, e, stop) {
+        Ok(action) => action,
         Err((face, reason)) => {
             return fx::button(t, BUTTON, face, 126., false, false, |_| {})
                 .h(20.)
@@ -113,18 +134,30 @@ pub(super) fn button(s: &Studio, e: &Editor, stop: Stop, t: Tokens, dock: &Dock)
         }
     };
     let target = e.draft.target();
-    let revision = e.draft.edit_revision();
-    let phase = e.compare.compare_revision();
+    let binding = super::super::comparison::key(e);
     let session = s.session_id;
-    let mut help =
-        format!("Restore {key} to its applied value in the draft. This does not Apply the patch.");
-    if key == "filter1.drive" && e.draft.shaper_requested() {
+    let (caption, mut help) = match action {
+        Action::Scalar(key) => (
+            "Restore control".to_owned(),
+            format!(
+                "Restore {key} to its applied value in the draft. This does not Apply the patch."
+            ),
+        ),
+        Action::Route(slot) => (
+            format!("Restore route {slot}"),
+            format!(
+                "Restore Matrix {slot} to the applied {}. Keeps manual depth overrides and all other edits. Apply to publish.",
+                super::describe_route(super::applied_route(&e.draft, slot))
+            ),
+        ),
+    };
+    if action == Action::Scalar("filter1.drive") && e.draft.shaper_requested() {
         help.push_str(" Restoring drive also unlinks Grit from the Shaper.");
     }
     if matches!(s.song.ctl.track_locked(target.track), Ok(true)) {
         help.push_str(" Mixer automation is locked; draft restore does not edit automation.");
     }
-    let face = fx::button(t, BUTTON, "Restore control", 126., false, true, |_| {})
+    let face = fx::button(t, BUTTON, &caption, 126., false, true, |_| {})
         .h(20.)
         .label(help.clone())
         .help(help);
@@ -132,27 +165,40 @@ pub(super) fn button(s: &Studio, e: &Editor, stop: Stop, t: Tokens, dock: &Dock)
         if s.session_id != session
             || !s.forge.editor.as_ref().is_some_and(|e| {
                 e.draft.target() == target
-                    && e.draft.edit_revision() == revision
-                    && e.compare.compare_revision() == phase
-                    && available(s, e, stop).ok() == Some(key)
+                    && super::super::comparison::key(e) == binding
+                    && available(s, e, stop).ok() == Some(action)
             })
         {
             return;
         }
-        let mut residue = false;
+        let mut message = String::new();
         super::super::edit(s, target, |draft| {
-            residue = restore(draft, key)?;
+            message = match action {
+                Action::Scalar(key) => {
+                    if restore(draft, key)? {
+                        format!(
+                            "Restored {key} · value matches, explicit setting remains in the draft"
+                        )
+                    } else {
+                        format!("Restored {key} to its applied value in the draft")
+                    }
+                }
+                Action::Route(slot) => {
+                    let original = super::applied_route(draft, slot)
+                        .cloned()
+                        .ok_or("Applied route unavailable")?;
+                    draft.route(slot, Some(original))?;
+                    format!("Restored Matrix {slot} routing in the draft · manual overrides kept")
+                }
+            };
             Ok(())
         });
         if s.notice.is_empty() {
-            s.notice = if residue {
-                format!("Restored {key} · value matches, explicit setting remains in the draft")
-            } else {
-                format!("Restored {key} to its applied value in the draft")
-            };
+            s.notice = message;
             let focus = match stop {
                 Stop::Depth(slot) => format!("forge-matrix-{slot}-depth"),
-                _ => format!("forge-deep-{key}"),
+                Stop::Route(slot) => format!("forge-matrix-{slot}-dest"),
+                Stop::Sound { key, .. } => format!("forge-deep-{key}"),
             };
             dock::focus(s, tx, &focus);
             tx.scroll_into_view(focus);

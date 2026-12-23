@@ -617,6 +617,20 @@ fn compare_surface(
             .key("forge-compare-omitted"),
         );
     }
+    if view.route_change_count > 0 {
+        for (slot, detail) in changes::route_differences(&editor.draft) {
+            rows = rows.child(
+                text(detail.clone())
+                    .key(format!("forge-compare-route-{slot}"))
+                    .font(CAPTION)
+                    .color(t.text)
+                    .w(w - 12.)
+                    .truncate_fade()
+                    .label(detail.clone())
+                    .help(format!("{detail}. Stored route depths only. Use Next change to inspect occupied draft slots; Restore route keeps manual overrides.")),
+            );
+        }
+    }
     col()
         .key("forge-compare-surface")
         .role("group")
@@ -991,6 +1005,17 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
         height = height.max(78. + needed);
     } else if e.page == Page::Perform && !enlarge && !comparing {
         height = height.max(78. + 200.);
+    }
+    if comparing
+        && !enlarge
+        && let Some(view) = &compare_view
+    {
+        // Make every diff reachable through the editor's existing viewport,
+        // even when the draft has fewer Matrix rows than the applied patch.
+        let lines = view.changes.len()
+            + usize::from(view.omitted_change_count > 0)
+            + view.route_change_count;
+        height = height.max(78. + 48. + 22. * lines as f32);
     }
     let (bw, bh) = (width - 16., height - 78.);
     let content = if enlarge {
@@ -2699,6 +2724,171 @@ mod tests {
         assert!(rt.elements().iter().any(|el| !el.exiting
             && el.disabled
             && el.key.as_deref() == Some("forge-change-restore")));
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        Ok(())
+    }
+
+    fn route_editor(folder: &rizzdaw_cli::Staging) -> anyhow::Result<(Runtime<Studio>, Target)> {
+        let path = Controller::create(&folder.path().join("RouteRestore.rizz"))?;
+        let mut score = Score::load(&path, true)?;
+        let id = score.ctl.add_forge_track("Gold Finch")?;
+        score.reindex();
+        let mut s = Studio::new(score);
+        s.select_track(
+            s.song
+                .doc()
+                .tracks()
+                .iter()
+                .position(|t| t.id() == id)
+                .unwrap(),
+        );
+        crate::forge::open_first_editor_matrix(&mut s);
+        let target = s.forge.editor.as_ref().unwrap().draft.target();
+        assert_eq!(target.track, id);
+        let mut rt = Runtime::new(
+            s,
+            |s: &Studio, _: &mut Cx<Studio>| crate::forge::view(s, 960., 840.),
+            (960., 840.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.016);
+        Ok((rt, target))
+    }
+
+    #[test]
+    fn route_restore_obeys_an_applied_matrix_depth_lane() -> anyhow::Result<()> {
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let (mut rt, target) = route_editor(&folder)?;
+        rt.click("forge-depth-1-write");
+        rt.frame(0.016);
+        let doc = rt.state.song.doc().clone();
+        let bank =
+            rizz_engine::forge_node::lanes::Lanes::read(doc.track(target.track).unwrap()).unwrap();
+        assert_eq!(bank.lanes[0].target, "forge.matrix.1.depth");
+        // Seed a conflict directly: ordinary Matrix edits already refuse to
+        // retarget a slot with automation. Restore cannot provide a bypass.
+        rt.update(|s, _| {
+            edit(s, target, |d| {
+                d.set_route_field(
+                    1,
+                    rizz_vm::forge::modulation::RouteField::Source,
+                    Some("env1"),
+                )
+            })
+        });
+        settle(&mut rt);
+        let request = rt
+            .state
+            .forge
+            .editor
+            .as_ref()
+            .unwrap()
+            .draft
+            .request()
+            .unwrap();
+        rt.click("forge-change-next");
+        settle(&mut rt);
+        assert!(rt.elements().iter().any(|el| {
+            !el.exiting
+                && el.disabled
+                && el.key.as_deref() == Some("forge-change-restore")
+                && el
+                    .label
+                    .as_deref()
+                    .is_some_and(|l| l.contains("Clear Matrix 1 depth automation"))
+        }));
+        assert_eq!(
+            rt.state.forge.editor.as_ref().unwrap().draft.request(),
+            Some(request)
+        );
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[test]
+    fn compare_then_restore_one_route_preserves_depth_and_publishes_only_on_apply()
+    -> anyhow::Result<()> {
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let (mut rt, target) = route_editor(&folder)?;
+        let id = target.track;
+        let doc = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        rt.click("forge-matrix-1-source");
+        rt.frame(0.016);
+        rt.click("forge-matrix-1-via");
+        rt.frame(0.016);
+        rt.update(|s, _| {
+            edit(s, target, |d| {
+                d.set_plain("matrix.1.depth", -0.125)?;
+                d.set_route_present(2, true)
+            })
+        });
+        settle(&mut rt);
+        let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+        let mut expected = draft.patch().clone();
+        let revision = draft.edit_revision();
+        let applied = draft.original().clone();
+        assert_eq!(expected["route"][0]["source"], "lfo2");
+        assert_eq!(expected["route"][0]["via"], "lfo1");
+        rt.click("forge-compare");
+        settle(&mut rt);
+        let detail = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("forge-compare-route-1"))
+            .and_then(|e| e.label)
+            .unwrap();
+        assert!(detail.contains("loaded lfo1 → filter1.cutoff"), "{detail}");
+        assert!(detail.contains("draft lfo2 via lfo1"), "{detail}");
+        rt.click("forge-change-next");
+        settle(&mut rt);
+        let e = rt.state.forge.editor.as_ref().unwrap();
+        assert!(!e.compare.comparing());
+        assert_eq!(e.draft.edit_revision(), revision);
+        assert_eq!(e.draft.patch(), &expected);
+        assert_eq!(rt.presented_focus_key(), Some("forge-matrix-1-dest"));
+        // Re-entering inspection with an existing selection must lock the
+        // restore action, even though the draft revision is unchanged.
+        rt.click("forge-compare");
+        settle(&mut rt);
+        assert!(rt.elements().iter().any(|el| !el.exiting
+            && el.disabled
+            && el.key.as_deref() == Some("forge-change-restore")));
+        rt.click("forge-compare-restore");
+        settle(&mut rt);
+        assert_eq!(
+            rt.state.forge.editor.as_ref().unwrap().draft.patch(),
+            &expected
+        );
+        rt.click("forge-change-restore");
+        settle(&mut rt);
+        expected["route"][0] = applied["route"][0].clone();
+        let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+        assert_eq!(draft.patch(), &expected);
+        assert_eq!(draft.original(), &applied);
+        assert_eq!(draft.edit_revision(), revision + 1);
+        assert_eq!(draft.plain("matrix.1.depth"), Some(-0.125));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        rt.click("forge-apply");
+        rt.frame(0.016);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        let slot = rt
+            .state
+            .song
+            .doc()
+            .track(id)
+            .unwrap()
+            .native_instrument()
+            .unwrap();
+        let published: serde_json::Value = serde_json::from_str(&slot.patch_json)?;
+        assert_eq!(published["route"], expected["route"]);
+        assert_eq!(
+            published["set"]["matrix.1.depth"],
+            expected["set"]["matrix.1.depth"]
+        );
+        assert_eq!(published["preset"], applied["preset"]);
+        assert!(rt.state.song.ctl.undo()?);
         assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
         Ok(())
     }

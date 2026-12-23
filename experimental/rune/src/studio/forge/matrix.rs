@@ -48,6 +48,24 @@ fn route(draft: &Draft, slot: u64) -> Option<&Value> {
     draft.routes().iter().find(|r| r["slot"] == slot)
 }
 
+/// Both direct routing edits and restoring one applied route must respect
+/// the same document lane. A read failure is not an empty lane bank.
+pub(super) fn check_route_automation(s: &Studio, target: Target, slot: u64) -> Result<(), String> {
+    let track = s
+        .song
+        .doc()
+        .track(target.track)
+        .ok_or("Forge track removed")?;
+    let bank = rizz_engine::forge_node::lanes::Lanes::read(track)?;
+    let key = format!("forge.matrix.{slot}.depth");
+    if bank.lanes.iter().any(|lane| lane.target == key) {
+        return Err(format!(
+            "Clear Matrix {slot} depth automation before changing this route"
+        ));
+    }
+    Ok(())
+}
+
 /// These are configured bounds for the destination, including every feeding
 /// slot and via signal. The VM owns polarity, summation and clamping; its
 /// readout also handles logarithmic destinations and time units.
@@ -136,22 +154,8 @@ impl Row {
         if !self.current(s) {
             return false;
         }
-        let Some(track) = s.song.doc().track(self.target.track) else {
-            return false;
-        };
-        let bank = match rizz_engine::forge_node::lanes::Lanes::read(track) {
-            Ok(bank) => bank,
-            Err(reason) => {
-                s.notice = reason;
-                return false;
-            }
-        };
-        let key = format!("forge.matrix.{}.depth", self.slot);
-        if bank.lanes.iter().any(|lane| lane.target == key) {
-            s.notice = format!(
-                "Clear Matrix {} depth automation before changing this route",
-                self.slot
-            );
+        if let Err(reason) = check_route_automation(s, self.target, self.slot) {
+            s.notice = reason;
             return false;
         }
         self.edit(s, change)
