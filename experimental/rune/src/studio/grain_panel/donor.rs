@@ -328,3 +328,213 @@ fn region_buttons_preserve_audio_selection_and_print_only_the_chosen_notes() -> 
     assert!(!rt.state.grain_panel.instrument.busy());
     Ok(())
 }
+
+#[cfg(test)]
+#[test]
+fn trimmed_midi_donor_verifies_two_tempo_onsets_overlaps_rests_and_rejects_stale_donor_change()
+-> anyhow::Result<()> {
+    use super::{Output, project};
+    use crate::workspace_ui::{Host, Intent};
+    use rizzdaw_rune::controller::MidiNote;
+    use std::time::{Duration, Instant};
+
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&dir.path().join("DonorTempos.rizz"))?;
+    let mut song = crate::Score::load(&path, true)?;
+    song.ctl.set_tempo(120.)?;
+    let audio = dir.path().join("Source.wav");
+    let mut wav = hound::WavWriter::create(
+        &audio,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )?;
+    for _ in 0..9600 {
+        wav.write_sample(2048i16)?;
+    }
+    wav.finalize()?;
+    let source = song.doc().tracks()[0].id();
+    song.ctl.import_audio(&audio, source, 0)?;
+    let owner = song.ctl.add_track("Donor Notes")?;
+
+    // Donor A: left-trim crossing (0..600), overlapping note (480..960), rest (960..1200),
+    // and right-trim crossing (1200..1800). After left slip 240 and clip length 1200:
+    //   Note 1: 0..360 ticks (key 60, vel 64)
+    //   Note 2: 240..720 ticks (key 64, vel 110) — overlaps Note 1 on 240..360
+    //   Rest:   720..960 ticks
+    //   Note 3: 960..1200 ticks (key 67, vel 40) — clipped at right trim edge 1200
+    let donor_a_notes = vec![
+        MidiNote {
+            start: 0,
+            duration: 600,
+            key: 60,
+            velocity: 64,
+        },
+        MidiNote {
+            start: 480,
+            duration: 480,
+            key: 64,
+            velocity: 110,
+        },
+        MidiNote {
+            start: 1200,
+            duration: 600,
+            key: 67,
+            velocity: 40,
+        },
+    ];
+    let donor_a = song.ctl.record_midi(owner, 0, donor_a_notes)?;
+    let clip_len = song
+        .doc()
+        .track(owner)
+        .unwrap()
+        .clip(donor_a)
+        .unwrap()
+        .length()
+        .get();
+    song.ctl
+        .trim_clip(donor_a, rizz_core::edit::TrimEdge::End, 1200 - clip_len)?;
+    song.ctl.slip_clip(donor_a, 240)?;
+
+    let donor_b = song.ctl.record_midi(
+        owner,
+        3840,
+        vec![MidiNote {
+            start: 0,
+            duration: 480,
+            key: 72,
+            velocity: 90,
+        }],
+    )?;
+    song.reindex();
+
+    let orig_clip_a = song
+        .doc()
+        .track(owner)
+        .unwrap()
+        .clip(donor_a)
+        .unwrap()
+        .clone();
+
+    // 1. Verify exact onset/end frames and velocities at 120 BPM (25 frames/tick at 48 kHz).
+    let notes_120 = print::region_notes(&song.ctl, owner, donor_a)?;
+    assert_eq!(notes_120.len(), 3);
+    assert_eq!(
+        notes_120
+            .iter()
+            .map(|n| (n.pitch, n.start, n.end))
+            .collect::<Vec<_>>(),
+        [(60, 0, 9_000), (64, 6_000, 18_000), (67, 24_000, 30_000)]
+    );
+    assert!((notes_120[0].velocity - 64. / 127.).abs() < 1e-6);
+    assert!((notes_120[1].velocity - 110. / 127.).abs() < 1e-6);
+    assert!((notes_120[2].velocity - 40. / 127.).abs() < 1e-6);
+    assert!(notes_120[1].start < notes_120[0].end, "expected overlap");
+    assert!(notes_120[2].start > notes_120[1].end, "expected rest gap");
+
+    // Mount Studio at 120 BPM and verify rendered print duration matches 30_000 + tail (3840).
+    let mut s = Studio::new(song);
+    s.switch(crate::Page::Arrange);
+    s.layout = Default::default();
+    s.select_clip(0, 0);
+    workspace::open(&mut s);
+    s.emit(Intent::ActivateTab {
+        tab: workspace::Panel::Grains.key().into(),
+    });
+    project::request(&mut s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(&mut s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    s.grain_panel.instrument.phrase.text = "60:72 - 64:96".into();
+
+    let rev_120 = s.grain_panel.revision;
+    choose(&mut s, rev_120);
+    assert_eq!(selected(&s).unwrap().clip, donor_a);
+    submit(&mut s, rev_120, Some(donor_a));
+    let job_120 = s.grain_panel.instrument.job.take().unwrap();
+    let Output::Printed(file_120, _) = job_120.handle.join().unwrap()? else {
+        anyhow::bail!("expected 120 BPM print");
+    };
+    let wav_120 = hound::WavReader::open(file_120.import_path()?)?;
+    assert_eq!(wav_120.duration(), 30_000 + 3840);
+
+    // 2. Change tempo to 90 BPM (100/3 frames/tick at 48 kHz) and verify exact scaled frames + print duration.
+    //    `source_offset` stays 6_000 frames (slipped at 120 BPM) while note ticks and clip length (1200 ticks = 40_000 frames) scale to 90 BPM:
+    //    Note 1: max(0, 0 - 6_000)..(20_000 - 6_000) = 0..14_000
+    //    Note 2: (16_000 - 6_000)..(32_000 - 6_000) = 10_000..26_000
+    //    Note 3: (40_000 - 6_000)..min(60_000 - 6_000, 40_000) = 34_000..40_000
+    s.song.ctl.set_tempo(90.)?;
+    s.song.reindex();
+    let notes_90 = print::region_notes(&s.song.ctl, owner, donor_a)?;
+    assert_eq!(
+        notes_90
+            .iter()
+            .map(|n| (n.pitch, n.start, n.end))
+            .collect::<Vec<_>>(),
+        [(60, 0, 14_000), (64, 10_000, 26_000), (67, 34_000, 40_000)]
+    );
+    assert!((notes_90[0].velocity - 64. / 127.).abs() < 1e-6);
+    assert!((notes_90[1].velocity - 110. / 127.).abs() < 1e-6);
+    assert!((notes_90[2].velocity - 40. / 127.).abs() < 1e-6);
+
+    project::request(&mut s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(&mut s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let rev_90 = s.grain_panel.revision;
+    choose(&mut s, rev_90);
+    assert_eq!(selected(&s).unwrap().clip, donor_a);
+    submit(&mut s, rev_90, Some(donor_a));
+    let job_90 = s.grain_panel.instrument.job.take().unwrap();
+    let Output::Printed(file_90, _) = job_90.handle.join().unwrap()? else {
+        anyhow::bail!("expected 90 BPM print");
+    };
+    let wav_90 = hound::WavReader::open(file_90.import_path()?)?;
+    assert_eq!(wav_90.duration(), 40_000 + 3840);
+
+    // 3. Change donor during print preparation: reject stale print, retain typed phrase, keep Donor A immutable.
+    let before = s.song.doc().clone();
+    submit(&mut s, rev_90, Some(donor_a));
+    let stale_job = s.grain_panel.instrument.job.take().unwrap();
+    let until = Instant::now() + Duration::from_secs(15);
+    while !stale_job.handle.is_finished() {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Switch donor to B before delivering stale_job completion.
+    choose(&mut s, rev_90);
+    assert_eq!(selected(&s).unwrap().clip, donor_b);
+    assert!(!stale_job.stamp.current(&s));
+    super::finish(&mut s, stale_job)?;
+    assert!(!s.song.ctl.browser_import_active());
+    assert!(
+        s.notice.contains("target changed, import skipped"),
+        "{}",
+        s.notice
+    );
+    assert!(std::sync::Arc::ptr_eq(&before, s.song.doc()));
+    assert_eq!(s.grain_panel.instrument.phrase.text, "60:72 - 64:96");
+    let after_clip_a = s.song.doc().track(owner).unwrap().clip(donor_a).unwrap();
+    assert_eq!(after_clip_a, &orig_clip_a);
+    let after_notes_90 = print::region_notes(&s.song.ctl, owner, donor_a)?;
+    assert_eq!(
+        after_notes_90
+            .iter()
+            .map(|n| (n.pitch, n.start, n.end, n.velocity.to_bits()))
+            .collect::<Vec<_>>(),
+        notes_90
+            .iter()
+            .map(|n| (n.pitch, n.start, n.end, n.velocity.to_bits()))
+            .collect::<Vec<_>>()
+    );
+    Ok(())
+}

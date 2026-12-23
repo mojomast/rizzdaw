@@ -861,7 +861,10 @@ fn restore_blockers_explain_real_predicate_and_valid_restore_keeps_print_and_red
     });
     rt.frame(0.016);
     assert!(rt.find(&restore).is_none());
-    assert!(label(&rt, "strings-status-hint").contains("finish its draft"));
+    let hint = label(&rt, "strings-status-hint");
+    let owner = rt.state.song.doc().track(second_track).unwrap().name();
+    assert!(hint.contains(&format!("Pending draft on {owner}")), "{hint}");
+    assert!(hint.contains("Apply or Discard"), "{hint}");
     let draft_doc = rt.state.song.doc().clone();
     let draft_rev = rt.state.song.ctl.document_revision();
     rt.state.native_part_intent(NativePartAction::Restore {
@@ -1135,5 +1138,221 @@ fn saved_vs_proposed_pick_bow_silent_bow_apply_discard_and_reopened_sound() -> R
     assert_eq!(reopened_part, audible_part);
     let after_samples = render_pcm(&mut reopened.song.ctl)?;
     assert_eq!(before_samples, after_samples);
+    Ok(())
+}
+
+#[test]
+fn two_strings_parts_distinguish_pending_draft_across_reorder_lock_history_fork_cancel_and_apply()
+-> anyhow::Result<()> {
+    use crate::workspace::{self, Panel};
+    let score_digest = |s: &Studio, track: rizz_core::TrackId| -> anyhow::Result<String> {
+        let super::super::Source::Native(part) = super::super::inspect(s.song.doc(), track, true)?
+        else {
+            anyhow::bail!("Expected native Strings part on {track}");
+        };
+        let bytes =
+            serde_json::to_vec(&(part.instance(), part.attack(), part.base(), part.notes()))?;
+        Ok(blake3::hash(&bytes).to_hex().to_string())
+    };
+    let track_index = |s: &Studio, id: rizz_core::TrackId| -> usize {
+        s.song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == id)
+            .unwrap()
+    };
+
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&dir.path().join("TwoParts.rizz"))?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    s.switch(crate::Page::Arrange);
+    s.layout = Default::default();
+    workspace::open(&mut s);
+    workspace::activate_editor(&mut s, Panel::Strings);
+
+    // Create Track A and Track B with distinct names and distinct notes.
+    let snap = s.song.doc().clone();
+    let track_a = s.song.ctl.add_manifold_track(&snap)?;
+    s.song.ctl.rename_track(track_a, "Strings A".into())?;
+    let snap = s.song.doc().clone();
+    let track_b = s.song.ctl.add_manifold_track(&snap)?;
+    s.song.ctl.rename_track(track_b, "Strings B".into())?;
+    s.song.reindex();
+
+    let super::super::Source::Native(part_a0) = super::super::inspect(s.song.doc(), track_a, true)?
+    else {
+        unreachable!()
+    };
+    let super::super::Source::Native(part_b0) = super::super::inspect(s.song.doc(), track_b, true)?
+    else {
+        unreachable!()
+    };
+    let dev_a = part_a0.instance();
+    let dev_b = part_b0.instance();
+    assert_ne!(track_a, track_b);
+    assert_ne!(dev_a, dev_b);
+
+    let snap = s.song.doc().clone();
+    s.song.ctl.replace_manifold_notes(
+        &snap,
+        track_a,
+        dev_a,
+        vec![super::super::Note {
+            occurrence: 1,
+            channel: 0,
+            key: 60,
+            velocity: 96,
+            start: 0,
+            duration: 960,
+        }],
+    )?;
+    let snap = s.song.doc().clone();
+    s.song.ctl.replace_manifold_notes(
+        &snap,
+        track_b,
+        dev_b,
+        vec![super::super::Note {
+            occurrence: 1,
+            channel: 0,
+            key: 67,
+            velocity: 100,
+            start: 480,
+            duration: 960,
+        }],
+    )?;
+    s.song.reindex();
+
+    let digest_a0 = score_digest(&s, track_a)?;
+    let digest_b0 = score_digest(&s, track_b)?;
+    assert_ne!(digest_a0, digest_b0);
+
+    // 1. Create a pending draft on Track A in Compose Strings.
+    let idx_a = track_index(&s, track_a);
+    s.select_track(idx_a);
+    workspace_sync(&mut s);
+    let mut rt = compose(s);
+    let rev_a_before = rt.state.native.strings.model.as_ref().unwrap().revision;
+    let model_key = rt.state.native.strings.model.as_ref().unwrap().key.clone();
+    click(&mut rt, &format!("wui-strings-{model_key}-presets"));
+    click(&mut rt, "strings-preset-1");
+    assert!(draft_pending(&rt.state));
+    let draft_rev = rt.state.native.strings.model.as_ref().unwrap().revision;
+    assert_ne!(draft_rev, rev_a_before);
+
+    // 2. Select Track B: Compose Strings must distinguish pending A from applied B and hide Apply.
+    let idx_b = track_index(&rt.state, track_b);
+    rt.update(|s, _| {
+        s.select_track(idx_b);
+        workspace_sync(s);
+    });
+    rt.frame(0.016);
+    assert!(draft_pending(&rt.state));
+    assert!(rt.find("strings-apply").is_none());
+    let hint_b = label(&rt, "strings-status-hint");
+    assert!(
+        hint_b.contains("Pending draft on Strings A")
+            && hint_b.contains("viewing applied Strings B"),
+        "unexpected hint on B: {hint_b}"
+    );
+    assert_eq!(score_digest(&rt.state, track_a)?, digest_a0);
+    assert_eq!(score_digest(&rt.state, track_b)?, digest_b0);
+
+    // 3. Track reorder: swap A and B indices; pending owner must still resolve to A by TrackId,
+    //    and stale Apply cannot retarget to B.
+    let new_idx_for_a = track_index(&rt.state, track_b);
+    rt.update(|s, _| {
+        s.song.ctl.reorder_track(track_a, new_idx_for_a).unwrap();
+        s.song.reindex();
+        let b_now = track_index(s, track_b);
+        s.select_track(b_now);
+        workspace_sync(s);
+    });
+    rt.frame(0.016);
+    assert_ne!(track_index(&rt.state, track_a), idx_a);
+    assert!(draft_pending(&rt.state));
+    assert!(rt.find("strings-apply").is_none());
+    let hint_after_reorder = label(&rt, "strings-status-hint");
+    assert!(
+        hint_after_reorder.contains("Pending draft on Strings A")
+            && hint_after_reorder.contains("viewing applied Strings B"),
+        "unexpected hint after reorder: {hint_after_reorder}"
+    );
+    // Stale Apply while viewing B must be a no-op.
+    perform(&mut rt.state, draft_rev, ui::Action::Apply);
+    assert_eq!(score_digest(&rt.state, track_a)?, digest_a0);
+    assert_eq!(score_digest(&rt.state, track_b)?, digest_b0);
+
+    // 4. Return to A (at its new index), reload stale editor, lock A, and verify locked Apply refuses cleanly.
+    let a_now = track_index(&rt.state, track_a);
+    rt.update(|s, _| {
+        s.select_track(a_now);
+        workspace_sync(s);
+    });
+    rt.frame(0.016);
+    // Reorder advanced document revision so the old draft is marked stale; resolve/reload then make a fresh draft.
+    if rt.find("strings-resolve").is_some() {
+        click(&mut rt, "strings-resolve");
+    }
+    let model_key = rt.state.native.strings.model.as_ref().unwrap().key.clone();
+    click(&mut rt, &format!("wui-strings-{model_key}-presets"));
+    click(&mut rt, "strings-preset-1");
+    assert!(draft_pending(&rt.state));
+    rt.state.song.ctl.set_track_locked(track_a, true)?;
+    rt.state.song.reindex();
+    let rev_locked = rt.state.native.strings.model.as_ref().unwrap().revision;
+    perform(&mut rt.state, rev_locked, ui::Action::Apply);
+    assert_eq!(score_digest(&rt.state, track_a)?, digest_a0);
+    assert_eq!(score_digest(&rt.state, track_b)?, digest_b0);
+    rt.state.song.ctl.set_track_locked(track_a, false)?;
+    rt.state.song.reindex();
+
+    // 5. History fork + Cancel preserves B and controller redo stack.
+    rt.update(|s, _| {
+        s.song.ctl.set_tempo(128.).unwrap();
+        s.song.ctl.undo().unwrap();
+        s.song.reindex();
+        workspace_sync(s);
+    });
+    rt.frame(0.016);
+    let redo_before_cancel = rt.state.song.ctl.undo_stack().redo_len();
+    assert!(redo_before_cancel >= 1);
+    if rt.find("strings-resolve").is_some() {
+        click(&mut rt, "strings-resolve");
+    } else if rt.find("strings-cancel").is_some() {
+        click(&mut rt, "strings-cancel");
+    }
+    assert!(!draft_pending(&rt.state));
+    assert_eq!(score_digest(&rt.state, track_a)?, digest_a0);
+    assert_eq!(score_digest(&rt.state, track_b)?, digest_b0);
+    assert_eq!(
+        rt.state.song.ctl.undo_stack().redo_len(),
+        redo_before_cancel
+    );
+
+    // 6. Valid Apply once on A: commits A in 1 undo step, leaves B bit-for-bit identical, stale Apply is a no-op.
+    let model_key = rt.state.native.strings.model.as_ref().unwrap().key.clone();
+    click(&mut rt, &format!("wui-strings-{model_key}-presets"));
+    click(&mut rt, "strings-preset-1");
+    assert!(draft_pending(&rt.state));
+    let undo_before_apply = rt.state.song.ctl.undo_stack().undo_len();
+    let valid_rev = rt.state.native.strings.model.as_ref().unwrap().revision;
+    click(&mut rt, "strings-apply");
+    assert!(!draft_pending(&rt.state));
+    assert_eq!(
+        rt.state.song.ctl.undo_stack().undo_len(),
+        undo_before_apply + 1
+    );
+    let digest_a1 = score_digest(&rt.state, track_a)?;
+    assert_ne!(digest_a1, digest_a0);
+    assert_eq!(score_digest(&rt.state, track_b)?, digest_b0);
+    // Second Apply with stale revision cannot re-commit or retarget.
+    perform(&mut rt.state, valid_rev, ui::Action::Apply);
+    assert_eq!(
+        rt.state.song.ctl.undo_stack().undo_len(),
+        undo_before_apply + 1
+    );
+    assert_eq!(score_digest(&rt.state, track_a)?, digest_a1);
+    assert_eq!(score_digest(&rt.state, track_b)?, digest_b0);
     Ok(())
 }

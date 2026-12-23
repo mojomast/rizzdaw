@@ -396,23 +396,27 @@ pub(crate) fn workspace_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) ->
         if let Some(summary) = status::summary(s, cx, w - 32.) {
             return root.child(summary.absolute(16., 16.));
         }
-        let message = if s.native.job.is_some() {
-            "A Strings print is in progress."
+        let message: String = if s.native.job.is_some() {
+            "A Strings print is in progress.".into()
         } else if draft_pending(s) {
-            "Return to the Strings track to finish its draft."
+            status::draft_owner_hint(s, None)
         } else if let Some((_, part)) = selected(s) {
             if part.has_backing() {
-                "Open Piano Roll to inspect the Strings print and restore notes."
+                "Open Piano Roll to inspect the Strings print and restore notes.".into()
             } else {
                 "This track contains clips. Open Piano Roll to check them before editing Strings."
+                    .into()
             }
         } else {
-            "Select an editable Strings track. For printed parts, restore notes first."
+            "Select an editable Strings track. For printed parts, restore notes first.".into()
         };
         return root.child(
             text(message)
+                .key("strings-status-hint")
                 .font(LABEL)
                 .color(t.secondary)
+                .w((w - 32.).max(160.))
+                .wrap()
                 .absolute(16., 16.),
         );
     };

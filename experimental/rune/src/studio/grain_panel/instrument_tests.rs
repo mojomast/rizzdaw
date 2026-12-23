@@ -2551,3 +2551,182 @@ fn interrupted_save_as_preserves_last_good_bytes_and_granular_recall() -> Result
     assert!(reopened_pub.grain_panel.capture.is_some());
     Ok(())
 }
+
+#[test]
+fn print_owner_captures_playhead_survives_cancel_retry_and_refuses_stale_project_switch()
+-> Result<()> {
+    use rizzdaw_rune::controller::BrowserImportPoll;
+
+    let hash_file =
+        |p: &Path| -> Result<String> { Ok(blake3::hash(&fs::read(p)?).to_hex().to_string()) };
+    let list_wavs = |dir: &Path| -> Result<Vec<std::path::PathBuf>> {
+        if !dir.exists() {
+            return Ok(Vec::new());
+        }
+        let mut files: Vec<_> = fs::read_dir(dir)?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|ext| ext == "wav"))
+            .collect();
+        files.sort();
+        Ok(files)
+    };
+
+    let reload_capture = |s: &mut Studio| {
+        project::request(s);
+        let until = Instant::now() + Duration::from_secs(15);
+        while s.grain_panel.loader.waiting() {
+            project::poll(s);
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+
+    let folder_a = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder_a.path())?;
+    s.paths.local = folder_a.path().join("profile");
+    let before_a = s.song.doc().clone();
+    let base_tracks = before_a.tracks().len();
+    let base_undo = s.song.ctl.undo_stack().undo_len();
+    let media_dir_a = folder_a
+        .path()
+        .join(format!("Rune Media {}", before_a.meta().id));
+
+    // 1. Move playhead during render: verify captured frame, single import, clip ID, retained WAV hash, and single undo.
+    let captured_tick = 1920_i64;
+    let map = rizz_core::ConstantTempoMap::new(before_a.tempo(), s.song.ctl.render_rate())?;
+    let captured_frame =
+        rizz_core::TimeMap::ticks_to_samples(&map, rizz_core::Ticks(captured_tick)).get();
+    s.position = captured_tick;
+    let job_1 = print_job(&mut s)?;
+    s.position = 7680;
+    finish(&mut s, job_1)?;
+    assert!(s.grain_panel.importing_print.is_some());
+    let until = Instant::now() + Duration::from_secs(15);
+    let done_1 = loop {
+        match s.song.ctl.poll_browser_import() {
+            BrowserImportPoll::Running => {
+                assert!(Instant::now() < until);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            BrowserImportPoll::Finished(result) => break result.map_err(anyhow::Error::msg)?,
+            BrowserImportPoll::None => anyhow::bail!("No import #1: {}", s.notice),
+        }
+    };
+    assert!(!crate::grain_panel::guard_import(&mut s));
+    assert!(s.grain_panel.importing_print.is_none());
+    assert!(done_1.created_track);
+    assert_eq!(s.song.doc().tracks().len(), base_tracks + 1);
+    assert_eq!(s.song.ctl.undo_stack().undo_len(), base_undo + 1);
+    let clip_1 = s
+        .song
+        .doc()
+        .track(done_1.track)
+        .unwrap()
+        .clip(done_1.clip)
+        .unwrap();
+    assert_eq!(clip_1.start().get(), captured_tick);
+    assert_eq!(
+        rizz_core::TimeMap::ticks_to_samples(&map, clip_1.start()).get(),
+        captured_frame
+    );
+    let wav_1 = done_1.path.clone();
+    let hash_1 = hash_file(&wav_1)?;
+    let wavs_after_1 = list_wavs(&media_dir_a)?;
+    assert_eq!(wavs_after_1.len(), 1);
+    assert!(s.song.ctl.undo()?);
+    s.song.reindex();
+    assert!(std::sync::Arc::ptr_eq(s.song.doc(), &before_a));
+    assert_eq!(hash_file(&wav_1)?, hash_1);
+    reload_capture(&mut s);
+
+    // 2. Cancel during import handoff: retain WAV #2 without overwriting WAV #1, clear owner, then retry cleanly.
+    s.position = 3840;
+    let job_2 = print_job(&mut s)?;
+    finish(&mut s, job_2)?;
+    assert!(s.song.ctl.grain_import_active());
+    assert!(s.grain_panel.importing_print.is_some());
+    s.song.ctl.cancel_browser_import();
+    assert!(!crate::grain_panel::guard_import(&mut s));
+    assert!(s.grain_panel.importing_print.is_none());
+    assert!(std::sync::Arc::ptr_eq(s.song.doc(), &before_a));
+    assert_eq!(s.song.ctl.undo_stack().undo_len(), base_undo);
+    let wavs_after_2 = list_wavs(&media_dir_a)?;
+    assert_eq!(wavs_after_2.len(), 2);
+    let wav_2 = wavs_after_2
+        .iter()
+        .find(|p| p.canonicalize().ok().as_ref() != Some(&wav_1))
+        .cloned()
+        .unwrap()
+        .canonicalize()?;
+    assert_ne!(wav_2, wav_1);
+    let hash_2 = hash_file(&wav_2)?;
+    assert_eq!(hash_file(&wav_1)?, hash_1);
+
+    // Retry print #3 at a new playhead and verify distinct clip ID, distinct WAV #3, and single undo.
+    let retry_tick = 5760_i64;
+    s.position = retry_tick;
+    let job_3 = print_job(&mut s)?;
+    s.position = 9600;
+    finish(&mut s, job_3)?;
+    let until = Instant::now() + Duration::from_secs(15);
+    let done_3 = loop {
+        match s.song.ctl.poll_browser_import() {
+            BrowserImportPoll::Running => {
+                assert!(Instant::now() < until);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            BrowserImportPoll::Finished(result) => break result.map_err(anyhow::Error::msg)?,
+            BrowserImportPoll::None => anyhow::bail!("No import #3: {}", s.notice),
+        }
+    };
+    assert!(!crate::grain_panel::guard_import(&mut s));
+    assert_ne!(done_3.clip, done_1.clip);
+    assert_ne!(done_3.path, wav_1);
+    assert_ne!(done_3.path, wav_2);
+    let clip_3 = s
+        .song
+        .doc()
+        .track(done_3.track)
+        .unwrap()
+        .clip(done_3.clip)
+        .unwrap();
+    assert_eq!(clip_3.start().get(), retry_tick);
+    let wav_3 = done_3.path.clone();
+    let hash_3 = hash_file(&wav_3)?;
+    assert_eq!(hash_file(&wav_1)?, hash_1);
+    assert_eq!(hash_file(&wav_2)?, hash_2);
+    assert!(s.song.ctl.undo()?);
+    s.song.reindex();
+    assert!(std::sync::Arc::ptr_eq(s.song.doc(), &before_a));
+    reload_capture(&mut s);
+
+    // 3. Deliver stale completion after switching to Project B: zero wrong-project import, WAV #4 retained in A.
+    let job_4 = print_job(&mut s)?;
+    let until = Instant::now() + Duration::from_secs(15);
+    while !job_4.handle.is_finished() {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let folder_b = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path_b = crate::Controller::create(&folder_b.path().join("Other.rizz"))?;
+    let song_b = crate::Score::load(&path_b, true)?;
+    let before_b = song_b.doc().clone();
+    let media_dir_b = folder_b
+        .path()
+        .join(format!("Rune Media {}", before_b.meta().id));
+    s.song = song_b;
+    s.session_id = rizz_core::ProjectId::new();
+
+    finish(&mut s, job_4)?;
+    assert!(!s.song.ctl.browser_import_active());
+    assert!(s.grain_panel.importing_print.is_none());
+    assert!(std::sync::Arc::ptr_eq(s.song.doc(), &before_b));
+    assert!(list_wavs(&media_dir_b)?.is_empty());
+
+    let wavs_after_4 = list_wavs(&media_dir_a)?;
+    assert_eq!(wavs_after_4.len(), 4);
+    assert_eq!(hash_file(&wav_1)?, hash_1);
+    assert_eq!(hash_file(&wav_2)?, hash_2);
+    assert_eq!(hash_file(&wav_3)?, hash_3);
+    Ok(())
+}
