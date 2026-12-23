@@ -770,7 +770,14 @@ fn delete_time_op_splits_clips_removes_points_and_cues_and_clamps_loop() -> Resu
     let master = ctl
         .automation_lane(DeviceTarget::Master, ids.master_device, "freq_hz")?
         .points;
-    assert!(master.is_empty());
+    assert_eq!(
+        master,
+        vec![AutoPoint {
+            tick: 0,
+            value: 600.0,
+            shape: Shape::Linear
+        }]
+    );
     let patch = MixPatch::read(track).map_err(anyhow::Error::msg)?;
     assert_eq!(
         patch
