@@ -168,16 +168,16 @@ fn detector_seek_drops_stale_input_and_gain_release() {
     assert_eq!(subject_stats.missing.load(Ordering::Relaxed), 0);
     assert_eq!(subject_stats.peak(), 1.);
 
-    for (target, frames, expect_nonzero) in [(13000, 1000, 0), (5000, 2000, 1000)] {
+    for (target, frames, expect_nonzero) in [(13000usize, 1000usize, 0usize), (5000, 2000, 1000)] {
         subject_stats.clear();
         reference_stats.clear();
-        subject.start_at(target);
+        subject.start_at(target as i64);
         let mut sought_l = vec![0.; frames];
         let mut sought_r = sought_l.clone();
         assert_no_alloc(|| subject.render_into(&mut sought_l, &mut sought_r));
 
         let mut reference = OfflineRenderer::new(plan(&reference_factory), block).unwrap();
-        reference.start_at(target);
+        reference.start_at(target as i64);
         let mut reference_l = vec![0.; frames];
         let mut reference_r = reference_l.clone();
         assert_no_alloc(|| reference.render_into(&mut reference_l, &mut reference_r));
