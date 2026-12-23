@@ -129,10 +129,30 @@ pub(super) fn compact(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El>
     Some(native_part::view(s, cx, s.direction().tokens(), &model, width).focusable(false))
 }
 
+pub(super) fn draft_owner_hint(s: &Studio, viewing: Option<&str>) -> String {
+    if let Some((owner_id, _, _)) = s.native.bound
+        && let Some(owner) = s.song.doc().track(owner_id)
+    {
+        let name = owner.name();
+        if let Some(other) = viewing
+            && other != name
+        {
+            format!(
+                "Pending draft on {name} · viewing applied {other}. Return to {name} to Apply or Discard."
+            )
+        } else {
+            format!("Pending draft on {name}. Return to {name} to Apply or Discard.")
+        }
+    } else {
+        "Pending draft owner is unavailable in this history. Discard the draft in Piano Roll to continue."
+            .into()
+    }
+}
+
 pub(super) fn summary(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El> {
     let b = current(s)?;
     let mut model = b.model.clone();
-    let hint = if let Some(job) = &s.native.job {
+    let hint: Option<String> = if let Some(job) = &s.native.job {
         let job = job.target;
         if (job.track, job.owner, job.revision)
             == (b.target.track, b.target.instance, b.target.revision)
@@ -140,17 +160,18 @@ pub(super) fn summary(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El>
             model.print = PrintState::Busy;
             None
         } else {
-            Some("A different Strings score is printing.")
+            Some("A different Strings score is printing.".into())
         }
     } else if draft_pending(s) {
-        Some("Return to the Strings track to finish its draft.")
+        Some(draft_owner_hint(s, Some(model.label.as_str())))
     } else if model.identity == PartIdentity::UnrelatedMidi {
-        Some("Open Piano Roll to move the MIDI clip to a new track.")
+        Some("Open Piano Roll to move the MIDI clip to a new track.".into())
     } else if printed(s) && !b.backing_current {
-        Some("Backing changed. Check the print timing and media in Piano Roll.")
+        Some("Backing changed. Check the print timing and media in Piano Roll.".into())
     } else if printed(s) {
         model.enabled = restore_allowed(s, b);
-        (!model.enabled).then_some("Open Piano Roll to inspect the print before restoring notes.")
+        (!model.enabled)
+            .then(|| "Open Piano Roll to inspect the print before restoring notes.".into())
     } else {
         return None;
     };
@@ -172,7 +193,14 @@ pub(super) fn summary(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El>
         );
     }
     if let Some(hint) = hint {
-        body = body.child(text(hint).font(crate::design::LABEL).color(t.secondary));
+        body = body.child(
+            text(hint)
+                .key("strings-status-hint")
+                .font(crate::design::LABEL)
+                .color(t.secondary)
+                .w(width)
+                .wrap(),
+        );
     }
     Some(body)
 }
