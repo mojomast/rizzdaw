@@ -1457,10 +1457,11 @@ mod tests {
         rt.click("drum-channels");
         rt.frame(0.016);
         let target = format!("drum-channel-new-{}", source.id());
-        rt.update(|_, tx| tx.focus(target, true));
+        rt.update(|_, tx| tx.focus(target.clone(), true));
         rt.frame(0.016);
+        assert_eq!(focused_key(&rt), Some(target));
         key(&mut rt, rune::Key::Enter);
-        assert!(rt.state.page == crate::Page::Notes);
+        assert!(rt.state.page == crate::Page::Notes, "{}", rt.state.notice);
         assert_eq!(rt.state.track, lane);
         let empty = rt.state.selected().unwrap();
         assert_eq!(empty.start(), source.end());
@@ -1517,6 +1518,9 @@ mod tests {
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         rt.state.song.ctl.end_gesture();
         activate(&mut rt, "new");
+        assert_eq!(rt.state.song.doc().tracks()[lane].clips().len(), 2, "{}", rt.state.notice);
+        assert_ne!(rt.state.selected().unwrap().id(), source);
+        assert_eq!(rt.state.song.ctl.drum_rack(rt.state.selected().unwrap().id())?.version, 2, "{}", rt.state.notice);
         activate(&mut rt, "copy");
         rt.frame(0.016);
         assert_eq!((rt.state.track, rt.state.anchor), (lane, 3840));
