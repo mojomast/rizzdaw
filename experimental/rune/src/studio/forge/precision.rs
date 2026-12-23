@@ -378,18 +378,17 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::forge::editor;
     use crate::workspace_ui::envelope::{
         EnvParam, EnvelopeAction, EnvelopeHost, dispatch_envelope,
     };
-    use crate::{Score, forge::editor};
+    use rizzdaw_cli::Staging;
     use rune::{Env, Runtime};
-    use std::{path::Path, sync::Arc};
+    use std::sync::Arc;
     use ui::{PrecisionAction as Action, dispatch_precision as send};
 
-    fn fixture() -> anyhow::Result<(Studio, Target)> {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/afterglow/Afterglow.rizz.json");
-        let mut song = Score::load(&path, true)?;
+    fn fixture() -> anyhow::Result<(Staging, Studio, Target)> {
+        let (dir, mut song) = crate::forge::staged_afterglow()?;
         let tracks = [
             song.ctl.add_forge_track("Lip Slide")?,
             song.ctl.add_forge_track("Lip Slide")?,
@@ -417,7 +416,7 @@ mod tests {
         );
         editor::open(&mut s, first, None);
         assert!(sync(&mut s));
-        Ok((s, second))
+        Ok((dir, s, second))
     }
 
     fn draft(s: &Studio) -> &Draft {
@@ -435,8 +434,8 @@ mod tests {
         send(s, Action::CommitEntry);
     }
 
-    fn mounted_graph() -> anyhow::Result<Runtime<Studio>> {
-        let (mut s, _) = fixture()?;
+    fn mounted_graph() -> anyhow::Result<(Staging, Runtime<Studio>)> {
+        let (dir, mut s, _) = fixture()?;
         // 200 + 300 + 250 preview hold + 250 = 1000 ms. Decay ends
         // halfway across the plot, at half amplitude.
         enter(&mut s, "env1.attack", "200 ms");
@@ -458,13 +457,13 @@ mod tests {
             Env::new(true, 1.),
         );
         rt.frame(0.);
-        Ok(rt)
+        Ok((dir, rt))
     }
 
     #[test]
     fn curved_graph_fits_compact_and_dual_axis_release_is_one_edit_until_apply()
     -> anyhow::Result<()> {
-        let mut rt = mounted_graph()?;
+        let (_dir, mut rt) = mounted_graph()?;
         let model = rt.state.envelope_model("env1").unwrap();
         // Halfway through a +100% attack the rational curve is 0.2.
         // The VM reduces each sample interval by its peak.
@@ -522,7 +521,7 @@ mod tests {
     #[test]
     fn escape_axis_lock_fine_numeric_and_stale_release_share_one_draft() -> anyhow::Result<()> {
         use rune::{Key, KeyEvent, Mods, PhysicalInput};
-        let mut rt = mounted_graph()?;
+        let (_dir, mut rt) = mounted_graph()?;
         let (x, y) = rt.find("wui-env-env1-surface").unwrap();
         let revision = rt.state.envelope_model("env1").unwrap().revision;
         let before = draft(&rt.state).edit_revision();
@@ -598,7 +597,7 @@ mod tests {
 
     #[test]
     fn shelf_commits_physical_units_and_resets_through_the_bound_draft() -> anyhow::Result<()> {
-        let (s, _) = fixture()?;
+        let (_dir, s, _) = fixture()?;
         let doc = s.song.doc().clone();
         let mut rt = Runtime::new(
             s,
@@ -641,7 +640,7 @@ mod tests {
     #[test]
     fn late_release_and_text_cannot_cross_edit_compare_or_target_boundaries() -> anyhow::Result<()>
     {
-        let (mut s, second) = fixture()?;
+        let (_dir, mut s, second) = fixture()?;
         let key = "env1.release";
         let revision = s.precision_model(key).unwrap().revision;
         send(

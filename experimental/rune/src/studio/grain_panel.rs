@@ -292,6 +292,41 @@ pub(crate) fn print_pending(s: &Studio) -> bool {
     s.grain_panel.instrument.printing() || s.song.ctl.grain_import_active()
 }
 
+#[cfg(feature = "manifold-experimental")]
+pub(crate) fn on_print_imported(
+    s: &mut Studio,
+    track: rizz_core::TrackId,
+    clip: rizz_core::ClipId,
+) {
+    if s.grain_panel.importing_print.take().is_none() {
+        return;
+    }
+    let Some(new_clip) = s.song.doc().track(track).and_then(|t| t.clip(clip)) else {
+        return;
+    };
+    let Ok(recipe) = rizzdaw_rune::controller::manifold::grain_voice::print::recipe::Recipe::recall(
+        s.song.doc(),
+        new_clip,
+    ) else {
+        return;
+    };
+    let media = new_clip.media();
+    let revision = s.song.ctl.document_revision();
+    let path = s.song.ctl.source().to_owned();
+    if let Some(capture) = &mut s.grain_panel.capture
+        && let Origin::Clip { selection, .. } = &mut capture.origin
+    {
+        selection.rebind(
+            revision,
+            track,
+            clip,
+            media,
+            path,
+            std::sync::Arc::new(recipe),
+        );
+    }
+}
+
 /// A second window may receive the decoder result before the primary poll.
 /// Recheck the original source and any unpublished draft before consuming it.
 #[cfg(feature = "manifold-experimental")]

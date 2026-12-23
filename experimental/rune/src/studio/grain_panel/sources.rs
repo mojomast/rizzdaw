@@ -262,6 +262,21 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
             .key("grain-source-status"),
         )
         .child(note(guidance));
+    #[cfg(feature = "manifold-experimental")]
+    if s.selected().is_some_and(|clip| {
+        rizzdaw_rune::controller::manifold::grain_voice::print::recipe::Recipe::recall(
+            s.song.doc(),
+            clip,
+        )
+        .is_ok()
+    }) {
+        body = body.child(button(t, "grain-recall", "Recall recipe", "Verify the original grain source and restore the print settings", 124., move |s| {
+            if s.session_id == session && s.song.ctl.document_revision() == revision && s.selected().map(|c| c.id()) == selected_id {
+                project::recall(s);
+            }
+        }).press_on_return().disabled(s.grain_panel.loader.waiting() || s.grain_panel.instrument.busy() || s.song.ctl.browser_import_active())
+            .help("Restore the original crop, sound and phrase or MIDI snapshot. Print creates another take at the playhead. Load selected uses the WAV instead."));
+    }
     // A bounded set of shortcuts; the full arrangement remains selectable.
     let candidates = s
         .song

@@ -143,52 +143,77 @@ pub fn view(s: &Studio, _cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32)
         super::float::Panel::Editor => ["Ctrl", "Shift", "4"],
         super::float::Panel::Browser => ["Ctrl", "Shift", "7"],
     };
-    tree = tree
-        .child(
-            tooltip(
-                p.control("bottom-zoom", "Zoom", 64., false, move |s| zoom(s, tab)),
-                "Open this panel as a full page",
-            )
-            .label("Open this panel as a full page")
-            .absolute(w - 316.0 * u, 5.0 * u),
-        )
-        .child(
-            tooltip_keys(
-                p.control("bottom-float", "Float", 64., floated, |_| {})
-                    .on_press(move |s: &mut Studio, tx: &mut Tx| {
-                        super::float::float(s, panel, tx);
-                    }),
-                "Detach this panel into its own window",
-                float_keys,
-            )
-            .label("Detach this panel into its own window")
-            .absolute(w - 158.0 * u, 5.0 * u),
-        )
-        .child(
-            tooltip_keys(
-                p.control("bottom-close", "Close", 64., false, |s| {
-                    s.layout.bottom_open = false;
-                    s.layout.mark();
-                }),
-                "Close the bottom panel",
-                ["Tab"],
-            )
-            .label("Close the bottom panel  ·  Tab reopens it")
-            .absolute(w - 82.0 * u, 5.0 * u),
+    let mut zoom_face = tooltip(
+        p.control("bottom-zoom", "Zoom", 64., false, move |s| zoom(s, tab)),
+        "Open this panel as a full page",
+    )
+    .label("Open this panel as a full page");
+    let float_tip = if floated {
+        "Focus this panel's window"
+    } else {
+        "Detach this panel into its own window"
+    };
+    let float_face = p
+        .control("bottom-float", "Float", 64., floated, |_| {})
+        .on_press(move |s: &mut Studio, tx: &mut Tx| {
+            super::float::float(s, panel, tx);
+        })
+        .label(float_tip);
+    // The shortcut toggles docking; pressing Float on an open window focuses it.
+    let mut float_face = if floated {
+        tooltip(float_face, float_tip)
+    } else {
+        tooltip_keys(float_face, float_tip, float_keys)
+    };
+    // Editor can mount Compose between these buttons. Keep its separate stops.
+    if tab == BottomTab::Editor {
+        tree = tree
+            .child(zoom_face.absolute(w - 316. * u, 5. * u))
+            .child(float_face.absolute(w - 158. * u, 5. * u));
+    } else {
+        let cursor = if s.bottom_float_cursor {
+            float_face = float_face.focus_ring_for("bottom-actions", 2., 1., p.accent);
+            "bottom-float"
+        } else {
+            zoom_face = zoom_face.focus_ring_for("bottom-actions", 2., 1., p.accent);
+            "bottom-zoom"
+        };
+        tree = tree.child(
+            el().key("bottom-actions")
+                .role("toolbar")
+                .label("Panel actions. Left and Right select Zoom or Float; Enter activates.")
+                .focusable(true)
+                .active_descendant(cursor)
+                .on_key(action_key)
+                .size(222. * u, strip_h)
+                .absolute(w - 316. * u, 0.)
+                .child(zoom_face.focusable(false).absolute(0., 5. * u))
+                .child(float_face.focusable(false).absolute(158. * u, 5. * u)),
         );
+    }
+    tree = tree.child(
+        tooltip_keys(
+            p.control("bottom-close", "Close", 64., false, |s| {
+                s.layout.bottom_open = false;
+                s.layout.mark();
+            }),
+            "Close the bottom panel",
+            ["Tab"],
+        )
+        .label("Close the bottom panel  ·  Tab reopens it")
+        .absolute(w - 82.0 * u, 5.0 * u),
+    );
     if floated {
         return tree.child(
-            el().size(w, content_h)
-                .absolute(0., strip_h)
-                .child(
-                    p.label(
-                        "This panel is floating in its own window  ·  close that window or press Float to re-dock",
-                        13.,
-                        550.,
-                        p.dim,
-                    )
-                    .absolute(18. * u, 18. * u),
-                ),
+            el().size(w, content_h).absolute(0., strip_h).child(
+                p.label(
+                    "Press Float to focus the panel  ·  close its window to re-dock",
+                    13.,
+                    550.,
+                    p.dim,
+                )
+                .absolute(18. * u, 18. * u),
+            ),
         );
     }
     let content = match tab {
@@ -215,6 +240,25 @@ pub fn select_keep_editor(s: &mut Studio) {
     if s.layout.bottom_open && s.page != Page::Arrange {
         s.switch(Page::Arrange);
     }
+}
+
+fn action_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if !event.mods.is_empty() {
+        return false;
+    }
+    let tab = s.layout.bottom_tab;
+    match event.key {
+        rune::Key::Left | rune::Key::Right => {
+            s.bottom_float_cursor = !s.bottom_float_cursor;
+            tx.instant();
+        }
+        rune::Key::Enter if s.bottom_float_cursor => {
+            super::float::float(s, super::float::Panel::from_bottom_tab(tab), tx);
+        }
+        rune::Key::Enter => zoom(s, tab),
+        _ => return false,
+    }
+    true
 }
 
 fn select_keep(s: &mut Studio, tab: BottomTab) {
@@ -928,6 +972,49 @@ mod tests {
             .iter()
             .find(|(id, _)| *id == tree.focus)
             .and_then(|(_, node)| node.author_id().map(str::to_owned))
+    }
+
+    #[test]
+    fn devices_actions_share_one_stop_and_leave_close_reachable() -> anyhow::Result<()> {
+        use rune::Key;
+        let mut rt = studio_runtime()?;
+        rt.on_key = Some(crate::studio_key);
+        rt.frame(0.);
+        rt.click("bottom-tab-devices");
+        rt.frame(0.016);
+        rt.update(|_, tx| tx.focus("bottom-tabs", true));
+        rt.frame(0.016);
+        let check_action = |rt: &Runtime<Studio>, key: &str| {
+            assert_eq!(focused_key(rt).as_deref(), Some("bottom-actions"));
+            let tree = rt.accessibility_tree();
+            let (_, bar) = tree.nodes.iter().find(|(id, _)| *id == tree.focus).unwrap();
+            assert!(tree.nodes.iter().any(|(id, n)| {
+                Some(*id) == bar.active_descendant() && n.author_id() == Some(key)
+            }));
+        };
+        key(&mut rt, Key::Tab);
+        check_action(&rt, "bottom-zoom");
+        key(&mut rt, Key::Right);
+        check_action(&rt, "bottom-float");
+        assert!(!rt.state.layout.float_devices);
+        key(&mut rt, Key::Tab);
+        assert_eq!(focused_key(&rt).as_deref(), Some("bottom-close"));
+        let mut back = rune::KeyEvent::from(Key::Tab);
+        back.mods.shift = true;
+        rt.key(back.clone());
+        rt.key_up(back);
+        rt.frame(0.016);
+        check_action(&rt, "bottom-float");
+        key(&mut rt, Key::Enter);
+        assert!(rt.state.layout.float_devices);
+        assert!(rt.state.float_handles.contains_key("float-devices"));
+        rt.update(|_, tx| tx.focus("bottom-actions", true));
+        rt.frame(0.016);
+        key(&mut rt, Key::Left);
+        check_action(&rt, "bottom-zoom");
+        key(&mut rt, Key::Enter);
+        assert!(matches!(rt.state.page, Page::Devices));
+        Ok(())
     }
 
     #[test]

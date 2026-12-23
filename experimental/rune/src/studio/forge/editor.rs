@@ -6901,8 +6901,14 @@ mod tests {
         // contract must hold too: the speculative render reaches the speakers
         // through the independent audition stream. Headless machines skip
         // this half; the render pipeline above is environment-independent.
-        use cpal::traits::HostTrait;
-        if cpal::default_host().default_output_device().is_some() {
+        use cpal::traits::{DeviceTrait, HostTrait};
+        if std::env::var_os("RIZZ_TEST_HEADLESS").as_deref() == Some(std::ffi::OsStr::new("1")) {
+            eprintln!("headless: physical audition output not assessed");
+        } else if cpal::default_host()
+            .default_output_device()
+            .and_then(|d| d.default_output_config().ok())
+            .is_some()
+        {
             assert_eq!(
                 rt.state
                     .forge

@@ -41,6 +41,13 @@ enum Mode {
 #[derive(Clone, Debug)]
 pub struct BrowserFileDrag {
     pub path: PathBuf,
+    pub project: Option<ProjectAudio>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProjectAudio {
+    session: rizz_core::ProjectId,
+    media: MediaId,
 }
 
 /// Typed in-app payload carrying one static Forge factory preset name.
@@ -65,6 +72,7 @@ pub struct State {
     user_presets: user_presets::State,
     core: BrowserLibrary,
     preview: BrowserPreview,
+    project_preview: Option<ProjectAudio>,
     search: TextEdit,
     mode: Mode,
     query: BrowserQuery,
@@ -79,7 +87,7 @@ pub struct State {
     active_row: usize,
     polled_row: isize,
     selected_path: Option<PathBuf>,
-    selected_media: Option<MediaId>,
+    selected_media: Option<ProjectAudio>,
     selected_forge: Option<&'static str>,
     forge_bank: String,
     forge_genre: String,
@@ -118,6 +126,7 @@ impl State {
             user_presets: Default::default(),
             core,
             preview,
+            project_preview: None,
             search: TextEdit::default(),
             mode: Mode::Files,
             query,
@@ -160,7 +169,7 @@ struct Row {
     bpm: Option<f64>,
     musical_key: Option<String>,
     is_dir: bool,
-    media: Option<MediaId>,
+    media: Option<ProjectAudio>,
     forge: Option<&'static str>,
 }
 
@@ -315,8 +324,12 @@ fn entry_row(entry: &FsEntry) -> Row {
     }
 }
 
-fn project_row(media: &MediaRef) -> Row {
-    let path = PathBuf::from(media.path_absolute());
+fn project_row(s: &Studio, media: &MediaRef) -> Row {
+    // A display hint only. Resolve the actual audio on the worker.
+    let path = media
+        .path_relative()
+        .and_then(|rel| s.song.ctl.source().parent().map(|root| root.join(rel)))
+        .unwrap_or_else(|| PathBuf::from(media.path_absolute()));
     Row {
         name: path_name(&path),
         directory: media
@@ -326,7 +339,7 @@ fn project_row(media: &MediaRef) -> Row {
             .nth(1)
             .unwrap_or("Project media")
             .to_owned(),
-        extension: Path::new(media.path_absolute())
+        extension: path
             .extension()
             .and_then(|e| e.to_str())
             .unwrap_or_default()
@@ -341,7 +354,10 @@ fn project_row(media: &MediaRef) -> Row {
         bpm: None,
         musical_key: None,
         is_dir: false,
-        media: Some(media.id()),
+        media: Some(ProjectAudio {
+            session: s.session_id,
+            media: media.id(),
+        }),
         forge: None,
         path,
     }
@@ -377,11 +393,10 @@ fn forge_row(preset: &'static rizz_dsp::forge::presets::Preset) -> Row {
     }
 }
 
-fn project_matches(media: &MediaRef, needle: &str) -> bool {
+fn project_matches(path: &Path, needle: &str) -> bool {
     if needle.is_empty() {
         return true;
     }
-    let path = Path::new(media.path_absolute());
     let haystack = browser_index::normalize(&format!("{} {}", path_name(path), path.display()));
     needle
         .split_whitespace()
@@ -495,16 +510,13 @@ fn collect_rows_window(s: &Studio, first: usize, visible: usize) -> (usize, Vec<
         }
         Mode::Project => {
             let needle = browser_index::normalize(&text);
-            let refs = s
+            let mut rows = s
                 .song
                 .doc()
                 .media()
                 .values()
-                .filter(|media| project_matches(media, &needle))
-                .collect::<Vec<_>>();
-            let mut rows = refs
-                .into_iter()
-                .map(|media| project_row(media))
+                .map(|media| project_row(s, media))
+                .filter(|row| project_matches(&row.path, &needle))
                 .collect::<Vec<_>>();
             rows.sort_by(|a, b| compare_rows(a, b, &s.browser.query));
             let total = rows.len();
@@ -616,7 +628,7 @@ fn activate_row(s: &mut Studio, tx: &mut Tx, import: bool) {
     if import && let Some(preset) = row.forge {
         super::browser_forge::apply(s, preset, s.track);
     } else if import && row.audio() {
-        import_row(s, &row.path);
+        import_row(s, &row);
     } else {
         select_row(s, &row);
     }
@@ -662,6 +674,7 @@ fn select_row(s: &mut Studio, row: &Row) {
         import::select(s, row.audio().then_some(row.path.as_path()));
     }
     if row.is_dir {
+        s.browser.project_preview = None;
         s.browser.preview.clear();
         s.browser.mode = Mode::Files;
         s.browser.core.navigate_to(row.path.clone());
@@ -671,6 +684,7 @@ fn select_row(s: &mut Studio, row: &Row) {
     s.browser.selected_path = Some(row.path.clone());
     s.browser.selected_media = row.media;
     if let Some(preset_name) = row.forge {
+        s.browser.project_preview = None;
         s.browser.selected_forge = Some(preset_name);
         if let Some(preset) = rizz_dsp::forge::presets::find(preset_name) {
             let key = super::browser_forge::audition_key(preset, &s.browser.query.key);
@@ -683,18 +697,99 @@ fn select_row(s: &mut Studio, row: &Row) {
     }
     s.browser.selected_forge = None;
     if row.audio() {
+        preview_audio(s, &row.path, row.media, row.size, row.modified_ms);
+    } else {
+        s.browser.project_preview = None;
+        s.browser.preview.clear();
+    }
+}
+
+fn preview_audio(
+    s: &mut Studio,
+    path: &Path,
+    project: Option<ProjectAudio>,
+    size: u64,
+    modified_ms: u64,
+) {
+    if let Some(source) = project {
+        let recording = s
+            .song
+            .doc()
+            .media()
+            .get(&source.media)
+            .cloned()
+            .filter(|_| source.session == s.session_id)
+            .zip(s.song.ctl.native_audio(source.media));
+        let Some((media, native)) = recording else {
+            s.browser.preview.clear();
+            s.browser.project_preview = None;
+            s.notice = "Project audio no longer available".into();
+            return;
+        };
         s.browser
             .preview
-            .select_with_output(row.path.clone(), row.size, row.modified_ms, !s.null);
+            .select_project(path, s.song.ctl.source(), media, native, !s.null);
     } else {
-        s.browser.preview.clear();
+        if s.browser.project_preview.is_some() {
+            s.browser.preview.clear();
+        }
+        s.browser
+            .preview
+            .select_with_output(path, size, modified_ms, !s.null);
+    }
+    s.browser.project_preview = project;
+}
+
+fn preview_selected(s: &Studio, path: &Path, project: Option<ProjectAudio>) -> bool {
+    s.browser.project_preview == project
+        && match project {
+            Some(source) => {
+                source.session == s.session_id
+                    && s.song.doc().media().contains_key(&source.media)
+                    && (s.browser.preview.is_busy() || s.browser.preview.current().is_some())
+            }
+            None => s.browser.preview.selected_path() == Some(path),
+        }
+}
+
+// Only the accepted decode knows which location matched the recording.
+fn file_action_path<'a>(
+    s: &'a Studio,
+    hint: &'a Path,
+    project: Option<ProjectAudio>,
+) -> Option<&'a Path> {
+    if project.is_none() {
+        return Some(hint);
+    }
+    if project != s.browser.selected_media || !preview_selected(s, hint, project) {
+        return None;
+    }
+    s.browser
+        .preview
+        .current()
+        .map(|data| data.key.path.as_path())
+}
+
+fn favourite_target(s: &Studio) -> Option<&Path> {
+    match s.browser.selected_path.as_deref() {
+        Some(path) => file_action_path(s, path, s.browser.selected_media),
+        None => Some(s.browser.core.current_folder()),
+    }
+}
+
+fn toggle_selected_favourite(s: &mut Studio) {
+    if let Some(path) = favourite_target(s).map(Path::to_path_buf) {
+        s.browser.core.toggle_favourite(&path);
+    } else {
+        s.notice = "Preview the project recording first to verify its location".into();
     }
 }
 
 fn select_context_row(s: &mut Studio, row: &Row, index: usize) {
     // Secondary selection changes the highlighted row without auditioning.
     // Confirm must still follow that row after the context menu closes.
-    if s.browser.preview.selected_path() != Some(row.path.as_path()) {
+    if !preview_selected(s, &row.path, row.media) {
+        s.browser.project_preview = None;
         s.browser.preview.clear();
     }
     if s.browser.mode == Mode::Files {
@@ -706,12 +801,19 @@ fn select_context_row(s: &mut Studio, row: &Row, index: usize) {
     s.browser.selected_forge = None;
 }
 
-fn import_row(s: &mut Studio, path: &Path) {
-    if s.browser.import.is_some() && s.browser.mode == Mode::Files {
-        import::select(s, Some(path));
+fn import_row(s: &mut Studio, row: &Row) {
+    if row.media.is_none() && s.browser.import.is_some() && s.browser.mode == Mode::Files {
+        import::select(s, Some(&row.path));
         import::confirm(s);
     } else {
-        start_file_import(s, path, None, s.position, s.browser.import_destination);
+        start_row_import(
+            s,
+            &row.path,
+            row.media,
+            None,
+            s.position,
+            s.browser.import_destination,
+        );
     }
 }
 
@@ -735,10 +837,22 @@ pub fn start_file_import(
     tick: i64,
     destination: ImportDestination,
 ) {
-    if !path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(browser_index::is_audio_extension)
+    start_row_import(s, path, None, lane, tick, destination);
+}
+
+pub(super) fn start_row_import(
+    s: &mut Studio,
+    path: &Path,
+    project: Option<ProjectAudio>,
+    lane: Option<usize>,
+    tick: i64,
+    destination: ImportDestination,
+) {
+    if project.is_none()
+        && !path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(browser_index::is_audio_extension)
     {
         s.notice = format!("{} is not a browser audio file", path.display());
         return;
@@ -751,11 +865,19 @@ pub fn start_file_import(
     // controller completion so `AddTrack` + `AddMedia` + `AddClip` are one undo
     // entry rather than a synchronous half-created target.
     let creates_track = track.is_none();
-    match s
-        .song
-        .ctl
-        .start_browser_import(path, track, tick, Some(s.browser.preview.peak_cache()))
-    {
+    let peaks = Some(s.browser.preview.peak_cache());
+    let import = match project {
+        Some(source) if source.session != s.session_id => {
+            s.notice = "Project changed · select audio again".into();
+            return;
+        }
+        Some(source) => s
+            .song
+            .ctl
+            .start_project_browser_import(source.media, track, tick, peaks),
+        None => s.song.ctl.start_browser_import(path, track, tick, peaks),
+    };
+    match import {
         Ok(()) => {
             let target = match destination {
                 ImportDestination::Arrange => "arrangement",
@@ -776,6 +898,7 @@ fn browser_entries(s: &Studio) -> Vec<ctxmenu::Entry> {
     use ctxmenu::Entry as Menu;
     let Some(ctxmenu::Target::Browser {
         path,
+        project,
         is_dir,
         audio,
     }) = s.edit.context.open_target()
@@ -785,7 +908,7 @@ fn browser_entries(s: &Studio) -> Vec<ctxmenu::Entry> {
     let mut list = Vec::new();
     if *audio {
         let has_track = !s.song.doc().tracks().is_empty();
-        let selected = s.browser.preview.selected_path() == Some(path.as_path());
+        let selected = preview_selected(s, path, *project);
         let playing = selected
             && (s.browser.preview.is_playing()
                 || (!s.null && s.browser.preview.playback_pending()));
@@ -801,6 +924,15 @@ fn browser_entries(s: &Studio) -> Vec<ctxmenu::Entry> {
             Menu::check("ctx-browser-preview", "Preview", "", playing),
         ]);
     }
+    let Some(path) = file_action_path(s, path, *project) else {
+        list.push(Menu::item(
+            "ctx-browser-location-pending",
+            "Preview first to verify file location",
+            "",
+            false,
+        ));
+        return list;
+    };
     list.push(Menu::check(
         "ctx-browser-favourite",
         "Favourite",
@@ -823,32 +955,54 @@ fn browser_entries(s: &Studio) -> Vec<ctxmenu::Entry> {
 }
 
 fn browser_execute(s: &mut Studio, tx: &mut Tx, key: &str, target: &ctxmenu::Target) {
-    let ctxmenu::Target::Browser { path, audio, .. } = target else {
+    let ctxmenu::Target::Browser {
+        path,
+        project,
+        audio,
+        ..
+    } = target
+    else {
         return;
     };
     match key {
-        "ctx-browser-import-selected" if *audio && s.browser.import.is_some() => {
-            import_row(s, path)
+        "ctx-browser-import-selected" if *audio && project.is_some() => {
+            start_row_import(
+                s,
+                path,
+                *project,
+                Some(s.track),
+                s.position,
+                ImportDestination::SelectedTrack,
+            );
+        }
+        "ctx-browser-import-selected"
+            if *audio && s.browser.import.is_some() && s.browser.mode == Mode::Files =>
+        {
+            import::select(s, Some(path));
+            import::confirm(s);
         }
         "ctx-browser-import-selected" if *audio => s.import(path),
         "ctx-browser-import-new" if *audio => {
             import::dismiss(s);
             let tick = s.position;
-            start_file_import(s, path, None, tick, ImportDestination::Arrange);
+            start_row_import(s, path, *project, None, tick, ImportDestination::Arrange);
         }
         "ctx-browser-preview" if *audio => {
-            if s.browser.preview.selected_path() != Some(path.as_path()) {
+            if !preview_selected(s, path, *project) {
                 let (size, modified_ms) = s.browser.core.file_stamp(path).unwrap_or((0, 0));
-                s.browser
-                    .preview
-                    .select_with_output(path.clone(), size, modified_ms, !s.null);
+                preview_audio(s, path, *project, size, modified_ms);
             } else {
                 s.browser.preview.toggle_playback(!s.null);
             }
         }
-        "ctx-browser-favourite" => s.browser.core.toggle_favourite(path),
-        "ctx-browser-reveal" => {
-            if let Err(error) = tx.reveal_path(path.clone()) {
+        "ctx-browser-favourite" | "ctx-browser-reveal" => {
+            let Some(path) = file_action_path(s, path, *project).map(Path::to_path_buf) else {
+                s.notice = "Preview the project recording first to verify its location".into();
+                return;
+            };
+            if key == "ctx-browser-favourite" {
+                s.browser.core.toggle_favourite(&path);
+            } else if let Err(error) = tx.reveal_path(path) {
                 s.notice = format!("Reveal browser file: {error}");
             }
         }
@@ -867,6 +1021,12 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     let row = (s.browser.row_scroll.get() / row_height).floor() as isize;
     if row != s.browser.polled_row {
         s.browser.polled_row = row;
+        changed = true;
+    }
+    if s.browser.project_preview.is_some_and(|source| {
+        source.session != s.session_id || !s.song.doc().media().contains_key(&source.media)
+    }) {
+        clear_preview(s);
         changed = true;
     }
     changed |= s.browser.preview.poll();
@@ -916,6 +1076,8 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
             if let Some((track_index, clip_index)) = location {
                 s.select_clip(track_index, clip_index);
             }
+            #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+            crate::grain_panel::on_print_imported(s, done.track, done.clip);
             if import::finish(s, true) {
                 s.switch(crate::Page::Arrange);
                 if crate::float::Panel::from_window_key(tx.window_key()).is_some() {
@@ -997,9 +1159,7 @@ fn location_button(p: &Palette, key: String, path: PathBuf, width: f32) -> El {
                 let (size, modified_ms) = s.browser.core.file_stamp(&path).unwrap_or((0, 0));
                 s.browser.selected_forge = None;
                 s.browser.selected_media = None;
-                s.browser
-                    .preview
-                    .select_with_output(path.clone(), size, modified_ms, !s.null);
+                preview_audio(s, &path, None, size, modified_ms);
                 s.browser.selected_path = Some(path.clone());
             } else {
                 s.browser.mode = Mode::Files;
@@ -1366,6 +1526,7 @@ fn row_view(
                 ctxmenu::Surface::Browser,
                 ctxmenu::Target::Browser {
                     path: context.path.clone(),
+                    project: context.media,
                     is_dir: context.is_dir,
                     audio: context.audio(),
                 },
@@ -1385,7 +1546,7 @@ fn row_view(
                 super::browser_forge::apply(s, preset, s.track);
                 tx.instant();
             } else if double.audio() {
-                import_row(s, &double.path);
+                import_row(s, &double);
                 tx.instant();
             }
         })
@@ -1396,7 +1557,7 @@ fn row_view(
             if let Some(preset) = keyboard.forge {
                 super::browser_forge::apply(s, preset, s.track);
             } else if keyboard.audio() {
-                import_row(s, &keyboard.path);
+                import_row(s, &keyboard);
             } else {
                 return false;
             }
@@ -1482,6 +1643,7 @@ fn row_view(
     } else if row.audio() {
         element = element.drag_payload(BrowserFileDrag {
             path: row.path.clone(),
+            project: row.media,
         });
     }
     element
@@ -1648,6 +1810,14 @@ fn draw_waveform(p: &Palette, data: &PreviewData, width: f32, height: f32, posit
 
 /// Same live controls in the dock and full page. Reserve the fourth button
 /// even on the 240-point dock instead of adding another vertical row.
+fn clear_preview(s: &mut Studio) {
+    s.browser.preview.clear();
+    s.browser.project_preview = None;
+    s.browser.selected_path = None;
+    s.browser.selected_media = None;
+    s.browser.selected_forge = None;
+}
+
 fn preview_transport(s: &Studio, p: &Palette, width: f32) -> El {
     let u = p.scale;
     let preview = &s.browser.preview;
@@ -1680,13 +1850,8 @@ fn preview_transport(s: &Studio, p: &Palette, width: f32) -> El {
             .absolute(step * u, 0.),
         )
         .child(
-            p.control("browser-clear", "Clear", step - 4., false, |s| {
-                s.browser.preview.clear();
-                s.browser.selected_path = None;
-                s.browser.selected_media = None;
-                s.browser.selected_forge = None;
-            })
-            .absolute(2. * step * u, 0.),
+            p.control("browser-clear", "Clear", step - 4., false, clear_preview)
+                .absolute(2. * step * u, 0.),
         )
         .child(
             p.control(
@@ -2232,16 +2397,15 @@ fn contents(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .label("Refresh current folder")
             .absolute(list_x + 46. * u, 8. * u),
         );
-    let favourite_path = s
-        .browser
-        .selected_path
-        .clone()
-        .unwrap_or_else(|| s.browser.core.current_folder().to_path_buf());
-    let favoured = s.browser.core.is_favourite(&favourite_path);
+    let favoured = favourite_target(s).is_some_and(|path| s.browser.core.is_favourite(path));
     tree = tree.child(
-        p.control("browser-favourite", "Fav", 42., favoured, move |s| {
-            s.browser.core.toggle_favourite(&favourite_path)
-        })
+        p.control(
+            "browser-favourite",
+            "Fav",
+            42.,
+            favoured,
+            toggle_selected_favourite,
+        )
         .label("Toggle favourite for the selected file or current folder")
         .absolute(list_x + 88. * u, 8. * u),
     );
@@ -2617,16 +2781,15 @@ pub fn dock_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .label("Refresh current folder")
             .absolute(46. * u, 6. * u),
         );
-    let favourite_path = s
-        .browser
-        .selected_path
-        .clone()
-        .unwrap_or_else(|| s.browser.core.current_folder().to_path_buf());
-    let favoured = s.browser.core.is_favourite(&favourite_path);
+    let favoured = favourite_target(s).is_some_and(|path| s.browser.core.is_favourite(path));
     tree = tree.child(
-        p.control("browser-favourite", "Fav", 40., favoured, move |s| {
-            s.browser.core.toggle_favourite(&favourite_path)
-        })
+        p.control(
+            "browser-favourite",
+            "Fav",
+            40.,
+            favoured,
+            toggle_selected_favourite,
+        )
         .label("Toggle favourite for the selected file or current folder")
         .absolute(80. * u, 6. * u),
     );
@@ -3060,6 +3223,7 @@ fn compact_row_view(
                 ctxmenu::Surface::Browser,
                 ctxmenu::Target::Browser {
                     path: context.path.clone(),
+                    project: context.media,
                     is_dir: context.is_dir,
                     audio: context.audio(),
                 },
@@ -3079,7 +3243,7 @@ fn compact_row_view(
                 super::browser_forge::apply(s, preset, s.track);
                 tx.instant();
             } else if double.audio() {
-                import_row(s, &double.path);
+                import_row(s, &double);
                 tx.instant();
             }
         })
@@ -3090,7 +3254,7 @@ fn compact_row_view(
             if let Some(preset) = keyboard.forge {
                 super::browser_forge::apply(s, preset, s.track);
             } else if keyboard.audio() {
-                import_row(s, &keyboard.path);
+                import_row(s, &keyboard);
             } else {
                 return false;
             }
@@ -3122,6 +3286,7 @@ fn compact_row_view(
     } else if row.audio() {
         element = element.drag_payload(BrowserFileDrag {
             path: row.path.clone(),
+            project: row.media,
         });
     }
     element
@@ -3139,6 +3304,167 @@ mod tests {
 
     fn isolated_runtime() -> anyhow::Result<(Runtime<Studio>, PathBuf)> {
         isolated_at((1280., 720.))
+    }
+
+    #[test]
+    fn moved_project_preview_ignores_replacement_at_original_path() -> anyhow::Result<()> {
+        check_moved_preview(false)
+    }
+
+    #[test]
+    fn recovered_project_preview_uses_verified_relative_and_absolute_fallback() -> anyhow::Result<()>
+    {
+        check_moved_preview(true)
+    }
+
+    fn check_moved_preview(recovered: bool) -> anyhow::Result<()> {
+        use rizzdaw_rune::controller::recovery::{Recovery, recent_offers};
+        use std::fs;
+        use std::time::{Duration, Instant};
+
+        fn settle(studio: &mut Studio) {
+            let preview = &mut studio.browser.preview;
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while preview.is_busy() {
+                assert!(Instant::now() < deadline, "preview timed out");
+                preview.poll();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        struct Folder(PathBuf);
+        impl Drop for Folder {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        fn recording(path: &Path, amplitude: i16) -> anyhow::Result<()> {
+            let mut wav = hound::WavWriter::create(
+                path,
+                hound::WavSpec {
+                    channels: 1,
+                    sample_rate: 48_000,
+                    bits_per_sample: 16,
+                    sample_format: hound::SampleFormat::Int,
+                },
+            )?;
+            for i in 0..4800 {
+                wav.write_sample(if i % 96 < 48 { amplitude } else { -amplitude })?;
+            }
+            wav.finalize()?;
+            Ok(())
+        }
+
+        let root = Folder(
+            std::env::temp_dir().join(format!("rune-preview-{}", rizz_core::ProjectId::new())),
+        );
+        let original = root.0.join("Original");
+        let moved = root.0.join("Moved");
+        fs::create_dir_all(&original)?;
+        let take = original.join("take.wav");
+        recording(&take, 8192)?;
+        let (media, expected) = {
+            let source = crate::Controller::create(&original.join("Song.rizz"))?;
+            let mut ctl = crate::Controller::open(&source, true)?;
+            let track = ctl.project().tracks()[0].id();
+            ctl.import_audio(&take, track, 0)?;
+            let media = ctl.project().tracks()[0].clips()[0].media();
+            let expected = ctl.native_audio(media).unwrap();
+            if recovered {
+                let mut recovery = Recovery::default();
+                assert!(recovery.snapshot(&ctl)?);
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while recovery.next_wake().is_some() {
+                    assert!(Instant::now() < deadline, "checkpoint timed out");
+                    recovery.tick_result(&ctl)?;
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            } else {
+                ctl.save_as_verified(&original.join("Mix.rizz"))?.unwrap();
+            }
+            (media, expected)
+        };
+        fs::rename(&original, &moved)?;
+        fs::create_dir(&original)?;
+        // Same name, format and length, but opposite polarity.
+        recording(&take, -8192)?;
+        let source = if recovered {
+            recent_offers(&[moved.join("Song.rizz")])
+                .pop()
+                .expect("moved checkpoint")
+                .checkpoint
+        } else {
+            moved.join("Mix.rizz")
+        };
+        let mut studio = Studio::new(crate::Score::load(&source, true)?);
+        studio.null = true;
+        studio.browser = State::new(&root.0);
+        studio.browser.mode = Mode::Project;
+        assert!(
+            studio.song.ctl.native_audio(media).unwrap() == expected,
+            "arrangement must resolve the moved take"
+        );
+        let row = row_at(&studio, 0).unwrap();
+        assert_eq!(row.media.map(|source| source.media), Some(media));
+        select_row(&mut studio, &row);
+        assert!(favourite_target(&studio).is_none());
+        settle(&mut studio);
+        let data = studio
+            .browser
+            .preview
+            .current()
+            .expect("project preview must decode");
+        assert!(
+            data.audio == expected,
+            "Browser must audition the moved take, not the replacement at its old absolute path"
+        );
+        let relative = moved.join("take.wav");
+        assert_eq!(
+            favourite_target(&studio).unwrap().canonicalize()?,
+            relative.canonicalize()?
+        );
+        if recovered {
+            fs::copy(&relative, &take)?;
+            recording(&relative, -8192)?;
+            select_row(&mut studio, &row);
+            settle(&mut studio);
+            assert!(studio.browser.preview.current().unwrap().audio == expected);
+            assert_eq!(
+                favourite_target(&studio).unwrap().canonicalize()?,
+                take.canonicalize()?
+            );
+            // The row still displays the relative hint. Import must independently
+            // resolve the same fallback rather than trusting that hint.
+            start_row_import(
+                &mut studio,
+                &row.path,
+                row.media,
+                None,
+                0,
+                ImportDestination::Arrange,
+            );
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                match studio.song.ctl.poll_browser_import() {
+                    BrowserImportPoll::Finished(result) => {
+                        let done = result.map_err(anyhow::Error::msg)?;
+                        assert_eq!(done.path.canonicalize()?, take.canonicalize()?);
+                        break;
+                    }
+                    BrowserImportPoll::None => anyhow::bail!("{}", studio.notice),
+                    BrowserImportPoll::Running => {
+                        assert!(Instant::now() < deadline, "import timed out");
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                }
+            }
+            recording(&take, -8192)?;
+            select_row(&mut studio, &row);
+            settle(&mut studio);
+            assert!(studio.browser.preview.current().is_none());
+            assert!(favourite_target(&studio).is_none());
+            assert!(!studio.browser.preview.playback_pending());
+        }
+        Ok(())
     }
 
     #[test]
@@ -3216,7 +3542,7 @@ mod tests {
     fn isolated_at(size: (f32, f32)) -> anyhow::Result<(Runtime<Studio>, PathBuf)> {
         let song_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/afterglow/Afterglow.rizz.json");
-        let mut studio = Studio::new(crate::Score::load(&song_path, true)?);
+        let song = crate::Score::load(&song_path, true)?;
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
@@ -3226,12 +3552,14 @@ mod tests {
             std::process::id()
         ));
         std::fs::create_dir_all(&config)?;
-        studio.browser = State::new(&config);
+        Ok((browser_runtime(song, &config, size), config))
+    }
+
+    fn browser_runtime(song: crate::Score, config: &Path, size: (f32, f32)) -> Runtime<Studio> {
+        let mut studio = Studio::new(song);
+        studio.browser = State::new(config);
         studio.browser.mode = Mode::Project;
-        Ok((
-            Runtime::new(studio, crate::view, size, Env::new(true, 1.)),
-            config,
-        ))
+        Runtime::new(studio, crate::view, size, Env::new(true, 1.))
     }
 
     fn right_click(rt: &mut Runtime<Studio>, key: &str) {
@@ -3530,7 +3858,8 @@ mod tests {
 
     #[test]
     fn dock_forge_actions_are_above_the_editor_and_hit_the_selected_track() -> anyhow::Result<()> {
-        let (mut rt, _config) = isolated_at((1920., 1080.))?;
+        let (dir, song) = crate::forge::staged_afterglow()?;
+        let mut rt = browser_runtime(song, dir.path(), (1920., 1080.));
         let track = rt.state.song.ctl.add_forge_track("Gold Finch")?;
         rt.state.song.reindex();
         let lane = rt
@@ -3708,7 +4037,8 @@ mod tests {
 
     #[test]
     fn forge_filter_keeps_selection_and_control_enter_preserves_live_midi() -> anyhow::Result<()> {
-        let (mut rt, _config) = isolated_runtime()?;
+        let (dir, song) = crate::forge::staged_afterglow()?;
+        let mut rt = browser_runtime(song, dir.path(), (1280., 720.));
         let s = &mut rt.state;
         let track = s.song.ctl.add_forge_track("Gold Finch")?;
         s.song.reindex();

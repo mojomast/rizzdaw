@@ -852,7 +852,17 @@ mod tests {
                     .any(|n| n.key.as_deref() == Some("param-point-status")
                         && n.label.as_deref().is_some_and(|l| l.starts_with(reason)))
             );
-            assert!(!nodes.iter().any(|n| {
+            // Rune lists exiting elements for animation inspection even
+            // though they must be absent from input and accessibility.
+            for node in &nodes {
+                if let Some(key) = node.key.as_deref().filter(|k| k.starts_with("param-lane-")) {
+                    assert!(node.exiting && node.inert, "active lane while {reason}");
+                    assert!(!rt.accessibility_action(key, rune::accesskit::Action::Click, None));
+                }
+            }
+            rt.settle_all();
+            rt.frame(0.016);
+            assert!(!rt.elements().iter().any(|n| {
                 n.key
                     .as_deref()
                     .is_some_and(|k| k.starts_with("param-lane-"))

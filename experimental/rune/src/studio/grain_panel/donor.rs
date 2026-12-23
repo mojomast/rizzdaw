@@ -15,6 +15,46 @@ pub(super) struct Choice {
     clip: ClipId,
     label: String,
     playable: bool,
+    frozen: bool,
+}
+
+pub(super) fn restore(s: &mut Studio) {
+    let Some(capture) = &s.grain_panel.capture else {
+        return;
+    };
+    let Origin::Clip { selection, .. } = &capture.origin else {
+        return;
+    };
+    let Some(recipe) = &selection.recipe else {
+        return;
+    };
+    let super::Performance::Region(donor) = &recipe.performance else {
+        return;
+    };
+    let rate = s.song.ctl.render_rate();
+    s.grain_panel.instrument.donor = Some(Choice {
+        session: s.session_id,
+        document: s.song.ctl.document_revision(),
+        rate,
+        source: capture.original.key.clone(),
+        owner: donor.track,
+        clip: donor.clip,
+        label: if recipe.rate == rate {
+            format!("Saved MIDI · {} notes", recipe.events.len())
+        } else {
+            format!("Snapshot needs {} Hz", recipe.rate)
+        },
+        playable: recipe.rate == rate,
+        frozen: true,
+    });
+}
+
+pub(super) fn snapshot(s: &Studio) -> Option<&super::Recipe> {
+    selected(s).filter(|c| c.frozen)?;
+    let Origin::Clip { selection, .. } = &s.grain_panel.capture.as_ref()?.origin else {
+        return None;
+    };
+    selection.recipe.as_deref()
 }
 
 fn selected(s: &Studio) -> Option<&Choice> {
@@ -45,7 +85,7 @@ fn available(s: &Studio, revision: u64) -> bool {
         && !s.song.ctl.browser_import_active()
 }
 
-fn choose(s: &mut Studio, revision: u64) {
+pub(super) fn choose(s: &mut Studio, revision: u64) {
     if !available(s, revision) {
         return;
     }
@@ -57,7 +97,7 @@ fn choose(s: &mut Studio, revision: u64) {
     else {
         return;
     };
-    let current = selected(s).map(|c| c.clip);
+    let current = selected(s).filter(|c| !c.frozen).map(|c| c.clip);
     // Walk only on an explicit press. The overview can suggest candidates,
     // never supply timing, pitch or velocity to the printer.
     let regions = s
@@ -113,6 +153,7 @@ fn choose(s: &mut Studio, revision: u64) {
         clip: id,
         label,
         playable: result.is_ok(),
+        frozen: false,
     });
 }
 
@@ -135,7 +176,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64) -> El {
     let disabled = !available(s, revision);
     let conflict = super::import_conflict(s);
     let label = choice.map_or("Use project notes", |c| c.label.as_str());
-    let pick = button(t, "grain-donor-next", if choice.is_some() { "Next MIDI" } else { "Pick MIDI" },
+    let pick = button(t, "grain-donor-next", if choice.is_some_and(|c| !c.frozen) { "Next MIDI" } else { "Pick MIDI" },
         "Cycle through project MIDI regions without changing the selected audio", 84.,
         move |s| choose(s, revision))
         .disabled(disabled).press_on_return()
@@ -171,7 +212,10 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64) -> El {
         )
         .child(
             row()
-                .key(format!("grain-donor-target-{target:?}"))
+                .key(format!(
+                    "grain-donor-target-{target:?}-{}",
+                    choice.is_some_and(|c| c.frozen)
+                ))
                 .size(98., 28.)
                 .child(print),
         )

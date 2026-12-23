@@ -336,6 +336,14 @@ impl Audition {
                     if self.enabled {
                         let frames = buffer.frames();
                         self.status = None;
+                        // Headless tests still perform the real speculative render.
+                        #[cfg(test)]
+                        if std::env::var_os("RIZZ_TEST_HEADLESS").as_deref()
+                            == Some(std::ffi::OsStr::new("1"))
+                        {
+                            assert!(frames > 0, "empty audition render");
+                            continue;
+                        }
                         match self.output.play(buffer, true, 0.8, 0, frames) {
                             Ok(()) => self.output_status = None,
                             Err(message) => self.output_status = Some(message),
