@@ -581,6 +581,77 @@ fn folded_rows_draw_scroll_zoom_and_hit_testing_agree() -> anyhow::Result<()> {
 }
 
 #[test]
+fn folded_pitch_zoom_keeps_selected_chord_visible() -> anyhow::Result<()> {
+    let folder =
+        std::env::temp_dir().join(format!("rune-folded-chord-{}", rizz_core::ProjectId::new()));
+    std::fs::create_dir(&folder)?;
+    let path = folder.join("Folded Chord.rizz");
+    crate::Controller::create(&path)?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    let track = s.song.doc().tracks()[0].id();
+    let id = s.song.ctl.append_midi_bars(track, 4)?;
+    let clip = s.song.doc().tracks()[0].clip(id).unwrap().clone();
+    s.song.ctl.set_midi_key(&clip, 0, Scale::Major)?;
+    let clip = s.song.doc().tracks()[0].clip(id).unwrap().clone();
+    s.song.ctl.insert_notes(&clip, 0, &[60, 64, 67], 180, 96)?;
+    let index = s.song.doc().tracks()[0]
+        .clips()
+        .iter()
+        .position(|clip| clip.id() == id)
+        .expect("inserted clip");
+    s.select_clip(0, index);
+    s.switch(crate::Page::Notes);
+    let mut rt = Runtime::new(s, crate::view, (1600., 940.), Env::new(true, 1.));
+    rt.frame(0.);
+    let original = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+
+    rt.click("notes-scale-fold");
+    rt.frame(0.016);
+    assert!(rt.state.notes.fold);
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+    rt.click(&cell_key(&rt.state, 60, 0));
+    rt.frame(0.016);
+    let gather = rune::KeyEvent {
+        key: rune::Key::Command('u'),
+        mods: rune::Mods {
+            ctrl: true,
+            cmd: true,
+            shift: true,
+            ..Default::default()
+        },
+    };
+    rt.key(gather.clone());
+    rt.key_up(gather);
+    rt.frame(0.016);
+    assert_eq!(rt.state.notes.batch.count(), 3, "{}", rt.state.notice);
+    for key in [60, 64, 67] {
+        assert!(
+            rt.find(&cell_key(&rt.state, key, 0)).is_some(),
+            "key {key} before folded pitch zoom"
+        );
+    }
+
+    rt.click("notes-pitch-in");
+    rt.frame(0.016);
+    let (pitches, _) = folded_map(&rt)?;
+    assert_eq!(pitches.len(), 24);
+    assert_eq!(rt.state.notes.batch.count(), 3);
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    for key in [60, 64, 67] {
+        assert!(pitches.contains(&key), "key {key} left folded row map");
+        assert!(
+            rt.find(&cell_key(&rt.state, key, 0)).is_some(),
+            "key {key} after folded pitch zoom"
+        );
+    }
+    drop(rt);
+    std::fs::remove_dir_all(folder)?;
+    Ok(())
+}
+
+#[test]
 fn folded_keyboard_entry_ghost_and_selection_agree() -> anyhow::Result<()> {
     let mut rt = studio_runtime_sized(1600., 940.)?;
     rt.frame(0.);
