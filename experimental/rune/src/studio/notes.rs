@@ -2738,6 +2738,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     };
     let id = clip.id();
     let vp = viewport(s, clip, &grid);
+    let chord_lane = harmony::lane(&grid.notes);
+    let chord_view = vp.start()..vp.start() + vp.zoom.min(grid.bars) * BAR;
+    let chord_lane_visible = !compact
+        && chord_lane
+            .iter()
+            .any(|entry| chord_view.contains(&entry.tick));
+    let chord_height = if chord_lane_visible { 22. * u } else { 0. };
     let (bar, low, zoom) = (vp.bar, vp.low, vp.zoom);
     let selected = selected_note_index(s, clip);
     let ghosts = if repeating {
@@ -3190,7 +3197,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     // The nav ends at 76. Leave a gap and a 22pt ruler band unless cramped.
     // Work up from the strip's upper row, dropping the lane before the
     // grid would fall below 2pt per key.
-    let top = if cramped { 80. } else { 102. } * u;
+    let base_top = if cramped { 80. } else { 102. } * u;
+    let top = base_top + chord_height;
     let strip_y = h - if compact { 38. } else { 43. } * u;
     let strip_top = strip_y - 36. * u;
     let lane_h = if cfg!(feature = "workspace-experimental") {
@@ -3225,6 +3233,33 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let mut attacks = Vec::new();
     let base = vp.start();
     let span = vis_cols * grid.step;
+    if chord_lane_visible {
+        let visible: Vec<_> = chord_lane
+            .iter()
+            .filter(|entry| (base..base + span).contains(&entry.tick))
+            .collect();
+        if !visible.is_empty() {
+            let caption = visible
+                .iter()
+                .map(|entry| entry.caption())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let detail = visible
+                .iter()
+                .map(|entry| format!("{} · {}", entry.caption(), entry.detail))
+                .collect::<Vec<_>>()
+                .join("; ");
+            panel = panel.child(
+                p.label(&caption, 12., 600., p.accent)
+                    .key("notes-chord-lane")
+                    .label(format!("Chord lane: {detail}"))
+                    .help(format!("Committed MIDI chord lane: {detail}"))
+                    .size(roll_width, 18. * u)
+                    .truncate()
+                    .absolute(left, top - 41. * u),
+            );
+        }
+    }
     let stroke = s
         .notes
         .stroke

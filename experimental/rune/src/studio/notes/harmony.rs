@@ -1,9 +1,33 @@
 //! Written selection only: no viewport, playback, ghost or draft pitches.
-use super::{MidiNote, Stamp, pitch, pitch_class};
+use super::{BAR, MidiNote, Stamp, pitch, pitch_class};
 
 pub(super) struct Reading {
     pub face: String,
     pub detail: String,
+}
+
+/// One chord-lane entry derived from committed MIDI notes, never from the
+/// step-entry preview. `tick` is the earliest source onset of the chord.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Lane {
+    pub tick: i64,
+    pub face: String,
+    pub detail: String,
+}
+
+impl Lane {
+    /// Timing keeps bar:beat for familiar reading and the exact source tick
+    /// so off-beat, off-grid or rolled chords cannot collide visually.
+    pub fn caption(&self) -> String {
+        let beat = BAR / 4;
+        format!(
+            "{}:{} {} @{}",
+            self.tick / BAR + 1,
+            self.tick % BAR / beat + 1,
+            self.face,
+            self.tick
+        )
+    }
 }
 
 fn interval(distance: u8) -> String {
@@ -154,6 +178,107 @@ pub(super) fn read(notes: &[MidiNote], group: &[usize]) -> Option<Reading> {
     ))
 }
 
+fn group_stats(notes: &[MidiNote], group: &[usize]) -> Option<(u16, u8, usize)> {
+    let mut mask = 0u16;
+    let mut bass = 127u8;
+    for &index in group {
+        let note = notes.get(index)?;
+        mask |= bit(note.key);
+        bass = bass.min(note.key);
+    }
+    (mask.count_ones() >= 3).then_some((mask, bass, group.len()))
+}
+
+fn chord_face(mask: u16, bass: u8) -> (String, String, String) {
+    let classes = (0..12)
+        .filter(|&key| mask & bit(key) != 0)
+        .map(pitch_class)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let names = chords(mask, bass);
+    let (face, description) = match names.as_slice() {
+        [] => (
+            format!("Pitches: {classes}"),
+            "No exact chord match".to_owned(),
+        ),
+        [(symbol, name)] => (symbol.clone(), format!("{name} ({symbol})")),
+        _ => {
+            let symbols = names
+                .iter()
+                .map(|(s, _)| s.as_str())
+                .collect::<Vec<_>>()
+                .join(" or ");
+            let alternatives = names
+                .iter()
+                .map(|(_, n)| n.as_str())
+                .collect::<Vec<_>>()
+                .join(" or ");
+            (format!("? {symbols}"), format!("Ambiguous: {alternatives}"))
+        }
+    };
+    (face, description, classes)
+}
+
+/// Derive the chord lane from committed MIDI. Simultaneous stacks are grouped
+/// by exact onset; staggered stacks are grouped by a shared release whose
+/// common half-open span still contains sound. A note merely ending where
+/// another chord begins never joins it.
+pub(super) fn lane(notes: &[MidiNote]) -> Vec<Lane> {
+    use std::collections::BTreeMap;
+    let mut starts: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
+    let mut releases: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
+    for (index, note) in notes.iter().enumerate() {
+        starts.entry(note.start).or_default().push(index);
+        if let Some(end) = note.start.checked_add(note.duration) {
+            releases.entry(end).or_default().push(index);
+        }
+    }
+    let mut candidates: Vec<(i64, Vec<usize>)> = Vec::new();
+    for (&tick, group) in &starts {
+        if group_stats(notes, group).is_some() {
+            candidates.push((tick, group.clone()));
+        }
+    }
+    for (&release, group) in &releases {
+        if group_stats(notes, group).is_none() {
+            continue;
+        }
+        let mut first = i64::MAX;
+        let mut latest = i64::MIN;
+        for &index in group {
+            let start = notes[index].start;
+            first = first.min(start);
+            latest = latest.max(start);
+        }
+        // Simultaneous stacks already came from the onset map. A rolled stack
+        // shares one release and has a non-empty common intersection.
+        if first != latest && latest < release {
+            candidates.push((first, group.clone()));
+        }
+    }
+    candidates.sort_by_key(|(tick, group)| (*tick, std::cmp::Reverse(group.len())));
+    let mut by_tick: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
+    for (tick, group) in candidates {
+        by_tick.entry(tick).or_insert(group);
+    }
+    let mut result = Vec::with_capacity(by_tick.len());
+    for (tick, group) in by_tick {
+        let Some((mask, bass, count)) = group_stats(notes, &group) else {
+            continue;
+        };
+        let (face, description, classes) = chord_face(mask, bass);
+        result.push(Lane {
+            tick,
+            face,
+            detail: format!(
+                "{description}. Bass {}. Pitch classes: {classes}. {count} notes. Source tick {tick}.",
+                pitch(bass)
+            ),
+        });
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -240,5 +365,65 @@ mod tests {
             read(&passage, &(0..1024).collect::<Vec<_>>()).unwrap().face,
             "Phrase"
         );
+    }
+
+    fn lane_note(key: u8, start: i64, duration: i64) -> MidiNote {
+        MidiNote {
+            key,
+            start,
+            duration,
+            velocity: 90,
+        }
+    }
+
+    #[test]
+    fn lane_uses_exact_source_timing_inversions_and_common_release_strums() {
+        let notes = [
+            // Rolled C major with a common release: the bass shows C/E.
+            lane_note(64, 0, 480),
+            lane_note(67, 115, 365),
+            lane_note(72, 230, 250),
+            // Second-inversion F major on the exact following beat.
+            lane_note(69, 480, 480),
+            lane_note(72, 480, 480),
+            lane_note(77, 480, 480),
+            // Off-grid chord: bar:beat floors while the exact tick stays visible.
+            lane_note(67, 1201, 200),
+            lane_note(71, 1201, 200),
+            lane_note(74, 1201, 200),
+        ];
+        let entries = lane(&notes);
+        assert_eq!(
+            entries.iter().map(|entry| entry.tick).collect::<Vec<_>>(),
+            [0, 480, 1201]
+        );
+        assert_eq!(entries[0].face, "C/E");
+        assert_eq!(entries[1].face, "F/A");
+        assert_eq!(entries[2].face, "G");
+        assert_eq!(entries[0].caption(), "1:1 C/E @0");
+        assert_eq!(entries[1].caption(), "1:1 F/A @480");
+        assert_eq!(entries[2].caption(), "1:2 G @1201");
+        assert!(entries[0].detail.contains("C major triad (C/E)"));
+        assert!(entries[0].detail.contains("Bass E4"));
+        assert!(entries[2].detail.contains("Source tick 1201"));
+    }
+
+    #[test]
+    fn lane_does_not_merge_a_release_into_the_next_chord_or_count_dyads() {
+        let notes = [
+            lane_note(60, 0, 480),
+            lane_note(64, 480, 480),
+            lane_note(67, 480, 480),
+            lane_note(72, 480, 480),
+        ];
+        let entries = lane(&notes);
+        assert_eq!(entries.len(), 1);
+        assert_eq!((entries[0].tick, entries[0].face.as_str()), (480, "C/E"));
+        let dyad = [
+            lane_note(60, 0, 480),
+            lane_note(60, 0, 480),
+            lane_note(64, 0, 480),
+        ];
+        assert!(lane(&dyad).is_empty());
     }
 }
