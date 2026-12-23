@@ -45,6 +45,7 @@ pub(crate) struct State {
     texture_edit: Option<texture::Edit>,
     #[cfg(feature = "manifold-experimental")]
     presets: Option<presets::Picker>,
+    sources: sources::State,
     entry: Option<editor::Entry>,
     revision: u64,
 }

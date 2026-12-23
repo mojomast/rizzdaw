@@ -6,6 +6,29 @@ use super::{
 use crate::design::{CAPTION, LABEL, SECTION};
 use rune::{El, FileDialogOptions, ScrollSpec, Tx, col, row, text};
 
+const PAGE_SIZE: usize = 3;
+
+#[derive(Default)]
+pub(super) struct State {
+    session: Option<rizz_core::ProjectId>,
+    page: usize,
+}
+
+impl State {
+    fn page_for(&self, session: rizz_core::ProjectId) -> usize {
+        if self.session == Some(session) {
+            self.page
+        } else {
+            0
+        }
+    }
+
+    fn set_page(&mut self, session: rizz_core::ProjectId, page: usize) {
+        self.session = Some(session);
+        self.page = page;
+    }
+}
+
 // A live Strings part needs a clear lane to print. Preserve opaque instrument
 // slots too, including when this build cannot open their editor.
 fn instrument_lane(track: &rizz_core::Track) -> bool {
@@ -262,8 +285,9 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
             .key("grain-source-status"),
         )
         .child(note(guidance));
-    // A bounded set of shortcuts; the full arrangement remains selectable.
-    let candidates = s
+    // Every verified project audio clip is reachable via bounded paging;
+    // offline and generated clips are excluded and refused at click time too.
+    let all_candidates: Vec<_> = s
         .song
         .doc()
         .tracks()
@@ -276,14 +300,68 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
                 .enumerate()
                 .map(move |(ci, c)| (ti, ci, track, c))
         })
-        .take(64)
         .filter(|(_, _, _, clip)| {
-            Some(clip.id()) != selected_id && s.song.peaks.contains_key(&clip.media())
+            Some(clip.id()) != selected_id
+                && s.song.peaks.contains_key(&clip.media())
+                && project::unavailable(s, clip).is_none()
         })
-        .take(8)
-        .filter(|(_, _, _, clip)| project::unavailable(s, clip).is_none())
-        .take(3);
-    for (ti, ci, track, clip) in candidates {
+        .collect();
+    let total = all_candidates.len();
+    let pages = total.div_ceil(PAGE_SIZE).max(1);
+    let page = s.grain_panel.sources.page_for(session).min(pages - 1);
+    let start = page * PAGE_SIZE;
+    let end = (start + PAGE_SIZE).min(total);
+    if total > PAGE_SIZE {
+        let prev = button(
+            t,
+            "grain-sources-prev",
+            "Prev",
+            "Previous page of project audio clips",
+            64.,
+            move |s| {
+                if s.session_id == session && s.song.ctl.document_revision() == revision {
+                    let cur = s.grain_panel.sources.page_for(session);
+                    s.grain_panel
+                        .sources
+                        .set_page(session, cur.saturating_sub(1));
+                }
+            },
+        )
+        .press_on_return()
+        .disabled(page == 0);
+        let next = button(
+            t,
+            "grain-sources-next",
+            "Next",
+            "Next page of project audio clips",
+            64.,
+            move |s| {
+                if s.session_id == session && s.song.ctl.document_revision() == revision {
+                    let cur = s.grain_panel.sources.page_for(session);
+                    s.grain_panel
+                        .sources
+                        .set_page(session, (cur + 1).min(pages - 1));
+                }
+            },
+        )
+        .press_on_return()
+        .disabled(page + 1 >= pages);
+        let summary = format!(
+            "Clips {}–{} of {total} · page {}/{pages}",
+            start + 1,
+            end,
+            page + 1
+        );
+        body = body.child(
+            row().gap(6.).center_y().child(prev).child(next).child(
+                text(summary)
+                    .key("grain-sources-page")
+                    .font(CAPTION)
+                    .color(t.secondary),
+            ),
+        );
+    }
+    for &(ti, ci, track, clip) in &all_candidates[start..end] {
         let id = clip.id();
         let face = format!(
             "Load project audio · {} · clip {} · {}",
@@ -305,7 +383,11 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
                         .tracks()
                         .get(ti)
                         .and_then(|tr| tr.clips().get(ci))
-                        .is_some_and(|c| c.id() == id)
+                        .is_some_and(|c| {
+                            c.id() == id
+                                && s.song.peaks.contains_key(&c.media())
+                                && project::unavailable(s, c).is_none()
+                        })
                 {
                     s.select_clip(ti, ci);
                     s.reveal_track();
@@ -445,5 +527,145 @@ mod tests {
             let snapshot = song.doc().clone();
             song.ctl.add_manifold_track(&snapshot)
         })
+    }
+
+    #[test]
+    fn grain_sources_paging_reaches_clip_beyond_30_refuses_offline_generated_and_resets_on_project_swap()
+    -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("ManySources.rizz"))?;
+        let mut song = crate::Score::load(&path, true)?;
+        let audio =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow/break.wav");
+        let audio_track = song.ctl.add_track("Audio Pool")?;
+        let first_clip = song.ctl.import_audio(&audio, audio_track, 0)?;
+        for i in 1..32 {
+            let dup = song.ctl.duplicate_clip(first_clip)?;
+            song.ctl.move_clip(dup, i * 480)?;
+            if i % 4 == 0 {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+        // Add a generated/pattern track (Forge) so generated clips exist in the project.
+        let forge_track = song.ctl.add_forge_track("Gold Finch")?;
+        // Add an offline audio clip whose backing WAV is removed from peaks.
+        let offline_track = song.ctl.add_track("Offline Lane")?;
+        let offline_wav = dir.path().join("TempOffline.wav");
+        std::fs::copy(&audio, &offline_wav)?;
+        let _offline_clip = song.ctl.import_audio(&offline_wav, offline_track, 0)?;
+        std::fs::remove_file(&offline_wav)?;
+        song.reindex();
+        // Drop peaks for the offline track's media to simulate offline media.
+        let offline_media = song.doc().track(offline_track).unwrap().clips()[0].media();
+        song.peaks.remove(&offline_media);
+
+        let audio_ti = song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == audio_track)
+            .unwrap();
+        let forge_ti = song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == forge_track)
+            .unwrap();
+        let offline_ti = song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == offline_track)
+            .unwrap();
+
+        let mut s = Studio::new(song);
+        s.switch(crate::Page::Arrange);
+        s.layout = Default::default();
+        // Select an empty track (track 0) so all 32 audio clips are candidates.
+        s.select_track(0);
+        workspace::open(&mut s);
+        workspace::activate_editor(&mut s, Panel::Grains);
+
+        let mut rt = Runtime::new(
+            s,
+            |s, cx: &mut Cx<Studio>| super::super::view(s, cx, 760., 360.),
+            (760., 360.),
+            Env::new(true, 1.),
+        );
+        rt.poll = Some(crate::poll);
+        rt.frame(0.);
+
+        // Page 1 shows Clips 1–3 of 32 (offline & generated excluded!).
+        let page_text = |rt: &Runtime<Studio>| -> String {
+            rt.elements()
+                .iter()
+                .find(|e| e.key.as_deref() == Some("grain-sources-page"))
+                .and_then(|e| e.text.clone())
+                .unwrap_or_default()
+        };
+        assert!(
+            page_text(&rt).contains("of 32 · page 1/11"),
+            "{}",
+            page_text(&rt)
+        );
+        assert!(rt.find(&format!("grain-project-{offline_ti}-0")).is_none());
+        assert!(rt.find(&format!("grain-project-{forge_ti}-0")).is_none());
+
+        // Keyboard-page forward to page 11 containing clip #32 (index 31).
+        for _ in 0..10 {
+            rt.update(|_, tx| tx.focus("grain-sources-next", true));
+            rt.frame(0.016);
+            let enter = rune::KeyEvent::from(rune::Key::Enter);
+            rt.key(enter.clone());
+            rt.key_up(enter);
+            rt.frame(0.016);
+        }
+        assert!(
+            page_text(&rt).contains("Clips 31–32 of 32 · page 11/11"),
+            "{}",
+            page_text(&rt)
+        );
+        let clip_32_key = format!("grain-project-{audio_ti}-31");
+        assert!(rt.find(&clip_32_key).is_some());
+
+        // Activate clip #32 by keyboard and verify it loads into Granular capture.
+        rt.update(|_, tx| tx.focus(clip_32_key.as_str(), true));
+        rt.frame(0.016);
+        let enter = rune::KeyEvent::from(rune::Key::Enter);
+        rt.key(enter.clone());
+        rt.key_up(enter);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while rt.state.grain_panel.capture.is_none() {
+            assert!(Instant::now() < deadline, "{}", rt.state.notice);
+            rt.frame(0.016);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!((rt.state.track, rt.state.clip), (audio_ti, 31));
+
+        // Return to chooser, page back with Prev, and verify project swap resets page & invalidates old selection.
+        rt.click("grain-sources");
+        rt.frame(0.016);
+        assert!(page_text(&rt).contains("page 11/11"), "{}", page_text(&rt));
+        rt.click("grain-sources-prev");
+        rt.frame(0.016);
+        assert!(page_text(&rt).contains("page 10/11"), "{}", page_text(&rt));
+
+        let other_path = crate::Controller::create(&dir.path().join("OtherProject.rizz"))?;
+        let other_song = crate::Score::load(&other_path, true)?;
+        rt.update(|s, tx| {
+            s.song = other_song;
+            s.session_id = rizz_core::ProjectId::new();
+            s.select_track(0);
+            super::super::interrupt(s);
+            tx.instant();
+        });
+        rt.frame(0.016);
+        assert_eq!(
+            rt.state.grain_panel.sources.page_for(rt.state.session_id),
+            0
+        );
+        assert!(rt.find(&clip_32_key).is_none());
+        assert!(rt.find("grain-sources-page").is_none());
+        Ok(())
     }
 }
