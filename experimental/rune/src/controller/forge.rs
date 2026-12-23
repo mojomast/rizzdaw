@@ -332,10 +332,15 @@ fn default_rack(macros: [f32; 8]) -> MusicRack {
 }
 
 fn default_mappings(glide_end: f64) -> Value {
-    stock_mappings(false, glide_end)
+    stock_mappings(false, false, glide_end)
 }
 
-fn stock_mappings(wide_cutoff: bool, glide_end: f64) -> Value {
+fn stock_mappings(wide_cutoff: bool, wide_second: bool, glide_end: f64) -> Value {
+    let (low2, high2) = if wide_second {
+        (20., 20000.)
+    } else {
+        (200., 12000.)
+    };
     let (low, high) = if wide_cutoff {
         (20., 20000.)
     } else {
@@ -343,7 +348,7 @@ fn stock_mappings(wide_cutoff: bool, glide_end: f64) -> Value {
     };
     json!({"version":1,"mappings":[
         {"macro":1,"target":"forge.filter1.cutoff","start":low,"end":high},
-        {"macro":2,"target":"forge.filter2.cutoff","start":200.0,"end":12000.0},
+        {"macro":2,"target":"forge.filter2.cutoff","start":low2,"end":high2},
         {"macro":3,"target":"forge.osc1.pos","start":0.0,"end":1.0},
         {"macro":4,"target":"forge.osc2.pos","start":0.0,"end":1.0},
         {"macro":5,"target":"forge.osc1.level","start":0.0,"end":1.0},
@@ -354,11 +359,42 @@ fn stock_mappings(wide_cutoff: bool, glide_end: f64) -> Value {
 
 // Only recognize complete stock layouts. Never infer ownership from one
 // knob on a custom rack, or change a saved mapping while opening a project.
-fn stock_ranges(mapping: &Value) -> Option<(bool, f64)> {
+fn stock_ranges(mapping: &Value) -> Option<(bool, bool, f64)> {
     let wide = mapping["mappings"][0]["start"].as_f64()? == 20.;
+    let second = mapping["mappings"][1]["start"].as_f64()? == 20.;
     let end = mapping["mappings"][6]["end"].as_f64()?;
-    ((end == DEFAULT_GLIDE_END || end == FULL_GLIDE_END) && mapping == &stock_mappings(wide, end))
-        .then_some((wide, end))
+    ((end == DEFAULT_GLIDE_END || end == FULL_GLIDE_END)
+        && mapping == &stock_mappings(wide, second, end))
+        .then_some((wide, second, end))
+}
+
+/// On a recognized stock layout only, a stored manual value different
+/// from the previous patch's exact f32 inverse owns its own base. Never
+/// rescale a lane, even if it happens to pass through the patch value.
+fn protected_macros(track: &Track, stock: bool, rack: &MusicRack) -> Result<[bool; 8]> {
+    use rizz_engine::rack::macro_lanes;
+    let mut protected = [false; 8];
+    for lane in macro_lanes::Lanes::read(track)
+        .map_err(anyhow::Error::msg)?
+        .lanes
+    {
+        let index = macro_lanes::index(&lane.target).map_err(anyhow::Error::msg)?;
+        protected[index] = true;
+    }
+    if stock && let Some(slot) = track.native_instrument() {
+        let inputs = RackInputs::read(track)
+            .map_err(anyhow::Error::msg)?
+            .context("Missing Forge rack")?;
+        let previous = rizz_engine::forge_live::patch_parameters(&slot.patch_json);
+        for i in 0..7 {
+            let (_, start, end) = inputs
+                .single_control(i + 1)
+                .context("Invalid stock Forge mapping")?;
+            protected[i] |= !(start..=end).contains(&previous[i])
+                || rack.macros[i] != ((previous[i] - start) / (end - start)) as f32;
+        }
+    }
+    Ok(protected)
 }
 
 fn install_default_rack(doc: &Document, owner: TrackId, macros: [f32; 8]) -> Result<Document> {
@@ -377,21 +413,11 @@ fn install_default_rack(doc: &Document, owner: TrackId, macros: [f32; 8]) -> Res
     replace_track(doc, owner, replacement)
 }
 
-fn set_macro_values(doc: &Document, owner: TrackId, macros: [f32; 8]) -> Result<Document> {
-    let track = doc.track(owner).context("Missing Forge track")?;
-    let Some(mut rack) = MusicRack::read(track).map_err(anyhow::Error::msg)? else {
-        return install_default_rack(doc, owner, macros);
-    };
-    if rack.macros == macros {
-        return Ok(doc.clone());
-    }
-    rack.macros = macros;
-    let mut data: Map<String, Value> =
-        serde_json::from_str(track.passthrough().as_json().unwrap_or("{}"))?;
-    data.insert(MusicRack::KEY.into(), serde_json::to_value(&rack)?);
-    let replacement = pack(track, data);
-    RackInputs::read(&replacement).map_err(anyhow::Error::msg)?;
-    replace_track(doc, owner, replacement)
+/// Speculative renders use exactly the same stock base edits as Apply,
+/// without mutating the session snapshot or the saved rack.
+pub fn preview_rack(track: &Track, patch: &str) -> Result<Option<RackInputs>, String> {
+    let updated = live::patch_rack(track, patch).map_err(|e| e.to_string())?;
+    RackInputs::read(updated.as_ref().unwrap_or(track))
 }
 
 fn set_macro(doc: &Document, owner: TrackId, index: usize, value: f32) -> Result<Document> {
@@ -631,7 +657,7 @@ impl DocumentController {
                 let previous = (!request.replace).then_some(slot.patch_json.as_str());
                 let patch_json = rizzdaw_cli::forge_edit::patch(previous, &request.body)
                     .map_err(anyhow::Error::msg)?;
-                // Stage the local insert before any live glide adjustment.
+                // Stage the local insert before adjusting mapped bases.
                 if let Some(grit) = request.grit
                     && let Some(updated) = rizzdaw_cli::forge_edit::shaper_grit(source_track, grit)
                         .map_err(anyhow::Error::msg)?
@@ -658,15 +684,7 @@ impl DocumentController {
                         &json!({"preset":preset}),
                     )
                     .map_err(anyhow::Error::msg)?;
-                    // A custom live rack can route any knob to the oscillator
-                    // level. Stock knob positions could silence the new patch.
-                    edited = if live {
-                        live::factory_rack(&edited, track, &patch_json)?
-                    } else {
-                        let patch: Value = serde_json::from_str(&patch_json)
-                            .context("Invalid Forge factory patch")?;
-                        set_macro_values(&edited, track, initial_macro_values(&patch))?
-                    };
+                    edited = live::factory_rack(&edited, track, &patch_json)?;
                     let mut new_slot = slot.slot();
                     new_slot.patch_json = patch_json;
                     (
@@ -679,9 +697,7 @@ impl DocumentController {
                     let patch_json =
                         rizzdaw_cli::forge_edit::patch(None, &json!({"preset":preset}))
                             .map_err(anyhow::Error::msg)?;
-                    let patch: Value =
-                        serde_json::from_str(&patch_json).context("Invalid Forge factory patch")?;
-                    edited = install_default_rack(&edited, track, initial_macro_values(&patch))?;
+                    edited = live::factory_rack(&edited, track, &patch_json)?;
                     (
                         None,
                         NativeInstrumentSlot {
@@ -725,10 +741,18 @@ impl DocumentController {
             }
         };
 
+        if patch.is_some()
+            && let Some(updated) = live::patch_rack(
+                edited.track(track).context("Missing Forge track")?,
+                &new_slot.patch_json,
+            )?
+        {
+            edited = replace_track(&edited, track, updated)?;
+            // The original print belongs to the original rack. Reuse the
+            // verified RecipeScore path for a combined patch + rack edit.
+            patch = None;
+        }
         if live {
-            if let (Some((body, _)), Some(old)) = (&patch, &old_slot) {
-                edited = live::sync_glide(edited, track, &old.patch_json, body)?;
-            }
             let name = selection
                 .as_deref()
                 .map_or(live::NameEdit::Keep, live::NameEdit::Select);
@@ -1552,6 +1576,172 @@ mod tests {
     }
 
     #[test]
+    fn gold_finch_cutoff_changes_e4_export_and_restores_exact_audio() -> Result<()> {
+        use crate::controller::export::{WavDepth, WavRange};
+        use rizz_vm::forge::{Draft, Target};
+        let dir = folder("gold-finch")?;
+        let path = DocumentController::create(&dir.0.join("Song.rizz"))?;
+        let mut ctl = DocumentController::open(path, true)?;
+        let track = ctl.add_forge_track("Gold Finch")?;
+        ctl.record_midi(
+            track,
+            0,
+            vec![MidiNote {
+                start: 0,
+                duration: 960,
+                key: 64,
+                velocity: 90,
+            }],
+        )?;
+        let render = |ctl: &DocumentController| -> Result<Vec<f32>> {
+            let path = ctl.export_wav_with(WavRange::Ticks(0, 1440), WavDepth::Float32)?;
+            Ok(rizz_media::decode_file(&path)?.buffer.channel(0).to_vec())
+        };
+        let before = render(&ctl)?;
+        assert!(before.iter().any(|s| s.abs() > 1e-3));
+        let slot = ctl
+            .project()
+            .track(track)
+            .unwrap()
+            .native_instrument()
+            .unwrap();
+        assert_eq!(
+            patch_control(&slot.patch_json, "filter1.cutoff"),
+            Some(0.73)
+        );
+        let target = Target {
+            track,
+            slot: slot.id,
+            revision: ctl.document_revision(),
+        };
+        let mut draft = Draft::new(target, serde_json::from_str(&slot.patch_json)?)
+            .map_err(anyhow::Error::msg)?;
+        draft
+            .set("filter1.cutoff", json!(0.8300000429153442))
+            .map_err(anyhow::Error::msg)?;
+        let depth = ctl.history.undo_len();
+        ctl.start_forge_edit(track, ForgeEdit::ApplyDraft(draft.request().unwrap()))?;
+        assert_eq!(ctl.history.undo_len(), depth + 1);
+        let after = render(&ctl)?;
+        let rms = (before
+            .iter()
+            .zip(&after)
+            .map(|(a, b)| f64::from(a - b).powi(2))
+            .sum::<f64>()
+            / before.len() as f64)
+            .sqrt();
+        assert!(rms > 1e-5, "cutoff difference RMS {rms}");
+        assert!(ctl.undo()? && render(&ctl)? == before);
+        assert!(ctl.redo()? && render(&ctl)? == after);
+        let reopened = DocumentController::open(ctl.save_copy()?, true)?;
+        assert!(render(&reopened)? == after);
+        Ok(())
+    }
+
+    #[test]
+    fn stock_followers_expand_both_filters_and_preserve_independent_owners() -> Result<()> {
+        use rizz_engine::automation::{Point, Shape};
+        let dir = folder("followers")?;
+        let path = DocumentController::create(&dir.0.join("Song.rizz"))?;
+        let mut ctl = DocumentController::open(path, true)?;
+        let id = ctl.add_forge_track("Gold Finch")?;
+        let edit = |key: &str, value| ForgeEdit::SetPatchValue {
+            key: key.into(),
+            value,
+        };
+        for (i, (key, value)) in [
+            ("filter1.cutoff", 0.99),
+            ("filter2.cutoff", 0.01),
+            ("osc1.pos", 0.31),
+            ("osc2.pos", 0.62),
+            ("osc1.level", 0.29),
+            ("osc2.level", 0.19),
+            ("glide.time", 0.7),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            ctl.start_forge_edit(id, edit(key, value))?;
+            assert_eq!(
+                ctl.music_rack(id)?.unwrap().macros[i],
+                value as f32,
+                "{key}"
+            );
+        }
+        ctl.start_forge_edit(
+            id,
+            ForgeEdit::SetMacro {
+                index: 0,
+                value: 0.37,
+            },
+        )?;
+        ctl.edit_rack_macro_lane(
+            id,
+            2,
+            None,
+            Some(Point {
+                tick: 0,
+                value: 0.28,
+                shape: Shape::Step,
+            }),
+        )?;
+        let before = ctl.project().clone();
+        ctl.start_forge_edit(id, edit("filter1.cutoff", 0.51))?;
+        ctl.start_forge_edit(id, edit("filter2.cutoff", 0.64))?;
+        assert_eq!(
+            before.track(id).unwrap().passthrough(),
+            ctl.project().track(id).unwrap().passthrough()
+        );
+        let track = ctl.project().track(id).unwrap();
+        let mut data = fields(track).map_err(anyhow::Error::msg)?;
+        data.get_mut(RACK_KEY).unwrap()["mappings"][2]["end"] = json!(0.95);
+        let custom = replace_track(ctl.project(), id, pack(track, data))?;
+        ctl.commit_live_edit(
+            custom,
+            id,
+            track.native_instrument().unwrap().clone(),
+            "Custom".into(),
+        )?;
+        let before = ctl.project().clone();
+        ctl.start_forge_edit(id, edit("osc1.level", 0.82))?;
+        assert_eq!(
+            before.track(id).unwrap().passthrough(),
+            ctl.project().track(id).unwrap().passthrough()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn mapped_cutoff_reprints_changed_pcm_and_undo_restores_backing() -> Result<()> {
+        let dir = folder("mapped-print")?;
+        let path = DocumentController::create(&dir.0.join("Song.rizz"))?;
+        let mut ctl = DocumentController::open(path, true)?;
+        let track = ctl.project().tracks()[0].id();
+        ctl.import_midi(track, &midi_file(&dir.0)?)?;
+        ctl.start_forge_assignment(track, "Gold Finch")?;
+        let first = finish(&mut ctl)?;
+        let original = ctl.project().clone();
+        ctl.start_forge_edit(
+            track,
+            ForgeEdit::SetPatchValue {
+                key: "filter1.cutoff".into(),
+                value: 0.83,
+            },
+        )?;
+        let next = finish(&mut ctl)?;
+        let a = ctl.native_audio(first.media).context("first print")?;
+        let b = ctl.native_audio(next.media).context("next print")?;
+        assert!(
+            a.channel(0)
+                .iter()
+                .zip(b.channel(0))
+                .any(|(a, b)| (a - b).abs() > 1e-4)
+        );
+        assert!(ctl.undo()? && Arc::ptr_eq(&original, ctl.project()));
+        Ok(())
+    }
+
+    #[test]
     fn live_mono_glide_wav_follows_time_and_overlap_trigger() -> Result<()> {
         use crate::controller::export::{WavDepth, WavRange};
         use rizz_vm::forge::{Draft, Target};
@@ -1691,6 +1881,18 @@ mod tests {
         );
         assert!(ctl.undo()?);
         assert!(ctl.undo()?);
+        let before = ctl.project().clone();
+        ctl.start_forge_edit(track, glide(0.71))?;
+        assert_eq!(ctl.music_rack(track)?.unwrap().macros[6], 0.375);
+        assert!(ctl.undo()? && Arc::ptr_eq(&before, ctl.project()));
+        // Return the independent knob to the patch base before following again.
+        ctl.start_forge_edit(
+            track,
+            ForgeEdit::SetMacro {
+                index: 6,
+                value: 0.5,
+            },
+        )?;
         let before = ctl.project().clone();
         ctl.start_forge_edit(track, glide(0.71))?;
         assert_eq!(ctl.music_rack(track)?.unwrap().macros[6], 0.71);

@@ -229,24 +229,27 @@ pub(super) fn prepare_rack(
     }
     let params = forge_live::patch_parameters(patch);
     let mut data = fields(track).map_err(anyhow::Error::msg)?;
+    let stock = data
+        .get(RACK_KEY)
+        .and_then(stock_ranges)
+        .filter(|_| rack == default_rack(rack.macros));
+    let protected = protected_macros(track, stock.is_some(), &rack)?;
     // 13 factory cutoffs and one glide exceed the historic knob sweeps.
     // Never rescale an existing automation lane or reinterpret custom maps.
-    if rack == default_rack(rack.macros)
-        && let Some((wide, glide)) = data.get(RACK_KEY).and_then(stock_ranges)
-    {
-        let lanes =
-            rizz_engine::rack::macro_lanes::Lanes::read(track).map_err(anyhow::Error::msg)?;
-        let manual = |target: &str| !lanes.lanes.iter().any(|lane| lane.target == target);
+    if let Some((wide, second, glide)) = stock {
         let cutoff = DESCRIPTORS[0]
             .denormalize(params[0])
             .context("Invalid cutoff")?;
-        let expand =
-            factory && !wide && !(80.0..=8000.0).contains(&cutoff) && manual("rack.macro.1");
-        let slide = params[6] * FULL_GLIDE_END > glide && manual("rack.macro.7");
+        let expand = factory && !wide && !(80.0..=8000.0).contains(&cutoff) && !protected[0];
+        let slide = params[6] * FULL_GLIDE_END > glide && !protected[6];
         if expand || slide {
             data.insert(
                 RACK_KEY.into(),
-                stock_mappings(wide || expand, if slide { FULL_GLIDE_END } else { glide }),
+                stock_mappings(
+                    wide || expand,
+                    second,
+                    if slide { FULL_GLIDE_END } else { glide },
+                ),
             );
         }
     }
@@ -293,7 +296,9 @@ pub(super) fn prepare_rack(
             previous.is_none_or(|prior| prior == value),
             "Macro {number} needs conflicting values. Unlink its destinations or choose another track."
         );
-        rack.macros[number - 1] = value;
+        if !protected[number - 1] {
+            rack.macros[number - 1] = value;
+        }
     }
     data.insert(MusicRack::KEY.into(), serde_json::to_value(rack)?);
     let updated = pack(track, data);

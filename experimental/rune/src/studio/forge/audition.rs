@@ -19,6 +19,7 @@ use rizz_engine::forge_score::{self, CompiledNote};
 use rizz_media::DecodedBuffer;
 
 use rizzdaw_rune::controller::browser_preview::Audition as Output;
+use rizzdaw_rune::controller::forge::preview_rack;
 
 /// Fixed audition rate. The output path resamples toward the device as it
 /// does for browser previews, and the score compiler positions notes against
@@ -66,7 +67,7 @@ pub struct Audition {
 struct ScoreContext {
     notes: Vec<CompiledNote>,
     automation: Lanes,
-    rack: Option<RackInputs>,
+    owner: Arc<rizz_core::Track>,
 }
 
 fn extract_score(doc: &Document, track: TrackId, device: DeviceId) -> Result<ScoreContext, String> {
@@ -79,17 +80,33 @@ fn extract_score(doc: &Document, track: TrackId, device: DeviceId) -> Result<Sco
     };
     let map =
         ConstantTempoMap::new(doc.tempo(), RATE).map_err(|_| terminal("project clock invalid"))?;
-    let prepared =
-        forge_score::read(doc, track, device, &map, &mut Default::default()).map_err(&terminal)?;
+    let notes = if forge_score::live_midi(track) {
+        let slot = track
+            .native_instrument()
+            .filter(|s| s.id == device)
+            .ok_or_else(|| terminal("instrument changed"))?;
+        rizz_engine::forge_print::BoundSource::live_midi(
+            doc,
+            track,
+            slot,
+            &map,
+            &mut RecipeBanks::default(),
+        )
+        .map_err(|e| terminal(&e.to_string()))?
+        .1
+    } else {
+        forge_score::read(doc, track, device, &map, &mut Default::default())
+            .map_err(&terminal)?
+            .notes
+    };
     // Arrangement lanes and macro state are part of how the print sounds, so
     // they are part of what audition must answer for. Local M2 modulation is
     // documented as out of scope for speculative renders.
     let automation = Lanes::read(track).map_err(|e| terminal(&e))?;
-    let rack = RackInputs::read(track).map_err(|e| terminal(&e))?;
     Ok(ScoreContext {
-        notes: prepared.notes,
+        notes,
         automation,
-        rack,
+        owner: track.clone(),
     })
 }
 
@@ -150,7 +167,7 @@ pub(super) fn offline_render(
     render(
         &score.notes,
         &score.automation,
-        score.rack.as_ref(),
+        preview_rack(&score.owner, patch_json)?.as_ref(),
         patch_json,
         &mut banks,
         doc.tempo(),
@@ -187,14 +204,16 @@ fn worker(
                 notes = Some(extract_score(&doc, track, device));
             }
             let result = match &notes {
-                Some(Ok(score)) => render(
-                    &score.notes,
-                    &score.automation,
-                    score.rack.as_ref(),
-                    &job.patch_json,
-                    &mut banks,
-                    tempo,
-                ),
+                Some(Ok(score)) => preview_rack(&score.owner, &job.patch_json).and_then(|rack| {
+                    render(
+                        &score.notes,
+                        &score.automation,
+                        rack.as_ref(),
+                        &job.patch_json,
+                        &mut banks,
+                        tempo,
+                    )
+                }),
                 Some(Err(message)) => Err(message.clone()),
                 None => unreachable!(),
             };
@@ -398,6 +417,60 @@ mod tests {
             "2026-01-01T00:00:00Z",
             "0.1.0",
         )))
+    }
+
+    #[test]
+    fn live_gold_finch_preview_changes_e4_and_matches_apply() -> anyhow::Result<()> {
+        use rizzdaw_rune::controller::{Controller, MidiNote, forge::ForgeEdit};
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = Controller::create(&dir.path().join("Song.rizz"))?;
+        let mut ctl = Controller::open(path, true)?;
+        let track = ctl.add_forge_track("Gold Finch")?;
+        ctl.record_midi(
+            track,
+            0,
+            vec![MidiNote {
+                start: 0,
+                duration: 960,
+                key: 64,
+                velocity: 90,
+            }],
+        )?;
+        let snapshot = ctl.project().clone();
+        let slot = snapshot.track(track).unwrap().native_instrument().unwrap();
+        let hear = |doc: &Document, patch: &str| {
+            offline_render(doc, track, slot.id, patch).map_err(anyhow::Error::msg)
+        };
+        let before = hear(&snapshot, &slot.patch_json)?;
+        let mut draft: serde_json::Value = serde_json::from_str(&slot.patch_json)?;
+        draft["set"]["filter1.cutoff"] = serde_json::json!(0.83);
+        let heard = hear(&snapshot, &draft.to_string())?;
+        assert!(
+            before
+                .channel(0)
+                .iter()
+                .zip(heard.channel(0))
+                .any(|(a, b)| (a - b).abs() > 1e-4)
+        );
+        assert!(Arc::ptr_eq(&snapshot, ctl.project()));
+        ctl.start_forge_edit(
+            track,
+            ForgeEdit::SetPatchValue {
+                key: "filter1.cutoff".into(),
+                value: 0.83,
+            },
+        )?;
+        let applied = ctl
+            .project()
+            .track(track)
+            .unwrap()
+            .native_instrument()
+            .unwrap();
+        let after = hear(ctl.project(), &applied.patch_json)?;
+        for channel in 0..2 {
+            assert!(heard.channel(channel) == after.channel(channel));
+        }
+        Ok(())
     }
 
     #[test]

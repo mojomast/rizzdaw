@@ -150,52 +150,58 @@ fn factory_slot(preset: &str) -> Result<NativeInstrumentSlot> {
     })
 }
 
-/// The rack owns the plain glide base even without a lane. Follow an explicit
-/// patch edit on the stock manual M7 only. Never reinterpret a saved knob on
-/// load, an unrelated draft edit, a custom bank or an automated sweep.
-pub(super) fn sync_glide(
-    doc: Document,
-    owner: TrackId,
-    old: &str,
-    body: &Value,
-) -> Result<Document> {
-    let Some(value) = body["set"]["glide.time"].as_f64() else {
-        return Ok(doc);
-    };
-    // Draft requests contain the whole set. Selecting a factory sound alone
-    // preserves the rack; only an override of that sound moves M7.
-    let factory = body["preset"]
-        .as_str()
-        .and_then(rizz_dsp::forge::presets::find)
-        .map(|p| p.patch_json());
-    if patch_control(factory.as_deref().unwrap_or(old), "glide.time") == Some(value) {
-        return Ok(doc);
-    }
-    let track = doc.track(owner).context("Missing live MIDI track")?;
+/// Only a stock knob still at the previous patch's inverse is a follower.
+/// Compare complete resolved patches (including omitted defaults), never
+/// infer a change from membership in a draft's full set or a preset label.
+pub(super) fn patch_rack(track: &Track, patch: &str) -> Result<Option<Track>> {
+    use rizz_engine::forge_live::patch_parameters;
     let Some(mut rack) = MusicRack::read(track).map_err(anyhow::Error::msg)? else {
-        return Ok(doc);
+        return Ok(None);
     };
-    if rack != default_rack(rack.macros)
-        || rizz_engine::rack::macro_lanes::Lanes::read(track)
-            .map_err(anyhow::Error::msg)?
-            .lanes
-            .iter()
-            .any(|lane| lane.target == "rack.macro.7")
-    {
-        return Ok(doc);
+    if rack != default_rack(rack.macros) {
+        return Ok(None);
     }
     let mut data = fields(track).map_err(anyhow::Error::msg)?;
-    let Some((wide, mut end)) = data.get(RACK_KEY).and_then(stock_ranges) else {
-        return Ok(doc);
+    let Some((mut wide, mut second, mut glide)) = data.get(RACK_KEY).and_then(stock_ranges) else {
+        return Ok(None);
     };
-    if value * FULL_GLIDE_END > end {
-        // A long slide cannot be encoded by the original 0–250 ms knob.
-        end = FULL_GLIDE_END;
-        data.insert(RACK_KEY.into(), stock_mappings(wide, end));
+    let inputs = RackInputs::read(track)
+        .map_err(anyhow::Error::msg)?
+        .context("Missing Forge rack")?;
+    let protected = protected_macros(track, true, &rack)?;
+    let old = track
+        .native_instrument()
+        .context("Missing Forge instrument")?;
+    let before = patch_parameters(&old.patch_json);
+    let after = patch_parameters(patch);
+    let mut changed = false;
+    for i in 0..7 {
+        if before[i] == after[i] || protected[i] {
+            continue;
+        }
+        let (_, start, end) = inputs
+            .single_control(i + 1)
+            .context("Invalid stock Forge mapping")?;
+        rack.macros[i] = if (start..=end).contains(&after[i]) {
+            ((after[i] - start) / (end - start)) as f32
+        } else {
+            // Expand only the changed follower; never shrink a saved range.
+            match i {
+                0 => wide = true,
+                1 => second = true,
+                6 => glide = FULL_GLIDE_END,
+                _ => anyhow::bail!("Invalid Forge control"),
+            }
+            after[i] as f32
+        };
+        changed = true;
     }
-    rack.macros[6] = macro_value(body, "glide.time", 0., end);
+    if !changed {
+        return Ok(None);
+    }
+    data.insert(RACK_KEY.into(), stock_mappings(wide, second, glide));
     data.insert(MusicRack::KEY.into(), serde_json::to_value(rack)?);
-    replace_track(&doc, owner, pack(track, data))
+    Ok(Some(pack(track, data)))
 }
 
 /// Check the same codec used for saving. A failed binding must not silently
