@@ -666,26 +666,52 @@ mod tests {
         let depth = s.song.ctl.undo_stack().undo_len();
         let id = before.tracks()[0].clips()[0].id();
         let below = format!("notes-cell-{id}-59-0");
+        let two_below = format!("notes-cell-{id}-58-0");
+        let wheel_cell = format!("notes-cell-{id}-66-0");
         let mut rt = editor(s);
         let key = Panel::Editor.key();
-        let ((x, y), (gx, gy)) = rt
-            .with_window(key, |w| {
-                w.set_viewport((1440., 800.), 1.);
-                w.frame(0.016);
-                w.settle_all();
-                assert!(w.find(&format!("notes-cell-{id}-60-0")).is_some());
-                assert!(w.find(&below).is_none());
-                (
-                    w.find("notes-pattern-1").unwrap(),
-                    w.find("notes-grid").unwrap(),
-                )
-            })
-            .unwrap();
+        rt.with_window(key, |w| {
+            w.set_viewport((1440., 800.), 1.);
+            w.frame(0.016);
+            w.settle_all();
+            assert!(w.find(&format!("notes-cell-{id}-60-0")).is_some());
+            assert!(w.find(&below).is_none());
+        })
+        .unwrap();
         let exercise = |w: &mut Runtime<Studio>| {
+            let target = |w: &mut Runtime<Studio>, name: &str| {
+                let (x, y) = w.find(name).unwrap();
+                w.pointer_move(x, y);
+                w.frame(0.016);
+                let hit = w.element_at_with(x, y, rune::Pick::new().interactive(true));
+                if w.state.project_path.active() {
+                    assert!(
+                        hit.is_none(),
+                        "interactive target behind path dialog: {name}"
+                    );
+                } else {
+                    assert_eq!(hit.expect("live roll target").key(), Some(name));
+                }
+                (x, y)
+            };
+            let (x, y) = target(w, "notes-pattern-1");
             w.pointer_down(x, y);
+            w.frame(0.016);
             w.pointer_up(x, y);
             w.frame(0.016);
-            w.wheel_event(rune::WheelEvent::new(0., -120.).at(gx, gy));
+            // The grid centre can be a gutter. Aim at an empty cell after the
+            // toolbar commit and pick a fresh wheel owner for each gesture.
+            let (gx, gy) = target(w, &wheel_cell);
+            assert!(w.contains("notes-grid", gx, gy));
+            w.wheel_began();
+            w.wheel_event(
+                rune::WheelEvent::new(0., -120.)
+                    .ticks(Some(-1.))
+                    .notch(true)
+                    .at(gx, gy),
+            );
+            w.frame(0.016);
+            w.wheel_ended();
             w.frame(0.016);
         };
         rt.window_focus(true);
@@ -725,6 +751,10 @@ mod tests {
             assert!(w.find(&below).is_none());
             exercise(w);
             assert!(w.find(&below).is_some());
+            assert!(
+                w.find(&two_below).is_none(),
+                "one notch scrolls exactly one pitch"
+            );
         })
         .unwrap();
         let clip = &rt.state.song.doc().tracks()[0].clips()[0];
