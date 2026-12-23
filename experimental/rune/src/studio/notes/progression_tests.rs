@@ -313,6 +313,56 @@ fn progression_button_clears_selected_note_summary_at_wide_width() -> anyhow::Re
 }
 
 #[test]
+fn progression_undo_reopen_preserves_prior_notes() -> anyhow::Result<()> {
+    let (_dir, mut rt, clip_id) = project_runtime(1)?;
+    let clip = current(&rt.state).unwrap().clone();
+    rt.state.song.ctl.add_note(&clip, 0, 69, 90)?;
+    rt.state.notes.step_cursor = Some((clip_id, 1920));
+    rt.state.notes.step_duration = Some(480);
+    rt.state.notes.gate = Gate::Full;
+    rt.state.notes.inversion = 1;
+    rt.state.notes.new_velocity = Some(90);
+    rt.invalidate();
+    rt.frame(0.);
+    let prior = Controller::midi_grid(current(&rt.state).unwrap())?.notes;
+    assert_eq!(prior.len(), 1);
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+
+    rt.click("notes-progression");
+    rt.frame(0.016);
+    let mut with_progression = prior.clone();
+    with_progression.extend(expected_progression(1920));
+    assert_eq!(
+        Controller::midi_grid(current(&rt.state).unwrap())?.notes,
+        with_progression
+    );
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+
+    assert!(rt.state.song.ctl.undo()?);
+    rt.invalidate();
+    rt.frame(0.016);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(
+        Controller::midi_grid(current(&rt.state).unwrap())?.notes,
+        prior
+    );
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+
+    let saved = rt.state.song.ctl.save_copy()?;
+    drop(rt);
+    let reopened = crate::Controller::open(saved, true)?;
+    let clip = reopened.project().tracks()[0]
+        .clips()
+        .iter()
+        .find(|clip| clip.id() == clip_id)
+        .expect("reopened progression clip");
+    assert_eq!(Controller::midi_grid(clip)?.notes, prior);
+    assert_eq!(reopened.project().tracks()[0].clips().len(), 1);
+    Ok(())
+}
+
+#[test]
 fn progression_respects_carried_step_seam_guard() -> anyhow::Result<()> {
     let (_dir, mut rt, clip_id) = project_runtime(1)?;
     rt.state.notes.step_cursor = Some((clip_id, 1920));
