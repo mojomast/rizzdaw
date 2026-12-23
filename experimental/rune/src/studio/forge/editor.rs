@@ -1776,15 +1776,17 @@ mod tests {
             assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), before + 1);
             let t = rt.state.song.doc().track(track).unwrap();
             assert_eq!(t.native_instrument().unwrap().enabled, enabled);
-            let label = if enabled {
-                "APPLY PATCH / DIRECT MACROS"
-            } else {
-                "FORGE BYPASSED"
-            };
-            assert!(
+            let visible = |label: &str| {
                 rt.elements()
                     .iter()
                     .any(|e| !e.exiting && e.text.as_deref() == Some(label))
+            };
+            assert_eq!(visible("FORGE BYPASSED"), !enabled);
+            // The cutoff gesture hint replaces the bypass warning only when
+            // the instrument is editable again. Neither should linger.
+            assert_eq!(
+                visible("Drag up/right or wheel · Shift fine · Click Hz to type"),
+                enabled
             );
         }
         rt.update(|_, tx| tx.focus("forge-edit", true));
