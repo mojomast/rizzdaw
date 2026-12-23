@@ -121,12 +121,7 @@ fn choose(s: &mut Studio, revision: u64) {
 }
 
 fn auditioning(s: &Studio) -> bool {
-    super::ready(s)
-        && s.grain_panel
-            .instrument
-            .ready
-            .as_ref()
-            .is_some_and(|st| st.region.is_some())
+    super::audition_playing(s)
 }
 
 fn audition(s: &mut Studio, revision: u64, target: Option<ClipId>) {
@@ -509,6 +504,200 @@ fn donor_audition_compares_velocity_timing_rest_without_committing_and_retires_o
     assert!(rt.state.grain_panel.instrument.ready.is_none());
 
     // Still completely non-committing after all auditions and retirements.
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    Ok(())
+}
+
+#[test]
+fn key_to_phrase_to_completion_to_replay_to_keys_separates_ownership_and_restores_audition()
+-> anyhow::Result<()> {
+    use crate::workspace::{self, Panel};
+    use rizzdaw_rune::controller::MidiNote;
+    use std::time::{Duration, Instant};
+
+    let has_text = |rt: &rune::Runtime<Studio>, needle: &str| {
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.text.as_deref() == Some(needle))
+    };
+
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = super::tests::fixture_with(folder.path(), |i| {
+        ((std::f32::consts::TAU * 220.0 * (i as f32 / 48_000.0)).sin() * 16000.0) as i16
+    })?;
+    s.song.ctl.set_tempo(120.)?;
+    let midi_track = s.song.ctl.add_track("Short Donor")?;
+    let donor_clip = s.song.ctl.record_midi(
+        midi_track,
+        0,
+        vec![MidiNote {
+            start: 0,
+            duration: 60, // ~62.5 ms at 120 BPM so live null-audio completes rapidly
+            key: 60,
+            velocity: 110,
+        }],
+    )?;
+    s.song.reindex();
+    s.switch(crate::Page::Arrange);
+    s.layout = Default::default();
+    s.select_clip(0, 0);
+    workspace::open(&mut s);
+    workspace::activate_editor(&mut s, Panel::Grains);
+    super::project::request(&mut s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        super::project::poll(&mut s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let before = s.song.doc().clone();
+    let depth = s.song.ctl.undo_stack().undo_len();
+
+    let mut rt = rune::Runtime::new(s, crate::view, (1280., 720.), rune::Env::default());
+    rt.frame(0.016);
+    rt.click("grain-donor-next");
+    rt.frame(0.016);
+    assert_eq!(target(&rt.state), Some((midi_track, donor_clip)));
+
+    // 1. Keys: prepare keys -> Stop keys advertised, pads armed, nonzero key PCM.
+    rt.click("grain-prepare");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !super::ready(&rt.state) {
+        assert!(Instant::now() < deadline, "{}", rt.state.notice);
+        rt.update(|s, tx| {
+            super::poll(s, tx);
+        });
+        rt.frame(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.frame(0.016);
+    assert!(super::ready(&rt.state));
+    assert!(!auditioning(&rt.state));
+    assert!(has_text(&rt, "Stop keys"));
+    assert!(has_text(&rt, "Audition"));
+
+    // 2. Key -> Phrase: Audition separates ownership, disarms pads, keeps Prepare keys,
+    //    refuses stale pad activation, and produces nonzero PCM.
+    rt.click("grain-donor-audition");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !auditioning(&rt.state) {
+        assert!(Instant::now() < deadline, "{}", rt.state.notice);
+        rt.update(|s, tx| {
+            super::poll(s, tx);
+        });
+        rt.frame(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.frame(0.016);
+    assert!(auditioning(&rt.state));
+    assert!(
+        !super::ready(&rt.state),
+        "keys must not be armed during phrase audition"
+    );
+    assert!(
+        has_text(&rt, "Prepare keys"),
+        "Prepare must not claim Stop keys during phrase"
+    );
+    assert!(has_text(&rt, "Stop"));
+    let rev = rt.state.grain_panel.revision;
+    super::play(&mut rt.state, rev, 60)?;
+    assert!(
+        rt.state.grain_panel.instrument.gate.is_none(),
+        "stale pad activation must be refused during phrase audition"
+    );
+
+    // 3. Phrase -> Completion: natural idle restores Audition and clears stale cue.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut saw_peak = false;
+    while auditioning(&rt.state) {
+        assert!(
+            Instant::now() < deadline,
+            "phrase audition did not complete"
+        );
+        rt.update(|s, tx| {
+            super::poll(s, tx);
+        });
+        if let Some(([l, r], _)) = rt.state.grain_panel.instrument.peaks {
+            if l.abs() > 1e-4 || r.abs() > 1e-4 {
+                saw_peak = true;
+            }
+        }
+        rt.frame(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.frame(0.016);
+    assert!(!auditioning(&rt.state));
+    assert!(
+        has_text(&rt, "Audition"),
+        "completion must restore Audition button"
+    );
+    assert!(
+        rt.state
+            .grain_panel
+            .instrument
+            .cue_at(Instant::now())
+            .is_none(),
+        "no stale cue after phrase completion"
+    );
+    assert!(
+        saw_peak,
+        "expected nonzero live cue peak during phrase playback"
+    );
+
+    // 4. Completion -> Replay -> Stop -> Keys.
+    rt.click("grain-donor-audition");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !auditioning(&rt.state) {
+        assert!(Instant::now() < deadline, "{}", rt.state.notice);
+        rt.update(|s, tx| {
+            super::poll(s, tx);
+        });
+        rt.frame(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.frame(0.016);
+    assert!(auditioning(&rt.state));
+    rt.click("grain-donor-audition"); // Stop
+    rt.frame(0.016);
+    assert!(!auditioning(&rt.state));
+    assert!(has_text(&rt, "Audition"));
+
+    // 5. Replay -> Keys: prepare keys again cleanly.
+    rt.click("grain-prepare");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !super::ready(&rt.state) {
+        assert!(Instant::now() < deadline, "{}", rt.state.notice);
+        rt.update(|s, tx| {
+            super::poll(s, tx);
+        });
+        rt.frame(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.frame(0.016);
+    assert!(super::ready(&rt.state));
+    assert!(!auditioning(&rt.state));
+    assert!(has_text(&rt, "Stop keys"));
+    let rev = rt.state.grain_panel.revision;
+    super::play(&mut rt.state, rev, 60)?;
+    assert!(rt.state.grain_panel.instrument.gate.is_some());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut saw_key_peak = false;
+    while !saw_key_peak {
+        assert!(Instant::now() < deadline, "mounted keys produced no PCM");
+        rt.update(|s, tx| {
+            super::poll(s, tx);
+        });
+        if let Some(([l, r], _)) = rt.state.grain_panel.instrument.peaks
+            && (l.abs() > 1e-4 || r.abs() > 1e-4)
+        {
+            saw_key_peak = true;
+        }
+        rt.frame(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    // Document and undo history untouched throughout.
     assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
     Ok(())

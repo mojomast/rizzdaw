@@ -77,7 +77,7 @@ fn print_fixture(root: &Path) -> Result<Studio> {
     fixture_with(root, |_| 2048)
 }
 
-fn fixture_with(root: &Path, sample: impl Fn(i32) -> i16) -> Result<Studio> {
+pub(super) fn fixture_with(root: &Path, sample: impl Fn(i32) -> i16) -> Result<Studio> {
     fixture_frames(root, |i| [sample(i)])
 }
 
@@ -274,7 +274,7 @@ fn grain_presets_recall_all_five_after_restart_and_retire_keys() -> Result<()> {
     Ok(())
 }
 
-fn fresh_tap(s: &mut Studio, pitch: u8) -> Result<Vec<f32>> {
+pub(super) fn fresh_tap(s: &mut Studio, pitch: u8) -> Result<Vec<f32>> {
     let revision = s.grain_panel.revision;
     start(s, revision, false)?;
     let job = s

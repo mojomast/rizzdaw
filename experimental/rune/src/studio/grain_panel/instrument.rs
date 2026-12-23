@@ -11,7 +11,7 @@ use rizzdaw_rune::controller::{
         grain_voice::{GrainVoice, print},
         granular::GrainSource,
     },
-    monitor::{GrainCue, Input},
+    monitor::{GrainCue, Input, PhraseCue},
 };
 use rune::{El, TextEdit, Tx, col, row, text, text_input};
 use std::{
@@ -45,6 +45,8 @@ pub(super) struct State {
     monitor_epoch: u64,
     ready: Option<Stamp>,
     cue: Option<GrainCue>,
+    phrase_audition: Option<Stamp>,
+    phrase_cue: Option<PhraseCue>,
     peaks: Option<([f32; 2], Instant)>,
     stale: bool,
     next_read: Option<Instant>,
@@ -72,7 +74,7 @@ impl State {
     // A redraw can precede the next service poll (e.g. after a long hold).
     // Never extend the life of the last block just because its timer is late.
     fn cue_at(&self, now: Instant) -> Option<CueLevels> {
-        let running = self.gate.is_some_and(|(_, end)| now < end);
+        let running = self.gate.is_some_and(|(_, end)| now < end) || self.phrase_audition.is_some();
         match self.peaks {
             Some((_, at)) if now >= at + FORGET => running.then_some(CueLevels::Unavailable),
             Some((pair, at)) if now >= at + FRESH => Some(CueLevels::Stale(pair)),
@@ -203,15 +205,19 @@ pub(super) fn interrupt(s: &mut Studio) {
     state.monitor_epoch = state.monitor_epoch.wrapping_add(1);
     state.reset_gate();
     state.cue = None;
+    state.phrase_cue = None;
     state.message.clear();
     // An install from the typing worker may have superseded us since the
     // previous poll. In that case neither panic nor enqueue a late release.
-    if state
+    let had_ready = state
         .ready
         .take()
-        .is_some_and(|v| v.selection.session == s.session_id)
-        && !typing::ready(s)
-    {
+        .is_some_and(|v| v.selection.session == s.session_id);
+    let had_phrase = state
+        .phrase_audition
+        .take()
+        .is_some_and(|v| v.selection.session == s.session_id);
+    if (had_ready || had_phrase) && !typing::ready(s) {
         s.song.ctl.panic_monitor();
     }
     // Keep the handle: the old worker still owns the single decode slot.
@@ -344,7 +350,10 @@ fn start_for(s: &mut Studio, revision: u64, request: Option<PrintSource>) -> Res
     {
         return Ok(());
     }
-    if auditioning && state.instrument.ready.is_some() {
+    if (!printing && !auditioning && state.instrument.phrase_audition.is_some())
+        || (auditioning
+            && (state.instrument.ready.is_some() || state.instrument.phrase_audition.is_some()))
+    {
         interrupt(s);
     }
     let state = &s.grain_panel;
@@ -464,6 +473,8 @@ fn finish(s: &mut Studio, job: Job) -> Result<()> {
                 .install_metered_grain_preview(voice, stamp.rate)?;
             let state = &mut s.grain_panel.instrument;
             state.reset_gate();
+            state.phrase_audition = None;
+            state.phrase_cue = None;
             state.cue = Some(cue);
             state.ready = Some(stamp);
         }
@@ -476,8 +487,11 @@ fn finish(s: &mut Studio, job: Job) -> Result<()> {
                 .install_grain_phrase_audition(audition, stamp.rate)?;
             let state = &mut s.grain_panel.instrument;
             state.reset_gate();
-            state.cue = Some(cue);
-            state.ready = Some(stamp);
+            state.ready = None;
+            state.cue = None;
+            state.phrase_cue = Some(cue);
+            state.phrase_audition = Some(stamp);
+            state.next_read = Some(Instant::now());
         }
         Output::Printed(file, tick) => {
             if let Some(reason) = import_conflict(s) {
@@ -516,6 +530,15 @@ fn ready(s: &Studio) -> bool {
     s.grain_panel
         .instrument
         .ready
+        .as_ref()
+        .is_some_and(|v| v.current(s))
+        && monitor_free(s)
+}
+
+pub(super) fn audition_playing(s: &Studio) -> bool {
+    s.grain_panel
+        .instrument
+        .phrase_audition
         .as_ref()
         .is_some_and(|v| v.current(s))
         && monitor_free(s)
@@ -580,14 +603,26 @@ pub(super) fn wake(s: &Studio, tx: &mut Tx) {
             end.saturating_duration_since(Instant::now())
                 .min(Duration::from_millis(12)),
         );
-    } else if state.busy() {
+    } else if state.busy() || state.phrase_audition.is_some() {
         tx.wake_after(Duration::from_millis(12));
     }
 }
 
 pub(super) fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     let mut changed = false;
-    if s.grain_panel.instrument.ready.is_some() && !ready(s) {
+    if (s.grain_panel.instrument.ready.is_some() && !ready(s))
+        || (s.grain_panel.instrument.phrase_audition.is_some() && !audition_playing(s))
+    {
+        interrupt(s);
+        changed = true;
+    }
+    if s.grain_panel.instrument.phrase_audition.is_some()
+        && s.grain_panel
+            .instrument
+            .phrase_cue
+            .as_ref()
+            .is_some_and(PhraseCue::done)
+    {
         interrupt(s);
         changed = true;
     }
@@ -608,6 +643,16 @@ pub(super) fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     }
     let state = &mut s.grain_panel.instrument;
     if let (Some(next), Some(cue), Some(_)) = (state.next_read, &state.cue, state.gate)
+        && now >= next
+    {
+        if let Some(pair) = cue.take() {
+            state.peaks = Some((pair, now));
+            state.stale = false;
+            changed = true;
+        }
+        state.next_read = Some(now + Duration::from_millis(33));
+    } else if let (Some(next), Some(cue), Some(_)) =
+        (state.next_read, &state.phrase_cue, &state.phrase_audition)
         && now >= next
     {
         if let Some(pair) = cue.take() {
@@ -700,6 +745,8 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         }
     } else if editing {
         "Finish editing to prepare"
+    } else if audition_playing(s) {
+        "Auditioning MIDI… Press Stop or Prepare keys"
     } else if armed {
         "Tap C4–C5 · 450 ms"
     } else {

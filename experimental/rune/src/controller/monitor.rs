@@ -8,7 +8,7 @@ use rizz_engine::{Engine, TrackMonitor};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 pub use rizz_engine::forge_studio::{Event as Input, StudioInstrument as Voice};
@@ -30,7 +30,26 @@ enum Player {
     GrainPhrase(
         Box<super::manifold::grain_voice::print::PhraseAudition>,
         Arc<AtomicU64>,
+        Arc<AtomicBool>,
     ),
+}
+
+/// Lock-free meter + completion signal for a single installed phrase audition.
+#[cfg(feature = "manifold-experimental")]
+pub struct PhraseCue {
+    meter: GrainCue,
+    done: Arc<AtomicBool>,
+}
+
+#[cfg(feature = "manifold-experimental")]
+impl PhraseCue {
+    pub fn take(&self) -> Option<[f32; 2]> {
+        self.meter.take()
+    }
+
+    pub fn done(&self) -> bool {
+        self.done.load(Ordering::Acquire)
+    }
 }
 
 /// One reader per installed crop. Both channels come from the same rendered
@@ -73,9 +92,10 @@ impl Player {
                 // A replaced crop may still have a reader and an unread peak.
                 meter.store(u64::MAX, Ordering::Relaxed);
             }
-            Self::GrainPhrase(v, meter) => {
+            Self::GrainPhrase(v, meter, done) => {
                 v.panic();
                 meter.store(u64::MAX, Ordering::Relaxed);
+                done.store(true, Ordering::Release);
             }
         }
     }
@@ -84,7 +104,7 @@ impl Player {
             Self::Forge(v) => v.is_idle(),
             Self::Dry(v) => v.is_idle(),
             Self::Grain(v, _) => v.idle(),
-            Self::GrainPhrase(v, _) => v.idle(),
+            Self::GrainPhrase(v, _, _) => v.idle(),
         }
     }
     fn process_following(
@@ -118,13 +138,16 @@ impl Player {
                 v.render(left, right);
                 Ok(())
             }
-            Self::GrainPhrase(v, _) => {
+            Self::GrainPhrase(v, _, done) => {
                 for &event in events {
                     if matches!(event, Input::Panic { .. } | Input::AllNotesOff { .. }) {
                         v.panic();
                     }
                 }
                 v.render(left, right);
+                if v.idle() {
+                    done.store(true, Ordering::Release);
+                }
                 Ok(())
             }
         }
@@ -384,11 +407,25 @@ impl Output {
             };
             match message {
                 Message::Install(voice, target) => {
+                    #[cfg(feature = "manifold-experimental")]
+                    let auto_sound = match &voice {
+                        Player::GrainPhrase(v, _, done) => {
+                            if v.idle() {
+                                done.store(true, Ordering::Release);
+                                false
+                            } else {
+                                true
+                            }
+                        }
+                        _ => false,
+                    };
+                    #[cfg(not(feature = "manifold-experimental"))]
+                    let auto_sound = false;
                     self.pending_return = self.voice.replace(voice);
                     self.target = target;
                     self.tail = 0;
                     self.inputs.clear();
-                    self.sounding = false;
+                    self.sounding = auto_sound;
                 }
                 Message::Event(input) if epoch == self.epoch => {
                     self.inputs.push(input);
@@ -425,7 +462,7 @@ impl Output {
             }
             self.inputs.clear();
             #[cfg(feature = "manifold-experimental")]
-            if let Player::Grain(_, meter) | Player::GrainPhrase(_, meter) = voice {
+            if let Player::Grain(_, meter) | Player::GrainPhrase(_, meter, _) = voice {
                 let peak = |samples: &[f32]| {
                     let v = samples
                         .iter()
@@ -525,17 +562,19 @@ impl super::DocumentController {
         &mut self,
         audition: Box<super::manifold::grain_voice::print::PhraseAudition>,
         rate: u32,
-    ) -> Result<GrainCue> {
+    ) -> Result<PhraseCue> {
         self.audio.ensure_ready()?;
         ensure!(
             rate == self.render_rate(),
             "Audio device rate changed · audition grains again"
         );
         let meter = GrainCue::new();
-        self.audio
-            .monitor
-            .publish(Player::GrainPhrase(audition, meter.0.clone()), None)?;
-        Ok(meter)
+        let done = Arc::new(AtomicBool::new(audition.idle()));
+        self.audio.monitor.publish(
+            Player::GrainPhrase(audition, meter.0.clone(), done.clone()),
+            None,
+        )?;
+        Ok(PhraseCue { meter, done })
     }
 
     /// Match the immutable snapshot used by the preparation worker. The
@@ -1015,6 +1054,101 @@ mod tests {
             audio.mix(&mut [&mut l, &mut r], 512);
         }
         assert!(l.iter().chain(&r).all(|&v| v == 0.));
+        Ok(())
+    }
+
+    #[cfg(feature = "manifold-experimental")]
+    #[test]
+    fn grain_phrase_audition_ignores_note_on_signals_done_on_idle_and_reclaims_off_callback()
+    -> Result<()> {
+        use super::super::manifold::grain_voice::{
+            GrainVoice,
+            print::{Note as PhraseNote, render_audition},
+        };
+        let mut src = Vec::with_capacity(4800 * 2);
+        for i in 0..4800 {
+            let s = (std::f32::consts::TAU * 220.0 * (i as f32 / 48_000.0)).sin() * 0.6;
+            src.push(s);
+            src.push(s * 0.8);
+        }
+        let make_audition =
+            || -> Result<Box<super::super::manifold::grain_voice::print::PhraseAudition>> {
+                let voice = GrainVoice::prepare(src.clone(), 48_000, 48_000)?;
+                let notes = [PhraseNote {
+                    pitch: 60,
+                    start: 0,
+                    end: 1024,
+                    velocity: 1.0,
+                }];
+                Ok(Box::new(render_audition(voice, 48_000, &notes)?))
+            };
+
+        let (mut ctl, mut audio) = channel();
+        let meter = GrainCue::new();
+        let done = Arc::new(AtomicBool::new(false));
+        ctl.publish(
+            Player::GrainPhrase(make_audition()?, meter.0.clone(), done.clone()),
+            None,
+        )?;
+        assert!(!done.load(Ordering::Acquire));
+
+        // Send NoteOn while GrainPhrase is installed: it must be ignored without
+        // panicking, while GrainPhrase renders its own nonzero stereo PCM.
+        ctl.inputs(&[TYPING_ON])?;
+        let mut max_pcm = 0.0_f32;
+        let mut blocks = 0_usize;
+        let mut l = [0.0_f32; 512];
+        let mut r = [0.0_f32; 512];
+        while !done.load(Ordering::Acquire) && blocks < 512 {
+            l.fill(0.);
+            r.fill(0.);
+            audio.mix(&mut [&mut l, &mut r], 512);
+            for &v in l.iter().chain(&r) {
+                assert!(v.is_finite());
+                max_pcm = max_pcm.max(v.abs());
+            }
+            blocks += 1;
+        }
+        assert!(
+            done.load(Ordering::Acquire),
+            "phrase must signal done within bounded blocks"
+        );
+        assert!(max_pcm > 1e-4, "expected nonzero phrase PCM, got {max_pcm}");
+
+        // Once idle, subsequent blocks remain silent and done stays true.
+        l.fill(0.);
+        r.fill(0.);
+        audio.mix(&mut [&mut l, &mut r], 512);
+        assert!(l.iter().chain(&r).all(|&v| v == 0.));
+        assert!(done.load(Ordering::Acquire));
+
+        // Replacing the player must reclaim the old GrainPhrase via the returned
+        // ring on the document thread, never freeing on the audio callback.
+        let meter2 = GrainCue::new();
+        let done2 = Arc::new(AtomicBool::new(false));
+        ctl.publish(
+            Player::GrainPhrase(make_audition()?, meter2.0.clone(), done2.clone()),
+            None,
+        )?;
+        l.fill(0.);
+        r.fill(0.);
+        audio.mix(&mut [&mut l, &mut r], 512);
+        // Send a harmless event so the callback flushes `pending_return` to `retired`.
+        ctl.inputs(&[TYPING_ON])?;
+        l.fill(0.);
+        r.fill(0.);
+        audio.mix(&mut [&mut l, &mut r], 512);
+        let retired = ctl
+            .returned
+            .pop()
+            .expect("old GrainPhrase must be returned off-callback for main-thread reclamation");
+        assert!(matches!(
+            &retired,
+            Player::GrainPhrase(_, m, d) if Arc::ptr_eq(m, &meter.0) && Arc::ptr_eq(d, &done)
+        ));
+        drop(retired);
+        assert_eq!(Arc::strong_count(&meter.0), 1);
+        assert_eq!(Arc::strong_count(&done), 1);
         Ok(())
     }
 }
