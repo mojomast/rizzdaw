@@ -69,6 +69,7 @@ struct NotesTiers {
     narrow: bool,
     length: bool,
     staccato: bool,
+    invert: bool,
     /// w < 850: file, grid-step and edit-row controls yield to Snap and append.
     slim: bool,
     /// Default rows: three octaves at full height, two when compact, one
@@ -1236,6 +1237,7 @@ fn note_shortcut(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
             rune::Key::Command('t' | 'T') => batch::select_placement(s, true),
             rune::Key::Command('u' | 'U') => batch::gather(s),
             rune::Key::Command('r' | 'R') => length::strum_entry(s, tx),
+            rune::Key::Command('i' | 'I') => length::invert_entry(s, tx),
             rune::Key::Command('h' | 'H') => length::accent_entry(s, tx),
             rune::Key::Command('g' | 'G') => length::onset_entry(s, tx),
             rune::Key::Command('m' | 'M') => length::move_entry(s, tx, false),
@@ -1797,6 +1799,11 @@ fn toolbar_model(s: &Studio) -> Vec<(String, bool)> {
             if tiers.staccato {
                 items.push(("notes-staccato".to_owned(), editable));
             }
+            if tiers.invert {
+                let invert_ready = s.song.ctl.ensure_midi_batch_ready().is_ok()
+                    && Controller::editable_midi_grid(track, clip).is_ok();
+                items.push(("notes-invert".to_owned(), invert_ready));
+            }
         }
         if tiers.selection_velocity() {
             for delta in VELOCITY_DELTAS {
@@ -1839,6 +1846,7 @@ fn toolbar_cursor_index(s: &Studio, items: &[(String, bool)]) -> Option<usize> {
                         | "notes-length"
                         | "notes-transforms"
                         | "notes-staccato"
+                        | "notes-invert"
                 ))
                 && Some(key) == s.notes.toolbar_cursor.as_ref()
         })
@@ -1868,6 +1876,7 @@ fn toolbar_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         | "notes-transforms"
         | "notes-length"
         | "notes-staccato"
+        | "notes-invert"
         | "notes-step-back"
         | "notes-step-insert"
         | "notes-chord"
@@ -2162,6 +2171,11 @@ fn activate_toolbar_parameterized(s: &mut Studio, tx: &mut Tx, key: &str) -> boo
     }
     if key == "notes-staccato" {
         length::staccato_entry(s, tx);
+        tx.instant();
+        return true;
+    }
+    if key == "notes-invert" {
+        length::invert_entry(s, tx);
         tx.instant();
         return true;
     }
@@ -2584,6 +2598,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         length: !cramped && (w >= 1100. * u || (narrow && w >= 860. * u)),
         // Reserve 84 points after Length and at least 102 for the release.
         staccato: !cramped && w >= 1360. * u,
+        // Reserve 70 points after Staccato while keeping >= 102 for the release.
+        invert: !cramped && w >= 1432. * u,
         cramped,
         narrow,
         slim,
@@ -3338,7 +3354,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 "Piano roll for {}. {} notes, {} bars. {}Arrows select, Enter seeks. Shift+Enter cues the first sounding note of the selection and reports its range. L sets the rehearsal loop to the played selection. {primary}+Shift+Left or Right moves the loop one pass earlier or later. {primary}+Shift+W previews a copy one stored loop earlier in this clip, {primary}+Shift+D one loop later. Enter applies, Escape cancels. {primary}+Shift+P compares with the stored loop. {primary}+Shift+Home reveals its first missed edge without seeking. {primary}+Shift+End extends the loop to cover the selection without toggling playback. {primary}+Shift+Page Up selects attacks in the loop, Page Down with the same modifiers includes held notes. ",
                 "P picks up the primary note's pitch and velocity for step entry. O picks up its onset. Q picks up its written duration as an exact advance and gate. N rests one step. B or C finds the previous or next free step for the full gated voicing. Shift+End continues at an adjacent clip. I subdivides one note into ratchet strikes. R repeats the selected phrase by count and beat interval. ",
                 "{primary}+Shift+M previews moving the first attack to the step cursor. {primary}+Shift+F aligns the last release instead. Enter applies, Escape cancels. ",
-                "Period previews staccato. Type a percentage of each playable length, Enter applies, Escape cancels. {primary}+Shift+R strums simultaneous notes by signed ticks in pitch order, preserving releases. ",
+                "Period previews staccato. Type a percentage of each playable length, Enter applies, Escape cancels. {primary}+Shift+I inverts selected pitches about a disclosed pivot. {primary}+Shift+R strums simultaneous notes by signed ticks in pitch order, preserving releases. ",
                 "{primary}+Shift+H accents every nth selected attack, counting chords once. {}",
                 "{primary}+Shift+Up doubles the loop from its start, {primary}+Shift+Down halves an even tick span. Shift+Page Up or Page Down doubles or halves the loop while keeping its end fixed. Shift+Up/Down transposes the selection one semitone. {primary}+Shift+L joins each selected note to the next attack of its pitch. {primary}+Shift+B splits selected sustains at the step cursor. ",
                 "Shift-click toggles notes; Shift-drag empty cells selects a rectangle. {primary}+Shift+U selects all attacks at the primary note's onset. {primary}+Shift+G selects attacks between two source ticks, excluding the end. ",
@@ -4414,7 +4430,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         let end = grid.bars * BAR;
         let enabled = |key: &str| items.iter().any(|(name, on)| name == key && *on);
         let (release, detail) = release_readout(s, clip, n);
-        let release_x = if tiers.staccato { 844. } else { 760. } * u;
+        let release_x = if tiers.invert {
+            916.
+        } else if tiers.staccato {
+            844.
+        } else {
+            760.
+        } * u;
         let release_w = w - release_x - 414. * u;
         if release_w >= 102. * u && !repeating {
             panel = panel.child(
@@ -4582,6 +4604,34 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             toolbar = toolbar.child(
                 toolbar_wire(button, key, cursor_key.as_deref() == Some(key), p.accent)
                     .absolute(760. * u, y),
+            );
+        }
+        if tiers.invert {
+            let key = "notes-invert";
+            let source = clip.clone();
+            let expected = batch::indices(s, clip);
+            let revision = s.song.ctl.document_revision();
+            let help = format!(
+                "Invert · reflect selected pitches about a pivot. Grid: {}+Shift+I.",
+                super::commands::PRIMARY
+            );
+            let button = p
+                .control(key, "Invert", 62., false, |_| {})
+                .label(help.clone())
+                .help(help)
+                .disabled(!enabled(key))
+                .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                    if s.song.ctl.document_revision() == revision
+                        && current(s).is_some_and(|c| Arc::ptr_eq(c, &source))
+                        && batch::indices(s, &source) == expected
+                    {
+                        length::invert_entry(s, tx);
+                        tx.instant();
+                    }
+                });
+            toolbar = toolbar.child(
+                toolbar_wire(button, key, cursor_key.as_deref() == Some(key), p.accent)
+                    .absolute(846. * u, y),
             );
         }
         if tiers.selection_velocity() {
