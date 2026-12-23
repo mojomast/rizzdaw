@@ -219,6 +219,105 @@ fn detector_seek_drops_stale_input_and_gain_release() {
 }
 
 #[test]
+fn stepped_external_key_measures_hold_hysteresis_attack_and_release() {
+    let block = 97;
+    let onset = 3000;
+    let medium_end = 4000;
+    let retrigger = 7000;
+    let frames = 10000;
+    let mut trigger = dc(0., 24000);
+    trigger[onset..3500].fill(0.2);
+    trigger[3500..medium_end].fill(0.07);
+    trigger[retrigger..8000].fill(0.07);
+
+    let mut external_out = None;
+    for mode in ["external", "internal", "bypass"] {
+        let mut p = Proj::new();
+        let key = audio(&mut p, dc(0., 24000), trigger.clone());
+        let source = p.add_track(key.with_mute(true));
+        let gate = Arc::new(
+            builtin(BuiltinKind::Gate).with_params(
+                ParamValues::new()
+                    .with("threshold_db", -20.)
+                    .with("attack_ms", 10.)
+                    .with("hold_ms", 20.)
+                    .with("release_ms", 5.)
+                    .with("range_db", 80.)
+                    .with("hysteresis_db", 6.)
+                    .with("key", if mode == "internal" { 0. } else { 1. }),
+            ),
+        );
+        let enabled = mode != "bypass";
+        let main = hard_left(audio(&mut p, dc(0.25, 24000), dc(0., 24000)))
+            .with_devices(vec![Arc::new((*gate).clone().with_enabled(enabled))]);
+        if mode == "internal" {
+            p.add_track(main);
+        } else {
+            let patch = Patch {
+                device_keys: vec![DeviceKey {
+                    device: gate.id(),
+                    source,
+                    tap: Tap::PreFader,
+                }],
+                ..Default::default()
+            };
+            p.add_track(patch.apply(&main).unwrap());
+        }
+        let factory = TestFactory::default().with(gate.id(), rizz_dsp::gate::create);
+        let (l, r) = render(p.compile_with(&factory, block), block, frames);
+        assert!(r.iter().all(|x| *x == 0.));
+        if mode == "external" {
+            external_out = Some(l);
+        } else if mode == "internal" {
+            assert!(
+                l[onset - 1] > 0.2,
+                "internal detector must follow the program signal: {}",
+                l[onset - 1]
+            );
+        } else {
+            assert!(l.iter().all(|&x| x == 0.25), "bypass must remain dry");
+        }
+    }
+
+    let l = external_out.unwrap();
+    let gain: Vec<f32> = l.iter().map(|x| x / 0.25).collect();
+    let first_above = |threshold, start| {
+        gain[start..]
+            .iter()
+            .position(|x| *x > threshold)
+            .map(|i| start + i)
+    };
+    let attack_half = first_above(0.5, onset).unwrap() - onset;
+    let release_half = gain[medium_end..].iter().position(|x| *x < 0.5).unwrap();
+    let hold_gain = gain[medium_end + 500];
+    let post_release_gain = gain[6000];
+    let retrigger_peak = gain[retrigger..8000].iter().fold(0f32, |a, x| a.max(*x));
+    eprintln!(
+        "detector_step attack_half_frames={attack_half} hold_gain_at_plus500={hold_gain} release_half_after_silence_frames={release_half} post_release_gain_6000={post_release_gain} hysteresis_retrigger_peak={retrigger_peak}"
+    );
+    assert!(
+        (250..=450).contains(&attack_half),
+        "10 ms attack half-time outside expected envelope: {attack_half}"
+    );
+    assert!(
+        hold_gain > 0.8,
+        "20 ms hold did not keep the open gain: {hold_gain}"
+    );
+    assert!(
+        (1000..=1250).contains(&release_half),
+        "hold + 5 ms release half-time outside expected envelope: {release_half}"
+    );
+    assert!(
+        post_release_gain < 0.01,
+        "release did not decay before retrigger: {post_release_gain}"
+    );
+    assert!(
+        retrigger_peak < 0.001,
+        "hysteresis band reopened a closed gate: {retrigger_peak}"
+    );
+}
+
+#[test]
 fn align_both_directions_before_automation_and_keep_pending_audio_on_swap() {
     let signal: Vec<_> = (0..24000).map(|i| (1 + i % 31) as f32 / 64.).collect();
     let trigger: Vec<_> = (0..24000).map(|i| (1 + i % 127) as f32 / 256.).collect();
