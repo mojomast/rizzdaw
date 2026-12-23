@@ -688,10 +688,10 @@ fn parameter_rows(
                         .focusable(true)
                         .focus_ring(2., 1., p.accent)
                         .on_step(move |s: &mut Studio, delta, _| {
-                            adjust.commit(s, (v + f64::from(delta) * step).clamp(0., 1.));
+                            let _ = adjust.commit(s, (v + f64::from(delta) * step).clamp(0., 1.));
                         })
                         .on_step_limit(move |s: &mut Studio, end, _| {
-                            limit.commit(s, if end { 1. } else { 0. });
+                            let _ = limit.commit(s, if end { 1. } else { 0. });
                         });
                     for (k, label, val) in [(0, "−", v - step), (1, "+", v + step)] {
                         let gesture = snapshot.begin(param);
@@ -701,7 +701,9 @@ fn parameter_rows(
                                 label,
                                 38.,
                                 false,
-                                move |s| gesture.commit(s, val.clamp(0., 1.)),
+                                move |s| {
+                                    let _ = gesture.commit(s, val.clamp(0., 1.));
+                                },
                             )
                             .label(format!(
                                 "{plugin_name} · {} {label} · {value}",

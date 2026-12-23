@@ -5,7 +5,7 @@ use rizz_core::{
 };
 use rizz_plugin::{FileKey, PluginDescriptor, ScanCache};
 use rizz_plugin_clap::host_service::{PluginHostEvent, PluginHostService, RestoreOutcome};
-use rizz_plugin_clap::param_ui::GenericParam;
+use rizz_plugin_clap::param_ui::{GenericParam, denormalize_param};
 use std::collections::{HashMap, HashSet};
 
 #[path = "plugins/lanes.rs"]
@@ -13,13 +13,30 @@ mod lanes;
 #[path = "plugins/restart.rs"]
 mod restart;
 
-fn validate_param(params: &[GenericParam], id: u32, expected: Option<&GenericParam>) -> Result<()> {
-    let mut matches = params.iter().filter(|p| p.info.id == id);
-    let live = matches.next().context("Parameter is unavailable")?;
-    ensure!(matches.next().is_none(), "Ambiguous plugin parameter ID");
+fn validate_param<'a>(
+    params: &'a [GenericParam],
+    id: u32,
+    expected: Option<&GenericParam>,
+) -> Result<&'a GenericParam> {
+    // Apply the inspector's whole-bank rule again at dispatch, before
+    // filtering hidden rows. The host can rescan between paint and press.
+    let mut ids = HashSet::with_capacity(params.len());
+    ensure!(
+        params.iter().all(|p| ids.insert(p.info.id)),
+        "Ambiguous plugin parameter ID"
+    );
+    let live = params
+        .iter()
+        .find(|p| p.info.id == id)
+        .context("Parameter is unavailable")?;
     ensure!(
         live.is_editable()
             && !live.info.is_hidden
+            && live.info.min < live.info.max
+            && (live.info.max - live.info.min).is_finite()
+            && live
+                .value
+                .is_some_and(|v| (live.info.min..=live.info.max).contains(&v))
             && live.normalized.is_some_and(|v| (0.0..=1.0).contains(&v)),
         "Parameter is unavailable"
     );
@@ -32,7 +49,7 @@ fn validate_param(params: &[GenericParam], id: u32, expected: Option<&GenericPar
             "Parameter changed elsewhere · review the current value and try again"
         );
     }
-    Ok(())
+    Ok(live)
 }
 
 #[cfg(test)]
@@ -69,6 +86,15 @@ fn inspector_rejects_stale_value_descriptor_and_duplicate_ids() {
     live.info.is_hidden = true;
     assert!(!valid(&live));
     assert!(validate_param(&[original.clone(), original.clone()], 3, Some(&original)).is_err());
+    live.info.id = 7;
+    assert!(validate_param(&[original.clone(), live.clone(), live], 3, Some(&original)).is_err());
+    for value in [None, Some(-1.), Some(101.), Some(f64::INFINITY)] {
+        let row = GenericParam {
+            value,
+            ..original.clone()
+        };
+        assert!(validate_param(std::slice::from_ref(&row), 3, Some(&row)).is_err());
+    }
 }
 
 pub(super) fn slots(doc: &Document) -> impl Iterator<Item = &DeviceSlot> {
@@ -77,6 +103,31 @@ pub(super) fn slots(doc: &Document) -> impl Iterator<Item = &DeviceSlot> {
         .flat_map(|t| t.devices())
         .chain(doc.master().devices())
         .map(AsRef::as_ref)
+}
+
+struct Activation {
+    id: u64,
+    next_write: u64,
+}
+
+/// Capture alongside the original row. An accepted write consumes the serial
+/// even when the old value is still visible and history hasn't changed yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParamStamp {
+    pub revision: u64,
+    pub activation: u64,
+    pub serial: u64,
+}
+
+/// Admission to the host only. This identifies one accepted send; it does
+/// not certify processing, plugin-side quantization, capture or undo.
+#[derive(Debug, PartialEq)]
+pub struct ParamQueued {
+    pub stamp: ParamStamp,
+    pub device: DeviceId,
+    pub instance: Id,
+    pub param: u32,
+    pub plain: f64,
 }
 
 pub(super) struct Rack {
@@ -89,7 +140,7 @@ pub(super) struct Rack {
     activating: Option<Id>,
     loaded: HashMap<Id, DeviceKind>,
     // UI-side lifetime only. The saved instance ID survives a host restart.
-    activations: HashMap<Id, u64>,
+    activations: HashMap<Id, Activation>,
     retiring: HashSet<Id>,
     restart: HashSet<Id>,
     // Only populated during a poll-owned rebuild of the current snapshot.
@@ -151,8 +202,13 @@ impl Rack {
     fn renew_activation(&mut self, id: Id) {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        self.activations
-            .insert(id, NEXT.fetch_add(1, Ordering::Relaxed));
+        self.activations.insert(
+            id,
+            Activation {
+                id: NEXT.fetch_add(1, Ordering::Relaxed),
+                next_write: 0,
+            },
+        );
     }
 
     // Only explicit Insert / Activate actions establish main-host consent.
@@ -366,7 +422,14 @@ impl DocumentController {
         if !self.plugin_live(id) || rack.restart.contains(&id) || rack.retiring.contains(&id) {
             return None;
         }
-        rack.activations.get(&id).copied()
+        rack.activations.get(&id).map(|a| a.id)
+    }
+    pub fn plugin_param_stamp(&self, id: Id) -> Option<ParamStamp> {
+        Some(ParamStamp {
+            activation: self.plugin_activation(id)?,
+            revision: self.document_revision(),
+            serial: self.audio.plugins.activations.get(&id)?.next_write,
+        })
     }
     pub fn effect_key_width(&self, instance: Id) -> Option<usize> {
         let rack = &self.audio.plugins;
@@ -796,25 +859,28 @@ impl DocumentController {
         normalized: f64,
     ) -> Result<()> {
         self.write_param(target, id, param, normalized, None)
+            .map(|_| ())
     }
 
     /// Commit a generic inspector gesture against its original snapshot.
     /// Revalidate in the same UI-thread operation as the write: a native
     /// editor can change a parameter without changing the document revision.
+    /// Ok(None) means a canonical no-op; only Ok(Some(_)) queued a write.
     pub fn commit_effect_param(
         &mut self,
         target: DeviceTarget,
         id: DeviceId,
         instance: Id,
+        stamp: ParamStamp,
         before: &GenericParam,
         normalized: f64,
-    ) -> Result<()> {
+    ) -> Result<Option<ParamQueued>> {
         self.write_param(
             target,
             id,
             before.info.id,
             normalized,
-            Some((instance, before)),
+            Some((instance, stamp, before)),
         )
     }
 
@@ -824,8 +890,8 @@ impl DocumentController {
         id: DeviceId,
         param: u32,
         normalized: f64,
-        expected: Option<(Id, &GenericParam)>,
-    ) -> Result<()> {
+        expected: Option<(Id, ParamStamp, &GenericParam)>,
+    ) -> Result<Option<ParamQueued>> {
         self.audio.ensure_ready()?;
         let device = self
             .editable_chain(target)?
@@ -838,28 +904,48 @@ impl DocumentController {
         };
         let instance = *instance;
         ensure!(
-            expected.is_none_or(|(owner, _)| owner == instance),
+            expected.is_none_or(|(owner, ..)| owner == instance),
             "Plugin instance changed"
         );
+        let stamp = self
+            .plugin_param_stamp(instance)
+            .context("Wait for the plugin to become active")?;
         ensure!(
-            self.plugin_live(instance) && !self.audio.plugins.restart.contains(&instance),
-            "Wait for the plugin to become active"
+            expected.is_none_or(|(_, original, _)| original == stamp),
+            "Plugin gesture expired"
         );
         ensure!(
             (0.0..=1.0).contains(&normalized),
             "Invalid parameter position"
         );
         let params = self.effect_params(instance)?;
-        validate_param(&params, param, expected.map(|(_, before)| before))?;
-        self.audio
-            .plugins
-            .host
-            .set_param_normalized(instance, param, normalized)?;
-        self.audio
-            .plugins
-            .dirty
-            .insert(instance, std::time::Instant::now());
-        Ok(())
+        let live = validate_param(&params, param, expected.map(|(_, _, before)| before))?;
+        // Use the descriptor we just validated. set_param_normalized would
+        // query a second, unchecked bank before doing this same conversion.
+        let plain = denormalize_param(&live.info, normalized);
+        if expected.is_some() && (live.normalized == Some(normalized) || live.value == Some(plain))
+        {
+            return Ok(None);
+        }
+        let next = stamp
+            .serial
+            .checked_add(1)
+            .context("Plugin write serial exhausted")?;
+        let rack = &mut self.audio.plugins;
+        let active = rack
+            .activations
+            .get_mut(&instance)
+            .context("Plugin gesture expired")?;
+        rack.host.set_param(instance, param, plain)?;
+        active.next_write = next;
+        rack.dirty.insert(instance, std::time::Instant::now());
+        Ok(Some(ParamQueued {
+            stamp,
+            device: id,
+            instance,
+            param,
+            plain,
+        }))
     }
 
     // Explicit save and export require a fresh snapshot even for native
@@ -1078,6 +1164,103 @@ mod tests {
                 .instrument_authorized(*instance, plugin)
         );
         assert!(ctl.export_wav().is_err());
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires RIZZ_TEST_PLUGIN pointing to the built project-owned CLAP fixture"]
+    fn same_id_restart_expires_gain_gesture_without_a_document_edit() -> Result<()> {
+        let path = PathBuf::from(std::env::var_os("RIZZ_TEST_PLUGIN").context("RIZZ_TEST_PLUGIN")?);
+        let key = FileKey::from_file(&path)?;
+        let plugins = rizz_plugin_clap::scan_one(&path)?;
+        ensure!(key == FileKey::from_file(&path)?, "Fixture changed");
+        let mut cache = ScanCache::new();
+        cache.upsert(CacheEntry {
+            key,
+            status: EntryStatus::Ok { plugins },
+        });
+        let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut ctl = Controller::open_preserving(&source, true)?;
+        ctl.adopt_scan(cache);
+        let target = DeviceTarget::Track(ctl.project().tracks()[0].id());
+        let device = ctl.add_effect(target, "org.rizzdaw.test-plugin")?;
+        let before = ctl.project().clone();
+        let slot = slots(&before).find(|d| d.id() == device).unwrap();
+        let DeviceKind::Clap { instance, .. } = slot.kind() else {
+            unreachable!()
+        };
+        let instance = *instance;
+        let stamp = ctl.plugin_param_stamp(instance).unwrap();
+        let rows = ctl.effect_params(instance)?;
+        let gain = rows.iter().find(|row| row.info.id == 1).unwrap();
+        let action = rows.iter().find(|row| row.info.id == 3).unwrap();
+        // 0.01 * 7 rounds to zero: no queue admission or dirty debounce.
+        assert!(
+            ctl.commit_effect_param(target, device, instance, stamp, action, 0.01)?
+                .is_none()
+        );
+        assert_eq!(ctl.plugin_param_stamp(instance), Some(stamp));
+        assert!(!ctl.plugin_changes_pending());
+
+        // Drive the fixture's RequestRestart through the real processor. No
+        // controller send, dirty mark, undo or selection change to mask a bug.
+        ctl.play()?;
+        ctl.audio.plugins.host.set_param(instance, 3, 1.)?;
+        let start = std::time::Instant::now();
+        while ctl.plugin_activation(instance) == Some(stamp.activation) {
+            let status = ctl.poll_plugins();
+            ensure!(
+                start.elapsed().as_secs() < 4,
+                "Restart not observed: {status:?}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        settle(&mut ctl)?;
+        let fresh = ctl
+            .plugin_param_stamp(instance)
+            .context("Fixture did not reactivate")?;
+        assert_ne!(fresh.activation, stamp.activation);
+        assert_eq!(fresh.serial, stamp.serial);
+        assert_eq!(fresh.revision, stamp.revision);
+        assert!(Arc::ptr_eq(&before, ctl.project()));
+        let err = ctl
+            .commit_effect_param(target, device, instance, stamp, gain, 0.75)
+            .unwrap_err();
+        assert!(err.to_string().contains("gesture expired"));
+        assert!(!ctl.plugin_changes_pending());
+
+        // A host-side gain change can also race dispatch *within* the new
+        // activation. Wait for the fixture to expose a different readback,
+        // without using a controller write to invalidate the serial.
+        ctl.audio.plugins.host.set_param(instance, 1, 1.5)?;
+        let start = std::time::Instant::now();
+        let changed = loop {
+            let rows = ctl.effect_params(instance)?;
+            let row = rows.into_iter().find(|row| row.info.id == 1).unwrap();
+            if row.value == Some(1.5) {
+                break row;
+            }
+            ensure!(start.elapsed().as_secs() < 4, "No gain readback");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        let err = ctl
+            .commit_effect_param(target, device, instance, fresh, gain, 0.125)
+            .unwrap_err();
+        assert!(err.to_string().contains("changed elsewhere"));
+        assert_eq!(ctl.plugin_param_stamp(instance), Some(fresh));
+        assert!(!ctl.plugin_changes_pending());
+        let queued = ctl
+            .commit_effect_param(target, device, instance, fresh, &changed, 0.125)?
+            .unwrap();
+        assert_eq!(queued.stamp, fresh);
+        settle(&mut ctl)?;
+        ctl.stop()?;
+        let rows = ctl.effect_params(instance)?;
+        assert_eq!(
+            rows.iter().find(|row| row.info.id == 1).unwrap().value,
+            Some(0.25)
+        );
         Ok(())
     }
 

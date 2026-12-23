@@ -5,6 +5,8 @@ use super::Studio;
 use rizz_core::{DeviceId, DeviceKind, PluginInstanceId, ProjectId, edit::DeviceTarget};
 use rizz_engine::automation::{Lanes, Parameter, Point, Shape};
 use rizz_plugin_clap::param_ui::GenericParam;
+use rizzdaw_rune::controller::plugins::{ParamQueued, ParamStamp};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 #[cfg(feature = "workspace-experimental")]
@@ -14,11 +16,10 @@ mod paging;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Target {
     session: ProjectId,
-    revision: u64,
+    stamp: ParamStamp,
     owner: DeviceTarget,
     device: DeviceId,
     instance: PluginInstanceId,
-    activation: u64,
     enabled: bool,
     frozen: bool,
     library: bool,
@@ -34,9 +35,8 @@ fn selected(s: &Studio) -> Option<Target> {
             return None;
         };
         return Some(Target {
-            activation: s.song.ctl.plugin_activation(*instance)?,
+            stamp: s.song.ctl.plugin_param_stamp(*instance)?,
             session: s.session_id,
-            revision: s.song.ctl.document_revision(),
             owner,
             device: slot.id(),
             instance: *instance,
@@ -68,9 +68,8 @@ fn selected(s: &Studio) -> Option<Target> {
         return None;
     };
     Some(Target {
-        activation: s.song.ctl.plugin_activation(*instance)?,
+        stamp: s.song.ctl.plugin_param_stamp(*instance)?,
         session: s.session_id,
-        revision: s.song.ctl.document_revision(),
         owner,
         device: slot.id(),
         instance: *instance,
@@ -86,6 +85,9 @@ pub(super) struct Inspector {
     generation: u64,
     next: Option<Instant>,
     rows: Vec<GenericParam>,
+    // Only numeric changes invalidate a press. Meter churn elsewhere and
+    // text-only changes must not cancel edits on a stable parameter.
+    readbacks: HashMap<u32, u64>,
     track_locked: bool,
     automation: Vec<u32>,
     bank: Option<Lanes>,
@@ -98,6 +100,7 @@ impl Inspector {
         self.generation = self.generation.wrapping_add(1);
         self.next = None;
         self.rows.clear();
+        self.readbacks.clear();
         self.track_locked = false;
         self.automation.clear();
         self.bank = None;
@@ -156,6 +159,16 @@ impl Inspector {
                 .eq(rows.iter().map(|p| &p.info))
         {
             self.generation = self.generation.wrapping_add(1);
+            self.readbacks.clear();
+        } else {
+            // Same ordered descriptors. Remember observed A → B → A changes
+            // even if no frame was painted while the value was B.
+            for (old, new) in self.rows.iter().zip(&rows) {
+                if old.value != new.value || old.normalized != new.normalized {
+                    let epoch = self.readbacks.entry(new.info.id).or_default();
+                    *epoch = epoch.wrapping_add(1);
+                }
+            }
         }
         self.rows = rows;
         self.error = error;
@@ -263,6 +276,7 @@ pub(super) fn poll(s: &mut Studio) -> bool {
 
 pub(super) struct Snapshot<'a> {
     pub rows: &'a [GenericParam],
+    readbacks: &'a HashMap<u32, u64>,
     pub generation: u64,
     pub target: Target,
 }
@@ -283,6 +297,7 @@ pub(super) fn snapshot(s: &Studio) -> Result<Snapshot<'_>, &str> {
     }
     Ok(Snapshot {
         rows: &state.rows,
+        readbacks: &state.readbacks,
         generation: state.generation,
         target,
     })
@@ -294,6 +309,7 @@ pub(super) fn snapshot(s: &Studio) -> Result<Snapshot<'_>, &str> {
 pub(super) struct Gesture {
     target: Target,
     generation: u64,
+    readback: u64,
     before: GenericParam,
 }
 
@@ -394,7 +410,11 @@ impl Snapshot<'_> {
         };
         let write = self.begin(row);
         let remove = write.clone();
-        let key = format!("param-lane-{}-{}-{tick}", write.key(), self.target.revision);
+        let key = format!(
+            "param-lane-{}-{}-{tick}",
+            write.key(),
+            self.target.stamp.revision
+        );
         let ready = !s.playing && !s.song.ctl.plugin_changes_pending();
         let label = if point.is_some() { "Replace" } else { "Write" };
         let hint = if s.playing {
@@ -440,6 +460,11 @@ impl Snapshot<'_> {
         Gesture {
             target: self.target,
             generation: self.generation,
+            readback: self
+                .readbacks
+                .get(&row.info.id)
+                .copied()
+                .unwrap_or_default(),
             before: row.clone(),
         }
     }
@@ -452,6 +477,12 @@ impl Gesture {
         self.target.enabled
             && inspector.target == Some(self.target)
             && inspector.generation == self.generation
+            && inspector
+                .readbacks
+                .get(&self.before.info.id)
+                .copied()
+                .unwrap_or_default()
+                == self.readback
             && inspector.rows.iter().any(|row| {
                 row.info == self.before.info
                     && row.value == self.before.value
@@ -479,7 +510,7 @@ impl Gesture {
         s.run(|ctl| {
             ctl.edit_plugin_automation(
                 &doc,
-                self.target.revision,
+                self.target.stamp.revision,
                 (track, self.target.device, self.target.instance),
                 &self.before,
                 old,
@@ -490,8 +521,12 @@ impl Gesture {
 
     pub fn focus_key(&self) -> String {
         format!(
-            "param-value-{}-{}-{}-{}",
-            self.target.session, self.target.device, self.target.instance, self.before.info.id,
+            "param-value-{}-{}-{}-{}-{}",
+            self.target.session,
+            self.target.device,
+            self.target.instance,
+            self.target.stamp.activation,
+            self.before.info.id,
         )
     }
 
@@ -499,31 +534,36 @@ impl Gesture {
     // under the pointer is rebuilt between press and release.
     pub fn key(&self) -> String {
         format!(
-            "{}-{}-{}-{}",
+            "{}-{}-{}-{}-{}",
             self.focus_key(),
             self.generation,
+            self.readback,
             self.before.value.map_or(0, f64::to_bits),
             self.before.normalized.map_or(0, f64::to_bits)
         )
     }
 
-    pub fn commit(&self, s: &mut Studio, normalized: f64) {
+    pub fn commit(&self, s: &mut Studio, normalized: f64) -> Option<ParamQueued> {
         if self.before.normalized == Some(normalized)
             || selected(s) != Some(self.target)
             || !self.current(&s.plugins.inspector)
         {
-            return;
+            return None;
         }
+        let mut queued = None;
         s.run(|ctl| {
-            ctl.commit_effect_param(
+            queued = ctl.commit_effect_param(
                 self.target.owner,
                 self.target.device,
                 self.target.instance,
+                self.target.stamp,
                 &self.before,
                 normalized,
-            )
+            )?;
+            Ok(())
         });
         s.plugins.inspector.next = None;
+        queued
     }
 }
 
@@ -538,8 +578,11 @@ mod tests {
     pub(super) fn target() -> Target {
         Target {
             session: ProjectId::new(),
-            revision: 1,
-            activation: 1,
+            stamp: ParamStamp {
+                revision: 1,
+                activation: 1,
+                serial: 0,
+            },
             owner: DeviceTarget::Master,
             device: DeviceId::new(),
             instance: PluginInstanceId::new(),
@@ -651,6 +694,7 @@ mod tests {
                     let target = state.target.unwrap();
                     let snapshot = Snapshot {
                         rows: &state.rows,
+                        readbacks: &state.readbacks,
                         target,
                         generation: state.generation,
                     };
@@ -757,11 +801,7 @@ mod tests {
         let now = Instant::now();
         let mut row = gain(42);
         inspector.refresh(Some(address), now, |_| Ok(vec![row.clone()]));
-        let press = |state: &Inspector| Gesture {
-            target: address,
-            generation: state.generation,
-            before: state.rows[0].clone(),
-        };
+        let press = |state: &Inspector| bridge_qualification::begin(state, 42);
         let old = press(&inspector);
         row.value_text = Some("0".into());
         inspector.refresh(Some(address), now + Duration::from_secs(1), |_| {

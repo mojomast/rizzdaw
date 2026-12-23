@@ -2,17 +2,18 @@
 //! generation) against the current snapshot at Begin; retain its Gesture
 //! rather than reconstructing one at release. Keep Sets local, drop on Cancel,
 //! consume once on matching Commit. Keep point commands on their own path.
-//! Still needed: a write receipt bound
-//! to the gesture and acknowledged state, and rollback on capture failure.
+//! ParamQueued identifies the admitted send only. Still needed: an applied
+//! receipt bound to that serial and rollback on capture failure.
 //! A dirty instance is not an acknowledgement or an undo boundary.
 use super::*;
 use anyhow::{Context, Result, ensure};
 use rizz_plugin::{CacheEntry, EntryStatus, FileKey, ScanCache};
 use std::{path::PathBuf, sync::Arc};
 
-fn begin(state: &Inspector, id: u32) -> Gesture {
+pub(super) fn begin(state: &Inspector, id: u32) -> Gesture {
     let snap = Snapshot {
         rows: &state.rows,
+        readbacks: &state.readbacks,
         generation: state.generation,
         target: state.target.unwrap(),
     };
@@ -28,7 +29,17 @@ fn identical_readback_cannot_revive_a_press_across_scope_changes() {
     assert!(state.refresh(Some(a), now, read));
     for other in [
         Target {
-            activation: a.activation + 1,
+            stamp: ParamStamp {
+                activation: a.stamp.activation + 1,
+                ..a.stamp
+            },
+            ..a
+        },
+        Target {
+            stamp: ParamStamp {
+                serial: a.stamp.serial + 1,
+                ..a.stamp
+            },
             ..a
         },
         Target {
@@ -36,7 +47,10 @@ fn identical_readback_cannot_revive_a_press_across_scope_changes() {
             ..a
         },
         Target {
-            revision: a.revision + 1,
+            stamp: ParamStamp {
+                revision: a.stamp.revision + 1,
+                ..a.stamp
+            },
             ..a
         },
         Target {
@@ -65,11 +79,55 @@ fn identical_readback_cannot_revive_a_press_across_scope_changes() {
         // Both switches must beat the read throttle, even within one frame.
         assert!(state.refresh(Some(other), now, read));
         assert!(!held.current(&state));
+        if other.stamp.activation != a.stamp.activation {
+            assert_ne!(held.focus_key(), begin(&state, 42).focus_key());
+        }
         assert!(state.refresh(Some(a), now, read));
         let fresh = begin(&state, 42);
         assert_eq!(held.focus_key(), fresh.focus_key());
         assert_ne!(held.key(), fresh.key());
         assert!(!held.current(&state));
+    }
+}
+
+#[test]
+fn numeric_round_trip_retires_only_the_changed_parameter_press() {
+    let mut state = Inspector::default();
+    let address = tests::target();
+    let mut now = Instant::now();
+    let mut refresh = |state: &mut Inspector, row| {
+        now += Duration::from_millis(60);
+        assert!(state.refresh(Some(address), now, |_| Ok(vec![row, tests::gain(7)])));
+    };
+    let original = tests::gain(42);
+    refresh(&mut state, original.clone());
+    let sibling = begin(&state, 7);
+    for changed in [
+        GenericParam {
+            value: Some(1e-20),
+            ..original.clone()
+        },
+        GenericParam {
+            normalized: Some(0.6),
+            ..original.clone()
+        },
+        GenericParam {
+            value: None,
+            normalized: None,
+            ..original.clone()
+        },
+    ] {
+        let held = begin(&state, 42);
+        refresh(&mut state, changed);
+        refresh(&mut state, original.clone());
+        let fresh = begin(&state, 42);
+        assert_eq!(held.before, fresh.before);
+        assert_eq!(held.generation, fresh.generation);
+        assert_eq!(held.focus_key(), fresh.focus_key());
+        assert_ne!(held.key(), fresh.key());
+        assert!(!held.current(&state));
+        assert!(fresh.current(&state));
+        assert!(sibling.current(&state));
     }
 }
 
@@ -177,7 +235,7 @@ fn late_release_cancel_noop_and_failed_commit_preserve_redo() -> Result<()> {
     let before = s.song.doc().clone();
     s.fx.select(Some(b));
     assert!(snapshot(&s).is_err());
-    held.commit(&mut s, 0.125); // selection changed before the next poll
+    assert!(held.commit(&mut s, 0.125).is_none()); // selection changed before the next poll
     let sibling = select_gain(&mut s, b);
     assert_ne!(held.target.instance, sibling.target.instance);
     assert_eq!(held.before, sibling.before);
@@ -190,6 +248,7 @@ fn late_release_cancel_noop_and_failed_commit_preserve_redo() -> Result<()> {
             held.target.owner,
             b,
             held.target.instance,
+            held.target.stamp,
             &held.before,
             0.125,
         )
@@ -197,7 +256,7 @@ fn late_release_cancel_noop_and_failed_commit_preserve_redo() -> Result<()> {
     assert!(err.to_string().contains("Plugin instance changed"));
     let returned = select_gain(&mut s, a);
     assert_ne!(held.generation, returned.generation);
-    held.commit(&mut s, 0.125); // same selection again, wrong generation
+    assert!(held.commit(&mut s, 0.125).is_none()); // same selection again, wrong generation
     assert!(!s.song.ctl.plugin_changes_pending());
 
     s.song
@@ -208,18 +267,18 @@ fn late_release_cancel_noop_and_failed_commit_preserve_redo() -> Result<()> {
     let snap = snapshot(&s).unwrap();
     assert!(matches!(snap.point_mode(&s), PointMode::Blocked(..)));
     let gain = snap.rows.iter().find(|row| row.info.id == 1).unwrap();
-    snap.begin(gain).commit(&mut s, 0.125);
+    assert!(snap.begin(gain).commit(&mut s, 0.125).is_none());
     assert!(!s.song.ctl.plugin_changes_pending());
     assert!(s.song.ctl.undo()?);
     let revision = s.song.ctl.document_revision();
-    returned.commit(&mut s, 0.125); // same document Arc, different revision
+    assert!(returned.commit(&mut s, 0.125).is_none()); // same document Arc, different revision
     drop(select_gain(&mut s, a)); // cancelling never sends a restore write
     let current = select_gain(&mut s, a);
     s.notice = "unchanged".into();
-    current.commit(&mut s, 0.5);
+    assert!(current.commit(&mut s, 0.5).is_none());
     assert_eq!(s.notice, "unchanged");
     assert!(!s.song.ctl.plugin_changes_pending());
-    current.commit(&mut s, f64::NAN);
+    assert!(current.commit(&mut s, f64::NAN).is_none());
     assert!(s.notice.contains("Invalid parameter position"));
     assert!(!s.song.ctl.plugin_changes_pending());
     assert_eq!(gains(&s, &held, &sibling)?, [1., 1.]);
@@ -254,7 +313,33 @@ fn queued_commit_is_not_history_and_undo_restores_both_readbacks() -> Result<()>
     let before = s.song.doc().clone();
     let revision = s.song.ctl.document_revision();
     s.song.ctl.play()?;
-    press.commit(&mut s, 0.125);
+    let queued = press.commit(&mut s, 0.125).context("Gain was not queued")?;
+    assert_eq!(queued.stamp, press.target.stamp);
+    assert_eq!(queued.device, a);
+    assert_eq!(queued.instance, press.target.instance);
+    assert_eq!(queued.param, 1);
+    assert_eq!(queued.plain, 0.25);
+    // Before even polling the inspector or advancing history, the retained
+    // callback and a direct retry at the controller must both be inert.
+    assert!(snapshot(&s).is_err());
+    assert!(press.commit(&mut s, 0.75).is_none());
+    let err = s
+        .song
+        .ctl
+        .commit_effect_param(
+            press.target.owner,
+            a,
+            queued.instance,
+            queued.stamp,
+            &press.before,
+            0.75,
+        )
+        .unwrap_err();
+    assert!(err.to_string().contains("gesture expired"));
+    assert_eq!(
+        s.song.ctl.plugin_param_stamp(sibling.target.instance),
+        Some(sibling.target.stamp)
+    );
     assert!(s.song.ctl.plugin_changes_pending(), "{}", s.notice);
     assert!(Arc::ptr_eq(&before, s.song.doc()));
     assert_eq!(s.song.ctl.document_revision(), revision);
