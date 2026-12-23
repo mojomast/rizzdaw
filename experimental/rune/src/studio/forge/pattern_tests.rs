@@ -116,15 +116,14 @@ fn busy_controller_preserves_take_and_rebased_apply_for_retry() -> anyhow::Resul
 
 #[test]
 fn stale_scalar_release_cannot_restore_over_newer_edit_or_consume_take() -> anyhow::Result<()> {
-    use rizz_vm::forge::control::ScalarTransaction;
+    use crate::forge::controls::ScalarCapture;
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let (mut rt, target) = mounted(&folder)?;
     let before = rt.state.song.doc().clone();
     rt.click(PREVIEW);
     rt.update(|s, _| {
         let draft = &s.forge.editor.as_ref().unwrap().draft;
-        s.forge.controls.transaction =
-            Some(ScalarTransaction::begin(draft, "filter1.cutoff").unwrap());
+        s.forge.controls.transaction = Some(ScalarCapture::begin(draft, "filter1.cutoff").unwrap());
         edit(s, target, |d| d.set("filter1.cutoff", json!(0.38125)));
     });
     let request = rt
@@ -141,7 +140,7 @@ fn stale_scalar_release_cannot_restore_over_newer_edit_or_consume_take() -> anyh
     assert!(Arc::ptr_eq(rt.state.song.doc(), &before));
     // Same cancellation path as a captured knob's cancelled pointer-up.
     let transaction = rt.state.forge.controls.transaction.take().unwrap();
-    edit(&mut rt.state, target, |d| transaction.cancel(d).map(drop));
+    edit(&mut rt.state, target, |d| transaction.finish(d, true));
     assert!(rt.state.notice.contains("Stale Forge scalar"));
     resume_take(&mut rt);
     rt.click(COMMIT);

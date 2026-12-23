@@ -3,11 +3,11 @@
 //! geometry come from `rizz_vm::forge::oscillator`; layout flow, pixels,
 //! input routing and scrolling stay host-owned here.
 use super::super::Studio;
-use super::controls::{Cursor, tile};
+use super::controls::{Cursor, ScalarCapture, tile};
 use super::dock::Dock;
 use super::{cohesive, edit};
 use rizz_dsp::forge::params::{DESCRIPTORS, Descriptor};
-use rizz_vm::forge::control::{ROTARY_CONTROL_FLOW_SPACING, ScalarTransaction};
+use rizz_vm::forge::control::ROTARY_CONTROL_FLOW_SPACING;
 use rizz_vm::forge::oscillator::{
     OSCILLATOR_SECTION_CHOICE_HEIGHT, OSCILLATOR_SECTION_COMPACT_WIDTH, OSCILLATOR_SECTION_SPACING,
     oscillator_section_required_height, oscillator_section_view,
@@ -97,7 +97,7 @@ fn waveform_strip(
                             .editor
                             .as_ref()
                             .filter(|e| e.writable(s, target))
-                            .and_then(|e| ScalarTransaction::begin(&e.draft, pos_key));
+                            .and_then(|e| ScalarCapture::begin(&e.draft, pos_key));
                     }
                     Phase::Move => {
                         let Some(mut transaction) = s.forge.controls.transaction.take() else {
@@ -127,13 +127,7 @@ fn waveform_strip(
                     Phase::Up => {
                         if let Some(transaction) = s.forge.controls.transaction.take() {
                             let cancelled = d.cancelled();
-                            edit(s, target, move |draft| {
-                                if cancelled {
-                                    transaction.cancel(draft).map(|_| ())
-                                } else {
-                                    transaction.commit(draft).map(|_| ())
-                                }
-                            });
+                            edit(s, target, move |draft| transaction.finish(draft, cancelled));
                             tx.instant();
                         }
                     }

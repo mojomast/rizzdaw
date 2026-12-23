@@ -4,9 +4,10 @@
 //! `set_route_present`, `set_plain`); chrome and input routing stay
 //! host-owned here.
 use super::super::{Studio, fx};
+use super::controls::{self, ScalarCapture};
 use super::dock::{self, Dock, Gesture};
 use rizz_dsp::forge::params::V1;
-use rizz_vm::forge::control::{Gesture as ScalarGesture, ScalarTransaction, readout};
+use rizz_vm::forge::control::{Gesture as ScalarGesture, readout};
 use rizz_vm::forge::matrix::{
     MATRIX_SECTION_COMPACT_WIDTH, MATRIX_SECTION_CONTROL_SPACING, MATRIX_SECTION_SPACING,
     MatrixSectionView, matrix_row_height, matrix_section_required_height, matrix_section_view,
@@ -362,10 +363,14 @@ impl Row {
                 tx.instant();
             })
             .on_double_press(move |s: &mut Studio, tx: &mut rune::Tx| {
+                if !controls::accept_press(s, self.target, desc.key, tx) {
+                    return;
+                }
                 set(s, f64::from(desc.default));
                 tx.instant();
             })
             .on_drag(move |s: &mut Studio, drag, tx| {
+                controls::press_phase(s, self.target, desc.key, drag);
                 if drag.phase == Phase::Down {
                     if !self.current(s) {
                         return;
@@ -374,7 +379,7 @@ impl Row {
                         .forge
                         .editor
                         .as_ref()
-                        .and_then(|e| ScalarTransaction::begin(&e.draft, desc.key));
+                        .and_then(|e| ScalarCapture::begin(&e.draft, desc.key));
                     drag.data = width - 12.;
                     dock::focus(s, tx, format!("forge-matrix-{slot}-depth"));
                     return;
@@ -386,7 +391,7 @@ impl Row {
                         .controls
                         .transaction
                         .as_ref()
-                        .is_none_or(|tr| tr.control().key() != desc.key)
+                        .is_none_or(|tr| tr.key() != desc.key)
                     || !s
                         .forge
                         .editor
@@ -407,11 +412,11 @@ impl Row {
                 let mut ongoing = None;
                 super::edit(s, self.target, |d| {
                     if cancel {
-                        return tr.cancel(d).map(|_| ());
+                        return tr.finish(d, true);
                     }
                     tr.change(d, ScalarGesture::SetPosition(position.clamp(0., 1.)))?;
                     if drag.phase == Phase::Up {
-                        tr.commit(d)?;
+                        tr.finish(d, false)?;
                     } else {
                         ongoing = Some(tr);
                     }

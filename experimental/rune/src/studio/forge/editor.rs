@@ -916,9 +916,10 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
                 .help_when_truncated(identity),
         );
     // The pedal fits in some narrow panels where the editor normally shows
-    // only a promotion button. Keep the selected cutoff/entry mounted in the
-    // scrollable viewport instead of leaving an invisible numeric session.
-    let enlarge = (w < 436. || h < 182.) && s.page != crate::Page::Devices && !cutoff_selected;
+    // only a promotion button. Keep the scrollable editor for the entire
+    // pedal session, even when Right moves the ring off the cutoff.
+    let enlarge =
+        (w < 436. || h < 182.) && s.page != crate::Page::Devices && !s.forge.controls.pedal_session;
     if !enlarge
         && e.draft.dirty()
         && let Some(view) = &compare_view
@@ -2089,6 +2090,39 @@ mod tests {
         assert!(!rt.state.song.ctl.forge_edit_active());
         assert_eq!(rt.state.song.ctl.document_revision(), revision);
         budget.check();
+        Ok(())
+    }
+
+    #[test]
+    fn narrow_pedal_handoff_keeps_the_next_filter_knob_visible() -> anyhow::Result<()> {
+        let (_folder, mut s, _) = instrument()?;
+        s.switch(crate::Page::Arrange);
+        s.layout.bottom_tab = crate::layout::BottomTab::Devices;
+        s.layout.bottom_open = true;
+        s.layout.bottom_height_devices = 400.;
+        let mut rt = Runtime::new(
+            s,
+            |s, _: &mut Cx<Studio>| crate::forge::view(s, 410., 400.),
+            (410., 400.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.016);
+        settle(&mut rt);
+        let (x, y) = rt.find("forge-cutoff").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_move(x, y - 12.);
+        rt.frame(0.016);
+        rt.pointer_up(x, y - 12.);
+        rt.frame(0.016);
+        settle(&mut rt);
+        assert_eq!(active_control(&rt), "forge-deep-filter1.cutoff");
+        key(&mut rt, rune::Key::Right);
+        settle(&mut rt);
+        assert!(rt.find("forge-enlarge").is_none());
+        assert_eq!(active_control(&rt), "forge-deep-filter1.resonance");
+        let before = draft_value(&mut rt, "filter1.resonance");
+        key(&mut rt, rune::Key::Up);
+        assert_ne!(draft_value(&mut rt, "filter1.resonance"), before);
         Ok(())
     }
 

@@ -173,8 +173,10 @@ fn knob(
                 apply_one(s, ScalarGesture::SetPosition(v));
             }
         })
-        .on_double_press(move |s: &mut Studio, _tx: &mut rune::Tx| {
-            apply_one(s, ScalarGesture::Reset);
+        .on_double_press(move |s: &mut Studio, tx: &mut rune::Tx| {
+            if controls::accept_press(s, target, key, tx) {
+                apply_one(s, ScalarGesture::Reset);
+            }
         })
         .on_wheel(move |s: &mut Studio, wheel, tx| {
             if wheel.cancelled || wheel.momentum || wheel.mods.cmd || wheel.mods.alt {
@@ -293,7 +295,11 @@ fn knob_column(
         if e.writable(s, target) {
             readout
                 .help("Click to type a value. Enter commits; Escape cancels.")
+                .on_drag(move |s: &mut Studio, drag, _| controls::press_phase(s, target, key, drag))
                 .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
+                    if !controls::accept_press(s, target, key, tx) {
+                        return;
+                    }
                     dock::focus(s, tx, format!("forge-play-{key}"));
                     controls::begin_entry(s, tx, key, "");
                 })

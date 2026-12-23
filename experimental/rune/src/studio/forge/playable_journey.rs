@@ -456,6 +456,124 @@ fn cutoff_pedal_drag_publishes_preview_draft_apply_and_undo() -> anyhow::Result<
 }
 
 #[test]
+fn cutoff_reset_and_readout_cannot_land_on_a_rebound_pedal() -> anyhow::Result<()> {
+    let (_folder, source) = forge_project("cutoff-owner", &["Gold Finch", "Cloud Map"])?;
+    let mut rt = runtime(&source)?;
+    rt.update(|s, _| {
+        s.select_track(0);
+        super::reveal(s);
+    });
+    rt.frame(0.016);
+    rt.settle_all();
+    // Same geometry and same cutoff on both tracks: release must check
+    // identity even when the newly presented face looks identical.
+    let (x, y) = rt.find("forge-cutoff-readout").unwrap();
+    rt.pointer_down(x, y);
+    rt.frame(0.016);
+    rt.update(|s, _| s.select_track(1));
+    rt.frame(0.016);
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    assert!(rt.state.forge.editor.is_none());
+    assert!(rt.state.forge.controls.entry.is_none());
+    rt.settle_all();
+    // The second down arms Rune's double-press, which is dispatched after
+    // drag-up. Advance only the document revision before the second up.
+    let (x, y) = rt.find("forge-cutoff").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    rt.pointer_down(x, y);
+    rt.frame(0.016);
+    rt.state.song.ctl.add_track("Advance revision")?;
+    rt.update(|s, _| s.song.reindex());
+    rt.frame(0.016);
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    assert!(rt.state.forge.editor.is_none());
+    assert!(rt.state.forge.pedal_drag.is_none());
+    rt.settle_all();
+    assert_eq!(cutoff_text(&rt, "forge-cutoff-readout"), "3.10 kHz");
+    // A fresh double-press on that revision must still reset to 1 kHz.
+    let (x, y) = rt.find("forge-cutoff").unwrap();
+    for _ in 0..2 {
+        rt.pointer_down(x, y);
+        rt.frame(0.016);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+    }
+    let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+    assert!((draft.plain("filter1.cutoff").unwrap() - 1000.).abs() < 0.01);
+    Ok(())
+}
+
+#[test]
+fn held_cutoff_cannot_restore_metadata_over_another_edit() -> anyhow::Result<()> {
+    let (_folder, source) = forge_project("cutoff-stale", &["Gold Finch"])?;
+    let mut rt = runtime(&source)?;
+    open_playable(&mut rt);
+    rt.settle_all();
+    let doc = rt.state.song.doc().clone();
+    let (x, y) = rt.find("forge-play-filter1.cutoff").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_move(x, y - 9.);
+    rt.frame(0.016);
+    assert!((cutoff_wire(&rt) - 0.78).abs() < 1e-6);
+    key(&mut rt, rune::Key::Right);
+    key(&mut rt, rune::Key::Up);
+    let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+    assert_eq!(draft.last_touched(), Some("filter2.cutoff"));
+    let after_keys = draft.request().unwrap();
+    assert!(rt.state.forge.controls.transaction.is_some());
+    rt.cancel_pointer();
+    rt.frame(0.016);
+    assert_eq!(
+        rt.state.forge.editor.as_ref().unwrap().draft.request(),
+        Some(after_keys)
+    );
+    assert!(rt.state.forge.controls.transaction.is_none());
+
+    // A later Grit edit carries an insert request outside the cutoff wire
+    // value. Neither another preview nor release may rewind those fields.
+    let (x, y) = rt.find("forge-play-filter1.cutoff").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_move(x - 9., y);
+    rt.frame(0.016);
+    rt.update(|s, _| {
+        let target = s.forge.editor.as_ref().unwrap().draft.target();
+        super::edit(s, target, |draft| {
+            draft.performance(
+                &rizz_vm::forge::Mapping {
+                    key: "filter1.drive".into(),
+                    label: "Grit".into(),
+                },
+                9.,
+            )
+        });
+    });
+    let after_grit = rt
+        .state
+        .forge
+        .editor
+        .as_ref()
+        .unwrap()
+        .draft
+        .request()
+        .unwrap();
+    assert_eq!(after_grit.grit, Some(0.5));
+    rt.pointer_move(x - 27., y);
+    rt.frame(0.016);
+    rt.pointer_up(x - 36., y);
+    rt.frame(0.016);
+    assert_eq!(
+        rt.state.forge.editor.as_ref().unwrap().draft.request(),
+        Some(after_grit)
+    );
+    assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
 fn cutoff_playable_dock_drag_fine_wheel_and_entry_share_one_value() -> anyhow::Result<()> {
     let (_folder, source) = forge_project("cutoff-dock", &["Gold Finch"])?;
     let mut rt = runtime(&source)?;

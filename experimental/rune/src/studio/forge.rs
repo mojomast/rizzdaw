@@ -420,6 +420,7 @@ impl PedalControl {
 fn open_cutoff(s: &mut Studio, target: Target, value: Option<f32>) {
     editor::open(s, target, value);
     if editing(s) {
+        s.forge.controls.pedal_session = true;
         s.forge.controls.group = ControlSection::Filter1 as usize;
         s.forge.dock_cursor = Some("forge-deep-filter1.cutoff".into());
     }
@@ -1035,7 +1036,11 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         .shadow(7.0, 22.0, Color::BLACK.alpha(0.48))
         .clip_rounded(if compact { 14.0 } else { 20.0 })
         .child(header)
-        .child(content)
+        // Rune resolves press and double-press *after* drag-up, using the
+        // live keyed path. Retire that path on a track, slot or revision
+        // change so a held click cannot activate a replacement control.
+        // Leaf keys stay stable for keyboard focus and accessibility.
+        .child(content.key(format!("forge-pedal-controls-{target:?}")))
         .child(footer)
         .child(fx::screw(7.0, 7.0, colors))
         .child(fx::screw(pedal_w - 15.0, 7.0, colors))
