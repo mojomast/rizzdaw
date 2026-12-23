@@ -569,3 +569,124 @@ fn print_refusal_tracks_controller_then_click_uses_the_native_job() -> Result<()
     assert_eq!(rt.state.song.doc().track(track).unwrap().clips().len(), 1);
     Ok(())
 }
+
+#[test]
+fn tempo_stale_strings_print_allows_compose_restore_and_reprint_while_trimmed_stays_guarded()
+-> Result<()> {
+    use crate::workspace::{self, Panel};
+    use rizz_engine::automation::{Point, Shape};
+    use rizzdaw_rune::controller::manifold::{Attack, Lanes, Values};
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut s = studio(&dir)?;
+    let (track, part) = selected(&s).unwrap();
+    let instance = part.instance();
+    let mut base = Values::default();
+    base.bow_pressure = 0.58;
+    let lanes = Lanes {
+        decay: vec![Point {
+            tick: 0,
+            value: 3.0,
+            shape: Shape::Linear,
+        }],
+        brightness: vec![Point {
+            tick: 240,
+            value: 0.65,
+            shape: Shape::Linear,
+        }],
+    };
+    let doc = s.song.doc().clone();
+    s.song
+        .ctl
+        .apply_string_patch(&doc, track, instance, base, Attack::Bow)?;
+    let doc = s.song.doc().clone();
+    s.song
+        .ctl
+        .apply_manifold_edit(&doc, track, instance, base, lanes.clone())?;
+    let doc = s.song.doc().clone();
+    let notes = vec![super::super::Note {
+        occurrence: 1,
+        channel: 0,
+        key: 62,
+        velocity: 100,
+        start: 0,
+        duration: 480,
+    }];
+    s.song
+        .ctl
+        .replace_manifold_notes(&doc, track, instance, notes.clone())?;
+    let ready = s
+        .song
+        .ctl
+        .prepare_manifold_print(track, instance, 1440)?
+        .render_native()?;
+    s.song.ctl.commit_manifold_print(ready)?;
+    let saved = dir.path().join("StringsTempo.rizz");
+    s.song.ctl.save_as(&saved)?;
+    drop(s);
+
+    // Cold reopen in Compose Strings with Piano Roll unmounted.
+    let mut s = Studio::new(crate::Score::load(&saved, true)?);
+    let track_idx = s
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == track)
+        .unwrap();
+    s.select_track(track_idx);
+    s.switch(crate::Page::Arrange);
+    s.layout.bottom_open = true;
+    s.layout.bottom_tab = crate::layout::BottomTab::Editor;
+    s.layout.float_editor = false;
+    workspace::open(&mut s);
+    native_part::open_editor(&mut s);
+    assert!(workspace::mounted(&s, Panel::Strings));
+    assert!(!workspace::mounted(&s, Panel::Notes));
+
+    // Change project tempo: playback is stale, yet Compose Strings MUST keep Restore enabled.
+    s.song.ctl.set_tempo(110.)?;
+    assert!(s.song.ctl.play().unwrap_err().to_string().contains("Tempo"));
+    workspace_sync(&mut s);
+    let key = format!("strings-{}-{track}-{instance}", s.session_id);
+    let restore = format!("wui-np-{key}-restore");
+    let mut rt = compose(s);
+    assert!(rt.find(&restore).is_some());
+    assert!(rt.find("strings-printed-route").is_none());
+
+    // Restore via the Compose Strings button recalls exact Bow attack, notes, and lanes.
+    click(&mut rt, &restore);
+    let (_, recalled) = selected(&rt.state).unwrap();
+    assert!(!recalled.has_backing());
+    assert_eq!(recalled.attack(), Attack::Bow);
+    assert_eq!(recalled.base(), base);
+    assert_eq!(recalled.lanes(), &lanes);
+    assert_eq!(recalled.notes(), notes.as_slice());
+
+    // Reprint at the new tempo and verify playback admission + undo/redo.
+    click(&mut rt, "strings-print");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while rt.state.native.job.is_some() {
+        assert!(std::time::Instant::now() < deadline, "{}", rt.state.notice);
+        rt.update(|s, tx| {
+            native_part::poll(s, tx);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(4));
+    }
+    rt.frame(0.016);
+    assert!(rt.state.song.ctl.play().is_ok());
+    let _ = rt.state.song.ctl.stop();
+    let clip = rt.state.song.doc().track(track).unwrap().clips()[0].id();
+
+    // Trim the printed clip: edited backing MUST disable Restore so user edits are never dropped.
+    rt.state
+        .song
+        .ctl
+        .trim_clip(clip, rizz_core::edit::TrimEdge::End, -120)?;
+    rt.update(|s, tx| {
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(rt.find(&restore).is_none());
+    Ok(())
+}

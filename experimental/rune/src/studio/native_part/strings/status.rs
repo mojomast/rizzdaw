@@ -15,6 +15,7 @@ pub(super) struct Binding {
     model: NativePartModel,
     rate: u32,
     backing_current: bool,
+    backing_restorable: bool,
 }
 
 fn current(s: &Studio) -> Option<&Binding> {
@@ -55,6 +56,7 @@ pub(super) fn sync(s: &mut Studio) -> bool {
     let score = identity != PartIdentity::UnrelatedMidi;
     let rate = s.song.ctl.render_rate();
     let backing_current = part.backing_current(s.song.doc(), rate);
+    let backing_restorable = backing_current || part.backing_restorable(s.song.doc());
     let model = NativePartModel {
         key: format!("strings-{}-{id}-{}", target.session, target.instance),
         label: track.name().to_owned(),
@@ -81,6 +83,7 @@ pub(super) fn sync(s: &mut Studio) -> bool {
         model,
         rate,
         backing_current,
+        backing_restorable,
     });
     true
 }
@@ -99,7 +102,7 @@ fn restore_allowed(s: &Studio, b: &Binding) -> bool {
         && !ctl.undo_stack().in_gesture()
         && ctl.extensions().newer_schema.is_none()
         && matches!(ctl.track_locked(b.target.track), Ok(false))
-        && b.backing_current
+        && b.backing_restorable
         && s.song.doc().track(b.target.track).is_some_and(|t| {
             matches!(t.clips(), [clip] if ctl.extensions().clips.get(&clip.id()).is_none_or(|m| m.is_empty()))
         })
@@ -146,11 +149,16 @@ pub(super) fn summary(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El>
         Some("Return to the Strings track to finish its draft.")
     } else if model.identity == PartIdentity::UnrelatedMidi {
         Some("Open Piano Roll to move the MIDI clip to a new track.")
-    } else if printed(s) && !b.backing_current {
+    } else if printed(s) && !b.backing_restorable {
         Some("Backing changed. Check the print timing and media in Piano Roll.")
     } else if printed(s) {
         model.enabled = restore_allowed(s, b);
-        (!model.enabled).then_some("Open Piano Roll to inspect the print before restoring notes.")
+        if !b.backing_current {
+            Some("Tempo or device rate changed. Restore notes and print again.")
+        } else {
+            (!model.enabled)
+                .then_some("Open Piano Roll to inspect the print before restoring notes.")
+        }
     } else {
         return None;
     };
