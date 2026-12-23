@@ -10,6 +10,7 @@ use std::time::Duration;
 #[cfg(feature = "workspace-experimental")]
 #[path = "record/header.rs"]
 mod header;
+#[cfg(feature = "workspace-experimental")]
 #[path = "record/timing.rs"]
 mod timing;
 
@@ -19,6 +20,7 @@ pub struct State {
     settings: Settings,
     devices: Vec<InputDevice>,
     scan: Option<JoinHandle<Result<Vec<InputDevice>, String>>>,
+    #[cfg(feature = "workspace-experimental")]
     timing: timing::State,
     #[cfg(feature = "workspace-experimental")]
     generation: u64,
@@ -251,6 +253,7 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
 }
 
 /// Join a finished read-only timing review even when another page is visible.
+#[cfg(feature = "workspace-experimental")]
 pub fn timing_poll(s: &mut Studio, tx: &mut Tx) -> bool {
     timing::poll(s, tx)
 }
@@ -662,18 +665,21 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         );
     }
     let midi = super::midiin::section(s, p, u);
-    let timing_section = timing::section(s, p, u, w);
-    panel
-        .child(if stacked {
-            midi.absolute(0., offset * u)
-        } else {
-            midi
-        })
-        .child(if stacked {
+    let panel = panel.child(if stacked {
+        midi.absolute(0., offset * u)
+    } else {
+        midi
+    });
+    #[cfg(feature = "workspace-experimental")]
+    let panel = {
+        let timing_section = timing::section(s, p, u, w);
+        panel.child(if stacked {
             timing_section.absolute(0., offset * u)
         } else {
             timing_section
         })
+    };
+    panel
 }
 
 #[cfg(test)]

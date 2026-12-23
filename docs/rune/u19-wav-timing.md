@@ -64,7 +64,7 @@ the implementation:
 | Fixture | Reference cue | Recorded cue | Expected report |
 |---|---|---|---|
 | Controller + Studio: inverted late | 48 kHz mono float32, 8192 frames, +0.25 at frame 1000 | -0.25 at frame 1600 | lag +600 frames, 12.5 ms late, correction -12.5 ms, proposed -13 ms, inverted true, confidence > 0.9999, both files byte-identical after |
-| Same pair reversed | recorded as reference (negative impulse at 1000) | positive impulse at 1600 | lag -600 frames, 12.5 ms early, correction +12.5 ms, proposed +13 ms, inverted true |
+| Same pair reversed | negative impulse at 1600 as reference | positive impulse at 1000 as recorded | lag -600 frames, 12.5 ms early, correction +12.5 ms, proposed +13 ms, inverted true |
 | Controller: same polarity early | 48 kHz mono float32, 8192 frames, +0.3 at frame 1000 | +0.3 at frame 520 | lag -480 frames, -10.0 ms early, correction +10.0 ms, proposed +10 ms, inverted false, confidence > 0.9999 |
 | CLI: same polarity early | 48 kHz mono float32, 4096 frames, +0.4 at frame 1000 | +0.4 at frame 760 | JSON `lag_frames` -240, `lag_ms` -5.0, `correction_ms` 5.0, `inverted` false, confidence > 0.9999, files unchanged |
 | Refusal | 48 kHz fixture | 44.1 kHz fixture (or missing selection / mismatched rates) | error text reports the rate mismatch; no report/revision change; both files unchanged |
