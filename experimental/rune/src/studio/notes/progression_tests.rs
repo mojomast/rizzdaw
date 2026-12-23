@@ -122,6 +122,7 @@ fn diatonic_progression_places_four_chords_atomically_with_undo_redo() -> anyhow
     );
 
     assert!(rt.state.song.ctl.undo()?);
+    rt.invalidate();
     rt.frame(0.016);
     assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
     assert!(
@@ -131,6 +132,7 @@ fn diatonic_progression_places_four_chords_atomically_with_undo_redo() -> anyhow
     );
     assert!(lane_element(&rt).is_none());
     assert!(rt.state.song.ctl.redo()?);
+    rt.invalidate();
     rt.frame(0.016);
     assert_eq!(rt.state.song.doc(), &after);
     assert_eq!(
@@ -179,10 +181,11 @@ fn progression_refuses_pentatonic_and_unavailable_diatonic_shapes_without_a_writ
     rt.frame(0.);
     for (root, scale, expected) in [
         (6_u8, Scale::Pentatonic, "seven-note key"),
-        (2, Scale::Dorian, "no major or minor chord stamp"),
+        (2, Scale::Dorian, "Major and Minor keys only"),
     ] {
         let clip = current(&rt.state).unwrap().clone();
         rt.state.song.ctl.set_midi_key(&clip, root, scale)?;
+        rt.invalidate();
         rt.frame(0.016);
         let before = rt.state.song.doc().clone();
         let depth = rt.state.song.ctl.undo_stack().undo_len();
@@ -231,10 +234,12 @@ fn chord_lane_matches_committed_midi_inversions_and_timing_after_reopen() -> any
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
 
     assert!(rt.state.song.ctl.undo()?);
+    rt.invalidate();
     rt.frame(0.016);
     assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
     assert!(lane_element(&rt).is_none());
     assert!(rt.state.song.ctl.redo()?);
+    rt.invalidate();
     rt.frame(0.016);
     assert_eq!(rt.state.song.doc(), &after);
     assert_eq!(
@@ -275,5 +280,62 @@ fn chord_lane_matches_committed_midi_inversions_and_timing_after_reopen() -> any
         lane.rect[1] + lane.rect[3] <= grid.rect[1] + 0.5,
         "reopened lane stays above the grid"
     );
+    Ok(())
+}
+
+#[test]
+fn progression_button_clears_selected_note_summary_at_wide_width() -> anyhow::Result<()> {
+    let (_dir, mut rt, clip_id) = project_runtime(1)?;
+    let clip = current(&rt.state).unwrap().clone();
+    rt.state.song.ctl.add_note(&clip, 0, 69, 90)?;
+    rt.state.notes.step_cursor = Some((clip_id, 480));
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.click(&format!("notes-cell-{clip_id}-69-0"));
+    rt.frame(0.016);
+    let elements = rt.elements();
+    let button = elements
+        .iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(progression::BUTTON))
+        .expect("progression button at 1920 width");
+    let summary = elements
+        .iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("notes-selection-summary"))
+        .expect("selected note summary");
+    assert!(summary.rect[2] > 0.5, "{:?}", summary.rect);
+    assert!(
+        button.rect[0] + button.rect[2] <= summary.rect[0] + 0.5,
+        "progression button {:?} overlaps selected-note summary {:?}",
+        button.rect,
+        summary.rect
+    );
+    Ok(())
+}
+
+#[test]
+fn progression_respects_carried_step_seam_guard() -> anyhow::Result<()> {
+    let (_dir, mut rt, clip_id) = project_runtime(1)?;
+    rt.state.notes.step_cursor = Some((clip_id, 1920));
+    rt.state.notes.step_duration = Some(480);
+    rt.state.notes.gate = Gate::Full;
+    rt.state.notes.new_velocity = Some(90);
+    rt.state.notes.inversion = 1;
+    let revision = rt.state.song.ctl.document_revision();
+    rt.state.notes.carried = Some((clip_id, 1920, revision.wrapping_add(1)));
+    rt.frame(0.);
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    assert!(!toolbar_model(&rt.state).contains(&("notes-progression".to_owned(), true)));
+    rt.update(|_, tx| tx.focus("notes-grid", true));
+    rt.frame(0.016);
+    key(&mut rt, rune::Key::Text("g".into()));
+    assert!(
+        rt.state.notice.contains("position the step cursor again"),
+        "{}",
+        rt.state.notice
+    );
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    assert_eq!(rt.state.notes.step_cursor, Some((clip_id, 1920)));
     Ok(())
 }

@@ -18,10 +18,12 @@ fn mode(scale: Scale) -> Result<scale::Scale, String> {
     match scale {
         Scale::Chromatic | Scale::Major => Ok(scale::Scale::Major),
         Scale::Minor => Ok(scale::Scale::NaturalMinor),
-        Scale::Dorian => Ok(scale::Scale::Dorian),
-        Scale::Pentatonic => Err(
-            "Diatonic progression needs a seven-note key · choose Major, Minor or Dorian".into(),
+        Scale::Dorian => Err(
+            "Diatonic progression supports Major and Minor keys only; Dorian has no major or minor triad on degree 6".into(),
         ),
+        Scale::Pentatonic => {
+            Err("Diatonic progression needs a seven-note key · choose Major or Minor".into())
+        }
     }
 }
 
@@ -96,6 +98,15 @@ fn plan(s: &Studio) -> Result<Plan, String> {
     let window = s.song.ctl.midi_window(source);
     if !grid.progression_fits(&window, tick, advance, duration, &chords) {
         return Err("Progression does not fit inside the clip · nothing written".into());
+    }
+    if let Some((id, at, revision)) = s.notes.carried
+        && id == source.id()
+    {
+        if at != tick || revision != s.song.ctl.document_revision() {
+            return Err("Project changed · position the step cursor again".into());
+        }
+        navigation::clear_step(s, source, &grid, tick, duration, &chords[0])
+            .map_err(str::to_owned)?;
     }
     Ok(Plan {
         tick,

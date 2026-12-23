@@ -2503,7 +2503,9 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let selection_x = if narrow {
         16.
     } else if octave_controls {
-        1012.
+        // Clear the octave buttons (912..1004) and the progression button
+        // (1012..1092) so the selected-note summary never paints beneath it.
+        1100.
     } else if key_controls && s.notes.stamp != Stamp::Single {
         916.
     } else {
@@ -4547,6 +4549,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 650.,
                 p.accent,
             )
+            .key("notes-selection-summary")
             .help(preview_caption.map_or(detail, |(_, full)| full))
         };
         panel = panel.child(
