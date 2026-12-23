@@ -239,34 +239,30 @@ impl Sched {
     }
 }
 
-// Exact per-thread CPU time from the kernel, read only outside the timed
-// render in probe mode. `/proc/thread-self/schedstat` is retained as a control
-// because it includes runqueue wait, but its CPU field can batch on this host;
-// CLOCK_THREAD_CPUTIME_ID is the comparison clock requested for attribution.
+// Per-thread scheduler execution time, read only outside the timed render in
+// probe mode. `/proc/thread-self/schedstat` is retained as a control because it
+// includes runqueue wait. The detailed sched file exposes the same execution
+// counter in milliseconds with six fractional digits (nanosecond precision in
+// the text format); scheduler accounting can still batch, so it is correlation
+// evidence rather than a cycle-accurate callback clock.
 #[cfg(target_os = "linux")]
 fn thread_cpu_time_ns(enabled: bool) -> Option<u128> {
-    use core::ffi::{c_int, c_long};
-
     if !enabled {
         return None;
     }
-    #[repr(C)]
-    struct Timespec {
-        tv_sec: c_long,
-        tv_nsec: c_long,
+    let text = std::fs::read_to_string("/proc/thread-self/sched").ok()?;
+    let line = text
+        .lines()
+        .find(|line| line.starts_with("se.sum_exec_runtime"))?;
+    let value = line.split(':').nth(1)?.trim();
+    let (whole, fraction) = value.split_once('.')?;
+    let milliseconds: u128 = whole.parse().ok()?;
+    let mut nanos_text = fraction.to_owned();
+    while nanos_text.len() < 6 {
+        nanos_text.push('0');
     }
-    unsafe extern "C" {
-        fn clock_gettime(clockid: c_int, tp: *mut Timespec) -> c_int;
-    }
-    const CLOCK_THREAD_CPUTIME_ID: c_int = 3;
-    let mut time = Timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    // SAFETY: `time` is a valid writable Timespec for the duration of the call;
-    // clock_gettime does not retain the pointer.
-    (unsafe { clock_gettime(CLOCK_THREAD_CPUTIME_ID, &mut time) } == 0)
-        .then(|| (time.tv_sec as u128) * 1_000_000_000 + (time.tv_nsec as u128))
+    let nanos: u128 = nanos_text.get(..6)?.parse().ok()?;
+    Some(milliseconds * 1_000_000 + nanos)
 }
 
 #[cfg(not(target_os = "linux"))]
