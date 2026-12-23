@@ -100,10 +100,49 @@ fn discover(source: &Path, original: &Document, before: u128) -> Result<Option<P
             found.push((time, path));
         }
     }
-    Ok(newest_edit(found, original).map(|(_, path, _)| path))
+    // Explicit open keeps its normal project-size rules. The smaller review
+    // budget must not cause it to prefer an older edit over a valid large one.
+    found.sort_unstable();
+    for (_, path) in found.into_iter().rev() {
+        if let Ok((loaded, digest)) = project::read_session(&path, true)
+            && loaded.document.meta().id == id
+            && verify_checkpoint(&path, id, digest.as_deref()).is_ok()
+        {
+            return Ok((loaded.document.as_ref() != original).then_some(path));
+        }
+    }
+    Ok(None)
 }
 
 type Rejected = std::collections::BTreeMap<std::ffi::OsString, (u64, SystemTime, blake3::Hash)>;
+
+// Match Review's admission limit. An oversized or changing file is never
+// recorded as a verified rejection; it still vetoes review of older inputs.
+fn review_bytes(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    const LIMIT: u64 = 16 << 20;
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > LIMIT {
+        return None;
+    }
+    let mut file = fs::File::open(path).ok()?;
+    let opened = file.metadata().ok()?;
+    if !opened.is_file() || opened.len() != meta.len() {
+        return None;
+    }
+    let mut bytes = vec![0; meta.len() as usize];
+    file.read_exact(&mut bytes).ok()?;
+    if file.metadata().ok()?.len() != meta.len() {
+        return None;
+    }
+    if rizz_persist::container::has_magic(&bytes)
+        && rizz_persist::container::read_header(&bytes)
+            .is_ok_and(|header| header.uncompressed_len > LIMIT)
+    {
+        return None;
+    }
+    Some(bytes)
+}
 
 fn newest_edit(
     mut found: Vec<(u128, PathBuf)>,
@@ -117,7 +156,7 @@ fn newest_edit(
     for (time, path) in found.into_iter().rev() {
         // Keep the exact bytes that failed discovery pinned by digest. A second
         // read after a decode error could accidentally bless a repaired file.
-        let Ok(bytes) = fs::read(&path) else { continue };
+        let bytes = review_bytes(&path)?;
         let hash = blake3::hash(&bytes);
         let codec = project::Builtins;
         let forge = rizzdaw_cli::forge::ProjectForge::new(&path, &codec, &processors);

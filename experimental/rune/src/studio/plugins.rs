@@ -165,7 +165,9 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
                 } => {
                     s.plugins.offset = 0;
                     let result = match &s.plugins.retry {
-                        Some(_) if canceled => None,
+                        // Even a folder scan can prune entries before it is
+                        // cancelled. Keep the complete pre-scan catalog.
+                        _ if canceled => None,
                         Some(key) => merge_retry(s.song.ctl.plugin_cache(), key, cache),
                         None => Some(cache),
                     };

@@ -205,9 +205,11 @@ fn guarded<F: Fn(&mut Studio) + 'static>(s: &Studio, action: F) -> impl Fn(&mut 
     let revision = s.song.ctl.document_revision();
     let selection = (s.track, s.clip);
     let channels = s.drums.channels;
+    let anchor = s.anchor;
     move |s| {
         if selection != (s.track, s.clip)
             || channels != s.drums.channels
+            || (channels.is_some() && anchor != s.anchor)
             || revision != s.song.ctl.document_revision()
             || !doc.ptr_eq(&Arc::downgrade(s.song.doc()))
         {
@@ -1505,6 +1507,11 @@ mod tests {
                 None
             ));
         };
+        let anchor = rt.state.anchor;
+        rt.state.anchor += 3840;
+        activate(&mut rt, "copy");
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.state.anchor = anchor;
         rt.state.song.ctl.begin_gesture("Other edit");
         activate(&mut rt, "copy");
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
