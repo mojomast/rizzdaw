@@ -1,5 +1,9 @@
 # S1 integration and conflict register
 
+## Gate 4j · isolated, awaiting execution
+
+`task/astra093-s1-gate4j` `f0e3dd740b2b1caf0c3372391d27a268e22d4acd`, tree `77cd1ca645d62d75d1843447681ee0b56caf8b12`, parents `f76399f4021c7235baf4d674ddaaee26aecadd38` and U01 `606cdfd0d0921f735f216e246e74abc54df80cc0`. Combined 4i, baseline documentation and P3 `e6bf969ac` before U01. Author files matched, locks preserved and diff check clean. Replay compact workspace, Pattern and Notes together with the instrument suites. Upstream #36 modifies MIDI dispatch and is excluded.
+
 ## Cycle 12 · CP4d evidence and outstanding follow-ups
 
 [RE1](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8005010125) reported five clean process exits, no phantom history and bit-identical direct MIDI export after cold reopen (67,198 nonzero samples). Focused keyboard and pointer switching worked on fixture-created backing. GUI backing creation remains unresolved; identical LIVE and PRINT PCM cannot distinguish routing. Investigate close-dialog Return separately. [Mounted regression and 16 macro tests passed](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8004965349).

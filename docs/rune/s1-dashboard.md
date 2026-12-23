@@ -1,5 +1,10 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 15 · access and integration
+
+* [#37 access blocked](https://github.com/mojomast/rizzdaw/issues/37#issuecomment-8006038895) before first launch. Private in-place handoff requested from RE1. Admission remains valid.
+* Gate 4j staged for replay. UI01 U01 and PRODUCER P3 corrected heads in source review. [Lucas follow-ups](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8006016107) include separate review of upstream #36. RE2 parity and comparator receipts pending independent execution.
+
 ### Cycle 13 · history audit and reserves
 
 * [History audit](s1-history-recovery.md) extends UI01 discovery. RE1 confirmed the seven macro checks and absence of verified backing creation; Baba slot confirmation pending.
