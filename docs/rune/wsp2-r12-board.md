@@ -123,6 +123,12 @@ E4 `82fc03b7f` **held** after K2 identified unresolved directory initialization,
 
 **Queue:** RE2 independent CP1 release execution, RE1 CP2 first-use challenge, E4 managed-storage correction, E5 `970e22013` media-anchor and name tests on the isolated shelf branch, 3a live fixture checks and serialized controlled retirement measurements. With 646 MiB disk, 239 MiB temporary and 169 MiB shared memory free, further coordinator linking is suspended. Use the existing verification hosts. [A decision](../changes/CR-draft-R12-A.md) · [E decision](../changes/CR-draft-R12-E.md).
 
+### 10:32 UTC · verification queue and custody update
+
+1. [RE2 acknowledged](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7989040868) F custody, 84 GiB free and beginning the private baseline. RE2 owns the first compilation slot for checkpoint 1. No build completion claimed.
+2. [RE1 acknowledged](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7988965380) checkpoint 2 identity. A subsequent operator update reports 30 GiB free, superseding 5.8 GiB. Virtual display and event injection; no monitored listening. [Hold until RE2 releases and Astra grants the slot](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7989155285). Retain all remaining evidence, including audio and renders.
+3. [Historical C custody exception](wsp2-qualification-d39538b44.md): RE1 reported loss of the original `rt_safety` and `key_meter` test binaries despite retained hashes and results. No rebuild queued. Require verified independent copies before any future authorized target removal.
+
 ## Replenishment and release boundaries
 
 1. **Checkpoint 1:** B/C/E/H. First linked gate on an immutable subset if publication work is still in review. Preserve failing fixtures and exact counts. C2: compare/restore, matrix and mappings with real consumers. E3: project identity, recent/recovery labels and preservation fault cases.
