@@ -382,6 +382,7 @@ impl Snapshot<'_> {
         move |s| {
             let inspector = &s.plugins.inspector;
             if selected(s) != Some(target)
+                || inspector.target != Some(target)
                 || inspector.generation != generation
                 || s.plugins.param != first
             {
@@ -405,6 +406,7 @@ impl Snapshot<'_> {
         &self,
         s: &Studio,
         row: &GenericParam,
+        name: &str,
         p: &super::Palette,
         u: f32,
     ) -> Option<rune::El> {
@@ -442,15 +444,13 @@ impl Snapshot<'_> {
         );
         let ready = !s.playing && !s.song.ctl.plugin_changes_pending();
         let label = if point.is_some() { "Replace" } else { "Write" };
+        let action = format!("{label} {name} automation at tick {tick}");
         let hint = if s.playing {
-            "Stop playback to edit a point".into()
+            format!("{action} · Stop playback to edit a point")
         } else if !ready {
-            "Waiting for the last plugin edit to commit".into()
+            format!("{action} · Waiting for the last plugin edit to commit")
         } else {
-            format!(
-                "{label} {} automation at tick {tick} with the current setting",
-                row.info.name
-            )
+            format!("{action} with the current setting")
         };
         let mut controls = rune::el().key(key.clone()).size(110. * u, 29. * u).child(
             p.control(
@@ -473,8 +473,11 @@ impl Snapshot<'_> {
                 })
                 .press_on_return()
                 .disabled(!ready)
-                .label(format!("Remove {} point at tick {tick}", row.info.name))
-                .help(format!("Remove point · {tick} ticks · value {}", old.value))
+                .label(format!("Remove {name} point at tick {tick}"))
+                .help(format!(
+                    "Remove {name} point · {tick} ticks · value {}",
+                    old.value
+                ))
                 .absolute(75. * u, 0.),
             );
         }
@@ -712,7 +715,11 @@ mod tests {
             };
             let state = &mut s.plugins.inspector;
             state.refresh(Some(address), Instant::now(), |_| {
-                Ok(vec![gain(42), gain(43)])
+                let mut first = gain(42);
+                first.info.module = "Output".into();
+                let mut second = gain(43);
+                second.info.module = "Output".into();
+                Ok(vec![first, second])
             });
             state.automation = vec![42, 43];
             state.bank = Some(Lanes::default());
@@ -763,6 +770,12 @@ mod tests {
             };
             let write = by_suffix("-write");
             assert!(write.focusable && !write.disabled);
+            assert!(
+                write
+                    .label
+                    .as_deref()
+                    .is_some_and(|l| l.starts_with("Write Gain · Output · #42 "))
+            );
             assert!(by_suffix("param-prev").disabled);
             assert!(!by_suffix("param-next").disabled);
             let [find_x, _, find_w, _] = by_suffix("-find").rect;
@@ -807,11 +820,21 @@ mod tests {
                 });
         });
         rt.frame(0.016);
-        for action in ["Replace Gain", "Remove Gain"] {
+        for action in [
+            "Replace Gain · Output · #42 ",
+            "Remove Gain · Output · #42 ",
+        ] {
             assert!(rt.elements().iter().any(|n| n.focusable
                 && !n.disabled
                 && n.label.as_deref().is_some_and(|l| l.starts_with(action))));
         }
+        rt.update(|s, _| s.plugins.param = 1);
+        rt.frame(0.016);
+        assert!(rt.elements().iter().any(|n| {
+            n.label
+                .as_deref()
+                .is_some_and(|l| l.starts_with("Write Gain · Output · #43 "))
+        }));
         for reason in ["Stop playback", "Unlock", "Enable", "Unfreeze"] {
             rt.update(|s, _| {
                 s.playing = reason == "Stop playback";

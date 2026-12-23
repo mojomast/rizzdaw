@@ -87,9 +87,17 @@ fn current(s: &Studio, target: Target) -> bool {
     selected(s) == Some(target) && s.plugins.inspector.target == Some(target)
 }
 
+fn pin_key(target: Target, generation: u64, id: u32) -> String {
+    format!(
+        "param-{}-{}-{id}-{generation}-pin",
+        target.instance, target.stamp.activation
+    )
+}
+
 impl Snapshot<'_> {
     pub fn search(&self, s: &Studio, p: &Palette, width: f32) -> El {
         let target = self.target;
+        let generation = self.generation;
         let u = p.scale;
         let edit = &s.plugins.inspector.discovery.search;
         let key = format!("param-{}-{}-find", target.instance, target.stamp.activation);
@@ -117,13 +125,19 @@ impl Snapshot<'_> {
                 }
             });
         el().size(width * u, 28. * u).child(field).child(
-            p.control(&format!("{key}-clear"), "×", 28., false, move |s| {
-                if current(s, target) {
-                    s.plugins.inspector.discovery.search = TextEdit::default();
-                    s.plugins.inspector.refilter(target);
-                    s.plugins.param = 0;
-                }
-            })
+            p.control(
+                &format!("{generation}-{key}-clear"),
+                "×",
+                28.,
+                false,
+                move |s| {
+                    if current(s, target) && s.plugins.inspector.generation == generation {
+                        s.plugins.inspector.discovery.search = TextEdit::default();
+                        s.plugins.inspector.refilter(target);
+                        s.plugins.param = 0;
+                    }
+                },
+            )
             .press_on_return()
             .disabled(edit.text.is_empty())
             .label("Clear parameter search")
@@ -131,28 +145,33 @@ impl Snapshot<'_> {
         )
     }
 
-    pub fn pin(&self, s: &Studio, p: &Palette, row: &GenericParam) -> El {
+    pub fn pin(&self, s: &Studio, p: &Palette, row: &GenericParam, name: &str, count: usize) -> El {
         let target = self.target;
         let generation = self.generation;
         let id = row.info.id;
         let address = (target.instance, id);
         let pinned = s.plugins.inspector.discovery.pins.contains(&address);
         let action = if pinned { "Unpin" } else { "Pin first" };
-        let hint = format!("{action} · {} · #{id}", row.info.name);
-        p.control(
-            &format!("param-{}-{id}-{generation}-pin", target.instance),
-            "Pin",
-            28.,
-            pinned,
-            move |s| {
-                if current(s, target) && s.plugins.inspector.toggle_pin(target, generation, id) {
-                    s.plugins.param = 0;
+        let hint = format!("{action} · {name}");
+        p.control(&pin_key(target, generation, id), "Pin", 28., pinned, |_| {})
+            .on_press(move |s: &mut Studio, tx| {
+                if !current(s, target) {
+                    return;
                 }
-            },
-        )
-        .press_on_return()
-        .label(hint.clone())
-        .help(hint)
+                let inspector = &mut s.plugins.inspector;
+                if !inspector.toggle_pin(target, generation, id) {
+                    return;
+                }
+                // Pinning changes the generation and can move the same ID to a
+                // different page. Mount that page before resolving the new key.
+                if let Some(index) = inspector.projected().position(|p| p.info.id == id) {
+                    s.plugins.param = index / count * count;
+                    tx.focus(pin_key(target, inspector.generation, id), true);
+                }
+            })
+            .press_on_return()
+            .label(hint.clone())
+            .help(hint)
     }
 }
 
@@ -234,6 +253,81 @@ mod tests {
             ..a
         };
         assert_eq!(show(&mut state, other, [1, 2, 3]), [1, 2, 3]);
+    }
+
+    #[test]
+    #[ignore = "requires RIZZ_TEST_PLUGIN pointing to the project-owned CLAP fixture"]
+    fn held_navigation_cannot_follow_query_and_keyboard_pin_keeps_focus() -> anyhow::Result<()> {
+        use super::super::{
+            bridge_qualification::{pair, select_gain},
+            snapshot,
+        };
+        use rune::{Env, Key, KeyEvent, Runtime};
+        let (mut s, a, _) = pair()?;
+        select_gain(&mut s, a);
+        let before = s.song.doc().clone();
+        let mut rt = Runtime::new(
+            s,
+            |s: &Studio, _: &mut rune::Cx<Studio>| {
+                let p = Palette::new(s.style, 310., 104., 1.);
+                super::super::super::parameter_rows(s, &p, 310., 104., "Fixture", true, snapshot(s))
+            },
+            (310., 104.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.016);
+        let button = |rt: &Runtime<Studio>, suffix: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|n| !n.exiting && n.key.as_deref().is_some_and(|key| key.ends_with(suffix)))
+                .unwrap()
+        };
+        // Both controls remain enabled under the pointer with the new query:
+        // Gain and Latency both match "a" on a one-row page.
+        for suffix in ["-find-clear", "-param-next"] {
+            rt.update(|s, _| find(&mut s.plugins.inspector, "A"));
+            rt.frame(0.016);
+            let old = button(&rt, suffix);
+            assert!(!old.disabled);
+            let [x, y, w, h] = old.rect;
+            let (x, y) = (x + w / 2., y + h / 2.);
+            rt.pointer_down(x, y);
+            rt.update(|s, _| find(&mut s.plugins.inspector, "a"));
+            rt.frame(0.016);
+            let new = button(&rt, suffix);
+            assert!(!new.disabled);
+            assert_ne!(old.key, new.key);
+            rt.pointer_up(x, y);
+            rt.frame(0.016);
+            assert_eq!(rt.state.plugins.inspector.discovery.search.text, "a");
+            assert_eq!(rt.state.plugins.param, 0);
+        }
+        rt.click(&button(&rt, "-find-clear").key.unwrap());
+        rt.frame(0.016);
+        assert!(rt.state.plugins.inspector.discovery.search.text.is_empty());
+        rt.click(&button(&rt, "-param-next").key.unwrap());
+        rt.frame(0.016);
+        assert_eq!(rt.state.plugins.param, 1);
+        let key = button(&rt, "-pin").key.unwrap();
+        rt.update(move |_, tx| tx.focus(key, true));
+        rt.frame(0.016);
+        for (page, action) in [(0, "Unpin"), (1, "Pin first")] {
+            let event = KeyEvent::from(Key::Enter);
+            rt.key(event.clone());
+            rt.key_up(event);
+            rt.frame(0.016);
+            let pin = button(&rt, "-pin");
+            assert!(pin.focused);
+            assert!(
+                pin.label
+                    .as_deref()
+                    .is_some_and(|label| label.starts_with(action) && label.contains("#2"))
+            );
+            assert_eq!(rt.state.plugins.param, page);
+        }
+        assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert!(!rt.state.song.ctl.plugin_changes_pending());
+        Ok(())
     }
 
     #[test]

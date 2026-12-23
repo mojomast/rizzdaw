@@ -604,7 +604,7 @@ fn parameter_rows(
                 )
                 .child(
                     p.control(
-                        "param-prev",
+                        &format!("{}-param-prev", snapshot.generation),
                         "‹",
                         32.,
                         false,
@@ -617,7 +617,7 @@ fn parameter_rows(
                 )
                 .child(
                     p.control(
-                        "param-next",
+                        &format!("{}-param-next", snapshot.generation),
                         "›",
                         32.,
                         false,
@@ -643,7 +643,8 @@ fn parameter_rows(
                     .or_else(|| param.value.map(|v| format!("{v:.3}")))
                     .unwrap_or_else(|| "—".into());
                 let mut end = width;
-                if show_points && let Some(buttons) = snapshot.point_controls(s, param, p, u) {
+                if show_points && let Some(buttons) = snapshot.point_controls(s, param, &name, p, u)
+                {
                     let x = (width - 110.) * u;
                     if stacked {
                         panel = panel.child(
@@ -664,7 +665,11 @@ fn parameter_rows(
                     panel = panel.child(buttons.absolute(x, button_y));
                 }
                 panel = panel
-                    .child(snapshot.pin(s, p, param).absolute(0., y - 6. * u))
+                    .child(
+                        snapshot
+                            .pin(s, p, param, &name, count)
+                            .absolute(0., y - 6. * u),
+                    )
                     .child(
                         p.label(&name, 13., 550., p.dim)
                             .w((name_w - 32.) * u)
