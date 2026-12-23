@@ -23,6 +23,7 @@ enum Command {
     Staccato {
         rate: u32,
     },
+    Invert,
     Accent,
     Velocity(expression::Mode),
     Onsets,
@@ -235,6 +236,7 @@ pub(super) fn dismiss(s: &mut Studio, tx: &mut Tx) -> bool {
         Command::Ratchet => ("notes-ratchet-entry", "notes-grid"),
         Command::Strum => ("notes-strum-entry", "notes-grid"),
         Command::Staccato { .. } => ("notes-staccato-entry", "notes-grid"),
+        Command::Invert => ("notes-invert-entry", "notes-grid"),
         Command::Accent => ("notes-accent-entry", "notes-grid"),
         Command::Velocity(_) => ("notes-shape-entry", "notes-grid"),
         Command::Onsets => ("notes-onsets-entry", "notes-grid"),
@@ -488,6 +490,64 @@ pub(super) fn staccato_entry(s: &mut Studio, tx: &mut Tx) {
     open_pattern(s, tx, Command::Staccato { rate });
 }
 
+pub(super) fn invert_entry(s: &mut Studio, tx: &mut Tx) {
+    open_pattern(s, tx, Command::Invert);
+}
+
+fn parse_pivot(text: &str) -> Option<u8> {
+    let text = text.trim();
+    if text.is_empty() || text.len() > 16 {
+        return None;
+    }
+    if text.bytes().all(|b| b.is_ascii_digit()) {
+        return text.parse::<u8>().ok().filter(|&k| k <= 127);
+    }
+    let mut bytes = text.bytes();
+    let base: i32 = match bytes.next()?.to_ascii_uppercase() {
+        b'C' => 0,
+        b'D' => 2,
+        b'E' => 4,
+        b'F' => 5,
+        b'G' => 7,
+        b'A' => 9,
+        b'B' => 11,
+        _ => return None,
+    };
+    let rest = &text[1..];
+    let (accidental, octave_str) = if let Some(tail) = rest.strip_prefix('#') {
+        (1, tail)
+    } else if let Some(tail) = rest.strip_prefix('b') {
+        (-1, tail)
+    } else {
+        (0, rest)
+    };
+    let digits = octave_str.strip_prefix('-').unwrap_or(octave_str);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let octave = octave_str.parse::<i32>().ok()?;
+    let midi = (octave.checked_add(1)?.checked_mul(12)?)
+        .checked_add(base)?
+        .checked_add(accidental)?;
+    (0..=127).contains(&midi).then_some(midi as u8)
+}
+
+#[test]
+fn parse_pivot_accepts_midi_numbers_and_pitch_names() {
+    assert_eq!(parse_pivot("0"), Some(0));
+    assert_eq!(parse_pivot(" 60 "), Some(60));
+    assert_eq!(parse_pivot("127"), Some(127));
+    assert_eq!(parse_pivot("C4"), Some(60));
+    assert_eq!(parse_pivot("c#4"), Some(61));
+    assert_eq!(parse_pivot("Db4"), Some(61));
+    assert_eq!(parse_pivot("C-1"), Some(0));
+    assert_eq!(parse_pivot("G9"), Some(127));
+    assert_eq!(parse_pivot("Bb3"), Some(58));
+    for bad in ["", "128", "-1", "G#9", "C-2", "H4", "C4 60", "C+4", "60.0"] {
+        assert_eq!(parse_pivot(bad), None, "{bad}");
+    }
+}
+
 fn gate_percent(text: &str) -> Option<u8> {
     let text = text.trim();
     let digits = text.strip_suffix('%').unwrap_or(text);
@@ -517,6 +577,18 @@ fn parse_strum(text: &str) -> Option<i64> {
     (interval != 0).then_some(interval)
 }
 
+fn invert_notice(count: usize, pivot: Option<u8>) -> String {
+    match pivot {
+        Some(pivot) => format!(
+            "Invert {count} notes · pivot {} ({pivot}) · enter MIDI 0–127 or pitch (e.g. C4) · Enter applies · Esc cancels",
+            pitch(pivot)
+        ),
+        None => format!(
+            "Invert {count} notes · enter MIDI 0–127 or pitch (e.g. C4) · Enter applies · Esc cancels"
+        ),
+    }
+}
+
 fn open_pattern(s: &mut Studio, tx: &mut Tx, command: Command) {
     if s.notes.drag.is_some() || s.notes.create.is_some() || s.notes.stroke.is_some() {
         s.notice = "Finish the note gesture first".into();
@@ -539,6 +611,8 @@ fn open_pattern(s: &mut Studio, tx: &mut Tx, command: Command) {
     if group.is_empty() {
         s.notice = if matches!(command, Command::Staccato { .. }) {
             "Select notes for staccato first"
+        } else if matches!(command, Command::Invert) {
+            "Select notes to invert first"
         } else if matches!(command, Command::Velocity(_)) {
             "Select notes to shape velocity"
         } else {
@@ -586,6 +660,9 @@ fn open_pattern(s: &mut Studio, tx: &mut Tx, command: Command) {
         s.notice = "Select simultaneous attacks · Ctrl+Shift+U".into();
         return;
     }
+    let pivot = selected_note_index(s, clip)
+        .filter(|&i| i < grid.notes.len())
+        .map_or_else(|| grid.notes[group[0]].key, |i| grid.notes[i].key);
     let target = Target {
         clip: Arc::downgrade(clip),
         revision: s.song.ctl.document_revision(),
@@ -596,6 +673,10 @@ fn open_pattern(s: &mut Studio, tx: &mut Tx, command: Command) {
         Command::Staccato { .. } => (
             "notes-staccato-entry",
             format!("Staccato · {} notes · keep 1–99% of each playable length · Enter applies · Esc cancels", target.group.len()),
+        ),
+        Command::Invert => (
+            "notes-invert-entry",
+            invert_notice(target.group.len(), Some(pivot)),
         ),
         Command::Velocity(mode) => ("notes-shape-entry", format!("{} · Enter applies · Esc cancels", mode.hint())),
         Command::Accent => ("notes-accent-entry", "Accent every nth attack · e.g. 2 +10 · chords count once · includes selected trimmed notes".into()),
@@ -628,6 +709,9 @@ fn open_pattern(s: &mut Studio, tx: &mut Tx, command: Command) {
     tx.focus(field, false);
     if matches!(command, Command::Staccato { .. }) {
         s.notes.length.edit = TextEdit::new("50".to_owned());
+        tx.select_all_text(field);
+    } else if matches!(command, Command::Invert) {
+        s.notes.length.edit = TextEdit::new(pivot.to_string());
         tx.select_all_text(field);
     }
 }
@@ -773,6 +857,24 @@ pub(super) fn preview_caption(s: &Studio, notes: &[MidiNote]) -> Option<(String,
                 ),
             ))
         }
+        Command::Invert => {
+            let pivot = parse_pivot(&s.notes.length.edit.text)?;
+            let low = notes.iter().map(|n| n.key).min()?;
+            let high = notes.iter().map(|n| n.key).max()?;
+            let span = if low == high {
+                pitch(low)
+            } else {
+                format!("{}–{}", pitch(low), pitch(high))
+            };
+            Some((
+                format!("Inv {} ({pivot}) · {span}", pitch(pivot)),
+                format!(
+                    "Invert about {} ({pivot}) · {} notes · {span}",
+                    pitch(pivot),
+                    notes.len()
+                ),
+            ))
+        }
         Command::Accent => {
             let range = levels(notes)?;
             let voices = notes.len();
@@ -847,6 +949,13 @@ pub(super) fn preview<'a>(
         let percent = gate_percent(&entry.edit.text)?;
         return grid
             .staccato_plan(&target.group, s.song.ctl.midi_window(&source), percent)
+            .ok()
+            .map(std::borrow::Cow::Owned);
+    }
+    if matches!(target.command, Command::Invert) {
+        let pivot = parse_pivot(&entry.edit.text)?;
+        return grid
+            .invert_plan(&target.group, pivot)
             .ok()
             .map(std::borrow::Cow::Owned);
     }
@@ -1011,6 +1120,39 @@ fn submit(s: &mut Studio, tx: &mut Tx) {
         s.notes.length.error = true;
         s.notes.length.message.clone_from(&s.notice);
         tx.focus("notes-staccato-entry", false);
+        return;
+    }
+    if let Command::Invert = target.command {
+        if tx.key_repeat() {
+            return;
+        }
+        if s.notes.drag.is_some() || s.notes.create.is_some() || s.notes.stroke.is_some() {
+            s.notice = "Finish the note gesture first".into();
+        } else if let Some(pivot) = parse_pivot(&s.notes.length.edit.text) {
+            let mut changed = 0;
+            batch::edit_selection(s, &source, |ctl, group| {
+                changed = ctl.invert_notes(&source, group, pivot)?;
+                Ok(())
+            });
+            if s.notice.is_empty() {
+                cancel(s);
+                s.notice = if changed == 0 {
+                    format!(
+                        "Invert · no pitches changed about {} ({pivot})",
+                        pitch(pivot)
+                    )
+                } else {
+                    format!("Inverted {changed} notes about {} ({pivot})", pitch(pivot))
+                };
+                tx.focus("notes-grid", false);
+                return;
+            }
+        } else {
+            s.notice = "Enter a MIDI pivot 0–127 or pitch name, e.g. 60 or C4".into();
+        }
+        s.notes.length.error = true;
+        s.notes.length.message.clone_from(&s.notice);
+        tx.focus("notes-invert-entry", false);
         return;
     }
     if let Command::Velocity(mode) = target.command {
@@ -1238,6 +1380,12 @@ pub(super) fn field(s: &Studio, p: &Palette, repeat: bool) -> Option<El> {
             "Keep a percentage of each playable length. Round down to whole ticks, minimum one. Attacks stay fixed. Enter applies. Escape cancels.",
             "notes-grid",
         ),
+        Command::Invert if repeat => (
+            "notes-invert-entry",
+            format!("Invert {count} selected notes about a MIDI pivot or pitch name"),
+            "Enter a MIDI number 0–127 or pitch name like C4. Enter applies. Escape cancels.",
+            "notes-grid",
+        ),
         Command::Strum if repeat => (
             "notes-strum-entry",
             format!("Strum {count} voices by signed whole ticks"),
@@ -1285,6 +1433,13 @@ pub(super) fn field(s: &Studio, p: &Palette, repeat: bool) -> Option<El> {
                     s.notice.clear();
                 }
                 entry.error = false;
+                if let Some(target) = entry.target.as_ref()
+                    && matches!(target.command, Command::Invert)
+                {
+                    let msg = invert_notice(target.group.len(), parse_pivot(&entry.edit.text));
+                    entry.message = msg.clone();
+                    s.notice = msg;
+                }
             })
             .on_submit(submit)
             .on_focus_change(|s: &mut Studio, focused, _tx| {

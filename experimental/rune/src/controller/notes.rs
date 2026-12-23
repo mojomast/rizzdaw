@@ -567,6 +567,42 @@ impl Grid {
         Ok(notes)
     }
 
+    /// Reflect selected MIDI pitches about `pivot`: `2 * pivot - key`.
+    /// Rejects out-of-range pitches and new same-onset unisons with unselected
+    /// notes atomically; timing, velocity, order, and selected doubles stay intact.
+    pub fn invert_plan(&self, indices: &[usize], pivot: u8) -> Result<Vec<Note>> {
+        ensure!(pivot <= 127, "Pivot must be a MIDI pitch in 0–127");
+        let selected = self.selection_mask(indices)?;
+        let mut stationary = HashSet::new();
+        for (note, is_selected) in self.notes.iter().zip(selected) {
+            if !is_selected {
+                stationary.insert((note.start, note.key));
+            }
+        }
+        let mut notes = Vec::with_capacity(indices.len());
+        for &index in indices {
+            let before = self.notes[index];
+            let reflected = 2 * i32::from(pivot) - i32::from(before.key);
+            ensure!(
+                (0..=127).contains(&reflected),
+                "Inversion about MIDI {pivot} would move key {} to {reflected} (outside 0–127)",
+                before.key
+            );
+            let after = Note {
+                key: reflected as u8,
+                ..before
+            };
+            ensure!(
+                after.key == before.key || !stationary.contains(&(after.start, after.key)),
+                "Inversion would collide with an unselected note at tick {} key {}",
+                after.start,
+                after.key
+            );
+            notes.push(after);
+        }
+        Ok(notes)
+    }
+
     /// Largest common duration that preserves every selected onset. A
     /// selected attack hidden before the source slip cannot be resized.
     pub fn length_limit(&self, indices: &[usize], window: std::ops::Range<i64>) -> Result<i64> {
@@ -1410,6 +1446,27 @@ impl DocumentController {
             for (&index, note) in indices.iter().zip(notes) {
                 if grid.notes[index].duration != note.duration {
                     grid.notes[index].duration = note.duration;
+                    changed += 1;
+                }
+            }
+            Ok(changed > 0)
+        })?;
+        Ok(changed)
+    }
+
+    pub fn invert_notes(
+        &mut self,
+        source: &Arc<Clip>,
+        indices: &[usize],
+        pivot: u8,
+    ) -> Result<usize> {
+        self.ensure_midi_batch_ready()?;
+        let mut changed = 0;
+        self.change_midi(source, "Invert notes", |grid| {
+            let notes = grid.invert_plan(indices, pivot)?;
+            for (&index, note) in indices.iter().zip(notes) {
+                if grid.notes[index].key != note.key {
+                    grid.notes[index].key = note.key;
                     changed += 1;
                 }
             }
