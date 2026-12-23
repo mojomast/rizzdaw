@@ -2730,3 +2730,127 @@ fn print_owner_captures_playhead_survives_cancel_retry_and_refuses_stale_project
     assert_eq!(hash_file(&wav_3)?, hash_3);
     Ok(())
 }
+
+#[test]
+fn cancel_after_wav_publication_before_import_recovers_independent_wav_without_overwrite()
+-> Result<()> {
+    let read_bytes = |p: &Path| -> Result<Vec<u8>> { Ok(std::fs::read(p)?) };
+    let list_wavs = |dir: &Path| -> Result<Vec<std::path::PathBuf>> {
+        if !dir.exists() {
+            return Ok(Vec::new());
+        }
+        let mut out: Vec<_> = std::fs::read_dir(dir)?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("wav"))
+            .collect();
+        out.sort();
+        Ok(out)
+    };
+
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = fixture_with(folder.path(), |i| {
+        ((std::f32::consts::TAU * 220.0 * (i as f32 / 48_000.0)).sin() * 14000.0) as i16
+    })?;
+    s.grain_panel.instrument.phrase.text = "60:96 64:90".into();
+    let media_dir = folder
+        .path()
+        .join(format!("Rune Media {}", s.song.doc().meta().id));
+    let before = s.song.doc().clone();
+    let depth = s.song.ctl.undo_stack().undo_len();
+    let track = s.song.doc().tracks()[0].id();
+
+    // 1. Start print and wait until the worker has ALREADY published the WAV on disk,
+    //    strictly before poll/import runs.
+    let rev = s.grain_panel.revision;
+    start(&mut s, rev, true)?;
+    let until = Instant::now() + Duration::from_secs(15);
+    while !s
+        .grain_panel
+        .instrument
+        .job
+        .as_ref()
+        .is_some_and(|j| j.handle.is_finished())
+    {
+        assert!(Instant::now() < until, "print worker did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let published_wavs = list_wavs(&media_dir)?;
+    assert_eq!(
+        published_wavs.len(),
+        1,
+        "expected 1 published WAV before cancel"
+    );
+    let independent_wav = published_wavs[0].clone();
+    let independent_bytes = read_bytes(&independent_wav)?;
+
+    // 2. Cancel via grain_panel::interrupt AFTER WAV publication, BEFORE import.
+    crate::grain_panel::interrupt(&mut s);
+    let job = s
+        .grain_panel
+        .instrument
+        .job
+        .take()
+        .context("cancelled print job must still be drained cleanly")?;
+    finish(&mut s, job)?;
+
+    // Import is skipped, document/history untouched, and notice points to Rune Media.
+    assert!(
+        s.notice.contains("Rune Media") && s.notice.contains("target changed, import skipped"),
+        "unexpected cancel notice: {}",
+        s.notice
+    );
+    assert!(!s.song.ctl.browser_import_active());
+    assert!(s.grain_panel.importing_print.is_none());
+    assert!(std::sync::Arc::ptr_eq(&before, s.song.doc()));
+    assert_eq!(s.song.ctl.undo_stack().undo_len(), depth);
+
+    // 3. Verify the published WAV is a valid, independent audio file with nonzero PCM,
+    //    and recover it directly into the project at tick 960.
+    let published_pcm: Vec<f32> = hound::WavReader::open(&independent_wav)?
+        .samples::<f32>()
+        .collect::<std::result::Result<_, _>>()?;
+    assert!(!published_pcm.is_empty());
+    assert!(published_pcm.iter().all(|v| v.is_finite()));
+    assert!(published_pcm.iter().any(|v| v.abs() > 1e-4));
+
+    let recovered_clip = s.song.ctl.import_audio(&independent_wav, track, 960)?;
+    s.song.reindex();
+    let clip = s
+        .song
+        .doc()
+        .track(track)
+        .unwrap()
+        .clip(recovered_clip)
+        .unwrap();
+    assert_eq!(clip.start().get(), 960);
+    let media = s
+        .song
+        .doc()
+        .media()
+        .get(&clip.media())
+        .context("recovered media missing")?;
+    let recovered_pcm: Vec<f32> = hound::WavReader::open(media.path_absolute())?
+        .samples::<f32>()
+        .collect::<std::result::Result<_, _>>()?;
+    assert_eq!(recovered_pcm, published_pcm);
+    assert_eq!(read_bytes(&independent_wav)?, independent_bytes);
+
+    // 4. Subsequent fresh print publishes a second unique WAV without overwriting the recovered file.
+    s.select_clip(0, 0);
+    crate::grain_panel::project::request(&mut s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        crate::grain_panel::project::poll(&mut s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let job_2 = print_job(&mut s)?;
+    let Output::Printed(file_2, _) = job_2.handle.join().unwrap()? else {
+        anyhow::bail!("expected second published print");
+    };
+    let wav_2 = file_2.import_path()?.to_path_buf();
+    assert_ne!(wav_2, independent_wav);
+    assert_eq!(list_wavs(&media_dir)?.len(), 2);
+    assert_eq!(read_bytes(&independent_wav)?, independent_bytes);
+    Ok(())
+}
