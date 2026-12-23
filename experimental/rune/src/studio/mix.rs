@@ -33,6 +33,11 @@ mod console;
 mod detail;
 #[path = "mix/group.rs"]
 mod group;
+
+/// Protect uncommitted mixer previews from commands in another panel.
+pub(super) fn busy(s: &Studio) -> bool {
+    group::busy(s)
+}
 #[cfg(feature = "workspace-experimental")]
 #[path = "mix/history.rs"]
 mod history;
