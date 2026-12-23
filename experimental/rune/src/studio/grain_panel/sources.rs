@@ -334,12 +334,20 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow/break.wav");
         rt.frame(0.);
         rt.click("grain-import");
+        assert!(rt.file_dialog().is_some());
         rt.resolve_file_dialog(None).unwrap();
-        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         rt.frame(0.016);
+        assert_eq!(rt.state.notice, "File selection cancelled");
+        assert!(!rt.state.song.ctl.browser_import_active());
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         rt.click("grain-import");
+        assert!(rt.file_dialog().is_some());
         rt.state.select_track(usize::from(index == 0));
         rt.resolve_file_dialog(Some(audio.clone())).unwrap();
+        // Rune dispatches the answer on the next frame. Keep the changed
+        // selection until the callback has rejected the stale destination.
+        rt.frame(0.016);
+        assert!(rt.state.notice.starts_with("Import cancelled"));
         assert!(!rt.state.song.ctl.browser_import_active());
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
 
@@ -350,7 +358,9 @@ mod tests {
         });
         rt.frame(0.016);
         rt.click("grain-import");
+        assert!(rt.file_dialog().is_some());
         rt.resolve_file_dialog(Some(audio)).unwrap();
+        rt.frame(0.016);
         assert!(
             rt.state.song.ctl.browser_import_active(),
             "{}",
