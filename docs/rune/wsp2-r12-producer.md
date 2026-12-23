@@ -1,5 +1,36 @@
 # Producer workflow · Round 12 handoff
 
+## CP1 independent disposition and corrected-source replay
+
+**Replay candidate CP3c** `5bd81b0e0f1e79a9e9e86f92d58857f9e5b280f9`, tree `1431dba34c8357ab7096b196870c9aa1e4cdedf0`, parent CP3b `8b31f8b460aa5b5863c94c47bd6736b99f62cec7`. Intermediate CP3b includes `437b79a21` and five process-local theme previews. Independent review identified that preset activation could retain a manually muted oscillator. CP3c distinguishes incremental edits (only aligned stock bases follow) from explicit preset replacement (validated mapped manual bases restored; automation protected). Existing projects are not rewritten at open. A previously stale saved knob cannot be distinguished safely from a deliberate override. Local M2 is outside speculative audition parity.
+
+Run the four original regression names below and the two F2 additions, plus these exact names. Verify positive discovery in the correct target before running. Retain complete results and execute both CP1 application reproductions on CP3c.
+
+```
+controller::forge::tests::gold_finch_cutoff_changes_e4_export_and_restores_exact_audio
+controller::forge::tests::stock_followers_expand_both_filters_and_preserve_independent_owners
+controller::forge::tests::mapped_cutoff_reprints_changed_pcm_and_undo_restores_backing
+controller::forge::tests::live_glide_edit_preserves_automated_m7_and_unrelated_manual_edits
+controller::forge::tests::explicit_preset_restores_manual_oscillator_level_in_one_edit
+controller::forge::tests::factory_range_all_presets_reach_their_manual_bases
+controller::forge::tests::factory_range_replacement_guards_automation_and_preserves_reopen
+forge::audition::tests::live_gold_finch_preview_changes_e4_and_matches_apply
+```
+
+CP3c checks: targeted Rust 1.100.1 formatting and diff checks passed for 23 files against `f5ba810b4`. Independent sRGB arithmetic on authored opaque signal and ink colours against the four default surfaces gave minimum ratios Studio Dark 4.63, Midnight 5.04, Graphite 5.00, High Contrast 7.38 and Light Studio 4.80. Rendered states and accent overrides require separate checks. No compilation, audio or GUI pass on CP3c yet.
+
+[RE2 CP1 consolidated qualification](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7992858272): 178/182 selected checks. Genuine application checks passed for tempo focus, late MIDI cancellation, late notes, same-cell sustain edits, cold MIDI recall, floating isolation and bounded unique-directory delivery. Four deterministic test failures and two application defects remain open. [RE1 acknowledged CP2](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7992765343); [CP3 standby](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7993077445) requires a fresh grant.
+
+**F1 (#20, #105):** Gold Finch E4. CP1 saved wire 0.8300000429153442 but kept rack 1 at 0.793969988822937. Master SHA-256 `becfd38ea18b5e24b0f6fd38666b80a4cb93124a43e45f057871f11d03e408c7` both before and after. RE2's diagnostic copy changed only the knob; centroid 2260.6 → 2415.0 Hz and magnitude above 4 kHz 0.02498 → 0.05065. This identifies the masking mechanism, not a corrective result. Independently evaluating the stock logarithmic inverse, `float32((wire − log₁₀₀₀(4)) × 1.5)`, reproduces the initial knob exactly and predicts 0.9439700841903687 after Apply.
+
+Audit all seven destinations: filter 1/2 cutoff, oscillator 1/2 position, oscillator 1/2 level and glide time. Patch modulation sources and 16 direct Matrix depth lanes are distinct. Exercise manual edits, stock and custom banks, reversed ranges, bypass, preset switches, automated macros and direct lane conflicts. Verify unchanged owner values on unrelated edits. Probe each destination with a sound sensitive to that control (overlapping pitches for glide, active oscillator/table and routed filters). Compare dry scheduled and printed PCM, preview cancellation, Apply, undo/redo and cold reopened export. Require finite signal and a measurable intended change against an unchanged repeat render. Compare decoded samples, not only container hashes. Verify protected overrides deliberately retain their signal. Re-run the original physical journey on corrected Studio; no listening credit from offline measurements.
+
+**F2 (#28):** `817f54cfd` changes production status and Sound focus. In addition to the four exact cases below, run `forge::editor::tests::forge_access_compact_devices_pedal` and `forge::editor::tests::forge_access_docked_pedal_sound_handoff`. In ordinary Studio at 1440×900 and 1280×720 physically focus the enabled control, verify Space is inert and Enter toggles exactly once, inspect visible clipped bounds and accessible state for each status, then enter Edit and confirm Sound focus followed by Matrix navigation. Check the narrowest strips separately.
+
+**Source checkpoint:** `817f54cfda4ab4ae27619aca7509ade38976c39b`, tree `55fbc85ddbf9f1bd8a33e2aa9bc946f6996a7191`, parent `5273f07565c0655fe870a782aa5091d68cf30ecb`. Adds instrument-channel editor handoff, collapsible FX cards, cached catalog and Mixer effect eligibility, session navigation profiles, audition transport fixes and opt-in Producer layout. Targeted rustfmt and diff checks passed on 16 changed files. Cached dependency metadata was unavailable; no executable or type-check credit. F1 is outside this pin.
+
+Consumer review: #134 has no individual retry UI. #147 covers lane editing but external recording remains restricted; #148 offline stretch exists while linked and gain behavior require separate tests; #176 exports run but stem clipping diagnostics and deterministic delivery remain partial. #170 discovery skips invalid generations, while review rejects a later matching name: preserve the fail-closed guard until bounded revalidation can distinguish known corrupt generations from new or replaced files. When combining E5 with #203, explicitly clear pending project resolution on Clear and exercise late completion. #30 and #32 still require real processor acknowledgement and timed callback evidence respectively.
+
 [AWK directions](https://github.com/mojomast/rizzdaw/issues/15#issuecomment-7992021041) · [contract review](https://github.com/mojomast/rizzdaw/issues/15#issuecomment-7992257716) · [modular follow-up](https://github.com/mojomast/rizzdaw/issues/15#issuecomment-7992432916) · [installed plugin matrix](https://github.com/mojomast/rizzdaw/issues/137#issuecomment-7992420051) · [retention procedure](wsp2-retention.md).
 
 ## Execution order
