@@ -1,5 +1,11 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 4 · Gate 4e
+
+* RE1 [confirmed CP4d](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8003204292) `1951cd622`, clean triple and locks, ordinary release build underway. Baba waits for independent execution. PRODUCER P3 follows P2; AWK #16 unchanged.
+* [Gate 4e](s1-register.md) integrated I9–11 at `6da0a0216` after 94/94 targeted passes. I12 `90ccdd468` awaiting replay. [I15–20 dispatched](https://github.com/mojomast/rizzdaw/issues/82#issuecomment-8003225079); I7/I8 corrections still required.
+* RE2 E7 `a092f29c8` and E8 `a7d7a1256` synthetic send and feedback evidence received. [E6 RT review and E9–15](https://github.com/mojomast/rizzdaw/issues/116#issuecomment-8003123266) remain. Lucas [completed #54/#55](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8003079696), acknowledged six reserves. Upstream Linux CI ordering failure reported; package proposals pending compatibility review.
+
 ### Cycle 3 update · supersedes the dated receipts below
 
 * RE1 [still reported CP4c](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8002656288). Requested checkout acknowledgement for `1951cd622` before compilation. Baba remains blocked.

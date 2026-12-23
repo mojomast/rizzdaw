@@ -1,5 +1,11 @@
 # S1 integration and conflict register
 
+## Gate 4e · Strings ownership and Granular safety
+
+I9 `0fec3c7bcc6b4da003f4f0afdf95619f04663641` via `35db23c33` and I10 `ce0a92575c5ce4b2616edcc3ff1d2206db1efb63` combined at `6975c064d`. Retained both parity test additions, Restore refusal reasons and stale-tempo eligibility. **92/93**: the prior assertion expected “finish its draft”. `5e4804a35` checks the pending owner's actual name and Apply/Discard guidance while retaining the blocked Restore and history guards.
+
+`task/astra093-s1-gate4e` `6b96a4e478aee865494c6dce8a8d89a9eeac459c`, tree `59327ec065c7d403486fa7234dae1a93cea5669b`, parents `5e4804a3511304e615d016ac390f50d463edf112` and I11 `f2b22ed48c987e9c012902bc6724a25134b13009`. Locked Gate 4 test protocol: 30 native-part and 64 Grains passes, including print cancellation, stale project switch, history fork, two-tempo trimmed donor and stale donor refusal. Studio test 225766520 bytes `0cb37d235e014da9b8dc58bef31af23ebebcc50a906e7e40d965ff631bb65659`; library test 74692248 bytes `6112d5d577c032bdc563a8eb87f43dde1ae272235b98b57e775f038a5802adb1`. Integrated `6da0a0216a94df6b3bc8321d36fcb657ae2b82b3`, documentation differences only. Ordinary GUI replay pending.
+
 ## P2 and preset comparison
 
 * P2 `acc69621176b8d1c250e7233bdbd5c7f5b67fba5` from S integrated as `f7f7bfb1ec35d66871eab5ae7606ee614498e4cd`. Regression tests only. Scrolling, Escape, velocity edits, selection, one undo, cold reopening and swung PCM covered. [Author journey](https://github.com/mojomast/rizzdaw/issues/141#issuecomment-8002736070).
