@@ -4,6 +4,7 @@ use common::*;
 use rizz_core::BuiltinKind;
 use rizz_core::engine_api::EngineCommandSink;
 use rizz_engine::OfflineRenderer;
+use rizz_engine::mix::Point;
 use rizz_engine::mix::v2::{Patch, Role, Send, Tap};
 use std::sync::Arc;
 
@@ -54,6 +55,130 @@ fn changing_solo_never_reveals_hidden_dry_audio() {
         assert!(right[..pending].iter().all(|&s| s == 0.25));
         assert!(right[pending..].iter().all(|&s| s == 0.));
         assert_eq!(l, right);
+    }
+}
+
+#[test]
+fn ninth_send_refusal_leaves_graph_and_output_unchanged() {
+    let mut p = Proj::new();
+    let mut sends = vec![];
+    for index in 0..9 {
+        let target = p.add_track(
+            Patch {
+                role: Role::Return,
+                ..Default::default()
+            }
+            .apply(&track(vec![]))
+            .unwrap(),
+        );
+        if index < 8 {
+            sends.push(Send {
+                target,
+                db: -(index as f32),
+                tap: Tap::PostFader,
+            });
+        }
+    }
+    let ninth = sends
+        .last()
+        .map(|_| p.doc.tracks().last().expect("ninth return").id())
+        .expect("ninth return");
+    let media = p.mono(dc(0.125, 24000));
+    let source = track(vec![clip(media, 0, BEAT)]);
+    let valid = Patch {
+        sends,
+        ..Default::default()
+    };
+    let source = valid.apply(&source).unwrap();
+    let source_id = p.add_track(source);
+    let before = render(p.compile(97), 97, 512);
+    assert!(before.0.iter().any(|&x| x != 0.));
+
+    let original = p.track(source_id);
+    let mut invalid = Patch::read(&original).unwrap();
+    invalid.sends.push(Send {
+        target: ninth,
+        db: 0.,
+        tap: Tap::PostFader,
+    });
+    let error = invalid.apply(&original).unwrap_err();
+    assert_eq!(error, "At most 8 sends per track");
+    assert_eq!(Patch::read(&p.track(source_id)).unwrap(), valid);
+    let after = render(p.compile(97), 97, 512);
+    assert_eq!(after, before);
+    eprintln!(
+        "routing_sends_ninth valid_slots=8 refusal="{error}" output_equal=1 graph_equal=1"
+    );
+}
+
+#[test]
+fn pre_post_tap_change_follows_volume_automation_across_swap() {
+    for block in [1, 64, 97, 512] {
+        let mut p = Proj::new();
+        let target = p.add_track(
+            Patch {
+                role: Role::Return,
+                ..Default::default()
+            }
+            .apply(&track(vec![]).with_solo(true))
+            .unwrap(),
+        );
+        let media = p.add_media(vec![dc(0.5, 24000), dc(0.5, 24000)]);
+        let source = track(vec![clip(media, 0, BEAT)]);
+        let pre = Patch {
+            sends: vec![Send {
+                target,
+                db: 0.,
+                tap: Tap::PreFader,
+            }],
+            volume: vec![
+                Point { tick: 0, value: 0. },
+                Point {
+                    tick: 96,
+                    value: -24.,
+                },
+            ],
+            ..Default::default()
+        };
+        let source = pre.apply(&source).unwrap();
+        let source_id = p.add_track(source);
+        let frames = 2400;
+        let split = 600;
+        let mut r = OfflineRenderer::new(Arc::new(p.compile(block)), block).unwrap();
+        let (mut l, mut right) = (vec![0.; frames], vec![0.; frames]);
+        assert_no_alloc(|| r.render_into(&mut l[..split], &mut right[..split]));
+
+        let mut post = Patch::read(&p.track(source_id)).unwrap();
+        post.sends[0].tap = Tap::PostFader;
+        let replacement = post.apply(&p.track(source_id)).unwrap();
+        p.replace_track(replacement);
+        let replacement_plan = Arc::new(p.compile(block));
+        r.handle_mut().submit_plan(replacement_plan).unwrap();
+        assert_no_alloc(|| r.render_into(&mut l[split..], &mut right[split..]));
+
+        let reference_proj = Proj {
+            doc: p.doc.clone(),
+            media: p.media.clone(),
+        };
+        let (reference_l, reference_r) = render(reference_proj.compile(block), block, frames);
+        assert_eq!(l[split..], reference_l[split..]);
+        assert_eq!(right[split..], reference_r[split..]);
+        let pre_level = l[500];
+        let post_early = l[700];
+        let post_late = l[2300];
+        assert_eq!(pre_level, 0.5);
+        assert_eq!(right[500], 0.5);
+        assert!(
+            post_early < pre_level * 0.9,
+            "post tap did not follow volume automation: {post_early}"
+        );
+        assert!(
+            post_late < post_early * 0.5,
+            "post tap did not continue falling: {post_early} -> {post_late}"
+        );
+        eprintln!(
+            "routing_sends_tap_automation block={block} pre_level={pre_level} post_early={post_early} post_late={post_late} replacement_reference_equal=1 allocation_free=1"
+        );
     }
 }
 
