@@ -351,6 +351,9 @@ fn recent_rows(
                 entry.path.to_string_lossy()
             ))
             .help(format!("{identity}\n{}", entry.path.display()))
+            .focusable(true)
+            .focus_ring(2., 1., p.accent)
+            .press_on_return()
             .size(width, row_h - 6. * u)
             .radius(6. * u)
             .fill(p.panel)
@@ -430,8 +433,9 @@ fn recent_rows(
         // nested buttons inside the row would fight over hit-testing.
         let pin_path = entry.path.clone();
         let pinned = entry.pinned;
+        let pin_key = format!("welcome-pin-{i}");
         rows.push(
-            el().key(format!("welcome-pin-{i}"))
+            el().key(pin_key.clone())
                 .role("button")
                 .label(if pinned {
                     "Unpin this project".to_string()
@@ -440,13 +444,27 @@ fn recent_rows(
                 })
                 .focusable(true)
                 .focus_ring(2., 1., p.accent)
+                .press_on_return()
                 .size(26. * u, 26. * u)
                 .center()
                 .radius(4. * u)
                 .hover_fill(p.panel)
-                .on_press(move |s: &mut Studio, _tx: &mut Tx| {
+                .on_press(move |s: &mut Studio, tx: &mut Tx| {
                     s.layout.recents.set_pinned(&pin_path, !pinned);
                     s.layout.mark();
+                    // Pinning re-sorts sections; keep keyboard focus on this
+                    // project's pin instead of the index it used to occupy.
+                    if tx.focused() == Some(pin_key.as_str())
+                        && let Some(index) = s
+                            .layout
+                            .recents
+                            .entries
+                            .iter()
+                            .position(|entry| entry.path.as_path() == pin_path.as_path())
+                        && index != i
+                    {
+                        tx.focus(format!("welcome-pin-{index}"), true);
+                    }
                 })
                 .child(
                     p.label(if pinned { "★" } else { "☆" }, 14., 600., p.accent)
@@ -455,19 +473,33 @@ fn recent_rows(
                 .absolute(x + width - 62. * u, y + 8. * u),
         );
         let remove_path = entry.path.clone();
+        let remove_key = format!("welcome-remove-{i}");
         rows.push(
-            el().key(format!("welcome-remove-{i}"))
+            el().key(remove_key.clone())
                 .role("button")
                 .label("Remove from recent projects")
                 .focusable(true)
                 .focus_ring(2., 1., p.accent)
+                .press_on_return()
                 .size(26. * u, 26. * u)
                 .center()
                 .radius(4. * u)
                 .hover_fill(p.panel)
-                .on_press(move |s: &mut Studio, _tx: &mut Tx| {
+                .on_press(move |s: &mut Studio, tx: &mut Tx| {
                     s.layout.recents.remove(&remove_path);
                     s.layout.mark();
+                    // Row keys are positional. Keep keyboard focus on a
+                    // surviving row rather than whatever slides into this
+                    // index; an empty list returns to Open project.
+                    if tx.focused() == Some(remove_key.as_str()) {
+                        let remaining = s.layout.recents.entries.len();
+                        let target = if remaining == 0 {
+                            "welcome-open".to_owned()
+                        } else {
+                            format!("welcome-recent-{}", i.min(remaining - 1))
+                        };
+                        tx.focus(target, true);
+                    }
                 })
                 .child(p.label("×", 16., 600., p.dim).absolute(7. * u, 2. * u))
                 .absolute(x + width - 32. * u, y + 8. * u),
@@ -784,6 +816,9 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
             .role("button")
             .label(format!("New project: {} · {contents}", t.name))
             .help(contents)
+            .focusable(true)
+            .focus_ring(2., 1., p.accent)
+            .press_on_return()
             .size(col_w, 54. * u)
             .radius(6. * u)
             .fill(p.panel)
@@ -806,6 +841,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
             .label("Open project…")
             .focusable(true)
             .focus_ring(2., 1., p.accent)
+            .press_on_return()
             .size(col_w.min(220. * u), 28. * u)
             .center()
             .radius(4. * u)
@@ -845,13 +881,20 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
                 .label("Clear recent project history")
                 .focusable(true)
                 .focus_ring(2., 1., p.accent)
+                .press_on_return()
                 .size(130. * u, 24. * u)
                 .center()
                 .radius(4. * u)
                 .hover_fill(p.panel)
-                .on_press(|s: &mut Studio, _tx: &mut Tx| {
+                .on_press(|s: &mut Studio, tx: &mut Tx| {
                     s.layout.recents.clear();
                     s.layout.mark();
+                    // The Clear button unmounts with the last unpinned row.
+                    if s.layout.recents.entries.is_empty()
+                        && tx.focused() == Some("welcome-clear-recents")
+                    {
+                        tx.focus("welcome-open", true);
+                    }
                 })
                 .child(p.label("Clear history", 12., 500., p.dim))
                 .absolute(recent_rel, 22. * u + 62. * u * 6. + 4. * u),
@@ -1548,6 +1591,22 @@ mod tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
+    }
+
+    /// Deliver a key through the shipped capture hook first, then Rune's
+    /// focused-control routing, exactly as the Studio binary does.
+    fn press_key(rt: &mut Runtime<Studio>, key: rune::Key) {
+        let event = rune::KeyEvent {
+            key,
+            mods: rune::Mods::default(),
+        };
+        let mut captured = false;
+        rt.update(|s, tx| captured = crate::studio_key_capture(s, &event.clone(), tx));
+        if !captured {
+            rt.key(event.clone());
+        }
+        rt.key_up(event);
+        rt.frame(0.016);
     }
 
     #[test]
@@ -3439,6 +3498,369 @@ mod tests {
         rt.click("welcome-remove-0");
         rt.frame(0.016);
         assert!(rt.state.layout.recents.entries.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn template_cards_state_exactly_what_each_template_creates() {
+        let mut studio = demo_studio();
+        studio.welcome = Some(crate::welcome::State::default());
+        let mut rt = Runtime::new(studio, view, (1280., 800.), Env::new(true, 1.));
+        rt.frame(0.);
+        let elements = rt.elements();
+        for (i, spec) in crate::templates::TEMPLATES.iter().enumerate() {
+            let key = format!("welcome-template-{i}");
+            let card = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key.as_str()))
+                .unwrap_or_else(|| panic!("missing {key}"));
+            assert_eq!(card.role, "button", "{key}");
+            assert!(card.focusable, "{key} must be focusable");
+            let label = card.label.as_deref().unwrap_or_default();
+            assert!(
+                label.starts_with(&format!("New project: {} · ", spec.name)),
+                "{label}"
+            );
+            assert!(label.contains(&format!("{} BPM", spec.tempo)), "{label}");
+            assert!(label.contains("Empty audio tracks"), "{label}");
+            for &(track, _) in spec.tracks {
+                assert!(
+                    label.contains(track),
+                    "{key} label missing {track}: {label}"
+                );
+            }
+            assert!(
+                spec.description.contains("audio track"),
+                "{} description must not imply instruments or racks it never creates: {}",
+                spec.id,
+                spec.description
+            );
+            assert!(
+                elements
+                    .iter()
+                    .any(|e| e.text.as_deref() == Some(spec.description)),
+                "{} description must be visible on its card",
+                spec.id
+            );
+        }
+    }
+
+    recent_case!(
+        welcome_workflow_rows_join_keyboard_order,
+        workflow_keyboard_order
+    );
+    fn workflow_keyboard_order() -> anyhow::Result<()> {
+        let root = iso_root("workflow-order");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root)?;
+        let project = root.join("Recent.rizz");
+        Controller::create(&project)?;
+        let mut studio = demo_studio();
+        studio.welcome = Some(crate::welcome::State::default());
+        studio.layout.recents.record(&project);
+        let mut rt = Runtime::new(studio, view, (1280., 800.), Env::new(true, 1.));
+        rt.poll = Some(crate::poll);
+        settle_recents(&mut rt);
+        assert!(rt.find("welcome-recovery").is_none());
+        let elements = rt.elements();
+        let recent = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("welcome-recent-0"))
+            .expect("recent open row");
+        assert_eq!(recent.role, "button");
+        assert!(recent.focusable, "recent open row must be focusable");
+        // The real Tab ring reaches every template card and the recent open row.
+        rt.update(|_, tx| tx.focus("welcome-find-recovery", true));
+        rt.frame(0.016);
+        let mut seen: Vec<String> = Vec::new();
+        for _ in 0..80 {
+            press_key(&mut rt, rune::Key::Tab);
+            if let Some(key) = rt.presented_focus_key() {
+                let key = key.to_owned();
+                if !seen.contains(&key) {
+                    seen.push(key);
+                }
+            }
+        }
+        for (i, _) in crate::templates::TEMPLATES.iter().enumerate() {
+            let key = format!("welcome-template-{i}");
+            assert!(seen.contains(&key), "Tab never reached {key}: {seen:?}");
+        }
+        assert!(
+            seen.iter().any(|key| key.as_str() == "welcome-recent-0"),
+            "Tab never reached the recent open row: {seen:?}"
+        );
+        rt.update(|_, tx| tx.focus("welcome-recent-0", true));
+        rt.frame(0.016);
+        assert!(
+            rt.elements().iter().any(|e| {
+                e.key.as_deref() == Some("welcome-recent-0") && e.focused && e.focus_visible
+            }),
+            "recent row shows its keyboard focus"
+        );
+        let _ = std::fs::remove_dir_all(root);
+        Ok(())
+    }
+
+    recent_case!(
+        welcome_workflow_rows_activate_with_enter_and_space,
+        workflow_activation
+    );
+    fn workflow_activation() -> anyhow::Result<()> {
+        let root = iso_root("workflow-activation");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root)?;
+
+        // Template card: Enter opens the real New project name chooser; Space
+        // completes creation through the ordinary session transition.
+        let target = root.join("Keyboard Template.rizz");
+        let mut studio = demo_studio();
+        let original = studio.song.ctl.source().to_owned();
+        studio.welcome = Some(crate::welcome::State::default());
+        let mut rt = Runtime::new(studio, view, (1280., 800.), Env::new(true, 1.));
+        rt.frame(0.);
+        rt.update(|_, tx| tx.focus("welcome-template-1", true));
+        rt.frame(0.016);
+        assert_eq!(rt.presented_focus_key(), Some("welcome-template-1"));
+        press_key(&mut rt, rune::Key::Enter);
+        let (kind, _) = rt
+            .file_dialog()
+            .expect("Enter on a template card opens the save chooser");
+        assert_eq!(kind, rune::FileDialogKind::Save);
+        rt.resolve_file_dialog(None).unwrap();
+        rt.frame(0.016);
+        assert!(rt.state.welcome.is_some(), "cancelling stays on Welcome");
+        assert_eq!(rt.state.song.ctl.source(), original.as_path());
+        assert!(!target.exists());
+        rt.update(|_, tx| tx.focus("welcome-template-1", true));
+        rt.frame(0.016);
+        press_key(&mut rt, rune::Key::Text(" ".into()));
+        let (kind, _) = rt
+            .file_dialog()
+            .expect("Space on a template card opens the save chooser");
+        assert_eq!(kind, rune::FileDialogKind::Save);
+        rt.resolve_file_dialog(Some(target.clone())).unwrap();
+        rt.frame(0.016);
+        rt.frame(0.016);
+        assert!(rt.state.welcome.is_none(), "{}", rt.state.notice);
+        assert_eq!(rt.state.song.ctl.source(), target.as_path());
+        assert_eq!(rt.state.song.doc().tracks().len(), 4);
+        assert_eq!(rt.state.song.doc().tracks()[0].name(), "Drums");
+        assert!((rt.state.song.doc().tempo().get() - 124.).abs() < 0.01);
+
+        // Existing recent project: both activation keys open it in a fresh session.
+        let recent = root.join("Recent.rizz");
+        Controller::create(&recent)?;
+        for key in [rune::Key::Enter, rune::Key::Text(" ".into())] {
+            let mut studio = demo_studio();
+            studio.welcome = Some(crate::welcome::State::default());
+            studio.layout.recents.record(&recent);
+            let mut rt = Runtime::new(studio, view, (1280., 800.), Env::new(true, 1.));
+            rt.poll = Some(crate::poll);
+            settle_recents(&mut rt);
+            assert!(rt.find("welcome-recovery").is_none());
+            rt.update(|_, tx| tx.focus("welcome-recent-0", true));
+            rt.frame(0.016);
+            assert_eq!(rt.presented_focus_key(), Some("welcome-recent-0"));
+            press_key(&mut rt, key);
+            rt.frame(0.2);
+            rt.frame(0.016);
+            assert_eq!(
+                rt.state.song.ctl.source(),
+                recent.as_path(),
+                "{}",
+                rt.state.notice
+            );
+            assert!(rt.state.welcome.is_none());
+        }
+
+        // Missing recent row: Enter routes to the Locate chooser rather than
+        // silently doing nothing.
+        let missing = root.join("Missing.rizz");
+        let mut studio = demo_studio();
+        studio.welcome = Some(crate::welcome::State::default());
+        studio.layout.recents.record(&missing);
+        let mut rt = Runtime::new(studio, view, (1280., 800.), Env::new(true, 1.));
+        rt.poll = Some(crate::poll);
+        settle_recents(&mut rt);
+        assert!(rt.find("welcome-recovery").is_none());
+        rt.update(|_, tx| tx.focus("welcome-recent-0", true));
+        rt.frame(0.016);
+        press_key(&mut rt, rune::Key::Enter);
+        let (kind, options) = rt
+            .file_dialog()
+            .expect("missing recent row opens the Locate chooser");
+        assert_eq!(kind, rune::FileDialogKind::Open);
+        assert_eq!(options.title.as_str(), "Open project");
+        rt.resolve_file_dialog(None).unwrap();
+        rt.frame(0.016);
+        assert!(rt.state.welcome.is_some());
+        let _ = std::fs::remove_dir_all(root);
+        Ok(())
+    }
+
+    recent_case!(
+        welcome_workflow_focus_restores_to_the_opening_row,
+        workflow_focus_restore
+    );
+    fn workflow_focus_restore() -> anyhow::Result<()> {
+        let root = iso_root("workflow-focus");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root)?;
+        let existing = root.join("Existing.rizz");
+        Controller::create(&existing)?;
+        let missing = root.join("Missing.rizz");
+
+        // Template card -> unavailable chooser -> manual path dialog -> Escape:
+        // focus returns to the template card that opened it.
+        let mut studio = demo_studio();
+        let original = studio.song.ctl.source().to_owned();
+        studio.welcome = Some(crate::welcome::State::default());
+        let mut rt = Runtime::new(studio, view, (1280., 800.), Env::new(true, 1.));
+        rt.frame(0.);
+        rt.update(crate::session::open);
+        rt.frame(0.016);
+        assert!(rt.file_dialog().is_some());
+        rt.update(|_, tx| tx.focus("welcome-template-1", true));
+        rt.frame(0.016);
+        press_key(&mut rt, rune::Key::Enter);
+        rt.frame(0.016);
+        rt.resolve_file_dialog(None).unwrap();
+        rt.frame(0.016);
+        rt.frame(0.016);
+        assert!(rt.state.project_path.active(), "{}", rt.state.notice);
+        assert_eq!(rt.presented_focus_key(), Some("project-path"));
+        press_key(&mut rt, rune::Key::Escape);
+        assert!(!rt.state.project_path.active());
+        assert_eq!(
+            rt.presented_focus_key(),
+            Some("welcome-template-1"),
+            "Escape returns focus to the template card that opened the path dialog"
+        );
+        assert!(rt.state.welcome.is_some());
+        assert_eq!(rt.state.song.ctl.source(), original.as_path());
+
+        // Missing recent row -> unavailable Locate chooser -> manual path
+        // dialog -> Escape returns focus to that recent row.
+        let mut studio = demo_studio();
+        studio.welcome = Some(crate::welcome::State::default());
+        studio.layout.recents.record(&missing);
+        let mut rt = Runtime::new(studio, view, (1280., 800.), Env::new(true, 1.));
+        rt.poll = Some(crate::poll);
+        settle_recents(&mut rt);
+        assert!(rt.find("welcome-recovery").is_none());
+        rt.update(crate::session::open);
+        rt.frame(0.016);
+        rt.update(|_, tx| tx.focus("welcome-recent-0", true));
+        rt.frame(0.016);
+        press_key(&mut rt, rune::Key::Enter);
+        rt.frame(0.016);
+        rt.resolve_file_dialog(None).unwrap();
+        rt.frame(0.016);
+        rt.frame(0.016);
+        assert!(rt.state.project_path.active(), "{}", rt.state.notice);
+        assert_eq!(rt.presented_focus_key(), Some("project-path"));
+        press_key(&mut rt, rune::Key::Escape);
+        assert!(!rt.state.project_path.active());
+        assert_eq!(
+            rt.presented_focus_key(),
+            Some("welcome-recent-0"),
+            "Escape returns focus to the missing recent row"
+        );
+
+        // Dirty session: Enter on an existing recent row opens the confirm
+        // dialog; Escape cancels it and returns focus to the row.
+        let mut studio = demo_studio();
+        studio.welcome = Some(crate::welcome::State::default());
+        studio.layout.recents.record(&existing);
+        let mut rt = Runtime::new(studio, view, (1280., 800.), Env::new(true, 1.));
+        rt.poll = Some(crate::poll);
+        settle_recents(&mut rt);
+        assert!(rt.find("welcome-recovery").is_none());
+        rt.update(|s, _| s.run(|ctl| ctl.set_tempo(137.)));
+        rt.frame(0.016);
+        let session = rt.state.session_id;
+        rt.update(|_, tx| tx.focus("welcome-recent-0", true));
+        rt.frame(0.016);
+        press_key(&mut rt, rune::Key::Enter);
+        rt.frame(0.016);
+        rt.frame(0.016);
+        assert!(
+            rt.state.prompt.is_some(),
+            "dirty session asks before opening"
+        );
+        assert_eq!(rt.presented_focus_key(), Some("save-and-continue"));
+        press_key(&mut rt, rune::Key::Escape);
+        rt.frame(0.016);
+        assert!(rt.state.prompt.is_none());
+        assert_eq!(rt.state.session_id, session);
+        assert_eq!(rt.state.song.doc().tempo().get(), 137.);
+        assert_eq!(
+            rt.presented_focus_key(),
+            Some("welcome-recent-0"),
+            "cancelling the dirty prompt returns focus to the recent row"
+        );
+        let _ = std::fs::remove_dir_all(root);
+        Ok(())
+    }
+
+    recent_case!(
+        welcome_workflow_pin_remove_and_clear_restore_focus,
+        workflow_recent_focus
+    );
+    fn workflow_recent_focus() -> anyhow::Result<()> {
+        let root = iso_root("workflow-recent-focus");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root)?;
+        let first = root.join("First.rizz");
+        let second = root.join("Second.rizz");
+        Controller::create(&first)?;
+        Controller::create(&second)?;
+        let mut studio = demo_studio();
+        studio.welcome = Some(crate::welcome::State::default());
+        studio.layout.recents.record(&first);
+        studio.layout.recents.record(&second);
+        let mut rt = Runtime::new(studio, view, (1280., 800.), Env::new(true, 1.));
+        rt.poll = Some(crate::poll);
+        settle_recents(&mut rt);
+        assert!(rt.find("welcome-recovery").is_none());
+        // Newest first: [Second, First]. Enter on First's pin (index 1) pins
+        // it and resorts to [First, Second]; focus follows First's pin.
+        assert_eq!(
+            rt.state.layout.recents.entries[1].path.as_path(),
+            first.as_path()
+        );
+        rt.update(|_, tx| tx.focus("welcome-pin-1", true));
+        rt.frame(0.016);
+        press_key(&mut rt, rune::Key::Enter);
+        rt.frame(0.016);
+        assert!(rt.state.layout.recents.entries[0].pinned);
+        assert_eq!(
+            rt.state.layout.recents.entries[0].path.as_path(),
+            first.as_path()
+        );
+        assert_eq!(
+            rt.presented_focus_key(),
+            Some("welcome-pin-0"),
+            "focus follows the pinned project after the re-sort"
+        );
+        // Removing one row with Enter moves focus to the surviving row's open
+        // control, never to the next project's remove button.
+        rt.update(|_, tx| tx.focus("welcome-remove-0", true));
+        rt.frame(0.016);
+        press_key(&mut rt, rune::Key::Enter);
+        rt.frame(0.016);
+        assert_eq!(rt.state.layout.recents.entries.len(), 1);
+        assert_eq!(rt.presented_focus_key(), Some("welcome-recent-0"));
+        // Clearing the last unpinned row unmounts Clear history; focus lands
+        // on the stable Open project control.
+        rt.update(|_, tx| tx.focus("welcome-clear-recents", true));
+        rt.frame(0.016);
+        press_key(&mut rt, rune::Key::Enter);
+        rt.frame(0.016);
+        assert!(rt.state.layout.recents.entries.is_empty());
+        assert_eq!(rt.presented_focus_key(), Some("welcome-open"));
+        let _ = std::fs::remove_dir_all(root);
         Ok(())
     }
 
