@@ -53,6 +53,7 @@ pub fn stop(s: &mut Studio) {
 }
 
 pub fn poll(s: &mut Studio) -> bool {
+    s.takes.output.poll();
     if s.takes.playing && !s.takes.output.is_playing() {
         s.takes.playing = false;
         s.takes.status = "Audition finished · source unchanged".into();
@@ -542,7 +543,9 @@ mod tests {
         let before = rt.state.song.doc().clone();
         let depth = rt.state.song.ctl.undo_stack().undo_len();
         // Change the source after the comparison was built.
-        rt.state.song.ctl.set_tempo(118.)?;
+        rt.update(|s, _| {
+            s.song.ctl.set_tempo(118.).expect("tempo edit");
+        });
         rt.frame(0.016);
         assert!(rt.find("takes-stale").is_some());
         let edited = rt.state.song.doc().clone();

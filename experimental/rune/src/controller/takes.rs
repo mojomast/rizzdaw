@@ -208,6 +208,7 @@ impl DocumentController {
             "Draw a note before comparing alternate takes"
         );
         let length = grid.bars.checked_mul(BAR).context("Pattern too long")?;
+        let window = self.midi_window(clip);
         let source_notes = canonical(&grid.notes);
         let mut choices: [Candidate; 3] =
             [Err(String::new()), Err(String::new()), Err(String::new())];
@@ -217,6 +218,24 @@ impl DocumentController {
                 .map(|notes| canonical(&notes))
                 .and_then(|notes| {
                     validate(&notes, length)?;
+                    // Trimmed/slipped clips still carry hidden source notes.
+                    // Any note whose timing changed must play fully inside the
+                    // clip's editable window, matching the ordinary note edits.
+                    for note in &notes {
+                        let timing_unchanged = source_notes
+                            .iter()
+                            .any(|source| (source.start, source.duration) == (note.start, note.duration));
+                        if !timing_unchanged
+                            && !(window.contains(&note.start)
+                                && note.duration > 0
+                                && note
+                                    .start
+                                    .checked_add(note.duration)
+                                    .is_some_and(|end| end <= window.end))
+                        {
+                            return Err("Alternate timing falls outside the trimmed clip".into());
+                        }
+                    }
                     if notes == source_notes {
                         return Err("Same as the source take".into());
                     }
@@ -575,6 +594,59 @@ mod tests {
         assert!(ctl.apply_alternate_take(&preview).is_err());
         assert!(Arc::ptr_eq(&before, ctl.project()));
         assert_eq!(ctl.undo_stack().undo_len(), base_depth);
+        Ok(())
+    }
+
+    #[test]
+    fn trimmed_clip_rejects_groove_timing_outside_window_and_keeps_other_takes() -> Result<()> {
+        let dir = Staging::new(&std::env::temp_dir())?;
+        let path = DocumentController::create(&dir.path().join("Trimmed.rizz"))?;
+        let mut ctl = DocumentController::open(path, true)?;
+        let track = ctl.project().tracks()[0].id();
+        let id = ctl.append_midi_bars(track, 1)?;
+        let clip = current_clip(&ctl, track, id);
+        let length = DocumentController::midi_grid(&clip)?.bars * BAR;
+        let near_end = length - 420;
+        for (start, key) in [(0, 60), (near_end, 62)] {
+            let clip = current_clip(&ctl, track, id);
+            ctl.add_note(&clip, start, key, 96)?;
+        }
+        ctl.trim_clip(id, rizz_core::edit::TrimEdge::End, -240)?;
+        let source = current_clip(&ctl, track, id);
+        let window = ctl.midi_window(&source);
+        assert_eq!(window, 0..length - 240);
+        let before = ctl.project().clone();
+        let revision = ctl.document_revision();
+        let depth = ctl.undo_stack().undo_len();
+
+        let mut preview = ctl.preview_alternate_takes(&source)?;
+        // +120 moves the near-end note inside the pattern length but past the
+        // trimmed window end; -120 pushes the 0-start note negative. Groove
+        // must refuse rather than apply hidden timing.
+        assert!(preview.notes(TakeVariant::Groove).is_none());
+        assert!(
+            preview
+                .reason(TakeVariant::Groove)
+                .is_some_and(|reason| reason.contains("trimmed clip")),
+            "{:?}",
+            preview.reason(TakeVariant::Groove)
+        );
+        assert!(preview.choose(TakeVariant::Groove).is_err());
+        assert!(preview.notes(TakeVariant::Octave).is_some());
+        assert!(preview.notes(TakeVariant::Thin).is_some());
+        assert!(Arc::ptr_eq(&before, ctl.project()));
+        assert_eq!(ctl.document_revision(), revision);
+        assert_eq!(ctl.undo_stack().undo_len(), depth);
+
+        preview.choose(TakeVariant::Octave)?;
+        ctl.apply_alternate_take(&preview)?;
+        let after = current_clip(&ctl, track, id);
+        let applied = DocumentController::midi_grid(&after)?.notes;
+        assert_eq!(
+            applied,
+            preview.notes(TakeVariant::Octave).expect("octave take").to_vec()
+        );
+        assert_eq!(ctl.undo_stack().undo_len(), depth + 1);
         Ok(())
     }
 }
