@@ -697,6 +697,7 @@ fn grid_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 false,
                 guarded(s, move |s| select_beat(s, i, j)),
             )
+            .press_on_return()
             .label(hint.clone())
             .help(hint)
             .absolute(x * u, 14. * u),
@@ -1554,10 +1555,13 @@ mod tests {
         rt.state.song.ctl.begin_gesture("Other edit");
         let target = format!("drum-channel-{first}");
         assert!(rt.accessibility_action(&target, rune::accesskit::Action::Click, None));
+        rt.frame(0.016);
+        assert_eq!(rt.state.selected().unwrap().id(), second);
         assert!(rt.state.song.ctl.undo_stack().in_gesture());
         rt.state.song.ctl.end_gesture();
         rt.state.drums.channels = None;
         assert!(rt.accessibility_action(&target, rune::accesskit::Action::Click, None));
+        rt.frame(0.016);
         assert_eq!(rt.state.selected().unwrap().id(), second);
         Ok(())
     }
@@ -1621,8 +1625,9 @@ mod tests {
         let before = rt.state.song.doc().clone();
         rt.click("mix-volume-master");
         let (x, y) = rt.find("mix-volume-master").unwrap();
-        rt.wheel_xy(x, y, 0., -40.);
+        rt.wheel_event(rune::WheelEvent::new(0., -20.).precise(true).at(x, y));
         rt.frame(0.016);
+        assert!(crate::mix::busy(&rt.state));
         assert!(!rt.state.song.ctl.undo_stack().in_gesture());
         for key in ["drum-track-prev", "drum-track-mute"] {
             assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None));
@@ -1636,7 +1641,12 @@ mod tests {
                 .phase(rune::GesturePhase::Ended),
         );
         rt.frame(0.016);
-        assert!(rt.state.song.doc().master().volume_db().get() > before.master().volume_db().get());
+        assert_eq!(
+            rt.state.song.doc().master().volume_db().get(),
+            before.master().volume_db().get() - 0.25
+        );
+        assert!(rt.state.song.ctl.undo()?);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         Ok(())
     }
 
