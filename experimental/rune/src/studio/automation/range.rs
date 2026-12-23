@@ -922,7 +922,8 @@ pub(crate) fn button(
         if matches!(event.key, rune::Key::Enter)
             && !event.mods.ctrl
             && !event.mods.alt
-            && !event.mods.meta
+            && !event.mods.cmd
+            && !event.mods.logo
             && !event.mods.shift
         {
             open_editor(s, &snap_key);
