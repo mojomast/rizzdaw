@@ -9,6 +9,15 @@ fn notes_of(rt: &Runtime<Studio>) -> anyhow::Result<Vec<MidiNote>> {
     Ok(Controller::midi_grid(clip)?.notes)
 }
 
+fn folded_map(rt: &Runtime<Studio>) -> anyhow::Result<(Vec<u8>, Viewport)> {
+    let clip = current(&rt.state).expect("selected midi clip");
+    let grid = Controller::midi_grid(clip)?;
+    let vp = viewport(&rt.state, clip, &grid);
+    let rows = visible_rows(&rt.state);
+    let pitches = roll_scale::rows(grid.root, grid.scale, vp.low, rows, rt.state.notes.fold);
+    Ok((pitches, vp))
+}
+
 fn drag(rt: &mut Runtime<Studio>, from: (f32, f32), to: (f32, f32)) {
     rt.pointer_down(from.0, from.1);
     rt.frame(0.016);
@@ -326,5 +335,283 @@ fn scale_lock_edits_survive_save_and_reopen() -> anyhow::Result<()> {
         grid.notes
     );
     let _ = std::fs::remove_dir_all(&temp);
+    Ok(())
+}
+
+#[test]
+fn folded_rows_draw_scroll_zoom_and_hit_testing_agree() -> anyhow::Result<()> {
+    let mut rt = studio_runtime_sized(1600., 940.)?;
+    rt.frame(0.);
+    let original = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    assert!(rt.find("notes-scale-fold").is_some());
+    rt.click("notes-scale-fold");
+    rt.frame(0.016);
+    assert!(rt.state.notes.fold);
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    let button = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("notes-scale-fold"))
+        .expect("fold button");
+    assert!(
+        button
+            .label
+            .as_deref()
+            .unwrap_or("")
+            .contains("Fold to scale on"),
+        "{:?}",
+        button.label
+    );
+    let (pitches, vp) = folded_map(&rt)?;
+    assert_eq!(pitches.len(), visible_rows(&rt.state) as usize);
+    assert_eq!(pitches[0], 61);
+    assert_eq!(vp.low, 61);
+    assert!(
+        pitches
+            .iter()
+            .all(|&key| roll_scale::in_scale(6, Scale::Minor, key))
+    );
+    let mut labels: Vec<u8> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| {
+            e.key
+                .as_deref()
+                .and_then(|key| key.strip_prefix("roll-row-label-"))
+                .and_then(|key| key.parse::<u8>().ok())
+        })
+        .collect();
+    labels.sort_unstable();
+    assert_eq!(labels, pitches);
+    for &key in &pitches {
+        assert!(
+            rt.find(&cell_key(&rt.state, key, 0)).is_some(),
+            "missing cell {key}"
+        );
+    }
+    for key in [60u8, 63, 65, 67] {
+        assert!(
+            rt.find(&cell_key(&rt.state, key, 0)).is_none(),
+            "off-scale cell {key} still mounted"
+        );
+    }
+
+    // Hit testing: a visible note cell selects the note; an empty cell draws
+    // its exact folded pitch and undoes as one edit.
+    rt.click(&cell_key(&rt.state, 64, 240));
+    rt.frame(0.016);
+    assert_eq!(
+        selected_note_index(&rt.state, current(&rt.state).unwrap()),
+        Some(0)
+    );
+    rt.click(&cell_key(&rt.state, pitches[0], 1440));
+    rt.frame(0.016);
+    let notes = notes_of(&rt)?;
+    assert_eq!(notes.len(), 10);
+    let added = notes.last().copied().expect("drawn note");
+    assert_eq!((added.key, added.start), (pitches[0], 1440));
+    assert!(rt.state.song.ctl.undo()?);
+    rt.frame(0.016);
+
+    // Vertical drag follows folded rows instead of chromatic semitone gaps.
+    let from = rt
+        .find(&cell_key(&rt.state, 64, 240))
+        .expect("folded drag source");
+    let to = rt
+        .find(&cell_key(&rt.state, 68, 240))
+        .expect("folded drag target");
+    drag(&mut rt, from, to);
+    let notes = notes_of(&rt)?;
+    let moved = notes
+        .iter()
+        .find(|note| note.start == 240)
+        .copied()
+        .expect("moved note");
+    assert_eq!((moved.key, moved.duration), (68, 360));
+    assert!(rt.state.song.ctl.undo()?);
+    rt.frame(0.016);
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+
+    // Scroll one octave: the folded map shifts and its cells follow.
+    rt.click("notes-up");
+    rt.frame(0.016);
+    let (up_pitches, up_vp) = folded_map(&rt)?;
+    assert_eq!(up_vp.low, 73);
+    assert_eq!(
+        up_pitches,
+        pitches.iter().map(|&key| key + 12).collect::<Vec<_>>()
+    );
+    assert!(rt.find(&cell_key(&rt.state, up_pitches[0], 0)).is_some());
+    assert!(rt.find(&cell_key(&rt.state, pitches[0], 0)).is_none());
+    rt.click("notes-down");
+    rt.frame(0.016);
+    let (back_pitches, back_vp) = folded_map(&rt)?;
+    assert_eq!(back_vp.low, 61);
+    assert_eq!(back_pitches, pitches);
+
+    // Plain wheel moves exactly one visible row in folded mode.
+    let (x, y) = rt.find("notes-grid").unwrap();
+    rt.wheel_event(
+        rune::WheelEvent::new(0., 100.)
+            .ticks(Some(1.))
+            .notch(true)
+            .at(x, y),
+    );
+    rt.frame(0.016);
+    let (wheel_pitches, wheel_vp) = folded_map(&rt)?;
+    assert_eq!(wheel_vp.low, pitches[1]);
+    assert_eq!(wheel_pitches[0], pitches[1]);
+    assert_eq!(wheel_pitches[..pitches.len() - 1], pitches[1..]);
+    rt.wheel_event(
+        rune::WheelEvent::new(0., -100.)
+            .ticks(Some(-1.))
+            .notch(true)
+            .at(x, y),
+    );
+    rt.frame(0.016);
+    let (_, back_vp) = folded_map(&rt)?;
+    assert_eq!(back_vp.low, 61);
+
+    // Time zoom changes columns only; every row and cell stays folded in place.
+    let cells = |rt: &Runtime<Studio>| {
+        rt.elements()
+            .into_iter()
+            .filter(|e| {
+                !e.exiting
+                    && e.key
+                        .as_deref()
+                        .is_some_and(|key| key.starts_with("notes-cell-"))
+            })
+            .count()
+    };
+    assert_eq!(cells(&rt), pitches.len() * 64);
+    rt.click("notes-zoom-in");
+    rt.frame(0.016);
+    let (zoom_pitches, zoom_vp) = folded_map(&rt)?;
+    assert_eq!(zoom_vp.zoom, 2);
+    assert_eq!(zoom_pitches, pitches);
+    assert_eq!(cells(&rt), pitches.len() * 32);
+    rt.click("notes-zoom-out");
+    rt.frame(0.016);
+
+    // Pitch zoom rewrites cells and labels from the same narrowed map.
+    rt.click(&cell_key(&rt.state, 64, 240));
+    rt.frame(0.016);
+    rt.click("notes-pitch-in");
+    rt.frame(0.016);
+    let (narrow_pitches, _) = folded_map(&rt)?;
+    assert_eq!(narrow_pitches.len(), 24);
+    assert!(narrow_pitches.binary_search(&64).is_ok());
+    let mut narrow_labels: Vec<u8> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| {
+            e.key
+                .as_deref()
+                .and_then(|key| key.strip_prefix("roll-row-label-"))
+                .and_then(|key| key.parse::<u8>().ok())
+        })
+        .collect();
+    narrow_labels.sort_unstable();
+    assert_eq!(narrow_labels, narrow_pitches);
+    assert!(rt.find(&cell_key(&rt.state, 64, 240)).is_some());
+    rt.click("notes-pitch-out");
+    rt.frame(0.016);
+    let (wide_pitches, _) = folded_map(&rt)?;
+    assert_eq!(wide_pitches.len(), 36);
+    assert!(wide_pitches.binary_search(&64).is_ok());
+    assert!(rt.find(&cell_key(&rt.state, 64, 240)).is_some());
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn folded_keyboard_entry_ghost_and_selection_agree() -> anyhow::Result<()> {
+    let mut rt = studio_runtime_sized(1600., 940.)?;
+    rt.frame(0.);
+    rt.update(|s, tx| {
+        s.notes.toolbar_cursor = Some("notes-scale-fold".into());
+        tx.focus("notes-toolbar", true);
+    });
+    rt.frame(0.016);
+    key(&mut rt, rune::Key::Enter);
+    assert!(rt.state.notes.fold);
+    rt.click("notes-scale-lock");
+    rt.frame(0.016);
+    assert!(rt.state.notes.lock);
+
+    // Default step root 60 is off-scale; stepping up lands on key 61, which
+    // is the first visible folded row. Its ghost must use that same row.
+    rt.click("notes-step-key-up");
+    rt.frame(0.016);
+    let (pitches, _) = folded_map(&rt)?;
+    assert_eq!(pitches[0], 61);
+    let ghost = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("notes-step-ghost"))
+        .expect("step ghost");
+    let cell_61 = cell_key(&rt.state, 61, 0);
+    let cell = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(cell_61.as_str()))
+        .expect("folded row cell");
+    assert!(
+        (ghost.rect[1] - cell.rect[1]).abs() <= 2.,
+        "ghost {:?} cell {:?}",
+        ghost.rect,
+        cell.rect
+    );
+
+    // Keyboard activation writes the exact in-key pitch; one undo restores.
+    let original = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    rt.update(|_, tx| tx.focus("notes-toolbar", true));
+    rt.state.notes.toolbar_cursor = Some("notes-step-insert".into());
+    rt.frame(0.016);
+    key(&mut rt, rune::Key::Enter);
+    let notes = notes_of(&rt)?;
+    let inserted = notes
+        .iter()
+        .find(|note| note.start == 0 && note.key == 61)
+        .copied()
+        .expect("step-entered note");
+    assert_eq!(inserted.duration, 480);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    assert!(rt.state.song.ctl.undo()?);
+    rt.frame(0.016);
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+
+    // Zoom to twelve rows and scroll up; keyboard Home reveals the early
+    // note through the folded map and selects it without editing.
+    rt.click(&cell_key(&rt.state, 64, 240));
+    rt.frame(0.016);
+    for _ in 0..2 {
+        rt.click("notes-pitch-in");
+        rt.frame(0.016);
+    }
+    assert_eq!(visible_rows(&rt.state), 12);
+    for _ in 0..2 {
+        rt.click("notes-up");
+        rt.frame(0.016);
+    }
+    let (scrolled, _) = folded_map(&rt)?;
+    assert!(!scrolled.contains(&64));
+    rt.update(|_, tx| tx.focus("notes-grid", true));
+    rt.frame(0.016);
+    key(&mut rt, rune::Key::Home);
+    let (revealed, _) = folded_map(&rt)?;
+    assert!(revealed.contains(&64), "{revealed:?}");
+    assert!(rt.find(&cell_key(&rt.state, 64, 240)).is_some());
+    assert_eq!(
+        selected_note_index(&rt.state, current(&rt.state).unwrap()),
+        Some(0)
+    );
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
     Ok(())
 }

@@ -84,6 +84,7 @@ struct NotesTiers {
     pitch_controls: Option<f32>,
     key_controls: bool,
     scale_lock: bool,
+    scale_fold: bool,
     octave_controls: bool,
 }
 
@@ -124,23 +125,34 @@ fn visible_rows(s: &Studio) -> u8 {
     let default = if tiers.rows == 0 { ROWS } else { tiers.rows };
     s.notes.pitch_rows.unwrap_or(default).min(row_limit(tiers))
 }
-/// Compact tiers must still be able to reveal MIDI key 127.
-fn max_low(rows: u8) -> u8 {
-    128 - rows
-}
 const ZOOMS: [i64; 4] = [1, 2, 4, 8];
 
 impl Viewport {
     // The played bass can sit above the pitch chosen as the root. Fit
     // the sounding interval, even on a twelve-row roll at MIDI 127.
-    fn reveal_voicing(&mut self, bars: i64, rows: u8, tick: i64, tones: &[u8]) {
+    fn reveal_voicing_for(
+        &mut self,
+        bars: i64,
+        rows: u8,
+        tick: i64,
+        tones: &[u8],
+        root: u8,
+        mode: Scale,
+        fold: bool,
+    ) {
         if let (Some(&bass), Some(&top)) = (tones.first(), tones.last())
             && bass <= 127
             && top <= 127
-            && top.saturating_sub(bass) < rows
+            && if fold {
+                roll_scale::in_scale(root, mode, bass)
+                    && roll_scale::in_scale(root, mode, top)
+                    && roll_scale::key_span(root, mode, bass, top) <= usize::from(rows)
+            } else {
+                top.saturating_sub(bass) < rows
+            }
         {
-            self.reveal(bars, rows, tick, bass);
-            self.reveal(bars, rows, tick, top);
+            self.reveal_for(bars, rows, tick, bass, root, mode, fold);
+            self.reveal_for(bars, rows, tick, top, root, mode, fold);
         }
     }
 
@@ -152,13 +164,18 @@ impl Viewport {
         self.zoom * BAR
     }
 
-    fn clamped(mut self, bars: i64, rows: u8) -> Self {
+    fn clamped_for(mut self, bars: i64, rows: u8, root: u8, mode: Scale, fold: bool) -> Self {
         self.zoom = self.zoom.clamp(1, 8);
         let origin = self.start().clamp(0, (bars - self.zoom).max(0) * BAR);
         self.bar = origin / BAR;
         self.inset = origin % BAR;
-        self.low = self.low.min(max_low(rows));
+        self.low = roll_scale::clamp_low(root, mode, self.low, rows, fold);
         self
+    }
+
+    #[cfg(test)]
+    fn clamped(self, bars: i64, rows: u8) -> Self {
+        self.clamped_for(bars, rows, 0, Scale::Chromatic, false)
     }
 
     /// Keep the exact source cell under the pointer, including when a
@@ -177,7 +194,16 @@ impl Viewport {
 
     /// Minimal scroll bringing tick `start` and `key` inside the viewport;
     /// already-visible notes never move the view.
-    fn reveal(&mut self, bars: i64, rows: u8, start: i64, key: u8) {
+    fn reveal_for(
+        &mut self,
+        bars: i64,
+        rows: u8,
+        start: i64,
+        key: u8,
+        root: u8,
+        mode: Scale,
+        fold: bool,
+    ) {
         if start < self.start() {
             self.bar = start / BAR;
             self.inset = 0;
@@ -185,12 +211,8 @@ impl Viewport {
             self.bar = start / BAR - (self.zoom - 1);
             self.inset = 0;
         }
-        if key < self.low {
-            self.low = key;
-        } else if key >= self.low + rows {
-            self.low = key - (rows - 1);
-        }
-        *self = self.clamped(bars, rows);
+        self.low = roll_scale::reveal_low(root, mode, self.low, rows, key, fold);
+        *self = self.clamped_for(bars, rows, root, mode, fold);
     }
 }
 
@@ -214,7 +236,13 @@ fn viewport(s: &Studio, clip: &Arc<Clip>, grid: &rizzdaw_rune::controller::Grid)
                 zoom: 4,
             }
         })
-        .clamped(grid.bars, visible_rows(s));
+        .clamped_for(
+            grid.bars,
+            visible_rows(s),
+            grid.root,
+            grid.scale,
+            s.notes.fold,
+        );
     // Grid changes and adjacent recipes may choose a different division.
     vp.inset -= vp.inset % grid.step;
     vp
@@ -226,7 +254,15 @@ fn reveal_note(s: &mut Studio, clip: &Arc<Clip>, start: i64, key: u8) {
     if let Ok(grid) = Controller::midi_grid(clip) {
         let rows = visible_rows(s);
         let mut vp = viewport(s, clip, &grid);
-        vp.reveal(grid.bars, rows, start, key);
+        vp.reveal_for(
+            grid.bars,
+            rows,
+            start,
+            key,
+            grid.root,
+            grid.scale,
+            s.notes.fold,
+        );
         s.notes.window = Some(vp);
     }
 }
@@ -248,6 +284,8 @@ pub struct State {
     fine: bool,
     /// Session view state: snap drawn/moved/entered pitches to the clip key.
     lock: bool,
+    /// Session view state: show only key-tone rows instead of all 128 pitches.
+    fold: bool,
     stroke: Option<Stroke>,
     drag: Option<Drag>,
     create: Option<Create>,
@@ -778,11 +816,14 @@ fn reveal_stamp(s: &mut Studio) {
         return;
     };
     let mut vp = viewport(s, clip, &grid);
-    vp.reveal_voicing(
+    vp.reveal_voicing_for(
         grid.bars,
         visible_rows(s),
         step_tick(s, clip),
         &step_tones(s),
+        grid.root,
+        grid.scale,
+        s.notes.fold,
     );
     s.notes.window = Some(vp);
 }
@@ -1133,7 +1174,15 @@ fn reveal_loop_gap(s: &mut Studio) -> anyhow::Result<String> {
         (n.start, "attack")
     };
     let mut vp = viewport(s, source, &grid);
-    vp.reveal(grid.bars, visible_rows(s), tick, key);
+    vp.reveal_for(
+        grid.bars,
+        visible_rows(s),
+        tick,
+        key,
+        grid.root,
+        grid.scale,
+        s.notes.fold,
+    );
     let state = if doc.loop_enabled() {
         "Loop"
     } else {
@@ -1555,6 +1604,31 @@ fn clip_key(s: &Studio) -> Option<(u8, Scale)> {
     Some((grid.root, grid.scale))
 }
 
+fn toggle_scale_fold(s: &mut Studio) {
+    if s.notes.drag.is_some() || s.notes.create.is_some() || s.notes.stroke.is_some() {
+        s.notice = "Finish the note gesture first".into();
+        return;
+    }
+    s.notes.fold = !s.notes.fold;
+    s.notice = match (s.notes.fold, clip_key(s)) {
+        (true, Some((root, mode))) => {
+            let mode = format!("{mode:?}");
+            format!(
+                "Fold to scale on · showing {} {mode} rows only",
+                pitch_class(root)
+            )
+        }
+        (false, _) => "Fold to scale off · all pitch rows visible".into(),
+        _ => "Fold to scale on".into(),
+    };
+    if let Some(clip) = current(s).cloned()
+        && let Ok(grid) = Controller::midi_grid(&clip)
+    {
+        let vp = viewport(s, &clip, &grid);
+        s.notes.window = Some(vp);
+    }
+}
+
 fn toggle_scale_lock(s: &mut Studio) {
     if s.notes.drag.is_some() || s.notes.create.is_some() || s.notes.stroke.is_some() {
         s.notice = "Finish the note gesture first".into();
@@ -1809,11 +1883,15 @@ fn toolbar_model(s: &Studio) -> Vec<(String, bool)> {
         items.push((key.to_owned(), navigation::available(s, forward)));
     }
     let vp = viewport(s, clip, &grid);
+    let rows = visible_rows(s);
+    let fold = s.notes.fold;
+    let down_low = roll_scale::scroll_low(grid.root, grid.scale, vp.low, rows, fold, -12);
+    let up_low = roll_scale::scroll_low(grid.root, grid.scale, vp.low, rows, fold, 12);
     for (key, enabled) in [
         ("notes-prev-bar", vp.start() > 0),
         ("notes-next-bar", vp.bar < (grid.bars - vp.zoom).max(0)),
-        ("notes-down", vp.low > 0),
-        ("notes-up", vp.low < max_low(visible_rows(s))),
+        ("notes-down", down_low != vp.low),
+        ("notes-up", up_low != vp.low),
         ("notes-zoom-out", vp.zoom < 8 && vp.zoom < grid.bars),
         ("notes-zoom-in", vp.zoom > 1),
     ] {
@@ -1839,6 +1917,9 @@ fn toolbar_model(s: &Studio) -> Vec<(String, bool)> {
         items.push(("notes-scale-root".to_owned(), true));
         if tiers.scale_lock {
             items.push(("notes-scale-lock".to_owned(), true));
+        }
+        if tiers.scale_fold {
+            items.push(("notes-scale-fold".to_owned(), true));
         }
     }
     let selected = selected_note_index(s, clip);
@@ -2018,6 +2099,7 @@ fn toolbar_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         | "notes-scale"
         | "notes-scale-root"
         | "notes-scale-lock"
+        | "notes-scale-fold"
         | "notes-step-dur-up"
         | "notes-step-dur-down"),
     ) = s.notes.toolbar_cursor.as_deref()
@@ -2321,6 +2403,10 @@ fn activate_toolbar_parameterized(s: &mut Studio, tx: &mut Tx, key: &str) -> boo
         toggle_scale_lock(s);
         return true;
     }
+    if key == "notes-scale-fold" {
+        toggle_scale_fold(s);
+        return true;
+    }
     if matches!(key, "notes-scale" | "notes-scale-root") {
         cycle_key(s, &clip, grid.root, grid.scale, key == "notes-scale-root");
         return true;
@@ -2420,7 +2506,13 @@ fn activate_toolbar_parameterized(s: &mut Studio, tx: &mut Tx, key: &str) -> boo
 
 /// Zoom in octave steps, keeping the pitch under the pointer (fraction
 /// measured up from the bottom of the grid) in the same place.
-fn zoom_pitch(s: &mut Studio, mut vp: Viewport, steps: i32, anchor: f32) -> bool {
+fn zoom_pitch(
+    s: &mut Studio,
+    mut vp: Viewport,
+    grid: &rizzdaw_rune::controller::Grid,
+    steps: i32,
+    anchor: f32,
+) -> bool {
     let rows = visible_rows(s);
     let limit = row_limit(s.notes.tiers.get());
     let next = (i32::from(rows) - 12 * steps.clamp(-3, 3)).clamp(12, i32::from(limit)) as u8;
@@ -2431,13 +2523,15 @@ fn zoom_pitch(s: &mut Studio, mut vp: Viewport, steps: i32, anchor: f32) -> bool
     {
         return false;
     }
-    let offset = |count: u8| {
-        (anchor * f32::from(count))
-            .floor()
-            .clamp(0., f32::from(count - 1)) as i16
-    };
-    vp.low =
-        (i16::from(vp.low) + offset(rows) - offset(next)).clamp(0, i16::from(max_low(next))) as u8;
+    vp.low = roll_scale::zoom_low(
+        grid.root,
+        grid.scale,
+        vp.low,
+        rows,
+        next,
+        anchor,
+        s.notes.fold,
+    );
     s.notes.pitch_rows = Some(next);
     s.notes.window = Some(vp);
     true
@@ -2455,27 +2549,36 @@ fn scroll_viewport(s: &mut Studio, key: &str) -> bool {
         return false;
     };
     let vp = viewport(s, &clip, &grid);
+    let fold = s.notes.fold;
+    let rows = visible_rows(s);
     let mut next = vp;
     match key {
         "notes-prev-bar" => next.bar -= 1,
         "notes-next-bar" => next.bar += 1,
-        "notes-down" => next.low = next.low.saturating_sub(12),
-        "notes-up" => next.low = next.low.saturating_add(12),
+        "notes-down" => {
+            next.low = roll_scale::scroll_low(grid.root, grid.scale, vp.low, rows, fold, -12);
+        }
+        "notes-up" => {
+            next.low = roll_scale::scroll_low(grid.root, grid.scale, vp.low, rows, fold, 12);
+        }
         "notes-pitch-in" | "notes-pitch-out" => {
             // With no pointer over the grid, keep the selected attack or
             // the first visible attack in view rather than zooming it away.
-            let rows = visible_rows(s);
+            let pitches = roll_scale::rows(grid.root, grid.scale, vp.low, rows, fold);
             let visible = |n: &MidiNote| {
-                (vp.low..vp.low + rows).contains(&n.key)
+                pitches.binary_search(&n.key).is_ok()
                     && (vp.start()..vp.start() + vp.span()).contains(&n.start)
             };
             let anchor = selected_note_index(s, &clip)
                 .and_then(|i| grid.notes.get(i))
                 .filter(|n| visible(n))
                 .or_else(|| grid.notes.iter().find(|n| visible(n)))
-                .map_or(0.5, |n| (f32::from(n.key - vp.low) + 0.5) / f32::from(rows));
+                .map_or(0.5, |n| {
+                    let row = pitches.binary_search(&n.key).unwrap_or(0) as f32;
+                    (row + 0.5) / f32::from(rows)
+                });
             let steps = if key == "notes-pitch-in" { 1 } else { -1 };
-            return zoom_pitch(s, vp, steps, anchor);
+            return zoom_pitch(s, vp, &grid, steps, anchor);
         }
         "notes-zoom-in" => {
             let i = ZOOMS.iter().position(|&z| z == vp.zoom).unwrap_or(2);
@@ -2500,7 +2603,7 @@ fn apply_viewport(
 ) -> bool {
     let rows = visible_rows(s);
     let vp = viewport(s, clip, grid);
-    let next = next.clamped(grid.bars, rows);
+    let next = next.clamped_for(grid.bars, rows, grid.root, grid.scale, s.notes.fold);
     if next == vp {
         return false;
     }
@@ -2628,6 +2731,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let narrow = w < 1050. * u;
     let key_controls = w >= 1280. * u;
     let scale_lock = key_controls && w >= 1338. * u;
+    let scale_fold = key_controls && w >= 1396. * u;
     let octave_controls = w >= 1420. * u;
     let selection_x = if narrow {
         16.
@@ -2735,6 +2839,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         // The combined pitch controls finish at 1168 logical points.
         key_controls,
         scale_lock,
+        scale_fold,
         octave_controls,
         rows: if cramped {
             12
@@ -2871,6 +2976,12 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let (bar, low, zoom) = (vp.bar, vp.low, vp.zoom);
     let root = grid.root;
     let mode = grid.scale;
+    let fold = s.notes.fold;
+    let rows = visible_rows(s);
+    let map = roll_scale::Map::new(root, mode, vp.low, rows, fold);
+    let pitches = map.pitches();
+    let bottom_key = pitches.first().copied().unwrap_or(low);
+    let top_key = pitches.last().copied().unwrap_or(bottom_key);
     let selected = selected_note_index(s, clip);
     let ghosts = if repeating {
         length::preview(s, &grid)
@@ -3067,19 +3178,20 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     // composite, so both inputs always agree on what is enabled.
     // Count attacks, not sustain cells. Route out-of-time notes to the bar
     // controls first, so the octave cues describe just these visible bars.
-    let rows = visible_rows(s);
     let (mut earlier, mut later, mut below, mut above) = (0, 0, 0, 0);
     for n in &grid.notes {
         if n.start < vp.start() {
             earlier += 1;
         } else if n.start >= vp.start() + vp.span() {
             later += 1;
-        } else if n.key < low {
+        } else if n.key < bottom_key {
             below += 1;
-        } else if n.key >= low + rows {
+        } else if n.key > top_key || pitches.binary_search(&n.key).is_err() {
             above += 1;
         }
     }
+    let down_low = roll_scale::scroll_low(root, mode, vp.low, rows, fold, -12);
+    let up_low = roll_scale::scroll_low(root, mode, vp.low, rows, fold, 12);
     for (key, name, width, x, enabled, count, direction) in [
         (
             "notes-prev-bar",
@@ -3099,13 +3211,21 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             later,
             "later",
         ),
-        ("notes-down", "↓ Oct", 58., 206., vp.low > 0, below, "below"),
+        (
+            "notes-down",
+            "↓ Oct",
+            58.,
+            206.,
+            down_low != vp.low,
+            below,
+            "below",
+        ),
         (
             "notes-up",
             "↑ Oct",
             58.,
             336.,
-            vp.low < max_low(rows),
+            up_low != vp.low,
             above,
             "above",
         ),
@@ -3169,7 +3289,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         )
         .child(
             p.label(
-                format!("{}–{}", pitch(low), pitch(low + rows - 1)),
+                format!("{}–{}", pitch(bottom_key), pitch(top_key)),
                 12.,
                 600.,
                 p.dim,
@@ -3340,6 +3460,35 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 .absolute(1274. * u, 48. * u),
             );
         }
+        if tiers.scale_fold {
+            let folded = s.notes.fold;
+            let root_name = pitch_class(root);
+            let mode = format!("{scale:?}");
+            let help = if folded {
+                format!("Fold to scale on · showing only {root_name} {mode} rows")
+            } else {
+                format!("Fold to scale · hide rows outside {root_name} {mode}")
+            };
+            let control = p
+                .control(
+                    "notes-scale-fold",
+                    if folded { "Folded" } else { "Fold" },
+                    54.,
+                    folded,
+                    toggle_scale_fold,
+                )
+                .label(help.clone())
+                .help(help);
+            toolbar = toolbar.child(
+                toolbar_wire(
+                    control,
+                    "notes-scale-fold",
+                    cursor_key.as_deref() == Some("notes-scale-fold"),
+                    p.accent,
+                )
+                .absolute(1332. * u, 48. * u),
+            );
+        }
     }
 
     // The viewport shows `zoom` bars of `cols` columns each and the visible
@@ -3439,14 +3588,20 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         // to cell indices, including attacks outside the original viewport.
         for &i in &drag.group {
             let n = grid.notes[i];
-            let row = i16::from(n.key) + drag.delta.semitones - i16::from(low);
+            let key = i16::from(n.key) + drag.delta.semitones;
+            let Ok(key) = u8::try_from(key) else {
+                continue;
+            };
+            let Ok(row) = pitches.binary_search(&key) else {
+                continue;
+            };
             let start = n.start + drag.delta.ticks - base;
             let end = (start + n.duration + drag.delta.length).min(span);
             let start = start.max(0);
-            if !(0..i16::from(rows)).contains(&row) || end <= start {
+            if end <= start {
                 continue;
             }
-            let offset = i64::from(row) * vis_cols;
+            let offset = row as i64 * vis_cols;
             let from = offset + start / grid.step;
             let to = offset + (end - 1) / grid.step;
             preview_cells[from as usize..=to as usize].fill(true);
@@ -3461,16 +3616,17 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     // projected from both original endpoints, including intra-cell repeats.
     let mut bars = Vec::new();
     for (index, n) in grid.notes.iter().enumerate() {
-        if !(low..low + rows).contains(&n.key) {
+        let Ok(row) = pitches.binary_search(&n.key) else {
             continue;
-        }
+        };
+        let row = row as u8;
         let Some(pixels) =
             ruler::note_pixels(n.start..n.start + n.duration, base..base + span, roll_width)
         else {
             continue;
         };
-        let top = row_h * f32::from(rows - 1 - (n.key - low));
-        let color = if roll_scale::outside(root, mode, n.key) {
+        let top = row_h * f32::from(rows - 1 - row);
+        let color = if map.outside(n.key) {
             s.direction().tokens().danger
         } else if s.notes.batch.contains(selected, index) {
             p.ink
@@ -3490,7 +3646,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             ],
             color.alpha(if played { 0.9 } else { 0.35 }),
         ));
-        let offset = (n.key - low) as i64 * vis_cols;
+        let offset = i64::from(row) * vis_cols;
         let relative = n.start - base;
         if (0..span).contains(&relative) {
             attacks.push((index, (relative / grid.step) as usize, level(index)));
@@ -3507,7 +3663,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     }
     let active_cell = selected
         .and_then(|i| grid.notes.get(i))
-        .filter(|note| (low..low + rows).contains(&note.key))
+        .filter(|note| pitches.binary_search(&note.key).is_ok())
         .filter(|note| (base..base + span).contains(&note.start))
         .map(|note| note_cell_key(id, note.key, note.start, base, grid.step));
     let mut note_grid = el()
@@ -3574,7 +3730,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 let steps = s.notes.wheel_pitch_zoom.trunc() as i32;
                 s.notes.wheel_pitch_zoom -= steps as f32;
                 let anchor = 1. - ev.y / (row_h * f32::from(rows));
-                if zoom_pitch(s, vp, steps, anchor) {
+                if zoom_pitch(s, vp, &grid, steps, anchor) {
                     tx.instant();
                 }
                 return true;
@@ -3599,7 +3755,9 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     return true;
                 }
                 s.notes.wheel_keys -= keys as f32;
-                next.low = (i64::from(next.low) + keys).clamp(0, i64::from(max_low(rows))) as u8;
+                next.low = roll_scale::shift_rows_low(
+                    grid.root, grid.scale, next.low, rows, fold, keys,
+                );
             }
             if apply_viewport(s, &clip, &grid, next) {
                 tx.instant();
@@ -3636,7 +3794,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let ruler = ruler::Ruler::new(grid.bars as u64, beat_w, u, true);
     #[cfg(feature = "workspace-experimental")]
     {
-        panel = performance::keybed(panel, p, low, rows, top, row_h);
+        panel = performance::keybed(panel, p, &pitches, top, row_h);
     }
     // Keep the playback ribbon outside the hit grid. It describes sample
     // coverage; a partially sounding cell can still reject a new attack.
@@ -3707,13 +3865,17 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             );
         }
         for row in 0..rows {
-            let key = low + row;
-            if key > 127 {
+            let Some(&key) = pitches.get(usize::from(row)) else {
                 continue;
-            }
+            };
             let y = top + row_h * f32::from(rows - 1 - row);
             let black = matches!(key % 12, 1 | 3 | 6 | 8 | 10);
-            if col == 0 && (row_h >= label_h || key.is_multiple_of(12)) {
+            let octave_anchor = if fold {
+                key % 12 == root % 12
+            } else {
+                key.is_multiple_of(12)
+            };
+            if col == 0 && (row_h >= label_h || octave_anchor) {
                 let label_y = (y + (row_h - label_h) / 2.)
                     .clamp(top, top + row_h * f32::from(rows) - label_h);
                 if label_y + label_h <= label_bottom + 0.01 {
@@ -3810,7 +3972,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             };
             let action: std::borrow::Cow<'_, str> = if let Some(i) = hit {
                 let note = grid.notes[i];
-                let outside = if roll_scale::outside(root, mode, note.key) {
+                let outside = if map.outside(note.key) {
                     " · outside key"
                 } else {
                     ""
@@ -3853,7 +4015,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         cell.center()
                             .child(p.label(velocity_at(i).to_string(), 11., 750., p.bg));
                 }
-                cell = targets::bind(cell, clip, &grid, i, vp, cell_w, row_h, root, mode);
+                cell = targets::bind(cell, clip, &grid, i, vp, cell_w, row_h, map);
             } else {
                 let target = RollTarget::Cell(key, tick);
                 let count = grid.notes.len();
@@ -3869,7 +4031,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     if tx.mods().shift {
                         batch::anchor(s, &source, tick);
                     } else {
-                        let placed = roll_scale::place(root, mode, key, s.notes.lock);
+                        let placed = map.place(s.notes.lock, key);
                         edit(s, &source, Some(count), |ctl| {
                             ctl.add_note(&source, tick, placed, velocity)
                         });
@@ -3900,7 +4062,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                             source: Arc::downgrade(&source),
                             view: (base, zoom),
                             key,
-                            draw_key: roll_scale::place(root, mode, key, s.notes.lock),
+                            draw_key: map.place(s.notes.lock, key),
                             column: col as usize,
                             span: (col as usize, col as usize),
                             marquee_to: d.press_mods().shift.then_some(key),
@@ -3918,9 +4080,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         (col + (d.dx / cell_w).round() as i64).clamp(0, vis_cols - 1) as usize;
                     sketch.span = (sketch.column.min(end), sketch.column.max(end));
                     if let Some(last) = &mut sketch.marquee_to {
-                        *last = key
-                            .saturating_add_signed((-d.dy / row_h).round() as i8)
-                            .clamp(low, low + rows - 1);
+                        let step = (-d.dy / row_h).round() as i32;
+                        *last = map.step_key(key, step);
                     }
                     if d.phase == rune::Phase::Up {
                         // A press that never left the click slop belongs to
@@ -3985,7 +4146,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         // on_press defaults to a button. Keep keyboard navigation and AT on
         // the existing grid cells rather than introducing duplicate stops.
         note_grid = note_grid.child(
-            targets::bind(bar, clip, &grid, i, vp, cell_w, row_h, root, mode)
+            targets::bind(bar, clip, &grid, i, vp, cell_w, row_h, map)
                 .role("group")
                 .focusable(false)
                 .a11y_hidden(),
@@ -4002,8 +4163,16 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     // indices, velocities, pitch bounds or clipboard entries.
     #[cfg(feature = "workspace-experimental")]
     if !cramped {
-        let (button, overlay) =
-            comparison::view(s, p, clip, vp, span, cell_w * vis_cols as f32, row_h);
+        let (button, overlay) = comparison::view(
+            s,
+            p,
+            clip,
+            vp,
+            span,
+            cell_w * vis_cols as f32,
+            row_h,
+            &pitches,
+        );
         toolbar = toolbar.child(
             toolbar_wire(
                 button,
@@ -4033,9 +4202,10 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     if repeating {
         if let Some(copies) = ghosts {
             for (i, n) in copies.iter().enumerate() {
-                let Some(row) = n.key.checked_sub(low).filter(|&r| r < rows) else {
+                let Ok(row) = pitches.binary_search(&n.key) else {
                     continue;
                 };
+                let row = row as u8;
                 let first = base.max(n.start);
                 let end = (base + span).min(n.start + n.duration);
                 if first >= end {
@@ -4067,9 +4237,10 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         // the bare cursor line remains as the visible stop.
         if fits && (!cfg!(feature = "workspace-experimental") || cursor < base + span) {
             for (index, &tone) in tones.iter().enumerate() {
-                let Some(row) = tone.checked_sub(low).filter(|&r| r < rows) else {
+                let Ok(row) = pitches.binary_search(&tone) else {
                     continue;
                 };
+                let row = row as u8;
                 let gw =
                     (gated.unwrap_or_default() as f32 / grid.step as f32 * cell_w - 2.).max(2.);
                 #[cfg(feature = "workspace-experimental")]

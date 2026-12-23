@@ -5,7 +5,6 @@ use super::{
     select, selected_note_index,
 };
 use rizz_core::Clip;
-use rizz_engine::music::pattern::Scale;
 use rizzdaw_rune::controller::{Grid, MidiTransform};
 use rune::{El, Phase, Tx};
 use std::sync::Arc;
@@ -18,8 +17,7 @@ pub(super) fn bind(
     vp: Viewport,
     cell_w: f32,
     row_h: f32,
-    root: u8,
-    mode: Scale,
+    map: roll_scale::Map,
 ) -> El {
     let target = RollTarget::Note(i);
     let source = clip.clone();
@@ -103,19 +101,19 @@ pub(super) fn bind(
             };
             if grouped {
                 let mut semitones = row_delta;
-                if s.notes.lock {
-                    if row_delta == 0 || !roll_scale::in_scale(root, mode, n.key) {
+                if s.notes.lock || map.fold {
+                    if row_delta == 0 && !map.fold {
                         semitones = 0;
                     } else {
-                        let raw = (i16::from(n.key) + row_delta).clamp(0, 127) as u8;
-                        let target = roll_scale::place(root, mode, raw, true);
+                        let target = map
+                            .drag_key(s.notes.lock, n.key, i32::from(row_delta))
+                            .unwrap_or(n.key);
                         let candidate = i16::from(target) - i16::from(n.key);
                         let fits = Controller::midi_grid(&source).ok().is_some_and(|grid| {
                             drag.group.iter().all(|&index| {
                                 grid.notes.get(index).is_some_and(|note| {
                                     let key = i16::from(note.key) + candidate;
-                                    (0..=127).contains(&key)
-                                        && roll_scale::in_scale(root, mode, key as u8)
+                                    (0..=127).contains(&key) && map.in_scale(key as u8)
                                 })
                             })
                         });
@@ -124,11 +122,11 @@ pub(super) fn bind(
                 }
                 drag.delta.semitones = semitones;
             } else {
-                let raw = (i16::from(n.key) + row_delta).clamp(0, 127) as u8;
-                let target = if s.notes.lock && row_delta != 0 {
-                    roll_scale::place(root, mode, raw, true)
+                let target = if map.fold || s.notes.lock {
+                    map.drag_key(s.notes.lock, n.key, i32::from(row_delta))
+                        .unwrap_or(n.key)
                 } else {
-                    raw
+                    (i16::from(n.key) + row_delta).clamp(0, 127) as u8
                 };
                 drag.delta.semitones = i16::from(target) - i16::from(n.key);
             }

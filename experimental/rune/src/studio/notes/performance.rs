@@ -116,18 +116,17 @@ pub(super) fn stems(
     shape
 }
 
-pub(super) fn keybed(panel: El, p: &Palette, low: u8, rows: u8, top: f32, row_h: f32) -> El {
+pub(super) fn keybed(panel: El, p: &Palette, pitches: &[u8], top: f32, row_h: f32) -> El {
     let width = 10. * p.scale;
-    let height = row_h * f32::from(rows);
+    let height = row_h * pitches.len() as f32;
     let mut keys = Shape::new();
-    for row in 0..rows {
-        let key = low + row;
+    for (row, &key) in pitches.iter().enumerate() {
         let color = match key % 12 {
             0 => p.accent,
             1 | 3 | 6 | 8 | 10 => p.grid,
             _ => p.dim,
         };
-        let y = f32::from(rows - 1 - row) * row_h;
+        let y = (pitches.len() - 1 - row) as f32 * row_h;
         keys = keys.rect([0., y, width, row_h - 0.5 * p.scale], color);
     }
     panel.child(

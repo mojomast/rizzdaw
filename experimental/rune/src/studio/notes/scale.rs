@@ -172,6 +172,260 @@ pub(super) fn pattern_transpose_ready(
     Ok(())
 }
 
+/// Visible MIDI keys for a viewport slice. Unfolded rows are the chromatic
+/// window; folded rows are the first `count` key tones at or above `low`,
+/// clamped to the top slice so rows never run past MIDI 127.
+pub(super) fn rows(root: u8, mode: Scale, low: u8, count: u8, fold: bool) -> Vec<u8> {
+    let count = usize::from(count);
+    if !fold {
+        return (low..=127).take(count).collect();
+    }
+    if count == 0 {
+        return Vec::new();
+    }
+    let keys = all_keys(root, mode);
+    let start = keys.partition_point(|&key| key < low);
+    let max_start = keys.len().saturating_sub(count);
+    let start = start.min(max_start);
+    keys[start..(start + count).min(keys.len())].to_vec()
+}
+
+/// Clamp a pitch anchor against the visible row map. Folded views normalize
+/// `low` to a key tone so the first visible row is always the stored anchor.
+pub(super) fn clamp_low(root: u8, mode: Scale, low: u8, count: u8, fold: bool) -> u8 {
+    if count == 0 {
+        return low;
+    }
+    if !fold {
+        return low.min(128u8.saturating_sub(count));
+    }
+    let keys = all_keys(root, mode);
+    let count = usize::from(count).min(keys.len());
+    if count == 0 {
+        return low;
+    }
+    let max_start = keys.len() - count;
+    let start = keys.partition_point(|&key| key < low).min(max_start);
+    keys[start]
+}
+
+/// Number of key tones in the inclusive range `bass..=top`.
+pub(super) fn key_span(root: u8, mode: Scale, bass: u8, top: u8) -> usize {
+    let keys = all_keys(root, mode);
+    let first = keys.partition_point(|&key| key < bass);
+    let end = keys.partition_point(|&key| key <= top);
+    end.saturating_sub(first)
+}
+
+/// Octave-aware scroll used by the pitch up/down buttons, in semitones.
+pub(super) fn scroll_low(
+    root: u8,
+    mode: Scale,
+    low: u8,
+    count: u8,
+    fold: bool,
+    semitones: i32,
+) -> u8 {
+    let raw = (i32::from(low) + semitones).clamp(0, 127) as u8;
+    clamp_low(root, mode, raw, count, fold)
+}
+
+/// Row-aware scroll used by plain wheel input: one notch moves one visible
+/// row in both unfolded and folded views.
+pub(super) fn shift_rows_low(
+    root: u8,
+    mode: Scale,
+    low: u8,
+    count: u8,
+    fold: bool,
+    delta: i64,
+) -> u8 {
+    if !fold {
+        let raw = (i64::from(low) + delta).clamp(0, 127) as u8;
+        return clamp_low(root, mode, raw, count, false);
+    }
+    let keys = all_keys(root, mode);
+    let max_start = keys.len().saturating_sub(usize::from(count));
+    let base = clamp_low(root, mode, low, count, true);
+    let index = keys.binary_search(&base).unwrap_or(0).min(max_start);
+    let next = (index as i64 + delta).clamp(0, max_start as i64) as usize;
+    keys.get(next).copied().unwrap_or(base)
+}
+
+/// Minimal pitch scroll to bring one note row into view. Off-scale keys are
+/// not shown in folded mode, so they leave the viewport anchor untouched.
+pub(super) fn reveal_low(root: u8, mode: Scale, low: u8, count: u8, key: u8, fold: bool) -> u8 {
+    if !fold {
+        let count = count.max(1);
+        let mut next = low.min(128u8.saturating_sub(count));
+        if key < low {
+            next = key;
+        } else if key >= low.saturating_add(count) {
+            next = key.saturating_sub(count - 1);
+        }
+        return clamp_low(root, mode, next, count, false);
+    }
+    let base = clamp_low(root, mode, low, count, true);
+    let visible = rows(root, mode, base, count, true);
+    let Some(&first) = visible.first() else {
+        return base;
+    };
+    let Some(&last) = visible.last() else {
+        return base;
+    };
+    if key < first {
+        if in_scale(root, mode, key) {
+            clamp_low(root, mode, key, count, true)
+        } else {
+            base
+        }
+    } else if key > last {
+        if !in_scale(root, mode, key) {
+            return base;
+        }
+        let keys = all_keys(root, mode);
+        let Some(index) = keys.binary_search(&key).ok() else {
+            return base;
+        };
+        let count = usize::from(count).max(1).min(keys.len());
+        let start = index.saturating_sub(count - 1);
+        clamp_low(root, mode, keys[start], count as u8, true)
+    } else {
+        base
+    }
+}
+
+/// Keep the anchor row under the pointer when pitch zoom changes the visible
+/// row count. Chromatic views retain the previous arithmetic exactly.
+pub(super) fn zoom_low(
+    root: u8,
+    mode: Scale,
+    low: u8,
+    old_count: u8,
+    new_count: u8,
+    anchor: f32,
+    fold: bool,
+) -> u8 {
+    if new_count == 0 {
+        return low;
+    }
+    let offset = |count: u8| {
+        (anchor * f32::from(count))
+            .floor()
+            .clamp(0., f32::from(count.saturating_sub(1))) as usize
+    };
+    let old = rows(root, mode, low, old_count, fold);
+    if old.is_empty() {
+        return clamp_low(root, mode, low, new_count, fold);
+    }
+    if !fold {
+        let old_off = offset(old_count) as i32;
+        let new_off = offset(new_count) as i32;
+        let next = (i32::from(low) + old_off - new_off)
+            .clamp(0, i32::from(128u8.saturating_sub(new_count)));
+        return next as u8;
+    }
+    let anchor_key = old[offset(old_count).min(old.len() - 1)];
+    let keys = all_keys(root, mode);
+    let Ok(index) = keys.binary_search(&anchor_key) else {
+        return clamp_low(root, mode, low, new_count, true);
+    };
+    let count = usize::from(new_count).min(keys.len());
+    if count == 0 {
+        return clamp_low(root, mode, low, new_count, true);
+    }
+    let max_start = keys.len() - count;
+    let start = index.saturating_sub(offset(new_count)).min(max_start);
+    keys[start]
+}
+
+/// Translate a vertical drag by visible row delta. Folded views stay on the
+/// drawn row map; locked chromatic drags snap the requested pitch, while a
+/// zero row delta preserves existing off-scale material.
+pub(super) fn drag_key(
+    root: u8,
+    mode: Scale,
+    low: u8,
+    count: u8,
+    fold: bool,
+    locked: bool,
+    origin: u8,
+    row_delta: i32,
+) -> Option<u8> {
+    if fold {
+        let pitches = rows(root, mode, low, count, true);
+        if pitches.is_empty() {
+            return Some(origin);
+        }
+        let index = pitches.binary_search(&origin).ok()?;
+        let next = (index as i32 + row_delta).clamp(0, pitches.len() as i32 - 1) as usize;
+        return pitches.get(next).copied();
+    }
+    let raw = (i32::from(origin) + row_delta).clamp(0, 127) as u8;
+    if locked && row_delta != 0 {
+        Some(place(root, mode, raw, true))
+    } else {
+        Some(raw)
+    }
+}
+
+/// Shared pitch map for one frame of the piano roll: construction, labels,
+/// cells, hit testing, ghosts and drag mapping all read the same rows.
+#[derive(Clone, Copy)]
+pub(super) struct Map {
+    pub root: u8,
+    pub mode: Scale,
+    pub low: u8,
+    pub rows: u8,
+    pub fold: bool,
+}
+
+impl Map {
+    pub(super) fn new(root: u8, mode: Scale, low: u8, rows: u8, fold: bool) -> Self {
+        Self {
+            root,
+            mode,
+            low,
+            rows,
+            fold,
+        }
+    }
+
+    pub(super) fn pitches(self) -> Vec<u8> {
+        rows(self.root, self.mode, self.low, self.rows, self.fold)
+    }
+
+    pub(super) fn in_scale(self, key: u8) -> bool {
+        in_scale(self.root, self.mode, key)
+    }
+
+    pub(super) fn outside(self, key: u8) -> bool {
+        outside(self.root, self.mode, key)
+    }
+
+    pub(super) fn place(self, locked: bool, key: u8) -> u8 {
+        place(self.root, self.mode, key, locked)
+    }
+
+    pub(super) fn drag_key(self, locked: bool, origin: u8, row_delta: i32) -> Option<u8> {
+        drag_key(
+            self.root, self.mode, self.low, self.rows, self.fold, locked, origin, row_delta,
+        )
+    }
+
+    pub(super) fn step_key(self, origin: u8, row_delta: i32) -> u8 {
+        let pitches = self.pitches();
+        if pitches.is_empty() {
+            return origin;
+        }
+        let index = pitches
+            .binary_search(&origin)
+            .unwrap_or_else(|index| index.min(pitches.len() - 1));
+        let next = (index as i32 + row_delta).clamp(0, pitches.len() as i32 - 1) as usize;
+        pitches[next]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,5 +508,72 @@ mod tests {
             pattern_transpose_ready(6, Scale::Minor, [65], 1),
             Err("transpose would leave the key")
         );
+    }
+
+    #[test]
+    fn folded_rows_slice_key_tones_and_clamp_at_edges() {
+        assert_eq!(
+            rows(6, Scale::Minor, 0, 12, true),
+            [6, 8, 9, 11, 13, 14, 16, 18, 20, 21, 23, 25]
+        );
+        assert_eq!(clamp_low(6, Scale::Minor, 0, 12, true), 6);
+        assert_eq!(
+            rows(6, Scale::Minor, 61, 12, true),
+            [61, 62, 64, 66, 68, 69, 71, 73, 74, 76, 78, 80]
+        );
+        assert_eq!(clamp_low(6, Scale::Minor, 60, 12, true), 61);
+        let top = clamp_low(6, Scale::Minor, 127, 12, true);
+        assert_eq!(clamp_low(6, Scale::Minor, 126, 12, true), top);
+        let top_rows = rows(6, Scale::Minor, top, 12, true);
+        assert_eq!(top_rows.len(), 12);
+        assert_eq!(top_rows[0], top);
+        assert_eq!(top_rows[11], 126);
+        assert_eq!(
+            rows(0, Scale::Chromatic, 60, 12, true),
+            (60..72).collect::<Vec<u8>>()
+        );
+        assert_eq!(clamp_low(0, Scale::Chromatic, 127, 12, true), 116);
+        assert_eq!(scroll_low(6, Scale::Minor, 61, 12, true, 12), 73);
+        assert_eq!(scroll_low(6, Scale::Minor, 61, 12, true, -12), 49);
+        assert_eq!(shift_rows_low(6, Scale::Minor, 61, 12, true, 1), 62);
+        assert_eq!(shift_rows_low(6, Scale::Minor, 61, 12, true, -1), 59);
+        assert_eq!(shift_rows_low(6, Scale::Minor, 61, 12, false, 1), 62);
+    }
+
+    #[test]
+    fn reveal_and_pitch_zoom_keep_folded_anchor_rows() {
+        assert_eq!(reveal_low(6, Scale::Minor, 6, 12, 14, true), 6);
+        assert_eq!(reveal_low(6, Scale::Minor, 6, 12, 8, true), 6);
+        let revealed = reveal_low(6, Scale::Minor, 6, 12, 30, true);
+        assert_eq!(revealed, 11);
+        assert_eq!(rows(6, Scale::Minor, revealed, 12, true).last(), Some(&30));
+        let zoomed = zoom_low(6, Scale::Minor, 61, 12, 24, 0.5, true);
+        let next = rows(6, Scale::Minor, zoomed, 24, true);
+        assert_eq!(next.len(), 24);
+        assert_eq!(next[12], 71);
+        // Unfolded zoom keeps the previous arithmetic.
+        assert_eq!(zoom_low(0, Scale::Chromatic, 60, 36, 24, 0.125, false), 61);
+    }
+
+    #[test]
+    fn folded_drag_and_marquee_use_the_same_row_map() {
+        let map = Map::new(6, Scale::Minor, 61, 12, true);
+        let pitches = map.pitches();
+        assert_eq!(map.drag_key(false, 64, 1), Some(66));
+        assert_eq!(map.drag_key(true, 64, 2), Some(68));
+        assert_eq!(map.drag_key(false, 64, -2), Some(62));
+        assert_eq!(map.step_key(64, 1), 66);
+        assert_eq!(map.step_key(64, -2), 62);
+        assert_eq!(map.step_key(pitches[0], -1), pitches[0]);
+        assert_eq!(map.step_key(pitches[11], 1), pitches[11]);
+
+        let unfolded = Map::new(6, Scale::Minor, 60, 36, false);
+        assert_eq!(unfolded.drag_key(false, 65, 0), Some(65));
+        assert_eq!(unfolded.drag_key(true, 65, 0), Some(65));
+        assert_eq!(unfolded.drag_key(true, 65, 1), Some(66));
+        assert_eq!(unfolded.drag_key(true, 64, 1), Some(64));
+        assert_eq!(unfolded.drag_key(false, 127, 1), Some(127));
+        assert_eq!(unfolded.step_key(60, 1), 61);
+        assert_eq!(unfolded.step_key(60, -1), 60);
     }
 }

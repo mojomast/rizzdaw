@@ -275,7 +275,15 @@ pub(super) fn chain_rest(s: &mut Studio, forward: bool) {
     position_step(s, &source, &grid, next);
     s.notes.carried = carried.map(|(id, _, rev)| (id, next, rev));
     let mut vp = viewport(s, &source, &grid);
-    vp.reveal_voicing(grid.bars, visible_rows(s), next, &tones);
+    vp.reveal_voicing_for(
+        grid.bars,
+        visible_rows(s),
+        next,
+        &tones,
+        grid.root,
+        grid.scale,
+        s.notes.fold,
+    );
     s.notes.window = Some(vp);
     s.notice = if forward {
         format!("Rest {} ticks · next free step at {next}", next - at)
@@ -328,14 +336,25 @@ fn navigate(s: &mut Studio, forward: bool, hop: Hop, carry: Option<i64>) {
     let rows = visible_rows(s);
     let tones = step_tones(s);
     if tones.iter().any(|&tone| tone > 127) {
-        window.reveal(
+        window.reveal_for(
             next.bars,
             rows,
             tick,
             super::step_root(s).clamp(0, 127) as u8,
+            next.root,
+            next.scale,
+            s.notes.fold,
         );
     } else {
-        window.reveal_voicing(next.bars, rows, tick, &tones);
+        window.reveal_voicing_for(
+            next.bars,
+            rows,
+            tick,
+            &tones,
+            next.root,
+            next.scale,
+            s.notes.fold,
+        );
     }
     let direction = if forward { "later" } else { "earlier" };
     let distance = if gap < 0 {

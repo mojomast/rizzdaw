@@ -444,12 +444,15 @@ pub(super) fn marquee(
         return;
     };
     let keys = a.min(b)..=a.max(b);
+    let folded = s.notes.fold;
     replace(
         s,
-        grid.notes
-            .iter()
-            .enumerate()
-            .filter_map(|(i, n)| (ticks.contains(&n.start) && keys.contains(&n.key)).then_some(i)),
+        grid.notes.iter().enumerate().filter_map(|(i, n)| {
+            (ticks.contains(&n.start)
+                && keys.contains(&n.key)
+                && (!folded || roll_scale::in_scale(grid.root, grid.scale, n.key)))
+            .then_some(i)
+        }),
     );
 }
 
