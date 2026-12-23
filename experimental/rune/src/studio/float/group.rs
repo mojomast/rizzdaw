@@ -357,6 +357,34 @@ pub(super) fn reconcile(s: &mut Studio) {
     }
 }
 
+/// Recover an unreachable host from the primary window. Bind the press to
+/// the displayed owner and scope: a replacement or newly joined sibling
+/// must not be closed by a retained button from the previous frame.
+pub(crate) fn recovery(s: &Studio, p: &Palette, panel: Panel, key: &'static str) -> El {
+    let host = owner(s, panel);
+    let joined = host == Panel::Mixer && s.float_group.joined();
+    let label = match panel {
+        Panel::Mixer if joined => "Dock Mixer + Devices",
+        Panel::Mixer => "Dock Mixer",
+        Panel::Devices => "Dock Devices",
+        Panel::Editor => "Dock Editor",
+        Panel::Browser => "Dock Browser",
+    };
+    let generation = s.float_handles.get(host.key()).map(|h| h.key().to_owned());
+    p.control(key, label, 188., false, |_| {})
+        .disabled(generation.is_none())
+        .on_press(move |s: &mut Studio, tx: &mut Tx| {
+            if panel.floated(s)
+                && owner(s, panel) == host
+                && owns(s, host, generation.as_deref())
+                && (host != Panel::Mixer || s.float_group.joined() == joined)
+                && !s.project_path.active()
+            {
+                super::toggle_float(s, panel, tx);
+            }
+        })
+}
+
 /// Prevent the full-page shortcut from bypassing bottom::view's single-owner guard.
 pub(crate) fn detached_page(s: &Studio, p: &Palette, w: f32, h: f32) -> Option<El> {
     let (panel, label) = match s.page {
@@ -366,14 +394,19 @@ pub(crate) fn detached_page(s: &Studio, p: &Palette, w: f32, h: f32) -> Option<E
         _ => return None,
     };
     panel.floated(s).then(|| {
-        el().size(w, h).center().child(
-            p.control("float-focus", label, 188., false, |_| {})
-                .on_press(move |s: &mut Studio, tx: &mut Tx| {
-                    if panel.floated(s) {
-                        super::float(s, panel, tx);
-                    }
-                }),
-        )
+        rune::col()
+            .size(w, h)
+            .center()
+            .gap(8.)
+            .child(
+                p.control("float-focus", label, 188., false, |_| {})
+                    .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                        if panel.floated(s) {
+                            super::float(s, panel, tx);
+                        }
+                    }),
+            )
+            .child(recovery(s, p, panel, "page-redock"))
     })
 }
 
@@ -1508,6 +1541,67 @@ mod tests {
         })
         .unwrap();
         assert_eq!(rt.shared_window_keys(), [mixer.as_str()]);
+        Ok(())
+    }
+
+    #[test]
+    fn bottom_recovery_returns_only_joined_devices_to_the_selected_tab() -> anyhow::Result<()> {
+        let mut rt = studio()?;
+        let mixer = detach(&mut rt, Panel::Mixer);
+        rt.with_window(&mixer, |w| {
+            w.frame(0.);
+            w.click("float-add-devices");
+            w.frame(0.016);
+            assert!(w.find("fx-track").is_some());
+        })
+        .unwrap();
+        rt.update(|s, _| {
+            s.layout.bottom_open = false;
+            crate::bottom::select(s, crate::layout::BottomTab::Devices);
+        });
+        rt.frame(0.016);
+        rt.settle_all();
+        rt.frame(0.016);
+        assert!(rt.find("fx-track").is_none());
+        rt.click("bottom-redock");
+        rt.frame(0.016);
+        assert!(rt.find("fx-track").is_some());
+        assert!(rt.find("bottom-redock").is_none());
+        assert_eq!(rt.shared_window_keys(), [mixer.as_str()]);
+        assert_eq!(rt.state.float_group.saved_ratio(), None);
+        assert!(rt.state.layout.float_mixer_devices == Some(SavedGroup(GroupLayout::Separate)));
+        rt.with_window(&mixer, |w| {
+            w.frame(0.016);
+            assert!(w.find("mix-bank").is_some() && w.find("fx-track").is_none());
+        })
+        .unwrap();
+        Ok(())
+    }
+
+    #[test]
+    fn page_recovery_docks_the_mixer_group_without_closing_browser() -> anyhow::Result<()> {
+        let mut rt = studio()?;
+        let browser = detach(&mut rt, Panel::Browser);
+        let mixer = detach(&mut rt, Panel::Mixer);
+        rt.with_window(&mixer, |w| {
+            w.frame(0.);
+            w.click("float-add-below");
+            w.frame(0.016);
+        })
+        .unwrap();
+        assert!(rt.state.float_group.joined());
+        rt.update(|s, _| s.switch(crate::Page::Mixer));
+        rt.frame(0.016);
+        rt.settle_all();
+        rt.frame(0.016);
+        assert!(rt.find("float-focus").is_some() && rt.find("mix-bank").is_none());
+        rt.click("page-redock");
+        rt.frame(0.016);
+        restore_poll(&mut rt);
+        assert_eq!(rt.shared_window_keys(), [browser.as_str()]);
+        assert!(Panel::Browser.floated(&rt.state));
+        assert!(!Panel::Mixer.floated(&rt.state) && !Panel::Devices.floated(&rt.state));
+        assert!(rt.find("mix-bank").is_some() && rt.find("page-redock").is_none());
         Ok(())
     }
 
