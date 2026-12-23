@@ -178,6 +178,7 @@ pub struct Studio {
     bounce: bounce::State,
     comp: comp::State,
     relink: relink::State,
+    collect: collect::State,
     stretch: stretch::State,
     browser: browser::State,
     sampler: sampler::State,
@@ -501,6 +502,7 @@ impl Studio {
             bounce: Default::default(),
             comp: Default::default(),
             relink: Default::default(),
+            collect: Default::default(),
             stretch: Default::default(),
             browser,
             sampler: Default::default(),
@@ -1231,6 +1233,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                 && !s.commands.is_open()
                 && !s.link.open
                 && !s.dock.modal()
+                && !s.collect.reviewing()
                 && !s.automation.active()
                 && let [path] = paths
             {
@@ -1511,6 +1514,10 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     if s.forge.replace.is_some() && s.prompt.is_none() {
         tree = tree.child(forge::replace_view(s, &palette, w, h));
     }
+    #[cfg(feature = "workspace-experimental")]
+    if let Some(review) = collect::overlay(s, cx, &palette, w, h) {
+        tree = tree.child(review);
+    }
     session::project_overlay(s, &palette, w, h, tree)
 }
 
@@ -1527,6 +1534,7 @@ fn local_keyboard(s: &Studio, tx: &Tx) -> bool {
         || (s.edit.tempo_entry.is_some()
             && float::Panel::from_window_key(tx.window_key()).is_none())
         || s.project_path.owns_keyboard(tx)
+        || s.collect.reviewing()
         || s.prompt.is_some()
         || s.forge.replace.is_some()
         || s.commands.is_open()
