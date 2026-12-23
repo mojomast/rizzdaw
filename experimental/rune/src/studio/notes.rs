@@ -225,6 +225,96 @@ fn reveal_note(s: &mut Studio, clip: &Arc<Clip>, start: i64, key: u8) {
     }
 }
 
+fn note_visible(note: &MidiNote, vp: Viewport, rows: u8) -> bool {
+    (vp.low..vp.low + rows).contains(&note.key)
+        && (vp.start()..vp.start() + vp.span()).contains(&note.start)
+}
+
+fn group_visible(
+    grid: &rizzdaw_rune::controller::Grid,
+    group: &[usize],
+    vp: Viewport,
+    rows: u8,
+) -> bool {
+    !group.is_empty()
+        && group.iter().all(|&index| {
+            grid.notes
+                .get(index)
+                .is_some_and(|note| note_visible(note, vp, rows))
+        })
+}
+
+fn visible_group(
+    s: &Studio,
+    clip: &Arc<Clip>,
+    grid: &rizzdaw_rune::controller::Grid,
+    vp: Viewport,
+) -> Option<Vec<usize>> {
+    let group = batch::indices(s, clip);
+    group_visible(grid, &group, vp, visible_rows(s)).then_some(group)
+}
+
+/// Zoom and resolution changes must not push an already-visible chord out of
+/// the roll. Keep the whole group when it fits; otherwise reveal its primary.
+fn reveal_group(
+    s: &mut Studio,
+    clip: &Arc<Clip>,
+    grid: &rizzdaw_rune::controller::Grid,
+    group: &[usize],
+) {
+    let rows = visible_rows(s);
+    let mut vp = viewport(s, clip, grid);
+    if group_visible(grid, group, vp, rows) {
+        return;
+    }
+    let notes: Vec<_> = group
+        .iter()
+        .filter_map(|&index| grid.notes.get(index).copied())
+        .collect();
+    if notes.len() != group.len() || notes.is_empty() {
+        return;
+    }
+    let min_start = notes.iter().map(|n| n.start).min().unwrap();
+    let max_start = notes.iter().map(|n| n.start).max().unwrap();
+    let min_key = notes.iter().map(|n| n.key).min().unwrap();
+    let max_key = notes.iter().map(|n| n.key).max().unwrap();
+    let step = grid.step.max(1);
+    // Viewport origins stay grid-aligned, so a raw attack span smaller than
+    // the window still may not fit between two aligned grid lines.
+    let lower = (max_start - vp.span() + 1).max(0);
+    let first = lower + (step - lower.rem_euclid(step)) % step;
+    let time_fits = first <= min_start;
+    let pitch_fits = max_key - min_key < rows;
+    if time_fits {
+        let mut origin = vp.start();
+        if min_start < origin {
+            origin = min_start.div_euclid(step) * step;
+        } else if max_start >= origin + vp.span() {
+            origin = first;
+        }
+        vp.bar = origin.div_euclid(BAR);
+        vp.inset = origin.rem_euclid(BAR);
+    }
+    if pitch_fits {
+        if min_key < vp.low {
+            vp.low = min_key;
+        } else if max_key >= vp.low + rows {
+            vp.low = max_key - (rows - 1);
+        }
+    }
+    if !time_fits || !pitch_fits {
+        if let Some(primary) = selected_note_index(s, clip)
+            && let Some(note) = grid.notes.get(primary)
+        {
+            vp.reveal(grid.bars, rows, note.start, note.key);
+        }
+    }
+    vp = vp.clamped(grid.bars, rows);
+    if vp != viewport(s, clip, grid) {
+        s.notes.window = Some(vp);
+    }
+}
+
 #[derive(Default)]
 pub struct State {
     pointer: RollPointer,
@@ -2332,7 +2422,12 @@ fn scroll_viewport(s: &mut Studio, key: &str) -> bool {
                 .or_else(|| grid.notes.iter().find(|n| visible(n)))
                 .map_or(0.5, |n| (f32::from(n.key - vp.low) + 0.5) / f32::from(rows));
             let steps = if key == "notes-pitch-in" { 1 } else { -1 };
-            return zoom_pitch(s, vp, steps, anchor);
+            let preserve = visible_group(s, &clip, &grid, vp);
+            let moved = zoom_pitch(s, vp, steps, anchor);
+            if moved && let Some(group) = preserve {
+                reveal_group(s, &clip, &grid, &group);
+            }
+            return moved;
         }
         "notes-zoom-in" => {
             let i = ZOOMS.iter().position(|&z| z == vp.zoom).unwrap_or(2);
@@ -2344,7 +2439,16 @@ fn scroll_viewport(s: &mut Studio, key: &str) -> bool {
         }
         _ => return false,
     }
-    apply_viewport(s, &clip, &grid, next)
+    let preserve = if matches!(key, "notes-zoom-in" | "notes-zoom-out") {
+        visible_group(s, &clip, &grid, vp)
+    } else {
+        None
+    };
+    let moved = apply_viewport(s, &clip, &grid, next);
+    if moved && let Some(group) = preserve {
+        reveal_group(s, &clip, &grid, &group);
+    }
+    moved
 }
 
 /// Scrolling changes only the visible slice. Selection and paste anchors
@@ -3394,7 +3498,11 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 let steps = s.notes.wheel_pitch_zoom.trunc() as i32;
                 s.notes.wheel_pitch_zoom -= steps as f32;
                 let anchor = 1. - ev.y / (row_h * f32::from(rows));
+                let preserve = visible_group(s, &clip, &grid, vp);
                 if zoom_pitch(s, vp, steps, anchor) {
+                    if let Some(group) = preserve {
+                        reveal_group(s, &clip, &grid, &group);
+                    }
                     tx.instant();
                 }
                 return true;
@@ -3421,7 +3529,15 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 s.notes.wheel_keys -= keys as f32;
                 next.low = (i64::from(next.low) + keys).clamp(0, i64::from(max_low(rows))) as u8;
             }
+            let preserve = if (ev.mods.ctrl || ev.mods.cmd) && ev.dy != 0. {
+                visible_group(s, &clip, &grid, vp)
+            } else {
+                None
+            };
             if apply_viewport(s, &clip, &grid, next) {
+                if let Some(group) = preserve {
+                    reveal_group(s, &clip, &grid, &group);
+                }
                 tx.instant();
             }
             true
