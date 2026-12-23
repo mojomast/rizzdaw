@@ -569,3 +569,209 @@ fn print_refusal_tracks_controller_then_click_uses_the_native_job() -> Result<()
     assert_eq!(rt.state.song.doc().track(track).unwrap().clips().len(), 1);
     Ok(())
 }
+
+#[test]
+fn saved_vs_proposed_pick_bow_silent_bow_apply_discard_and_reopened_sound() -> Result<()> {
+    use rizzdaw_rune::controller::manifold::Attack;
+
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut s = studio(&dir)?;
+    let (track, part) = selected(&s).unwrap();
+    let instance = part.instance();
+    let doc = s.song.doc().clone();
+    s.song.ctl.replace_manifold_notes(
+        &doc,
+        track,
+        instance,
+        vec![super::super::Note {
+            occurrence: 1,
+            channel: 0,
+            key: 62,
+            velocity: 100,
+            start: 0,
+            duration: 480,
+        }],
+    )?;
+    workspace_sync(&mut s);
+
+    let mut rt = compose(s);
+    let key = current(&rt.state).unwrap().0.key.clone();
+    let strip_key = format!("wui-strings-{key}-strip");
+    let presets_key = format!("wui-strings-{key}-presets");
+
+    // Initial clean state: saved == proposed, no arrows.
+    let initial = label(&rt, "strings-excitation-readout");
+    assert!(
+        initial.contains("Pick 0.220") && initial.contains("Bow 0.000"),
+        "{initial}"
+    );
+    assert!(!initial.contains("->"), "{initial}");
+
+    // 1. Drag excitation strip (pickPosition) and bow pressure slider -> saved vs proposed exposed.
+    let [sx, sy, sw, sh] = rt.presented(&strip_key).unwrap().0;
+    rt.pointer_down(sx + sw * 0.75, sy + sh * 0.5);
+    rt.pointer_up(sx + sw * 0.75, sy + sh * 0.5);
+    rt.frame(0.016);
+    let [px, py, pw, ph] = rt.presented("strings-pressure").unwrap().0;
+    rt.pointer_down(px + pw * 0.55, py + ph * 0.5);
+    rt.pointer_up(px + pw * 0.55, py + ph * 0.5);
+    rt.frame(0.016);
+
+    let dragged = label(&rt, "strings-excitation-readout");
+    assert!(dragged.contains("Pick 0.220 ->"), "{dragged}");
+    assert!(dragged.contains("Bow 0.000 ->"), "{dragged}");
+    let strip_label = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(strip_key.as_str()))
+        .and_then(|e| e.label)
+        .unwrap_or_default();
+    assert!(strip_label.contains("Pick 0.220 ->"), "{strip_label}");
+    assert!(
+        rt.elements().iter().any(|e| e
+            .text
+            .as_deref()
+            .is_some_and(|t| t.contains("(saved 0.000)"))),
+        "bow pressure slider must display saved pressure alongside proposed pressure"
+    );
+
+    // Discard restores exact saved pick and bow pressure without mutating the document.
+    let before_discard = rt.state.song.doc().clone();
+    click(&mut rt, "strings-cancel");
+    assert!(std::sync::Arc::ptr_eq(&before_discard, rt.state.song.doc()));
+    let after_discard = label(&rt, "strings-excitation-readout");
+    assert!(
+        after_discard.contains("Pick 0.220")
+            && after_discard.contains("Bow 0.000")
+            && !after_discard.contains("->"),
+        "{after_discard}"
+    );
+
+    // 2. Stage a Bow factory preset -> saved Pluck vs proposed Bow + excitation diff, then Apply.
+    click(&mut rt, &presets_key);
+    let bow_preset = current(&rt.state)
+        .unwrap()
+        .1
+        .presets
+        .iter()
+        .position(|p| p.values[4] > 0.2)
+        .expect("factory bow preset");
+    click(&mut rt, &format!("strings-preset-{bow_preset}"));
+    assert!(label(&rt, "strings-applied-attack").contains("Pluck"));
+    assert!(label(&rt, "strings-draft-attack").contains("Bow"));
+    assert!(label(&rt, "strings-excitation-readout").contains("Bow 0.000 ->"));
+    click(&mut rt, "strings-apply");
+    let (_, applied_bow) = selected(&rt.state).unwrap();
+    assert_eq!(applied_bow.attack(), Attack::Bow);
+    assert!(applied_bow.base().bow_pressure > 0.2);
+    assert!(label(&rt, "strings-applied-attack").contains("Bow · velocity controls pressure"));
+
+    // 3. Reset bow pressure to 0.0 via Delete while in Bow attack -> Silent Bow disclosed.
+    rt.update(|_, tx| tx.focus("strings-pressure", true));
+    rt.frame(0.016);
+    let del = KeyEvent::from(Key::Delete);
+    rt.key(del.clone());
+    rt.key_up(del);
+    rt.frame(0.016);
+    let silent_proposed = label(&rt, "strings-excitation-readout");
+    assert!(
+        silent_proposed.contains("-> 0.000") && silent_proposed.contains("silent Bow"),
+        "{silent_proposed}"
+    );
+    assert!(label(&rt, "strings-draft-attack").contains("Bow · silent at zero pressure"));
+
+    // Apply silent Bow and verify actual rendered audio is silent.
+    click(&mut rt, "strings-apply");
+    let silent_applied = label(&rt, "strings-excitation-readout");
+    assert!(
+        silent_applied.contains("Bow 0.000") && silent_applied.contains("silent Bow"),
+        "{silent_applied}"
+    );
+    let (_, silent_part) = selected(&rt.state).unwrap();
+    assert_eq!(silent_part.attack(), Attack::Bow);
+    assert_eq!(silent_part.base().bow_pressure, 0.0);
+    let render_pcm = |ctl: &mut crate::Controller| -> Result<Vec<f32>> {
+        let prepared = ctl
+            .prepare_manifold_print(track, instance, 1920)?
+            .render_native()?;
+        let clip = ctl.commit_manifold_print(prepared)?;
+        let media = ctl
+            .project()
+            .track(track)
+            .unwrap()
+            .clip(clip)
+            .unwrap()
+            .media();
+        let samples = ctl
+            .native_audio(media)
+            .unwrap()
+            .channels()
+            .iter()
+            .flat_map(|ch| ch.iter().copied())
+            .collect();
+        ctl.undo()?;
+        Ok(samples)
+    };
+    let silent_samples = render_pcm(&mut rt.state.song.ctl)?;
+    let silent_peak = silent_samples
+        .iter()
+        .copied()
+        .map(f32::abs)
+        .fold(0.0_f32, f32::max);
+    assert!(
+        silent_peak <= 1e-6,
+        "silent Bow must render silence, got peak {silent_peak}"
+    );
+    rt.update(|s, tx| {
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+
+    // 4. Drag bow pressure + pick position to audible Bow, Apply, Save, Cold Reopen, compare PCM.
+    let strip_key = format!("wui-strings-{}-strip", current(&rt.state).unwrap().0.key);
+    let [sx, sy, sw, sh] = rt.presented(&strip_key).unwrap().0;
+    rt.pointer_down(sx + sw * 0.65, sy + sh * 0.5);
+    rt.pointer_up(sx + sw * 0.65, sy + sh * 0.5);
+    rt.frame(0.016);
+    let [px, py, pw, ph] = rt.presented("strings-pressure").unwrap().0;
+    rt.pointer_down(px + pw * 0.60, py + ph * 0.5);
+    rt.pointer_up(px + pw * 0.60, py + ph * 0.5);
+    rt.frame(0.016);
+    click(&mut rt, "strings-apply");
+    let (_, audible_part) = selected(&rt.state).unwrap();
+    assert_eq!(audible_part.attack(), Attack::Bow);
+    assert!(audible_part.base().bow_pressure > 0.4);
+    let before_samples = render_pcm(&mut rt.state.song.ctl)?;
+    let before_peak = before_samples
+        .iter()
+        .copied()
+        .map(f32::abs)
+        .fold(0.0_f32, f32::max);
+    assert!(
+        before_peak > 0.01,
+        "audible Bow must render audio, got peak {before_peak}"
+    );
+
+    let project_path = dir.path().join("StringsI4.rizz");
+    assert!(rt.state.song.ctl.save_as_verified(&project_path)?.is_some());
+    drop(rt);
+
+    // Cold reopen: verify exact pick, bow pressure, attack, and bit-identical rendered sound.
+    let mut reopened = Studio::new(crate::Score::load(&project_path, true)?);
+    reopened.select_track(
+        reopened
+            .song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == track)
+            .unwrap(),
+    );
+    workspace_sync(&mut reopened);
+    let (_, reopened_part) = selected(&reopened).unwrap();
+    assert_eq!(reopened_part, audible_part);
+    let after_samples = render_pcm(&mut reopened.song.ctl)?;
+    assert_eq!(before_samples, after_samples);
+    Ok(())
+}
