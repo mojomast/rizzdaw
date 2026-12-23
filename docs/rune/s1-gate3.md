@@ -1,5 +1,21 @@
 # Gate 3 · controlled successor intake
 
+## Gate 3b — integrated in `b3d2b3e63581314f73da750cebfcdd9cab765475`
+
+`4516b92d48e83d0a3f98c13a64c13b9fa28b2a02`, tree `7c6db53ea9c21b8e05ef332f0ab711058300cb9f`, parent `c5df098f4c87c3d6c9273cd00eb6dca14d1041ed`. Parent tree `cee8f4068c640604ff0638ef736460c52ec36d6a` follows `519eb8f4029fd191e34058bb44d771c263bf6e48`. [Source equivalents](s1-register.md). Original cut 180/181, superseded retry-count assertion; [corrected recovery probe](https://github.com/mojomast/rizzdaw/issues/207#issuecomment-8000951021). Additional Browser failure reproduced on parent, test-only change at tip.
+
+**236/236 unique at tip:** workers 3, handoffs 5, safety 46, crossing 5, legacy 1, library grain 19, mounted grain 60, native part 26, transitions 16, additional Browser/Inspector Studio 30 and library 25. Five fixture skips excluded. Driver exercise 14/14 separately (overlap), transcript `afbdad07ee90f9fe50f9287f4ded3b65f8b70ffab2629541234693a738d59662`. Locked dual-feature Linux protected identities:
+
+|Artifact|Bytes|SHA-256|
+|---|---:|---|
+|Studio ordinary debug, parent|284313456|`b691f2996aace410e33d6989fb20d461271ae2604cbe155f3a7fc25a4cd5a2bb`|
+|Studio test, tip|224598368|`93be0b774d46af21920b42e4dbbe50d004504890aa2cb83c41514c2c1cdf0ee0`|
+|Library test, parent and tip|74648240|`0802e3a0174fe24035a3b90f277f20d26608aae97fc4af1e6b711573aacfd4d9`|
+
+[Parent ordinary journey](https://github.com/mojomast/rizzdaw/issues/208#issuecomment-8000959221): six tracks, actual Ctrl+S, save acknowledgement, quit, fresh-process mixer and recipe recall. Master and four stems before and after. Strings −9.05 dB edit yielded −9.06 dB peak change, three other stems PCM-identical. No latency or listening verdict.
+
+## Gate 3 — initial candidate
+
 **Cold recall follow-up passed on `6960cca52`.** In an isolated copy the four-track revision recalled phrase `60 64 67 72`, 23.75% position, 18% spray, 28 ms size, density 32/s, 0 st and frames 0–102000. Reprinted `60 63 67 70 72` at 71.25% position and 19% spray. Undo removed only the new take; redo restored it. A fresh process recovered the revised recipe, −5.48 dB gain, −12 dB post-fader send to Return 1 and two-point pan envelope. Editing after reopen worked. Both processes exited 0. The export below predates this remix.
 
 `task/astra093-s1-gate3` `6960cca52569d07a52c892532a6f091c6a2e51d7`, tree `9cdca9035260a0a77bf2e359a541e99e606bb1f7`, parents `d59d16ca7c642867a51aa556ec405ba24f6d6154` and approved `e6b4cd835e9b040c06c66e9b3ecfacf0a3d225cc`. First parent joins `94e621d21` and `87dba14eb`. All original tips preserved. Integration `47771bbfe` differs only in three `docs/rune` records. This supersedes previous isolation holds for this recipe lineage alone. No CP4c evidence transfer.

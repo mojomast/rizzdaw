@@ -1,6 +1,6 @@
 # S1 integration dashboard · 2026-12-23 16:50 UTC
 
-**Current engineering baseline:** `47771bbfee17269755bda5ad1b73ae1d9b8c1d85` contains [Gate 3](s1-gate3.md) `6960cca52` with only dashboard and register differences. Kyle approved controlled Granular intake. New async and redock candidate `519eb8f40` under test. Historical decisions below are scoped to their original cuts.
+**Current engineering baseline:** `b3d2b3e63581314f73da750cebfcdd9cab765475` contains [Gate 3b](s1-gate3.md) `4516b92d4`, 236/236 targeted passes, 14/14 smoke and no non-document differences. Kyle approved controlled Granular intake. Historical decisions below are scoped to their original cuts.
 
 [Operational board](https://github.com/users/mojomast/projects/1/views/2) · [assignments and exact base keys](s1-packets.md) · [ownership and conflict register](s1-register.md). All four hosts started per Kyle. Confirm a checkout only from a worker receipt or a published topic. Counts refer to accepted queue rows; reconcile overlapping previous evidence before running more tests. At three actionable rows left replenish from existing cards.
 
