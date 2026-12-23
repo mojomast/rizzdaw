@@ -3142,6 +3142,79 @@ mod tests {
     }
 
     #[test]
+    fn moved_project_preview_ignores_replacement_at_original_path() -> anyhow::Result<()> {
+        use std::fs;
+        struct Folder(PathBuf);
+        impl Drop for Folder {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        fn recording(path: &Path, amplitude: i16) -> anyhow::Result<()> {
+            let mut wav = hound::WavWriter::create(
+                path,
+                hound::WavSpec {
+                    channels: 1,
+                    sample_rate: 48_000,
+                    bits_per_sample: 16,
+                    sample_format: hound::SampleFormat::Int,
+                },
+            )?;
+            for i in 0..4800 {
+                wav.write_sample(if i % 96 < 48 { amplitude } else { -amplitude })?;
+            }
+            wav.finalize()?;
+            Ok(())
+        }
+
+        let root = Folder(
+            std::env::temp_dir().join(format!("rune-preview-{}", rizz_core::ProjectId::new())),
+        );
+        let original = root.0.join("Original");
+        let moved = root.0.join("Moved");
+        fs::create_dir_all(&original)?;
+        let take = original.join("take.wav");
+        recording(&take, 8192)?;
+        let (media, expected) = {
+            let source = crate::Controller::create(&original.join("Song.rizz"))?;
+            let mut ctl = crate::Controller::open(&source, true)?;
+            let track = ctl.project().tracks()[0].id();
+            ctl.import_audio(&take, track, 0)?;
+            let media = ctl.project().tracks()[0].clips()[0].media();
+            let expected = ctl.native_audio(media).unwrap();
+            ctl.save_as_verified(&original.join("Mix.rizz"))?.unwrap();
+            (media, expected)
+        };
+        fs::rename(&original, &moved)?;
+        fs::create_dir(&original)?;
+        // Same name, format and length, but opposite polarity.
+        recording(&take, -8192)?;
+        let mut studio = Studio::new(crate::Score::load(&moved.join("Mix.rizz"), true)?);
+        studio.null = true;
+        studio.browser = State::new(&root.0);
+        studio.browser.mode = Mode::Project;
+        assert!(
+            studio.song.ctl.native_audio(media).unwrap() == expected,
+            "arrangement must resolve the moved take"
+        );
+        let row = row_at(&studio, 0).unwrap();
+        assert_eq!(row.media, Some(media));
+        select_row(&mut studio, &row);
+        let preview = &mut studio.browser.preview;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while preview.is_busy() && std::time::Instant::now() < deadline {
+            preview.poll();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let data = preview.current().expect("project preview must decode");
+        assert!(
+            data.audio == expected,
+            "Browser must audition the moved take, not the replacement at its old absolute path"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn user_bank_import_filter_and_apply_survive_a_removed_folder() -> anyhow::Result<()> {
         use rizz_engine::forge_live::{self, RecipeStateClass};
         use std::time::{Duration, Instant};
