@@ -1,5 +1,13 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 3 update · supersedes the dated receipts below
+
+* RE1 [still reported CP4c](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8002656288). Requested checkout acknowledgement for `1951cd622` before compilation. Baba remains blocked.
+* [P2 regression suite integrated](s1-register.md) at `f7f7bfb1e`; P3 #145 next, nine remaining. I7 and I8 require corrections; I9 staged for independent replay, I10–14 queued. RE2 E6 reset held for callback review; E7 sends next, nine standing rows remain.
+* Lucas [Glass Viola and Spectral Chime](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8002801272) `5d34bca8584372fd4a531a6d513bfc0a09caae6f` → `bc5ab3b7f712b8b3ea27a5ccbce04c42e728ef8f` upstream parent and tree verified. #54/#55 next, [six verification reserves](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8002847137) and two dependent rows. AWK draft #16 unchanged.
+
+### Previous checkpoint
+
 **Current engineering baseline:** `3b4ee6c1e9bc9203c8e42ef89d4bc3ab9970477e` incorporates [Gate 4b](s1-gate4.md) `f6a695d59` (119/119 targeted). Ordinary Gate 4b verified direct-MIDI PRINT refusal, focused Space, cold reopen and nonzero export. The broader Gate 4 journey remains on `12e98f99b`: 130/130 targeted, three launches, relocated master and five stems. Cycle 2 completed 17:42 UTC; five-minute event clock. Next: independent CP4d admission review, I7 correction and separate I8 replay.
 
 |Host|Latest receipt / active revision|Queue and next action|

@@ -1,5 +1,12 @@
 # S1 integration and conflict register
 
+## P2 and preset comparison
+
+* P2 `acc69621176b8d1c250e7233bdbd5c7f5b67fba5` from S integrated as `f7f7bfb1ec35d66871eab5ae7606ee614498e4cd`. Regression tests only. Scrolling, Escape, velocity edits, selection, one undo, cold reopening and swung PCM covered. [Author journey](https://github.com/mojomast/rizzdaw/issues/141#issuecomment-8002736070).
+* Independent combined replay `1b07b5b142c5fb8a7c94b96ea3b4ae02f0b2bb70`, tree `ff4ec5a4a4f6836540c59ad2411b067c77022acf`, parents P2 integration above and I8 `b9e2cdc9eaa562d3263d926880d8771aabae5ccc`. Gate 4 locked test protocol: 19 Studio drums, 20 controller drums, 63 Grains passed. Library 74692248 bytes `6112d5d577c032bdc563a8eb87f43dde1ae272235b98b57e775f038a5802adb1`, Studio 225965288 bytes `04c9257c6c282e8d58dbd6bdc60196699b428ee3aa706670b6b162356ec53635`. **I8 held**: [comparison interrupted by hide or focus loss](https://github.com/mojomast/rizzdaw/issues/93#issuecomment-8002770019) needs restoration proof. The tests were run on the combined tree, not P2 alone.
+* I9 `0fec3c7bcc6b4da003f4f0afdf95619f04663641` staged separately at `35db23c335086f63c6d5805ee1ae203ffac2f9e9`. Appended only the new test after verifying its exact S prefix; preserved the existing recipe suite. Execution pending.
+* [E6](https://github.com/mojomast/rizzdaw/issues/119#issuecomment-8002779603) `978ee0c4fe2cb27beeabbd97719486fea307d413`: synthetic seek exposed pre-jump impulses. Proposed reset extends beyond keyed detectors to nonzero-latency Builtin/Clocked processors. [Held for RT review](https://github.com/mojomast/rizzdaw/issues/119#issuecomment-8002803628), including allocation and worst-case reset cost. Plugin and Instrument reset coverage remains open.
+
 ## Gate 4 intake and holds
 
 Trial `ce2b944d41f52de9cb64ccb716eb68b6814dcb2e` (tree `3c4bda6becd0d7f783da1148e0d2a029661d5397`, parents `56dcf2e8fe6e0eca11bb60c14b89b6d2760587d2` and I7) passed 31 monitor/grain library and 63 Studio Grains cases under the Gate 4 test protocol. Library test 74691200 bytes `c3a8dda45df97ecb3c37c0b22a498ef1bf527e2ad2447741a996d62068bcf3e6`, Studio test 225607808 bytes `0304fdfa1f95e750adbca482801b92f1badadb3411fb1261f02267b1188d8c6a`. These tests do not cover armed pads during phrase playback or natural completion.
