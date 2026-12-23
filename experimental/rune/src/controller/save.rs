@@ -352,6 +352,8 @@ mod guarded {
 
 #[cfg(all(test, any(unix, windows)))]
 mod tests {
+    mod probe;
+
     use super::*;
     use rizz_core::ProjectId;
     use std::fs;
