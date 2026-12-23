@@ -312,6 +312,40 @@ fn blank_project_path() -> PathBuf {
     projects_dir().join(format!("New Project {stamp}.rizz"))
 }
 
+// Only the implicit Welcome backdrop is optional. Never reinterpret a
+// musician's explicit or recent project as a request for a new document.
+fn welcome_backdrop<E>(
+    demo: PathBuf,
+    create: impl FnOnce() -> Result<PathBuf, E>,
+) -> Result<PathBuf, E> {
+    if demo.is_file() { Ok(demo) } else { create() }
+}
+
+#[cfg(test)]
+mod backdrop_tests {
+    use super::welcome_backdrop;
+
+    #[test]
+    fn portable_launch_uses_published_path_and_propagates_creation_errors() {
+        let missing = std::env::current_exe().unwrap().join("missing-demo");
+        let published = std::path::PathBuf::from("verified.rizz");
+        assert_eq!(
+            welcome_backdrop(missing.clone(), || Ok::<_, ()>(published.clone())),
+            Ok(published)
+        );
+        assert_eq!(welcome_backdrop(missing, || Err("denied")), Err("denied"));
+    }
+
+    #[test]
+    fn installed_backdrop_does_not_create_a_project() {
+        let file = std::env::current_exe().unwrap();
+        assert_eq!(
+            welcome_backdrop::<()>(file.clone(), || panic!("unexpected write")),
+            Ok(file)
+        );
+    }
+}
+
 /// Apply the pending template (if any) through the public edit API and save
 /// the result in place, so template projects never open half-configured or
 /// dirty. Failures degrade gracefully: the project is still valid, just less
@@ -1736,7 +1770,11 @@ fn main() -> anyhow::Result<()> {
                     recent.path.clone()
                 } else {
                     show_welcome = true;
-                    welcome::startup_demo()?
+                    welcome_backdrop(welcome::startup_demo()?, || -> anyhow::Result<PathBuf> {
+                        let blank = blank_project_path();
+                        std::fs::create_dir_all(projects_dir())?;
+                        Controller::create(&blank)
+                    })?
                 }
             }
             layout::StartupBehavior::Blank => blank_project_path(),
@@ -1770,11 +1808,16 @@ fn main() -> anyhow::Result<()> {
     let mut state = match Score::open(&path) {
         Ok(song) => Studio::new(song),
         Err(e) if !show_welcome => {
-            let demo = welcome::startup_demo()?;
-            if path == demo {
+            let Ok(demo) = welcome::startup_demo() else {
+                return Err(e);
+            };
+            if path == demo || !demo.is_file() {
                 return Err(e);
             }
-            let mut s = Studio::new(Score::open(&demo)?);
+            let Ok(backdrop) = Score::open(&demo) else {
+                return Err(e);
+            };
+            let mut s = Studio::new(backdrop);
             if !relink::offer(&mut s, &path) {
                 return Err(e);
             }
