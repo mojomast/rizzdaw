@@ -2,7 +2,22 @@
 
 Astra owns `task/astra093-s1-integration`. The commit introducing this register (S0) is a documentation-only child of frozen CP4c `3e3f2dee5869ec1e6aa4ce6608c227350a7b35fa` (tree `f98aedb9d9dd1563a3ddd16b463173e92f6d933c`, parent `718158bf51b84dd74cfb7e73b43a29c5fd30fea0`). Main stays at `0baab77ecffe394c8d6ac7697ab7958d112ef2d9`. Older integration `0cf045365` shares `d39538b44cc913beba730eb5e9d3db0e0bec5e92`; use its [history review](https://github.com/mojomast/rizzdaw/blob/0cf045365/docs/rune/wsp2-r12-divergence.md) as evidence only.
 
-## Intake at cut
+## Gate 3 source register (supersedes initial intake)
+
+`task/astra093-s1-gate3` at `6960cca52` reached integration in `47771bbfe` after the approved Granular merge with `87dba14eb` and `94e621d21`. [Executable evidence](s1-gate3.md). Gate 3b builds on this tree, preserving the following topic heads (prefix `task/astra093-s1-` unless specified):
+
+|Source|Gate 3b equivalent|Boundary|
+|---|---|---|
+|`gate205` `d9ffbc1dc`|direct ancestor|14 exact smoke selections plus explicit additions; full CI remains separate.|
+|`async208` `d2a553d14` → `ff892b4b1`|`5630b8416` → `1e9b43e60`|Guarded in-place save only. Dirty-prompt Save stays synchronous. Verify coalescing, later edits, ownership, worker disconnect, project replacement, close and quit. Plugin processor acknowledgement still open.|
+|`backup207` `f77266aa4`|`72a2e9f8f` + probe `c5df098f4`|Same save module. Unix retry deduplication for a verified generation only. Distinct writes still grow history. No pruning.|
+|`studio-float` `1ecb6f2d3`|`78d2f7c7d`|Primary window recovery for individual and grouped floating panels. Native monitor lifecycle and Classic `3c69608fc` separate.|
+|`task/strings-tempo-restore-fix` `b767f078a`|`519eb8f40`|Tempo/rate stale print restoration with edited-clip guards. No blanket I3 credit.|
+|`gate3b` `4516b92d4`|test only|[Independent replay](https://github.com/mojomast/rizzdaw/issues/89#issuecomment-8000747387) identified the stale Browser expectation. Verify pending location, preview, Favourite and dismissal without removing the guard.|
+
+GNU Linux private stage `4bbf796bf` remains separate pending filesystem and recovery crossings. Manifold [#8](https://github.com/ShamanicArts/manifold/pull/8) → [#9](https://github.com/ShamanicArts/manifold/pull/9) are upstream only. Preserve current locks.
+
+## Initial intake (historical)
 
 |Source|Disposition and crossing test|
 |---|---|

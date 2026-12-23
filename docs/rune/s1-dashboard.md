@@ -1,4 +1,4 @@
-# S1 integration dashboard · 2026-12-23 16:40 UTC
+# S1 integration dashboard · 2026-12-23 16:50 UTC
 
 **Current engineering baseline:** `47771bbfee17269755bda5ad1b73ae1d9b8c1d85` contains [Gate 3](s1-gate3.md) `6960cca52` with only dashboard and register differences. Kyle approved controlled Granular intake. New async and redock candidate `519eb8f40` under test. Historical decisions below are scoped to their original cuts.
 
@@ -7,10 +7,10 @@
 |Host · issue|Assigned base / last direct evidence|Done / left|First receipt due → next|
 |---|---|---|---|
 |RE1 · [#35](https://github.com/mojomast/rizzdaw/issues/35#issuecomment-7999239313)|C confirmed [ordinary](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7997878252) and [21/21](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7997891774). [Follow-up](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7999935454): tested media identity, Stop, both drum tests and exact repeat floor passed.|2/8 Q2, Q6; 6 open or partial|[Q1 visible-state ownership, Q3–Q5 gaps](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7999961969). No AT-SPI nodes on Linux. Keep moved media excluded. Astra owns admission.|
-|RE2 · [#186](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8000265887)|C baseline; confirmed S. `devin/1798041197-e1-rt-measurement` `aa49dddb768e09df6fe74bc7ca585602ab3a2cf5` compiling per host, remote receipt pending.|E1 underway + 7|E1 256-frame wall/CPU and misses vs controls → E2 retirement pressure. Detector work test-only.|
+|RE2 · [#186](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8000941133)|C baseline; S `devin/1798041197-e1-rt-measurement` `ce6f1ae6c78441c369ba40d5d9e92d129b934439`, push requested. 256-frame misses reproduced, host steal correlated, causality open.|E1 received + 7|E2 retirement pressure → E3 ownership. Detector work test-only.|
 |PRODUCER · [#140](https://github.com/mojomast/rizzdaw/issues/140#issuecomment-7999205705)|C audit acknowledged; [redirect to S](https://github.com/mojomast/rizzdaw/issues/140#issuecomment-7999247240), topic `task/s1-producer-p1` pending confirmation.|0/8|P1 drums-only Copy/Variation, undo, reopen and PCM → P2 velocity.|
-|INSTRUMENTS · [#40](https://github.com/mojomast/rizzdaw/issues/40#issuecomment-7999788865)|G confirmed; `e6b4cd835` integrated. [Astra replay](s1-grain-replay.md) 80/80 plus 4/4. S child `task/strings-tempo-restore-fix` `b767f078a` staged.|I1 evidence received; I2 open, I3 in review + 5|[Combined checkpoint](https://github.com/mojomast/rizzdaw/issues/89#issuecomment-7999306218) and interrupted-save receipt pending. Next I4.|
-|Lucas · [#14](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8000427405)|`feat/rizzdaw-48-native-instrument` from Manifold `197ee80a7c7c433e5da86822d9f3618bad0128ad`|#48 active + 10|Polyphonic plucked/modal example → #49 effect. AWK retains plugin #16.|
+|INSTRUMENTS · [#98](https://github.com/mojomast/rizzdaw/issues/98#issuecomment-8000911578)|G `e6b4cd835` integrated. S child `b767f078a` staged; `task/s1-instruments-i3-strings-restore` `55964a0c138d0883f4cc2060ce485049eaa681d9` author 94/94, review delta only.|I1 and I3 received; I2 + I4–8 open|[Browser/Inspector](https://github.com/mojomast/rizzdaw/issues/89#issuecomment-8000747387) 58 pass, 1 failed, 5 fixture skips. I2 interruption and I4 next.|
+|Lucas · [#14](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8000876853)|Koto Harp `4b0011c41a1ab5eabb6d8452a157fb4df2d0c2d3` → Velvet Chamber `301667c79521f25b8ec98289c96a7b6e4f9fb5b0` stacked upstream. Author 5/5 and 4/4.|2 in review; 9 remaining|#69 `feat/rizzdaw-69-dsp-validation`, #51–53 ready. AWK retains plugin #16.|
 
 [RE1 confirmed Q1 and Q3–Q5 underway](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8000622682). [PRODUCER status requested](https://github.com/mojomast/rizzdaw/issues/140#issuecomment-8000420159); no verified S checkpoint yet.
 

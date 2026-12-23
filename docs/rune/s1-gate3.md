@@ -1,5 +1,7 @@
 # Gate 3 · controlled successor intake
 
+**Cold recall follow-up passed on `6960cca52`.** In an isolated copy the four-track revision recalled phrase `60 64 67 72`, 23.75% position, 18% spray, 28 ms size, density 32/s, 0 st and frames 0–102000. Reprinted `60 63 67 70 72` at 71.25% position and 19% spray. Undo removed only the new take; redo restored it. A fresh process recovered the revised recipe, −5.48 dB gain, −12 dB post-fader send to Return 1 and two-point pan envelope. Editing after reopen worked. Both processes exited 0. The export below predates this remix.
+
 `task/astra093-s1-gate3` `6960cca52569d07a52c892532a6f091c6a2e51d7`, tree `9cdca9035260a0a77bf2e359a541e99e606bb1f7`, parents `d59d16ca7c642867a51aa556ec405ba24f6d6154` and approved `e6b4cd835e9b040c06c66e9b3ecfacf0a3d225cc`. First parent joins `94e621d21` and `87dba14eb`. All original tips preserved. Integration `47771bbfe` differs only in three `docs/rune` records. This supersedes previous isolation holds for this recipe lineage alone. No CP4c evidence transfer.
 
 Rust 1.100.1, Linux, both [pinned locks and features](s1-register.md). Clean before and after. Separate serial `cargo build` and `cargo test --no-run --lib` with `--locked --manifest-path experimental/rune/Cargo.toml --features workspace-experimental,manifold-experimental --bin studio --message-format=json-render-diagnostics`. An initial disk reserve stop was preserved. Warm build 31.50 s, tests compiled in 45.22 s. Cargo JSON selected by target and test flag. Byte-verified copies:
