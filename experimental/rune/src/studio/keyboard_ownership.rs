@@ -76,6 +76,20 @@ fn path(rt: &Runtime<Studio>) -> String {
 }
 
 #[test]
+fn navigation_chord_is_searchable_but_cannot_escape_the_palette() -> anyhow::Result<()> {
+    let (_dir, mut rt) = mount(Page::Arrange)?;
+    press(&mut rt, Key::Command('k'), primary());
+    press(&mut rt, Key::Command('8'), primary());
+    assert!(rt.state.commands.is_open() && rt.state.page == Page::Arrange);
+    press(&mut rt, Key::Text("Ctrl+8".into()), Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(!rt.state.commands.is_open() && rt.state.page == Page::Output);
+    press(&mut rt, Key::Command('1'), primary());
+    assert!(rt.state.page == Page::Arrange);
+    Ok(())
+}
+
+#[test]
 fn path_select_all_from_field_and_button_never_selects_clips() -> anyhow::Result<()> {
     let (_dir, mut rt) = mount(Page::Arrange)?;
     let before = rt.state.song.doc().clone();

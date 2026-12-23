@@ -6,6 +6,11 @@ use super::{
     tracks::{self, Create},
 };
 use rune::{AutoComplete, El, HasPopup, Key, TextEdit, TextStyle, Tx, el, text_input};
+use std::borrow::Cow;
+
+#[path = "commands/keymap.rs"]
+mod keymap;
+use keymap::{Chord, Chord::Alt, Chord::Primary, Profile};
 
 pub(super) const PRIMARY: &str = if cfg!(target_os = "macos") {
     "Cmd"
@@ -20,16 +25,21 @@ pub(super) const SETTINGS_KEYS: &str = if cfg!(target_os = "macos") {
 
 /// Only translate authored hints for Rune's primary modifier. Never apply
 /// this to a whole menu label (which can contain filenames or track names).
-pub(super) fn shortcut(hint: &'static str) -> std::borrow::Cow<'static, str> {
+pub(super) fn shortcut(hint: &'static str) -> Cow<'static, str> {
+    localize(hint.into())
+}
+
+fn localize(hint: Cow<'static, str>) -> Cow<'static, str> {
     #[cfg(target_os = "macos")]
     if hint.contains("Ctrl+") {
         return hint.replace("Ctrl+", "Cmd+").into();
     }
-    hint.into()
+    hint
 }
 
 #[derive(Default)]
 pub struct State {
+    profile: Profile,
     open: bool,
     query: TextEdit,
     selected: usize,
@@ -39,10 +49,10 @@ pub struct State {
 pub fn open(s: &mut Studio) {
     if s.prompt.is_none() {
         s.menus.close();
-        s.commands = State {
-            open: true,
-            ..Default::default()
-        };
+        s.commands.open = true;
+        s.commands.query = TextEdit::default();
+        s.commands.selected = 0;
+        s.commands.wheel = 0.;
     }
 }
 
@@ -63,7 +73,8 @@ impl State {
         COMMANDS
             .iter()
             .enumerate()
-            .filter_map(|(i, &(name, keys, _))| {
+            .filter_map(|(i, &(name, keys, action))| {
+                let keys = self.profile.hint(action, keys);
                 let mut text = format!("{name} {keys}").to_ascii_lowercase();
                 // Short menu labels should not cost the palette its synonyms.
                 text.push_str(match name {
@@ -128,11 +139,12 @@ pub(super) fn playback_name(name: &'static str, playing: bool) -> &'static str {
 #[derive(Clone, Copy)]
 enum Action {
     Show(Page),
+    Navigate(Page, &'static [Chord]),
     Add(Create),
     Edit(&'static str),
     Run(fn(&mut Studio, &mut Tx)),
 }
-use Action::{Add, Edit, Run, Show};
+use Action::{Add, Edit, Navigate, Run, Show};
 
 const COMMANDS: &[(&str, &str, Action)] = &[
     (PLAY_STOP, "Space", Run(|s, _| s.play_stop())),
@@ -163,25 +175,29 @@ const COMMANDS: &[(&str, &str, Action)] = &[
         "Ctrl+I",
         Run(session::import_dialog),
     ),
-    ("Export WAV / output", "Ctrl+8", Show(Page::Output)),
-    ("Arrange", "Ctrl+1", Show(Page::Arrange)),
+    (
+        "Export WAV / output",
+        "",
+        Navigate(Page::Output, &[Primary(8)]),
+    ),
+    ("Arrange", "", Navigate(Page::Arrange, &[Primary(1)])),
     #[cfg(feature = "workspace-experimental")]
     ("Open Compose workspace", "", Run(|s, _| open_compose(s))),
     #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
     (OPEN_STRINGS, "", Run(open_strings)),
     ("Mixer", "Ctrl+2", Show(Page::Mixer)),
     ("Devices / effects", "Ctrl+3", Show(Page::Devices)),
-    ("Edit clips", "Ctrl+4", Show(Page::Edit)),
+    ("Edit clips", "", Navigate(Page::Edit, &[Primary(4)])),
     (
         "Edit selected clip",
         "Ctrl+E",
         Run(|s, _| s.edit_selected()),
     ),
-    (OPEN_NOTES, "Ctrl+5 / Alt+1", Show(Page::Notes)),
+    (OPEN_NOTES, "", Navigate(Page::Notes, &[Primary(5), Alt(1)])),
     (
         "Drums / step sequencer",
-        "Ctrl+6 / Alt+2",
-        Show(Page::Drums),
+        "",
+        Navigate(Page::Drums, &[Primary(6), Alt(2)]),
     ),
     ("Toggle browser", "Ctrl+7", Run(Studio::toggle_browser)),
     (
@@ -198,7 +214,7 @@ const COMMANDS: &[(&str, &str, Action)] = &[
         }),
     ),
     ("Routing", "", Show(Page::Routing)),
-    (OPEN_SAMPLER, "Alt+3", Show(Page::Sampler)),
+    (OPEN_SAMPLER, "", Navigate(Page::Sampler, &[Alt(3)])),
     #[cfg(feature = "workspace-experimental")]
     (OPEN_GRAINS, "", Run(open_grains)),
     (
@@ -243,7 +259,11 @@ const COMMANDS: &[(&str, &str, Action)] = &[
         "Ctrl+Alt+D",
         Run(|s, _| super::link::disconnect(s)),
     ),
-    ("Ideas / recipe preview", "Alt+6", Show(Page::Ideas)),
+    (
+        "Ideas / recipe preview",
+        "",
+        Navigate(Page::Ideas, &[Alt(6)]),
+    ),
     (
         "Settings / audio output / About",
         SETTINGS_KEYS,
@@ -260,7 +280,11 @@ const COMMANDS: &[(&str, &str, Action)] = &[
         Run(|s, _| super::settings::overview(s)),
     ),
     ("Tracks / rename / color / lock", "", Show(Page::Tracks)),
-    ("Record audio / takes", "Alt+4", Show(Page::Record)),
+    (
+        "Record audio / takes",
+        "",
+        Navigate(Page::Record, &[Alt(4)]),
+    ),
     (
         "Consolidate selected clips",
         "Ctrl+J",
@@ -511,7 +535,7 @@ fn execute(s: &mut Studio, tx: &mut Tx, id: usize) {
     s.commands.close();
     tx.instant();
     match COMMANDS[id].2 {
-        Show(page) => show(s, tx, page),
+        Show(page) | Navigate(page, _) => show(s, tx, page),
         Add(kind) => {
             // Keep the existing audio-track landing page outside Arrange.
             // Instruments choose their own editor only after a successful add.
@@ -657,7 +681,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             Edit("loop") => "Toggle loop (currently off)",
             _ => playback_name(name, s.playing),
         };
-        let keys = shortcut(keys);
+        let keys = localize(state.profile.hint(action, keys));
         let selected = first + row == state.selected;
         let ink = if selected { p.bg } else { p.dim };
         let item = el()
