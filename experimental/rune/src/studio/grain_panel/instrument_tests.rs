@@ -460,7 +460,18 @@ fn mounted_grains_load_audition_and_print_from_laptop_and_desktop() -> Result<()
         let mut s = print_fixture(folder.path())?;
         s.paths.local = folder.path().join("profile");
         s.grain_panel.instrument.phrase = TextEdit::default();
-        s.position = 1920;
+        // Poll mirrors the stopped transport into the editor. Let the null
+        // driver acknowledge the seek before consuming the pending UI frames.
+        s.seek(1920);
+        let until = Instant::now() + Duration::from_secs(5);
+        while s.song.ctl.telemetry().position_ticks != 1920 {
+            ensure!(
+                Instant::now() < until,
+                "{size:?}: seek failed: {}",
+                s.notice
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let before = s.song.doc().clone();
         let mut rt = rune::Runtime::new(s, crate::view, size, rune::Env::new(true, 1.));
         rt.poll = Some(crate::poll);
@@ -510,6 +521,14 @@ fn mounted_grains_load_audition_and_print_from_laptop_and_desktop() -> Result<()
         rt.frame(0.016);
         assert!(!disabled(&rt, "grain-print"));
         assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+        let playhead = rt
+            .state
+            .frame
+            .as_ref()
+            .context("Missing transport snapshot")?
+            .position_ticks;
+        assert_eq!(playhead, 1920, "{size:?}");
+        assert_eq!(rt.state.position, playhead, "{size:?}");
         rt.click("grain-print");
         assert!(rt.state.grain_panel.instrument.printing());
         while super::super::print_pending(&rt.state) {
@@ -519,7 +538,11 @@ fn mounted_grains_load_audition_and_print_from_laptop_and_desktop() -> Result<()
             rt.state.song.doc().tracks().len(),
             before.tracks().len() + 1
         );
-        assert_eq!(rt.state.selected().unwrap().start().get(), 1920);
+        assert_eq!(
+            rt.state.selected().unwrap().start().get(),
+            playhead,
+            "{size:?}"
+        );
         assert!(!rt.state.playing);
     }
     Ok(())
@@ -784,15 +807,31 @@ fn mounted_grain_print_rejects_unresolved_forge_draft_before_render() -> Result<
     crate::forge::stop_audition(&mut s);
     assert!(crate::forge::select_for_editor(&mut s, track, "Ballast"));
     let mut rt = reload_grain_panel(s)?;
+    // Adding Forge writes its own compatibility pattern to the same family
+    // folder. A rejected print must neither publish nor disturb existing files.
+    let dir = folder
+        .path()
+        .join(format!("Rune Media {}", rt.state.song.doc().meta().id));
+    let inventory = || -> std::io::Result<std::collections::BTreeMap<_, _>> {
+        fs::read_dir(&dir)?
+            .map(|entry| {
+                let entry = entry?;
+                Ok((entry.file_name(), fs::read(entry.path())?))
+            })
+            .collect()
+    };
+    let before = inventory()?;
     assert!(crate::forge::pending(&rt.state));
     assert_print_blocked(&mut rt, "Forge")?;
     assert!(crate::forge::pending(&rt.state));
-    assert!(
-        !folder
-            .path()
-            .join(format!("Rune Media {}", rt.state.song.doc().meta().id))
-            .exists()
+    let after = inventory()?;
+    assert_eq!(
+        before.keys().collect::<Vec<_>>(),
+        after.keys().collect::<Vec<_>>()
     );
+    for (name, bytes) in before {
+        assert!(bytes == after[&name], "Blocked print changed {name:?}");
+    }
     Ok(())
 }
 
