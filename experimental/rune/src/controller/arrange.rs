@@ -1196,6 +1196,31 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_multitrack_selection_refuses_final_lane_blocker_atomically() -> Result<()> {
+        let (_folder, mut ctl, first) = open(|_| {})?;
+        let second = ctl.project().tracks()[0].clips()[1].id();
+        let lane = ctl.add_track("Second")?;
+        ctl.move_clip_to(second, -7680, Some(lane))?;
+        let blocker = ctl.append_midi(lane)?;
+        assert_eq!(
+            ctl.project().tracks()[1].clip(blocker).unwrap().start(),
+            Ticks(7680)
+        );
+
+        let before = ctl.project().clone();
+        let undo = ctl.undo_stack().undo_len();
+        let err = ctl
+            .duplicate_selection_ids(&[first, second])
+            .expect_err("final-lane blocker must reject the multi-track copy");
+        assert!(err.to_string().contains("would overlap"), "{err}");
+        assert!(Arc::ptr_eq(ctl.project(), &before));
+        assert_eq!(ctl.undo_stack().undo_len(), undo);
+        assert_eq!(ctl.project().tracks()[0].clips().len(), 1);
+        assert_eq!(ctl.project().tracks()[1].clips().len(), 2);
+        Ok(())
+    }
+
+    #[test]
     fn duplicate_whole_adjacent_selection_copies_after_the_span() -> Result<()> {
         let (_folder, mut ctl, first) = open(|_| {})?;
         let second = ctl.project().tracks()[0].clips()[1].id();
