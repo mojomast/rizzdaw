@@ -658,7 +658,8 @@ impl DocumentController {
         Ok(new_id)
     }
 
-    /// Copy immediately after the original, sharing its media.
+    /// Copy immediately after the original when that space is unoccupied,
+    /// sharing its media without linking their later edits.
     pub fn duplicate_clip(&mut self, clip: ClipId) -> Result<ClipId> {
         self.duplicate_selection(&[clip])
     }
@@ -674,7 +675,30 @@ impl DocumentController {
         );
         let span = selection.span().get();
         for &id in ids {
-            self.check_end(self.arrange_clip(id, Change::Membership)?, span)?;
+            let clip = self.arrange_clip(id, Change::Membership)?;
+            self.check_end(clip, span)?;
+            let copy_start = clip.start().get() + span;
+            let copy_end = clip.end().get() + span;
+            let track = self
+                .project()
+                .tracks()
+                .iter()
+                .find(|track| track.clip(id).is_some())
+                .context("clip not found")?;
+            for other in track.clips() {
+                if ids.contains(&other.id()) {
+                    continue;
+                }
+                let overlap = copy_start.max(other.start().get())..copy_end.min(other.end().get());
+                ensure!(
+                    overlap.start >= overlap.end,
+                    "duplicating {} would overlap {} at ticks {}..{}",
+                    clip.name(),
+                    other.name(),
+                    overlap.start,
+                    overlap.end
+                );
+            }
         }
         let new_ids: Vec<_> = ids.iter().map(|_| ClipId::new()).collect();
         self.edit(EditCommand::DuplicateClips {
@@ -984,6 +1008,146 @@ mod tests {
             Samples(96_000),
             "one undo reverts exactly one slip"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_trimmed_faded_clip_preserves_source_and_refuses_boundary_collision() -> Result<()>
+    {
+        let (folder, mut ctl, id) = open(|_| {})?;
+        let before = ctl.project().clone();
+        let undo = ctl.undo_stack().undo_len();
+        let source = before.tracks()[0].clip(id).unwrap().clone();
+        let media = before.media()[&source.media()].clone();
+        let digest = media.content_hash().clone();
+        let media_path = folder.0.join(media.path_absolute());
+        assert_eq!(
+            rizz_media::to_hex(&rizz_media::hash_file(&media_path)?),
+            digest.clone()
+        );
+
+        // The untrimmed copy would start exactly on the adjacent clip and
+        // overlap it for the source clip's whole length.
+        let err = ctl.duplicate_clip(id).expect_err("boundary collision");
+        assert!(err.to_string().contains("would overlap"), "{err}");
+        assert!(Arc::ptr_eq(ctl.project(), &before));
+        assert_eq!(ctl.undo_stack().undo_len(), undo);
+        assert_eq!(ctl.project().tracks()[0].clips().len(), 2);
+
+        ctl.trim_clip(id, TrimEdge::End, -3840)?;
+        ctl.set_fade(id, 120, 240, FadeShape::EqualPower)?;
+        let ready = ctl.project().clone();
+        let trimmed = ready.tracks()[0].clip(id).unwrap().clone();
+        let reference = rizz_media::decode_file(&ctl.export_wav()?)?.buffer;
+        let duplicate = ctl.duplicate_clip(id)?;
+        let duplicated = ctl.project().clone();
+        let lane = duplicated.tracks()[0].clone();
+        let copy = lane.clip(duplicate).unwrap().clone();
+        let original = lane.clip(id).unwrap().clone();
+        let adjacent = lane
+            .clips()
+            .iter()
+            .find(|c| c.id() != id && c.id() != duplicate)
+            .unwrap();
+        assert_eq!(copy.start(), Ticks(3840));
+        assert_eq!(copy.end(), adjacent.start());
+        assert_eq!(copy.media(), original.media());
+        assert_eq!(copy.source_offset(), original.source_offset());
+        assert_eq!(copy.fade_in(), original.fade_in());
+        assert_eq!(copy.fade_out(), original.fade_out());
+        assert_eq!(copy.fade_shape(), original.fade_shape());
+        assert_eq!(trimmed.source_offset(), original.source_offset());
+        assert_eq!(duplicated.media()[&copy.media()].content_hash(), &digest);
+        assert_eq!(
+            rizz_media::to_hex(&rizz_media::hash_file(&media_path)?),
+            digest,
+            "duplication must not rewrite shared source media"
+        );
+
+        assert!(ctl.undo()?);
+        assert!(
+            Arc::ptr_eq(ctl.project(), &ready),
+            "one undo removes only the duplicate"
+        );
+        assert!(ctl.redo()?);
+        assert!(Arc::ptr_eq(ctl.project(), &duplicated));
+        let rendered = rizz_media::decode_file(&ctl.export_wav()?)?.buffer;
+        let segment = ctl.audio.map.ticks_to_samples(Ticks(3840)).get() as usize;
+        assert_eq!(reference.sample_rate(), rendered.sample_rate());
+        for ch in 0..reference.channels().len() {
+            let before = reference.channel(ch);
+            let after = rendered.channel(ch);
+            assert_eq!(
+                after[..segment],
+                before[..segment],
+                "original region changed"
+            );
+            assert_eq!(
+                after[segment..segment * 2],
+                before[..segment],
+                "duplicate is not an exact aligned repeat, fades included"
+            );
+            assert_eq!(
+                after[segment * 2..],
+                before[segment * 2..],
+                "adjacent clip changed"
+            );
+        }
+        let reopened = DocumentController::open(ctl.save_copy()?, true)?;
+        let lane = reopened.project().tracks()[0].clone();
+        let copy = lane.clip(duplicate).unwrap();
+        let original = lane.clip(id).unwrap();
+        assert_eq!((copy.start(), copy.end()), (Ticks(3840), Ticks(7680)));
+        assert_eq!(copy.source_offset(), original.source_offset());
+        assert_eq!(
+            (copy.fade_in(), copy.fade_out(), copy.fade_shape()),
+            (
+                original.fade_in(),
+                original.fade_out(),
+                original.fade_shape()
+            )
+        );
+
+        // Metadata is independent despite sharing the same media digest.
+        ctl.set_fade(duplicate, 40, 80, FadeShape::Linear)?;
+        let lane = ctl.project().tracks()[0].clone();
+        assert_eq!(
+            (
+                lane.clip(id).unwrap().fade_in(),
+                lane.clip(id).unwrap().fade_out()
+            ),
+            (Ticks(120), Ticks(240))
+        );
+        assert_eq!(
+            (
+                lane.clip(duplicate).unwrap().fade_in(),
+                lane.clip(duplicate).unwrap().fade_out(),
+                lane.clip(duplicate).unwrap().fade_shape()
+            ),
+            (Ticks(40), Ticks(80), FadeShape::Linear)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_selection_refuses_an_unselected_boundary_overlap_atomically() -> Result<()> {
+        let third = ClipId::new();
+        let (_folder, mut ctl, first) = open(move |track| {
+            let mut clip = track["clips"][1].clone();
+            clip["id"] = json!(third.to_string());
+            clip["start_ticks"] = json!(15360);
+            track["clips"].as_array_mut().unwrap().push(clip);
+        })?;
+        let before = ctl.project().clone();
+        let second = before.tracks()[0].clips()[1].id();
+        let undo = ctl.undo_stack().undo_len();
+        let err = ctl
+            .duplicate_selection_ids(&[first, second])
+            .expect_err("selection copy collides with the third clip");
+        assert!(err.to_string().contains("would overlap"), "{err}");
+        assert!(Arc::ptr_eq(ctl.project(), &before));
+        assert_eq!(ctl.undo_stack().undo_len(), undo);
+        assert_eq!(ctl.project().tracks()[0].clips().len(), 3);
         Ok(())
     }
 
