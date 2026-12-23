@@ -2326,9 +2326,11 @@ fn uiw18_disabled_tab_focusable_but_never_activates() {
         !rt.elements().iter().any(|e| e.focusable && e.key.as_deref() == Some("wui-tab-devices")),
         "off-stop disabled tab is not a separate Tab stop"
     );
-    for _ in 0..idx {
-        crate::workspace_ui::dispatch(&mut rt.state, CA::MoveFocus(1));
-    }
+    rt.update(|s, _tx| {
+        for _ in 0..idx {
+            crate::workspace_ui::dispatch(s, CA::MoveFocus(1));
+        }
+    });
     rt.frame(0.016);
     let focusable: Vec<String> = rt.elements().iter()
         .filter(|e| e.focusable && e.key.as_deref() == Some("wui-tab-devices"))
@@ -6003,6 +6005,20 @@ fn uiw54_hidden_focus_retires_on_tab_removal() {
     rt.update(|s, _tx| { s.chrome.tabs.truncate(3); });
     rt.frame(0.016);
     rt.settle_all();
+    // Rendering clamps the stale index immediately: the last remaining tab
+    // is the rendered roving stop even before any reducer dispatch.
+    let focusable_now: Vec<String> = rt
+        .elements()
+        .iter()
+        .filter(|e| !e.exiting && e.focusable)
+        .filter_map(|e| e.key.clone())
+        .filter(|k| k.starts_with("wui-tab-"))
+        .collect();
+    assert_eq!(
+        focusable_now.len(),
+        1,
+        "one mounted tab face remains a Tab stop after truncation: {focusable_now:?}"
+    );
     // Passive-model boundary: host truth changes don't flow through the
     // reducer, so retirement happens at the next interaction — dispatch
     // normalizes focus before acting. The view additionally clamps every
@@ -6019,6 +6035,28 @@ fn uiw54_hidden_focus_retires_on_tab_removal() {
         e.key.as_deref().map(|k| k.starts_with("wui-tab-")).unwrap_or(false)
     });
     assert!(mounted_selected, "some tab remains mounted after retirement");
+}
+
+#[test]
+fn uiw54_space_activation_keeps_keyboard_focus_ring() {
+    let mut rt = runtime(1.0);
+    rt.frame(0.016);
+    crate::workspace_ui::dispatch(&mut rt.state, crate::workspace_ui::Action::MoveFocus(1));
+    rt.update(|_, tx| tx.focus("wui-tab-notes", true));
+    rt.frame(0.016);
+    assert_eq!(rt.state.chrome.focus, 1);
+    key(&mut rt, Key::Text(" ".into()));
+    assert_eq!(rt.state.chrome.active.as_deref(), Some("notes"));
+    let face = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("wui-tab-notes"))
+        .expect("notes tab face");
+    assert!(face.focused, "Space keeps focus on the activated tab");
+    assert!(
+        face.focus_visible,
+        "Space activation preserves the keyboard focus ring"
+    );
 }
 
 // ---------------------------------------------------------------------
