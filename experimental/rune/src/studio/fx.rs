@@ -25,6 +25,7 @@ mod forge_button;
 pub struct State {
     master: bool,
     forge_source: forge_button::SourceCache,
+    source: std::cell::RefCell<Option<(Selection, Source)>>,
     pub(super) device: Option<DeviceId>,
     band: usize,
     drag_start: Option<Arc<Document>>,
@@ -45,6 +46,157 @@ pub struct State {
     /// Open source picker for a device key input. The popup is mounted outside
     /// the clipped pedal enclosure but anchors to this device's KEY badge.
     pub(super) key_menu: Option<DeviceId>,
+}
+
+// A source belongs to the selected clip, not necessarily the whole track.
+// In particular a Strings print is still a Strings part, and a drum rack
+// with no hits is still a rack. Never infer the instrument from a name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Source {
+    NoTrack,
+    Forge,
+    UnsupportedForge,
+    #[cfg(feature = "manifold-experimental")]
+    Strings,
+    #[cfg(feature = "manifold-experimental")]
+    UnsupportedStrings,
+    Drums,
+    Synth,
+    Pattern,
+    Audio,
+    Empty,
+    Frozen,
+    Locked,
+}
+
+#[derive(Clone)]
+pub(super) struct Selection {
+    doc: std::sync::Weak<Document>,
+    revision: u64,
+    track: usize,
+    clip: usize,
+}
+
+impl Selection {
+    pub(super) fn capture(s: &Studio) -> Self {
+        Self {
+            doc: Arc::downgrade(s.song.doc()),
+            revision: s.song.ctl.document_revision(),
+            track: s.track,
+            clip: s.clip,
+        }
+    }
+
+    pub(super) fn current(&self, s: &Studio) -> bool {
+        self.doc.as_ptr() == Arc::as_ptr(s.song.doc())
+            && self.revision == s.song.ctl.document_revision()
+            && (self.track, self.clip) == (s.track, s.clip)
+    }
+}
+
+pub(super) fn source(s: &Studio) -> Source {
+    // Strings validation can inspect other tracks. Cache against the whole
+    // snapshot, without retaining it or decoding recipes on playback frames.
+    let mut cache = s.fx.source.borrow_mut();
+    if let Some((selection, source)) = cache.as_ref()
+        && selection.current(s)
+    {
+        return *source;
+    }
+    let result = selected_source(s);
+    *cache = Some((Selection::capture(s), result));
+    result
+}
+
+fn selected_source(s: &Studio) -> Source {
+    let Some(track) = s.song.doc().tracks().get(s.track) else {
+        return Source::NoTrack;
+    };
+    use forge_button::Status;
+    let status = forge_button::status(s, Some(track), false);
+    if status == Status::Local {
+        return Source::Forge;
+    }
+    if status == Status::Unsupported {
+        return Source::UnsupportedForge;
+    }
+    if rizz_engine::freeze::is_frozen(track) {
+        return Source::Frozen;
+    }
+    #[cfg(feature = "manifold-experimental")]
+    if crate::typing::native_candidate(track) {
+        use rizzdaw_rune::controller::manifold::{Source as Part, inspect};
+        match inspect(s.song.doc(), track.id(), true) {
+            Ok(Part::Native(_)) => return Source::Strings,
+            Ok(Part::Absent) => (),
+            _ => return Source::UnsupportedStrings,
+        }
+    }
+    if s.song.ctl.track_locked(track.id()).unwrap_or(true) {
+        return Source::Locked;
+    }
+    if status == Status::Synth {
+        return Source::Synth;
+    }
+    let Some(clip) = track.clips().get(s.clip) else {
+        return Source::Empty;
+    };
+    if clip
+        .passthrough()
+        .as_json()
+        .is_some_and(|data| data.contains("\"org.rizzdaw.rack\""))
+        && s.song.ctl.drum_rack(clip.id()).is_ok()
+    {
+        Source::Drums
+    } else if rizz_engine::freeze::has_pattern(clip) || !s.song.events(clip).is_empty() {
+        Source::Pattern
+    } else {
+        Source::Audio
+    }
+}
+
+fn instrument_button(s: &Studio, t: Tokens, status: forge_button::Status) -> El {
+    if !matches!(
+        status,
+        forge_button::Status::NewTrack | forge_button::Status::Synth
+    ) {
+        return status.view(s, t);
+    }
+    let (label, help, open): (_, _, fn(&mut Studio)) = match source(s) {
+        #[cfg(feature = "manifold-experimental")]
+        Source::Strings => (
+            "Open Strings",
+            "This track uses Strings. Open its editor or add Forge on a separate track.",
+            crate::native_part::open_editor,
+        ),
+        Source::Drums => (
+            "Open Drums",
+            "Open this clip’s Drum Rack. Add Forge on a separate track.",
+            |s| s.switch(crate::Page::Drums),
+        ),
+        Source::Synth => return status.view(s, t),
+        _ => return forge_button::Status::NewTrack.view(s, t),
+    };
+    let selection = Selection::capture(s);
+    button(
+        t,
+        "fx-forge",
+        label,
+        status.width(),
+        false,
+        !s.automation.active(),
+        move |s| {
+            if selection.current(s)
+                && !s.fx.master
+                && !s.automation.active()
+                && !super::forge::editing(s)
+            {
+                open(s);
+            }
+        },
+    )
+    .help(help)
+    .press_on_return()
 }
 
 impl State {
@@ -702,7 +854,11 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
             .h(control_h)
             .absolute(100., chrome_y),
         )
-        .child(forge.view(s, t).h(control_h).absolute(370., chrome_y))
+        .child(
+            instrument_button(s, t, forge)
+                .h(control_h)
+                .absolute(370., chrome_y),
+        )
         .child(
             text(title.clone())
                 .key("fx-title")
@@ -4489,15 +4645,19 @@ mod tests {
         let track = &before.tracks()[0];
         let clip = &track.clips()[0];
         assert_eq!(crate::Controller::midi_grid(clip)?.notes[0].key, 36);
+        assert!(source(&rt.state) == Source::Synth);
         disabled_forge(&mut rt, "No Forge · Browser → Forge", "Apply to track");
         rt.state.song.ctl.set_track_locked(track.id(), true)?;
+        assert!(source(&rt.state) == Source::Locked);
         disabled_forge(&mut rt, "No Forge · add via Tracks", "+ Forge instrument");
         assert!(rt.state.song.ctl.undo()?);
+        assert!(source(&rt.state) == Source::Synth);
         disabled_forge(&mut rt, "No Forge · Browser → Forge", "Apply to track");
         crate::browser_forge::apply(&mut rt.state, "Ballast", 0);
         rt.invalidate();
         rt.frame(0.016);
         let assigned = rt.state.song.doc().clone();
+        assert!(source(&rt.state) == Source::Forge);
         assert!(Arc::ptr_eq(clip, &assigned.tracks()[0].clips()[0]));
         assert_eq!(before.media(), assigned.media());
         assert!(rt.find("forge-edit").is_some());
@@ -4508,6 +4668,7 @@ mod tests {
         assert!(Arc::ptr_eq(&assigned, rt.state.song.doc()));
         assert!(rt.state.song.ctl.undo()?);
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert!(source(&rt.state) == Source::Synth);
         late_press(&mut rt.state);
         assert!(
             !rt.state.forge.open,
@@ -4522,6 +4683,36 @@ mod tests {
         disabled_forge(&mut rt, "No Forge · add via Tracks", "+ Forge instrument");
         rt.click("fx-master");
         disabled_forge(&mut rt, "Forge needs a track", "instead of Master");
+        Ok(())
+    }
+
+    #[cfg(all(feature = "manifold-experimental", feature = "workspace-experimental"))]
+    #[test]
+    fn strings_devices_shortcut_opens_the_selected_part_and_respects_master() -> anyhow::Result<()>
+    {
+        let (_dir, mut s) = forge_fixture()?;
+        crate::native_part::capture_strings(&mut s);
+        s.switch(crate::Page::Devices);
+        let selected = s.track;
+        let before = s.song.doc().clone();
+        let mut rt = Runtime::new(s, large_test_view, (1100., 760.), Env::new(true, 1.));
+        rt.frame(0.);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some("fx-forge")
+                    && e.label.as_deref() == Some("Open Strings")
+                    && !e.disabled)
+        );
+        rt.click("fx-master");
+        disabled_forge(&mut rt, "Forge needs a track", "instead of Master");
+        rt.click("fx-track");
+        rt.frame(0.016);
+        rt.click("fx-forge");
+        rt.frame(0.016);
+        assert!(rt.state.page == crate::Page::Notes);
+        assert_eq!(rt.state.track, selected);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         Ok(())
     }
 
