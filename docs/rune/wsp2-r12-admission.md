@@ -1,5 +1,20 @@
 # CP4 independent qualification and admission
 
+## CP4c · independent qualification requested
+
+The [original release failure](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7995138346) independently confirmed both E0277 errors. [RE2 compiled ordinary CP3c Studio](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7995133681) separately. [RE1 successor grant](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7995159424): `task/astra093-r12-cp4c`, HEAD `3e3f2dee5869ec1e6aa4ce6608c227350a7b35fa`, tree `f98aedb9d9dd1563a3ddd16b463173e92f6d933c`, parent `718158bf51b84dd74cfb7e73b43a29c5fd30fea0`. Use this triple with the original lock digests for the successor. Windows and musician admission remain blocked.
+
+Coordinator locked paired checks and test compilation succeeded on CP4c. Run the check command below and substitute `test --no-run` for `check --tests` with test debug information disabled. Cargo JSON SHA-256 respectively `6effb757f22a5606fa80eeaa0bf2508be23113832f492a74db73fa6603820d18` and `9fafb69e5db2172aee1d1efe473d5f53a4c9b9e110106758dd0917e22f5f1428`.
+
+|Test executable|Bytes|SHA-256|Listed / ignored|
+|---|---:|---|---:|
+|Studio|223906968|`04a5eac85c071c764305bcb493eadc6b1a0be6cf9c225458496eb49979a50474`|1127 / 8|
+|Library|73557088|`87528ced58e288b62b3e8e3923168d085888e150c0b795b91d234c4a05dddb2d`|516 / 21|
+
+**35/35 selected exact tests passed.** Each name discovered once, non-ignored, one case per fresh profile with `--exact --test-threads=1`. Separate retained files rehashed locally. Numeric run-order transcripts concatenated: 16,022 bytes, SHA-256 `a7b710ce26633a8f183c68c5a0f46e500e04e808b193b0bafc0d9d3adc9fead0`. Includes four CP1 regressions, Forge E4 preview, export, undo, mapping ownership, presets, reprint, compact and docked focus, plus channels, FX, workspace, scanning, preferences, themes, browser preview, recovery and retirement. No ordinary CP4c application, full-suite, timing or monitored-audio credit.
+
+Earlier results retained: `a43595fb5` 27/29 (channel Return and variation); diagnostic `a8d984d1a` 1/4 (also failed picker Return); `718158bf5` 32/33 (mixer wheel direction expectation). Rune queues accessibility actions until frame dispatch. Hold each guard through that frame, then restore state. Enable Return on focused channel actions, guard stale page changes and verify previous-track Return. Final mixer case checks precise negative wheel delta of −0.25 dB, preserved live preview during blocked actions, and exact undo.
+
 ## Compilation stop and successor tracking
 
 **Do not launch the Windows instructions below.** The pinned intake failed coordinator compilation. The independent builds are [RE1 on CP4](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7994341353) and [RE2 on CP3c](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7994243451). Keep both original runs and report their own results. The [CP2 chronology](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7994309548) confirms printed audio and the edited clip survived reopening. In-panel chooser failure, late syntax guidance and lack of persistent phrase state were observed. No monitored listening result.
@@ -17,7 +32,7 @@ Coordinator: separate clean checkout and persistent target, single-job locked of
 
 The corrected pins are not aliases of CP4. If a successor is admitted, repeat source guards, application checks, all critical Forge cases and the applicable ownership and integrity journeys on its exact bytes. Keep the failed original in the record.
 
-**Hold.** [CP4 source and inventory](wsp2-r12-cp4.md) · [20 divergent heads](wsp2-r12-divergence.md) · [custody](wsp2-retention.md). Only `70ed83ca63a7d985d11ce74ab5ed76e74a93a583`, tree `b6c80c89fdf97be847e56b506855115365cfeec2`, parent `441087ff79b7a9c8dad3784df4ef1e36a0c92557` is under review. No CP3c or R11 executable result transfers.
+**Historical failed pin.** [CP4 source and inventory](wsp2-r12-cp4.md) · [20 divergent heads](wsp2-r12-divergence.md) · [custody](wsp2-retention.md). Original `70ed83ca63a7d985d11ce74ab5ed76e74a93a583`, tree `b6c80c89fdf97be847e56b506855115365cfeec2`, parent `441087ff79b7a9c8dad3784df4ef1e36a0c92557`. No CP3c or R11 executable result transfers.
 
 ## Admission evidence required by #35
 
