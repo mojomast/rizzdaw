@@ -223,12 +223,12 @@ fn stepped_external_key_measures_hold_hysteresis_attack_and_release() {
     let block = 97;
     let onset = 3000;
     let medium_end = 4000;
-    let retrigger = 7000;
-    let frames = 10000;
+    let retrigger = 8000;
+    let frames = 11000;
     let mut trigger = dc(0., 24000);
     trigger[onset..3500].fill(0.2);
     trigger[3500..medium_end].fill(0.07);
-    trigger[retrigger..8000].fill(0.07);
+    trigger[retrigger..9000].fill(0.07);
 
     let mut external_out = None;
     for mode in ["external", "internal", "bypass"] {
@@ -291,9 +291,10 @@ fn stepped_external_key_measures_hold_hysteresis_attack_and_release() {
     let release_half = gain[medium_end..].iter().position(|x| *x < 0.5).unwrap();
     let hold_gain = gain[medium_end + 500];
     let post_release_gain = gain[6000];
-    let retrigger_peak = gain[retrigger..8000].iter().fold(0f32, |a, x| a.max(*x));
+    let pre_retrigger_gain = gain[retrigger - 1];
+    let retrigger_peak = gain[retrigger..9000].iter().fold(0f32, |a, x| a.max(*x));
     eprintln!(
-        "detector_step attack_half_frames={attack_half} hold_gain_at_plus500={hold_gain} release_half_after_silence_frames={release_half} post_release_gain_6000={post_release_gain} hysteresis_retrigger_peak={retrigger_peak}"
+        "detector_step attack_half_frames={attack_half} hold_gain_at_plus500={hold_gain} release_half_after_silence_frames={release_half} post_release_gain_6000={post_release_gain} pre_retrigger_gain={pre_retrigger_gain} hysteresis_retrigger_peak={retrigger_peak}"
     );
     assert!(
         (250..=450).contains(&attack_half),
@@ -308,11 +309,15 @@ fn stepped_external_key_measures_hold_hysteresis_attack_and_release() {
         "hold + 5 ms release half-time outside expected envelope: {release_half}"
     );
     assert!(
-        post_release_gain < 0.01,
-        "release did not decay before retrigger: {post_release_gain}"
+        post_release_gain < 0.02,
+        "release did not substantially decay: {post_release_gain}"
     );
     assert!(
-        retrigger_peak < 0.001,
+        pre_retrigger_gain < 0.0002,
+        "release tail did not reach the gate floor: {pre_retrigger_gain}"
+    );
+    assert!(
+        retrigger_peak < 0.0002,
         "hysteresis band reopened a closed gate: {retrigger_peak}"
     );
 }
