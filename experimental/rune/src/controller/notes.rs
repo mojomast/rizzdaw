@@ -1911,11 +1911,44 @@ mod tests {
         let wave = ctl.export_wav()?;
         let id = ctl.import_audio(&wave, source, 0)?;
         let audio = ctl.copy_clip(id)?;
-        ctl.set_forge_enabled(track, false)?;
+        // Reproduce a disabled live slot saved before the PRINT guard.
+        let mut slot = ctl
+            .project()
+            .track(track)
+            .unwrap()
+            .native_instrument()
+            .unwrap()
+            .clone();
+        slot.enabled = false;
+        ctl.edit(rizz_core::edit::EditCommand::SetNativeInstrument {
+            track,
+            slot: Some(slot),
+        })?;
         let before = ctl.project().clone();
         assert!(ctl.paste_clip(&audio, track, 18_000).is_err());
         assert!(Arc::ptr_eq(ctl.project(), &before));
-        DocumentController::open(ctl.save_copy()?, true)?;
+        let mut reopened = DocumentController::open(ctl.save_copy()?, true)?;
+        reopened.set_forge_enabled(track, true)?;
+        assert!(
+            reopened
+                .project()
+                .track(track)
+                .unwrap()
+                .native_instrument()
+                .unwrap()
+                .enabled
+        );
+        assert!(reopened.undo()?);
+        assert!(
+            !reopened
+                .project()
+                .track(track)
+                .unwrap()
+                .native_instrument()
+                .unwrap()
+                .enabled
+        );
+        assert!(reopened.redo()?);
         assert!(ctl.undo()?);
         assert!(
             ctl.project()
