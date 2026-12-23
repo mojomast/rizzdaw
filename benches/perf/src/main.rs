@@ -33,8 +33,12 @@ fn main() -> Result<()> {
         [cmd, dir, seconds] if cmd == "engine" => {
             engine::run(Path::new(dir), seconds.to_string_lossy().parse()?)
         }
+        [cmd, dir] if cmd == "churn" => engine::churn(Path::new(dir), 128),
+        [cmd, dir, iterations] if cmd == "churn" => {
+            engine::churn(Path::new(dir), iterations.to_string_lossy().parse()?)
+        }
         _ => bail!(
-            "usage: rizz-perf generate NEW_DIR | generate-inspire NEW_DIR | render DIR CLI | engine DIR [SECONDS] | forge | forge-profile | matrix CASE scan|index (via matrix.py)\nwith --features ui: ui DIR | shell"
+            "usage: rizz-perf generate NEW_DIR | generate-inspire NEW_DIR | render DIR CLI | engine DIR [SECONDS] | churn DIR [ITERATIONS] | forge | forge-profile | matrix CASE scan|index (via matrix.py)\nwith --features ui: ui DIR | shell"
         ),
     }
 }

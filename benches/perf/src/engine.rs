@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use rizz_core::engine_api::{EngineCommandSink, EngineStatusSnapshot, TransportCmd};
-use rizz_engine::{Clock, Engine, MonotonicClock, NullAudioIo};
+use rizz_engine::{
+    Clock, DspProcessorFactory, Engine, MediaCacheProvider, MonotonicClock, NoPlugins, NullAudioIo,
+};
 
 use crate::fixture::{self, BLOCK, CONFIG, FRAMES, RATE};
 
@@ -92,6 +94,132 @@ pub fn run(dir: &Path, seconds: u32) -> Result<()> {
         "playback failed: {status:?}"
     );
     report(&totals, status, wall);
+    Ok(())
+}
+
+fn rss_kib() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/self/status").ok()?;
+    text.lines()
+        .find_map(|line| line.strip_prefix("VmRSS:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
+fn percentile(sorted: &[u64], p: usize) -> u64 {
+    if sorted.is_empty() {
+        return 0;
+    }
+    sorted[(p * sorted.len()).div_ceil(100) - 1]
+}
+
+fn muted_copy(doc: &rizz_core::Document, mute: bool) -> rizz_core::Document {
+    let tracks = doc
+        .tracks()
+        .iter()
+        .enumerate()
+        .map(|(i, track)| {
+            if i == 0 {
+                Arc::new((**track).clone().with_mute(mute))
+            } else {
+                Arc::clone(track)
+            }
+        })
+        .collect();
+    doc.clone().with_tracks(tracks)
+}
+
+/// R-PERF regression churn: repeated control-side recompilation and plan
+/// replacement against the sustained 32-track fixture. Rendering remains the
+/// real engine callback path, stepped manually so every replacement and drain
+/// is deterministic. RSS is process resident memory, not a leak proof.
+pub fn churn(dir: &Path, iterations: usize) -> Result<()> {
+    ensure!(iterations > 0, "expected at least one churn iteration");
+    let doc = fixture::load(dir)?;
+    let cache = fixture::import(&doc)?;
+    let processors = DspProcessorFactory::new();
+    let plugins = NoPlugins;
+    let first = rizz_engine::compile(
+        &doc,
+        &MediaCacheProvider::new(cache.clone()),
+        &processors,
+        &plugins,
+        CONFIG,
+    )?;
+    let mut current = Arc::new(first);
+    let rizz_engine::EngineParts {
+        mut engine,
+        handle,
+        mut retired,
+    } = Engine::with_clock(CONFIG, Box::new(MonotonicClock::new()))?;
+    handle.submit_plan(Arc::clone(&current))?;
+    handle.transport(TransportCmd::Play)?;
+
+    let mut left = vec![0.0; BLOCK];
+    let mut right = vec![0.0; BLOCK];
+    let mut compile_ns = Vec::with_capacity(iterations);
+    let mut render_ns = Vec::with_capacity(iterations * 2);
+    let mut rss = Vec::with_capacity(iterations + 2);
+    let mut queue_highwater = 0usize;
+    rss.push(rss_kib().unwrap_or(0));
+    let start = Instant::now();
+    for iteration in 0..iterations {
+        let replacement_doc = muted_copy(&doc, iteration % 2 == 1);
+        let compile_start = Instant::now();
+        let next = rizz_engine::recompile(
+            &replacement_doc,
+            &MediaCacheProvider::new(cache.clone()),
+            &processors,
+            &plugins,
+            CONFIG,
+            &current,
+        )?;
+        compile_ns.push(compile_start.elapsed().as_nanos() as u64);
+        current = Arc::new(next);
+        handle.submit_plan(Arc::clone(&current))?;
+        for _ in 0..2 {
+            let render_start = Instant::now();
+            engine.process_block(&mut [&mut left, &mut right], BLOCK);
+            render_ns.push(render_start.elapsed().as_nanos() as u64);
+        }
+        queue_highwater = queue_highwater.max(retired.len());
+        // Keep the replacement queue deliberately shallow, but measure every
+        // drain batch rather than hiding reclamation inside a helper thread.
+        if retired.len() >= 8 {
+            retired.drain();
+        }
+        rss.push(rss_kib().unwrap_or(0));
+    }
+
+    compile_ns.sort_unstable();
+    render_ns.sort_unstable();
+    let drain_start = Instant::now();
+    let final_drained = retired.drain();
+    let final_drain_ns = drain_start.elapsed().as_nanos();
+    let after_drain_rss = rss_kib().unwrap_or(0);
+    let shutdown_start = Instant::now();
+    drop(handle);
+    drop(engine);
+    let engine_drop_ns = shutdown_start.elapsed().as_nanos();
+    let first_rss = rss.first().copied().unwrap_or(0);
+    let end_rss = rss.last().copied().unwrap_or(0);
+    let max_rss = rss.iter().copied().max().unwrap_or(0);
+    println!(
+        "R-PERF-CHURN iterations={iterations} wall_s={:.3} compile_p50_us={} compile_p95_us={} compile_max_us={} render_p50_us={} render_p95_us={} render_max_us={} rss_start_kib={first_rss} rss_end_kib={end_rss} rss_max_kib={max_rss} rss_delta_kib={} rss_after_final_drain_kib={after_drain_rss} queue_highwater={queue_highwater} final_drained={final_drained} final_drain_ns={final_drain_ns} engine_drop_ns={engine_drop_ns}",
+        start.elapsed().as_secs_f64(),
+        percentile(&compile_ns, 50) / 1000,
+        percentile(&compile_ns, 95) / 1000,
+        percentile(&compile_ns, 100) / 1000,
+        percentile(&render_ns, 50) / 1000,
+        percentile(&render_ns, 95) / 1000,
+        percentile(&render_ns, 100) / 1000,
+        end_rss as i64 - first_rss as i64,
+    );
+    ensure!(
+        retired.is_empty(),
+        "retire queue retained plans after final drain"
+    );
     Ok(())
 }
 

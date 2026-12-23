@@ -239,6 +239,104 @@ impl Sched {
     }
 }
 
+// Exact per-thread CPU time from the kernel, read only outside the timed
+// render in probe mode. `/proc/thread-self/schedstat` is retained as a control
+// because it includes runqueue wait, but its CPU field can batch on this host;
+// CLOCK_THREAD_CPUTIME_ID is the comparison clock requested for attribution.
+#[cfg(target_os = "linux")]
+fn thread_cpu_time_ns(enabled: bool) -> Option<u128> {
+    use core::ffi::{c_int, c_long};
+
+    if !enabled {
+        return None;
+    }
+    #[repr(C)]
+    struct Timespec {
+        tv_sec: c_long,
+        tv_nsec: c_long,
+    }
+    unsafe extern "C" {
+        fn clock_gettime(clockid: c_int, tp: *mut Timespec) -> c_int;
+    }
+    const CLOCK_THREAD_CPUTIME_ID: c_int = 3;
+    let mut time = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `time` is a valid writable Timespec for the duration of the call;
+    // clock_gettime does not retain the pointer.
+    (unsafe { clock_gettime(CLOCK_THREAD_CPUTIME_ID, &mut time) } == 0)
+        .then(|| (time.tv_sec as u128) * 1_000_000_000 + (time.tv_nsec as u128))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn thread_cpu_time_ns(enabled: bool) -> Option<u128> {
+    let _ = enabled;
+    None
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ThreadCtx {
+    voluntary: u64,
+    involuntary: u64,
+}
+
+impl ThreadCtx {
+    // Read outside the timed render in probe mode. These are exact counts,
+    // unlike the time-accounting counters that can batch on this kernel.
+    fn read(enabled: bool) -> Option<Self> {
+        if !enabled || !cfg!(target_os = "linux") {
+            return None;
+        }
+        let text = std::fs::read_to_string("/proc/thread-self/status").ok()?;
+        let mut voluntary = None;
+        let mut involuntary = None;
+        for line in text.lines() {
+            if let Some(value) = line.strip_prefix("voluntary_ctxt_switches:") {
+                voluntary = value.split_whitespace().next()?.parse().ok();
+            } else if let Some(value) = line.strip_prefix("nonvoluntary_ctxt_switches:") {
+                involuntary = value.split_whitespace().next()?.parse().ok();
+            }
+        }
+        Some(Self {
+            voluntary: voluntary?,
+            involuntary: involuntary?,
+        })
+    }
+
+    fn since(self, before: Self) -> Option<Self> {
+        Some(Self {
+            voluntary: self.voluntary.checked_sub(before.voluntary)?,
+            involuntary: self.involuntary.checked_sub(before.involuntary)?,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MachineCpu {
+    steal_ticks: u64,
+}
+
+impl MachineCpu {
+    // Aggregate guest-reported host steal. It is low-resolution and machine-wide,
+    // so a positive delta is correlation evidence, never sole attribution.
+    fn read(enabled: bool) -> Option<Self> {
+        if !enabled || !cfg!(target_os = "linux") {
+            return None;
+        }
+        let text = std::fs::read_to_string("/proc/stat").ok()?;
+        let line = text.lines().find(|line| line.starts_with("cpu "))?;
+        let steal_ticks = line.split_whitespace().nth(8)?.parse().ok()?;
+        Some(Self { steal_ticks })
+    }
+
+    fn since(self, before: Self) -> Option<Self> {
+        Some(Self {
+            steal_ticks: self.steal_ticks.checked_sub(before.steal_ticks)?,
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Trial {
     frames: usize,
@@ -254,10 +352,37 @@ struct Sample {
     last_edge: &'static str,
     since_edge: usize,
     sched: Option<Sched>,
+    thread_cpu: Option<u128>,
+    ctx: Option<ThreadCtx>,
+    machine: Option<MachineCpu>,
 }
 
 fn missed(ns: u128, frames: usize) -> bool {
     ns * u128::from(RATE) > frames as u128 * 1_000_000_000
+}
+
+fn attribution(sample: &Sample) -> &'static str {
+    if sample.ctx.is_some_and(|ctx| ctx.involuntary != 0)
+        || sample.sched.is_some_and(|sched| sched.wait != 0)
+    {
+        return "scheduler_or_runqueue_correlated";
+    }
+    if sample
+        .machine
+        .is_some_and(|machine| machine.steal_ticks != 0)
+    {
+        return "host_steal_correlated";
+    }
+    let cpu = sample
+        .thread_cpu
+        .or_else(|| sample.sched.map(|sched| u128::from(sched.cpu)));
+    if cpu.is_some_and(|cpu| cpu * 2 >= sample.ns) {
+        return "cpu_execution_or_processing_spike";
+    }
+    if sample.thread_cpu.is_some() {
+        return "off_cpu_gap_unattributed";
+    }
+    "unresolved_or_counter_batching"
 }
 
 // Print one record per missed deadline, only from the complete, unsorted
@@ -282,8 +407,43 @@ fn diagnostics(phase: &str, trial: Trial, samples: &[Sample]) {
             None if probe => "schedstat=unavailable".to_owned(),
             None => "schedstat=off".to_owned(),
         };
+        let ctx = sample.ctx.map_or_else(
+            || if probe { "ctx=unavailable" } else { "ctx=off" }.to_owned(),
+            |ctx| {
+                format!(
+                    "voluntary_ctx_delta={} involuntary_ctx_delta={}",
+                    ctx.voluntary, ctx.involuntary
+                )
+            },
+        );
+        let machine = sample.machine.map_or_else(
+            || {
+                if probe {
+                    "machine=unavailable"
+                } else {
+                    "machine=off"
+                }
+                .to_owned()
+            },
+            |machine| format!("steal_tick_delta={}", machine.steal_ticks),
+        );
+        let thread_cpu = sample.thread_cpu.map_or_else(
+            || {
+                if probe {
+                    "thread_cpu_delta_ns=unavailable".to_owned()
+                } else {
+                    "thread_cpu_delta_ns=off".to_owned()
+                }
+            },
+            |cpu| {
+                format!(
+                    "thread_cpu_delta_ns={cpu} thread_cpu_wall_pct={:.1}",
+                    cpu as f64 * 100. / sample.ns.max(1) as f64
+                )
+            },
+        );
         eprintln!(
-            "studio_mixed_miss phase={phase} frames={frames} repeat={repeat} probe={probe} block={} step={} edge={edge} last_edge={} blocks_since_edge={} wall_ns={} deadline_ns={:.2} heap_calls={} {counters}",
+            "studio_mixed_miss phase={phase} frames={frames} repeat={repeat} probe={probe} block={} step={} edge={edge} last_edge={} blocks_since_edge={} wall_ns={} deadline_ns={:.2} heap_calls={} attribution={} {thread_cpu} {counters} {ctx} {machine}",
             sample.block,
             sample.block % 256,
             sample.last_edge,
@@ -291,6 +451,7 @@ fn diagnostics(phase: &str, trial: Trial, samples: &[Sample]) {
             sample.ns,
             frames as f64 * 1e9 / f64::from(RATE),
             sample.heap_calls,
+            attribution(sample),
         );
     }
 }
@@ -320,15 +481,58 @@ fn report(label: &str, trial: Trial, samples: &mut [Sample]) -> u64 {
             missed(s.ns, frames) && s.sched.is_some_and(|d| missed(u128::from(d.cpu), frames))
         })
         .count();
+    let exact_cpu_pairs = samples.iter().filter(|s| s.thread_cpu.is_some()).count();
+    let exact_cpu_misses = samples
+        .iter()
+        .filter(|s| {
+            missed(s.ns, frames)
+                && s.thread_cpu
+                    .is_some_and(|cpu| cpu * u128::from(RATE) > frames as u128 * 1_000_000_000)
+        })
+        .count();
+    let exact_cpu_majority_misses = samples
+        .iter()
+        .filter(|s| missed(s.ns, frames) && s.thread_cpu.is_some_and(|cpu| cpu * 2 >= s.ns))
+        .count();
     let wait_misses = samples
         .iter()
         .filter(|s| missed(s.ns, frames) && s.sched.is_some_and(|d| d.wait > 0))
         .count();
+    let ctx_pairs = samples.iter().filter(|s| s.ctx.is_some()).count();
+    let involuntary_callbacks = samples
+        .iter()
+        .filter(|s| s.ctx.is_some_and(|ctx| ctx.involuntary != 0))
+        .count();
+    let involuntary_misses = samples
+        .iter()
+        .filter(|s| missed(s.ns, frames) && s.ctx.is_some_and(|ctx| ctx.involuntary != 0))
+        .count();
+    let steal_ticks: u64 = samples
+        .iter()
+        .filter_map(|s| s.machine.map(|machine| machine.steal_ticks))
+        .sum();
+    let steal_tick_misses: u64 = samples
+        .iter()
+        .filter(|s| missed(s.ns, frames))
+        .filter_map(|s| s.machine.map(|machine| machine.steal_ticks))
+        .sum();
+    let mut scheduler_attributed = 0;
+    let mut steal_attributed = 0;
+    let mut cpu_attributed = 0;
+    let mut unresolved_attributed = 0;
+    for sample in samples.iter().filter(|s| missed(s.ns, frames)) {
+        match attribution(sample) {
+            "scheduler_or_runqueue_correlated" => scheduler_attributed += 1,
+            "host_steal_correlated" => steal_attributed += 1,
+            "cpu_execution_or_processing_spike" => cpu_attributed += 1,
+            _ => unresolved_attributed += 1,
+        }
+    }
     // The existing thread-local allocator counts alloc, alloc_zeroed,
     // realloc and dealloc together. Zero rules out every kind of call.
     let calls: u64 = samples.iter().map(|s| s.heap_calls).sum();
     eprintln!(
-        "studio_mixed phase={label} rate={RATE} frames={frames} n={n} p50_ns={} p95_ns={} p99_ns={} max_ns={} deadline_ns={deadline:.2} overruns={overruns} alloc_realloc_dealloc_calls={calls} mean_load_pct={:.3} p99_load_pct={:.3} max_block={} repeat={repeat} probe={probe} sched_pairs={observed} cpu_advanced={cpu_advanced} misses_with_runqueue_delta={wait_misses} misses_with_cpu_delta_over_period={cpu_misses}",
+        "studio_mixed phase={label} rate={RATE} frames={frames} n={n} p50_ns={} p95_ns={} p99_ns={} max_ns={} deadline_ns={deadline:.2} overruns={overruns} alloc_realloc_dealloc_calls={calls} mean_load_pct={:.3} p99_load_pct={:.3} max_block={} repeat={repeat} probe={probe} sched_pairs={observed} cpu_advanced={cpu_advanced} misses_with_runqueue_delta={wait_misses} misses_with_cpu_delta_over_period={cpu_misses} exact_cpu_pairs={exact_cpu_pairs} exact_cpu_misses_over_period={exact_cpu_misses} exact_cpu_majority_misses={exact_cpu_majority_misses} ctx_pairs={ctx_pairs} involuntary_ctx_callbacks={involuntary_callbacks} involuntary_ctx_misses={involuntary_misses} steal_ticks={steal_ticks} steal_tick_misses={steal_tick_misses} miss_attr_scheduler={scheduler_attributed} miss_attr_steal={steal_attributed} miss_attr_cpu={cpu_attributed} miss_attr_unresolved={unresolved_attributed}",
         percentile(50),
         percentile(95),
         percentile(99),
@@ -409,10 +613,17 @@ fn run(path: &Path, mix: &Mix, trial: Trial) -> Result<u64> {
             }
             out.fill(f32::NAN);
             let before = Sched::read(probe);
+            let before_ctx = ThreadCtx::read(probe);
+            let before_machine = MachineCpu::read(probe);
+            let before_thread_cpu = thread_cpu_time_ns(probe);
             let start = Instant::now();
             let ((), heap_calls) = alloc_guard::count_allocations(|| cb.render(&mut out, 2));
             let ns = start.elapsed().as_nanos();
             let sched = before.and_then(|b| Sched::read(probe)?.since(b));
+            let ctx = before_ctx.and_then(|b| ThreadCtx::read(probe)?.since(b));
+            let machine = before_machine.and_then(|b| MachineCpu::read(probe)?.since(b));
+            let thread_cpu =
+                before_thread_cpu.and_then(|b| thread_cpu_time_ns(probe)?.checked_sub(b));
             if let Some(label) = edge {
                 last_edge = label;
                 edge_block = i;
@@ -424,6 +635,9 @@ fn run(path: &Path, mix: &Mix, trial: Trial) -> Result<u64> {
                 last_edge,
                 since_edge: i - edge_block,
                 sched,
+                thread_cpu,
+                ctx,
+                machine,
             };
             samples.push(sample);
             if swap {
