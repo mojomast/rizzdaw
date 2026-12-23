@@ -950,6 +950,22 @@ pub fn transport(s: &Studio, p: &Palette) -> El {
             })
             .on_submit(submit_tempo);
     }
+    let loop_help = match s.song.doc().loop_range() {
+        Some((start, end)) if s.song.doc().loop_enabled() => format!(
+            "Loop on · ticks {}–{}. Space or Enter turns looping off; the range is kept.",
+            start.get(),
+            end.get()
+        ),
+        Some((start, end)) => format!(
+            "Loop off · range ticks {}–{}. Space or Enter turns looping on.",
+            start.get(),
+            end.get()
+        ),
+        None => format!(
+            "No loop range. Space or Enter sets ticks 0–{} and toggles looping.",
+            s.song.end as i64
+        ),
+    };
     el().size(146. * u, 28. * u)
         .child(tempo.absolute(0., 0.))
         .child(
@@ -959,6 +975,8 @@ pub fn transport(s: &Studio, p: &Palette) -> El {
             .role("switch")
             .checked(s.song.doc().loop_enabled())
             .label("Toggle loop")
+            .help(loop_help)
+            .press_on_return()
             .absolute(78. * u, 0.),
         )
 }
@@ -1015,6 +1033,75 @@ fn transport_tempo_help_matches_pointer_and_keyboard_steps() -> anyhow::Result<(
         assert_eq!(rt.state.song.doc().tempo().get(), expected);
     }
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history + 4);
+    Ok(())
+}
+
+#[test]
+fn loop_help_reports_the_exact_range_and_whole_arrangement_default() -> anyhow::Result<()> {
+    use rune::{Env, Runtime};
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/afterglow/Afterglow.rizz.json");
+    let mut rt = Runtime::new(
+        Studio::new(crate::Score::load(&path, true)?),
+        crate::view,
+        (1280., 720.),
+        Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    let help = |rt: &Runtime<Studio>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("loop"))
+            .and_then(|e| e.help)
+            .expect("loop control help")
+    };
+    let initial = help(&rt);
+    assert!(
+        initial.contains("Loop on") && initial.contains("ticks 0–15360"),
+        "{initial}"
+    );
+    // Turning the loop off keeps the existing range; the help reports both
+    // the disabled state and the surviving ticks.
+    rt.click("loop");
+    rt.frame(0.016);
+    assert!(!rt.state.song.doc().loop_enabled());
+    assert_eq!(
+        rt.state
+            .song
+            .doc()
+            .loop_range()
+            .map(|(start, end)| (start.get(), end.get())),
+        Some((0, 15360))
+    );
+    let off = help(&rt);
+    assert!(
+        off.contains("Loop off") && off.contains("ticks 0–15360"),
+        "{off}"
+    );
+    // With no range, the production toggle creates 0..song.end; say so
+    // before the press instead of implying an existing region.
+    rt.update(|s, tx| {
+        s.run(|ctl| ctl.set_loop(None, false));
+        tx.instant();
+    });
+    rt.frame(0.016);
+    let end = rt.state.song.end as i64;
+    let none = help(&rt);
+    assert!(
+        none.contains("No loop range") && none.contains(&format!("0–{end}")),
+        "{none}"
+    );
+    rt.click("loop");
+    rt.frame(0.016);
+    assert_eq!(
+        rt.state
+            .song
+            .doc()
+            .loop_range()
+            .map(|(start, end)| (start.get(), end.get())),
+        Some((0, end))
+    );
+    assert!(rt.state.song.doc().loop_enabled());
     Ok(())
 }
 

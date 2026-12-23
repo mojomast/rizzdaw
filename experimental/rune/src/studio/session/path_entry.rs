@@ -412,10 +412,26 @@ fn cancel(s: &mut Studio, tx: &mut Tx, id: ProjectId) {
         tx.cancel_pointer();
         if s.prompt.is_some() {
             tx.focus("save-and-continue", true);
-        } else if matches!(draft.action, Action::Recovery) {
-            tx.focus("welcome-find-recovery", true);
         } else if s.welcome.is_some() {
-            tx.focus("welcome-open", true);
+            // Return focus to the Welcome control that opened this path
+            // dialog instead of a fixed anchor. Template cards and recent
+            // rows stay mounted while their manual fallback is open.
+            let opener = match &draft.action {
+                Action::Recovery => Some("welcome-find-recovery".to_owned()),
+                Action::New(Some(id)) => crate::templates::TEMPLATES
+                    .iter()
+                    .position(|template| template.id == *id)
+                    .map(|index| format!("welcome-template-{index}")),
+                Action::Open(Some(missing)) => s
+                    .layout
+                    .recents
+                    .entries
+                    .iter()
+                    .position(|entry| entry.path.as_path() == missing.as_path())
+                    .map(|index| format!("welcome-recent-{index}")),
+                _ => None,
+            };
+            tx.focus(opener.unwrap_or_else(|| "welcome-open".to_owned()), true);
         }
         tx.instant();
     }

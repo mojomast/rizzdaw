@@ -32,7 +32,7 @@ const SKY: (u8, u8, u8) = (110, 170, 232);
 pub const EMPTY: TemplateSpec = TemplateSpec {
     id: "empty",
     name: "Empty project",
-    description: "One audio track — a blank page.",
+    description: "One empty audio track — a blank page.",
     tempo: 120.0,
     tracks: &[("Audio 1", TEAL)],
 };
@@ -42,7 +42,7 @@ pub const TEMPLATES: &[TemplateSpec] = &[
     TemplateSpec {
         id: "electronic",
         name: "Electronic production",
-        description: "Drums, bass, lead and a texture track at 124 BPM.",
+        description: "Drums, bass, lead and texture audio tracks at 124 BPM.",
         tempo: 124.0,
         tracks: &[
             ("Drums", AMBER),
@@ -54,14 +54,14 @@ pub const TEMPLATES: &[TemplateSpec] = &[
     TemplateSpec {
         id: "hiphop",
         name: "Hip-hop / beats",
-        description: "Drum rack, sample and bass tracks at 90 BPM.",
+        description: "Drums, samples and bass audio tracks at 90 BPM.",
         tempo: 90.0,
         tracks: &[("Drums", AMBER), ("Samples", ROSE), ("Bass", VIOLET)],
     },
     TemplateSpec {
         id: "recording",
         name: "Recording session",
-        description: "Four audio tracks ready to arm, at 100 BPM.",
+        description: "Four audio tracks ready to arm at 100 BPM.",
         tempo: 100.0,
         tracks: &[
             ("Vocals", ROSE),
@@ -73,14 +73,14 @@ pub const TEMPLATES: &[TemplateSpec] = &[
     TemplateSpec {
         id: "songwriting",
         name: "Songwriting",
-        description: "Keys and a vocal scratch track at 110 BPM.",
+        description: "Keys and vocal scratch audio tracks at 110 BPM.",
         tempo: 110.0,
         tracks: &[("Keys", SKY), ("Vocal scratch", ROSE)],
     },
     TemplateSpec {
         id: "sounddesign",
         name: "Sound design",
-        description: "Synth, resample and texture tracks at 120 BPM.",
+        description: "Synth, resample and texture audio tracks at 120 BPM.",
         tempo: 120.0,
         tracks: &[("Synth", VIOLET), ("Resample", AMBER), ("Texture", TEAL)],
     },
@@ -138,5 +138,33 @@ mod tests {
         assert_eq!(TEMPLATES[0].id, "empty");
         assert!(by_id("electronic").is_some());
         assert!(by_id("nonexistent").is_none());
+    }
+
+    #[test]
+    fn applied_templates_match_declared_tracks_and_tempo() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        for spec in TEMPLATES {
+            let path = dir.path().join(format!("{}.rizz", spec.id));
+            let path = crate::Controller::create(&path)?;
+            let mut ctl = crate::Controller::open(path, true)?;
+            apply(&mut ctl, spec)?;
+            let doc = ctl.project();
+            let names: Vec<&str> = doc.tracks().iter().map(|track| track.name()).collect();
+            let expected: Vec<&str> = spec.tracks.iter().map(|(name, _)| *name).collect();
+            assert_eq!(names, expected, "{}", spec.id);
+            assert_eq!(doc.tempo().get(), spec.tempo, "{}", spec.id);
+            assert!(
+                doc.tracks().iter().all(|track| track.clips().is_empty()),
+                "{} must create empty tracks only",
+                spec.id
+            );
+            assert!(
+                spec.description.contains("audio track"),
+                "{} description overstates the template: {}",
+                spec.id,
+                spec.description
+            );
+        }
+        Ok(())
     }
 }
