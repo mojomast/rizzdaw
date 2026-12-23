@@ -235,6 +235,7 @@ impl Studio {
                 super::browser::import::dismiss(self);
             }
             crate::typing::cancel(self);
+            self.edit.clear_file_drop();
             self.edit.rename_entry = None;
             self.edit.fade_entry = None;
             self.automation.cancel_range();

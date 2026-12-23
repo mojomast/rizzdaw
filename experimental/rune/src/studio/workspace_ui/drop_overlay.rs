@@ -200,7 +200,14 @@ fn target_color(target: &DropTarget, hovered: bool, t: Tokens) -> Color {
 /// Geometry contract: rows start at y = 0 and advance by `ROW_HEIGHT`, so
 /// `target_at` and the rendered rows can never disagree. Shared by the
 /// interactive `view` and the passive `target_card`.
-fn target_rows(key: &str, t: Tokens, model: &DropOverlayModel, hot: Option<usize>) -> El {
+fn target_rows(
+    key: &str,
+    t: Tokens,
+    model: &DropOverlayModel,
+    hot: Option<usize>,
+    width: f32,
+) -> El {
+    let width = width.max(1.0);
     let mut rows = col()
         .key(key.to_string())
         .role("group")
@@ -220,7 +227,7 @@ fn target_rows(key: &str, t: Tokens, model: &DropOverlayModel, hot: Option<usize
             row()
                 .key(format!("{key}-target-{}", target.key))
                 .h(ROW_HEIGHT)
-                .w(OVERLAY_WIDTH)
+                .w(width)
                 .radius(4.0)
                 .fill(fill)
                 .px(S1)
@@ -228,6 +235,8 @@ fn target_rows(key: &str, t: Tokens, model: &DropOverlayModel, hot: Option<usize
                     text(target_label(target, hovered))
                         .font(CAPTION)
                         .color(target_color(target, hovered, t))
+                        .w((width - 3.0 * S1).max(1.0))
+                        .truncate()
                         .key(format!("{key}-target-label-{i}")),
                 ),
         );
@@ -255,7 +264,7 @@ pub fn view<S: DropOverlayHost + 'static>(
     // Geometry contract: the interactive column starts exactly at target
     // row 0 — the payload label lives OUTSIDE it so local y/ROW_HEIGHT
     // resolution always matches what is on screen.
-    let interactive = target_rows(&key, t, model, hot)
+    let interactive = target_rows(&key, t, model, hot, OVERLAY_WIDTH)
         .focusable(true)
         .label("drop overlay")
         .role("group")
@@ -328,15 +337,29 @@ pub fn view<S: DropOverlayHost + 'static>(
 /// Mount it only while a real in-app payload drag is active; never use it to
 /// advertise operating-system drag and drop.
 pub fn target_card(ui: &DropOverlayUi, t: Tokens, model: &DropOverlayModel) -> El {
+    target_card_sized(ui, t, model, CARD_WIDTH)
+}
+
+/// Width-bounded passive card so compact/docked arrangements keep the whole
+/// payload and every target row inside their visible surface.
+pub fn target_card_sized(
+    ui: &DropOverlayUi,
+    t: Tokens,
+    model: &DropOverlayModel,
+    max_width: f32,
+) -> El {
     let key = format!("wui-drop-{}", model.key);
     if !model.active {
         return col().key(format!("{key}-inactive")).w(0.0).h(0.0);
     }
+    let max_width = max_width.max(128.0);
+    let row_width = (max_width - 2.0 * S1).clamp(112.0, OVERLAY_WIDTH);
     let hot = hot_target(model, ui);
     let mut outer = col()
         .key(format!("{key}-outer"))
         .role("group")
         .label("Drop target")
+        .max_w(max_width)
         .gap(S1)
         .padding(S1)
         .radius(6.0)
@@ -347,10 +370,12 @@ pub fn target_card(ui: &DropOverlayUi, t: Tokens, model: &DropOverlayModel) -> E
             text(payload.clone())
                 .font(CAPTION)
                 .color(t.text)
+                .w(row_width)
+                .truncate()
                 .key(format!("{key}-payload")),
         );
     }
-    outer.child(target_rows(&key, t, model, hot))
+    outer.child(target_rows(&key, t, model, hot, row_width))
 }
 
 #[cfg(test)]
