@@ -75,7 +75,7 @@ pub enum BrowserImportPoll {
 
 pub(super) struct BrowserImport {
     #[cfg(feature = "manifold-experimental")]
-    printed_grain: bool,
+    printed_grain: Option<Arc<super::manifold::grain_voice::print::Receipt>>,
     rx: mpsc::Receiver<Result<PreparedImport, String>>,
     revision: u64,
     engine_rate: u32,
@@ -282,7 +282,7 @@ impl DocumentController {
         let rate = self.audio.map.sample_rate();
         let budget = self.import_remaining;
         #[cfg(feature = "manifold-experimental")]
-        let printed_grain = source.grain.is_some();
+        let printed_grain = source.grain.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("rune-browser-import".into())
@@ -324,7 +324,7 @@ impl DocumentController {
     pub fn grain_import_active(&self) -> bool {
         self.browser_import
             .as_ref()
-            .is_some_and(|job| job.printed_grain)
+            .is_some_and(|job| job.printed_grain.is_some())
     }
 
     /// Collect a pending browser import. Document validation, cache
@@ -449,6 +449,16 @@ impl DocumentController {
                 );
             }
 
+            // The worker may have finished before this poll. Retain the file
+            // pin through the final identity check before cache publication.
+            #[cfg(feature = "manifold-experimental")]
+            if let Some(receipt) = &pending.printed_grain {
+                receipt.check()?;
+                ensure!(
+                    receipt.hash == prepared.output.hash,
+                    "Grain WAV changed · import skipped"
+                );
+            }
             self.audio
                 .cache
                 .insert_native(media.id(), prepared.output.native.clone());

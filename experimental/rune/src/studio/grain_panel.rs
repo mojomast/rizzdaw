@@ -40,7 +40,7 @@ pub(crate) struct State {
     #[cfg(feature = "manifold-experimental")]
     instrument: instrument::State,
     #[cfg(feature = "manifold-experimental")]
-    importing_print: Option<project::Selection>,
+    importing_print: Option<instrument::PrintOwner>,
     #[cfg(feature = "manifold-experimental")]
     texture_edit: Option<texture::Edit>,
     #[cfg(feature = "manifold-experimental")]

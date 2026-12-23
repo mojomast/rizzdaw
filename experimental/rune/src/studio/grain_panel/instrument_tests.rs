@@ -992,6 +992,55 @@ fn grain_import_after_handoff_preserves_a_new_draft_and_releases_the_browser_slo
 }
 
 #[test]
+fn changed_crop_during_decode_keeps_the_wav_without_selecting_a_new_track() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    s.paths.local = folder.path().join("profile");
+    let before = s.song.doc().clone();
+    let depth = s.song.ctl.undo_stack().undo_len();
+    let job = print_job(&mut s)?;
+    finish(&mut s, job)?;
+    assert!(s.song.ctl.grain_import_active());
+    let mut rt = rune::Runtime::new(s, crate::view, (1280., 720.), rune::Env::new(true, 1.));
+    // Hold off UI collection until the user has changed the crop. The
+    // controller revision and the selected project clip remain identical.
+    let capture = rt.state.grain_panel.capture.as_mut().unwrap();
+    let Origin::Clip { crop, .. } = &mut capture.origin else {
+        unreachable!()
+    };
+    crop.current.start += 100;
+    rt.poll = Some(crate::poll);
+    rt.frame(0.016);
+    assert!(!rt.state.song.ctl.browser_import_active());
+    assert!(
+        rt.state.notice.contains("import skipped"),
+        "{}",
+        rt.state.notice
+    );
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    assert_eq!((rt.state.track, rt.state.clip), (0, 0));
+    let dir = folder
+        .path()
+        .join(format!("Rune Media {}", before.meta().id));
+    let files: Vec<_> = fs::read_dir(dir)?
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|ext| ext == "wav"))
+        .collect();
+    assert_eq!(files.len(), 1);
+    let mut wav = hound::WavReader::open(&files[0])?;
+    assert_eq!(wav.spec().channels, 2);
+    let mut peak = 0.0_f32;
+    for sample in wav.samples::<f32>() {
+        let value = sample?;
+        assert!(value.is_finite());
+        peak = peak.max(value.abs());
+    }
+    assert!(peak > 0.001);
+    Ok(())
+}
+
+#[test]
 fn stale_print_discloses_kept_wav_and_skips_import() -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut s = print_fixture(folder.path())?;

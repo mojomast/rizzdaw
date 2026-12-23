@@ -121,6 +121,58 @@ impl Stamp {
     }
 }
 
+// A pane change retires audition without editing the musical inputs. Compare
+// those inputs instead of the mount revision while the browser decodes.
+pub(super) struct PrintOwner {
+    stamp: Stamp,
+    crop: Span,
+    texture: Texture,
+    position: f32,
+    spray: f32,
+    phrase: String,
+}
+
+impl PrintOwner {
+    fn capture(s: &Studio, stamp: Stamp) -> Option<Self> {
+        let capture = s.grain_panel.capture.as_ref()?;
+        let Origin::Clip { crop, texture, .. } = &capture.origin else {
+            return None;
+        };
+        Some(Self {
+            stamp,
+            crop: crop.current,
+            texture: *texture,
+            position: capture.preview.position,
+            spray: capture.preview.spray,
+            phrase: s.grain_panel.instrument.phrase.text.clone(),
+        })
+    }
+
+    pub(super) fn current(&self, s: &Studio) -> bool {
+        let panel = &s.grain_panel;
+        let Some(capture) = &panel.capture else {
+            return false;
+        };
+        let Origin::Clip { crop, texture, .. } = &capture.origin else {
+            return false;
+        };
+        self.stamp.selection.current(s)
+            && capture.current(s)
+            && self.stamp.rate == s.song.ctl.render_rate()
+            && !panel.editing()
+            && !panel.loader.waiting()
+            && panel.ui.drag.is_none()
+            && self.crop == crop.current
+            && self.texture == *texture
+            && self.position == capture.preview.position
+            && self.spray == capture.preview.spray
+            && match self.stamp.region {
+                Some(id) => donor::target(s) == Some(id),
+                None => self.phrase == panel.instrument.phrase.text,
+            }
+    }
+}
+
 struct Job {
     stamp: Stamp,
     handle: JoinHandle<Result<Output>>,
@@ -237,6 +289,8 @@ pub(super) fn edit_conflict(s: &Studio) -> Option<&'static str> {
         Some("Wait for the Strings print")
     } else if crate::native_part::discovery::busy(s) {
         Some("Finish or cancel the Strings edit")
+    } else if s.edit.rename_entry.is_some() || s.edit.fade_entry.is_some() {
+        Some("Finish or cancel the clip inspector edit")
     } else if s.prompt.is_some() || s.project_path.active() || s.song.ctl.undo_stack().in_gesture()
     {
         Some("Finish the current edit or dialog")
@@ -390,9 +444,11 @@ fn finish(s: &mut Studio, job: Job) -> Result<()> {
                 s.grain_panel.instrument.message = "WAV saved · import skipped".into();
                 return Ok(());
             }
+            let owner = PrintOwner::capture(s, stamp)
+                .context("Grain WAV saved in Rune Media · source unavailable")?;
             browser::import_grain_print(s, &file, tick)
                 .context("Grain WAV saved in Rune Media · import skipped")?;
-            s.grain_panel.importing_print = Some(stamp.selection);
+            s.grain_panel.importing_print = Some(owner);
             s.grain_panel.instrument.message = "WAV saved in Rune Media · see import status".into();
         }
     }
