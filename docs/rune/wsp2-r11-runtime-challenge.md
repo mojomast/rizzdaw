@@ -1,6 +1,6 @@
 # R11 · Operator challenges after the cold runs
 
-**Source reviewed:** `5804d1973..db0d2fe75`, Studio with both experimental features. **Observed runtime results: none.** No executable or test run. These are diagnostic replays for the operator only, separate from the [cold cards](wsp2-r11-journeys.md). All outcomes below are predictions to challenge.
+**Source reviewed:** `5804d1973..db0d2fe75`, Studio with both experimental features. **B exit trap confirmed** by [RE2](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7972637572); see the [register](wsp2-r11-convergence.md) for observed outcomes. These are diagnostic replays for the operator only, separate from the [cold cards](wsp2-r11-journeys.md). Treat unreported outcomes as predictions.
 
 Use an isolated profile and disposable local copies. Record binary hash, client and panel dimensions, scale and zoom. Start at 1280×720, repeat blocked steps at 200% Studio zoom and at normal zoom in a larger window. Log exact input, visible focus/announcement, notice, active file, dirty state, undo effect and before/after file hashes. Record unreachable steps and missed timing windows as **not exercised**. Stop on an unintended write.
 

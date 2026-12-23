@@ -1,17 +1,28 @@
-# Round 11 · Convergence register · 2026-12-22 UTC
+# Round 11 · Convergence register · 2026-12-23 UTC
 
 **One evaluation target R:** `task/astra093-r11-i` at `db0d2fe7593973694ee523a9707296ea6106b804`, tree `a3e4d1161e78dc0677d163ca49cfea6582018343`, parent `6114c69e1c82ef286e756bf595c30e7880e6f968`. Source and coordinator checks recorded [here](wsp2-r11-execution.md). No release decision. Use the full triple at the actual cwd, never the integration ledger HEAD or the supplemental tests below.
+
+**Admission HOLD:** [RE2 confirmed a trapped Strings draft](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7972637572) on genuine R. Continue engineering on R; Windows and independent musician assessment require a separate admission after correction and verification.
 
 ## What has actually reached each stage?
 
 |Stage|Latest confirmed revision and evidence|Remaining difference to R|
 |---|---|---|
-|Implemented|**R**, clean, remote verified. Four feature combinations type-checked with cached dependencies; auxiliary guard checks only.|Locked release builds, executed tests, genuine journeys.|
+|Implemented|**R**, clean, remote verified. Four feature combinations type-checked with cached dependencies. Separate draft-owner correction below.|Mounted tests, completion of GUI journeys, verification of repair.|
 |Coordinator GUI|**S** `5804d1973`, 93 Studio tests and isolated genuine Linux keyboard smoke via direct compiler. [Receipts](wsp2-r10-execution.md).|S → R: 30 commits, 42 files, +3969/−323. Includes new production controller, project, instrument, keyboard and Mixer behavior.|
 |Independent compilation and execution, isolated only|RE1 release handle `ec86fd32c` 1/1, layout `ca3cf6169` 4/4, [wheel](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7970451240) 5/5, separate staccato receipt. No candidate-level credit.|Repeat four layout exacts in the assigned R test executable. Compact drums pending.|
-|Independent candidate-level Cargo compilation and tests|**C** `d39538b44`, [RE2 genuine release, mounted Studio and lib](wsp2-qualification-d39538b44.md), interrupted recovery through delivery, valid retained edits, virtual Grains, Strings, routing and Northbound. RE2 admitted **R** for Studio; application identity, GUI and R test results pending.|C → S: 40 commits, 32 files. C → R: 70 commits, 60 files (all under Rune src). Retain unchanged engine, persistence and render controls as baseline only. Do not repeat full C timing, fault injection, historical delivery or CLI parity to prove unrelated UI changes.|
+|Independent release application and GUI execution|**R**, RE2 locked Rust 1.100.1 `-j1` both features, clean before/after. Genuine Studio SHA-256 `d97f196f8730ba081228b49091d8929da8d9dd55bc7162ea8d18b086919b7ec5`, 98348464 bytes. **FAIL** draft ownership/exit. Original project byte-identical.|Other R journeys and Studio/lib tests pending. Never substitute an application from a different revision.|
+|Independent mounted Studio and library execution|**C** `d39538b44`, [RE2 genuine release, mounted Studio and lib](wsp2-qualification-d39538b44.md), interrupted recovery through delivery, valid retained edits, virtual Grains, Strings, routing and Northbound.|C → S: 40 commits, 32 files. C → R: 70 commits, 60 files (all under Rune src). Retain unchanged engine, persistence and render controls as baseline only. Do not repeat full C timing, fault injection, historical delivery or CLI parity to prove unrelated UI changes.|
 |Windows native|**C**, [first-play](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7970075720), [native report](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7970319605), [coverage clarification](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7971942020). Both features and mandatory accessibility; physical palette, save, history, Save As surface and transport; UIA enumeration; approved insert/editor/bypass. Digest/bytes remain private.|[Isolated R Windows plan](wsp2-r11-windows.md). Page hotkeys and cold instance recall are predecessor-only. UIA actions, automation, two-instance/auxiliary checks and direct PDC measurement unrun. DPI, lifecycle, recovery and relocation also require R evidence.|
 |Independent musician|**C** [original Round 10](wsp2-r10-findings.md): comparable core 77.5, workspace 67.5; listening unassessed. No subsequent score or monitored verdict.|Preserve baseline and use the same rubric on a verified R binary. No credit for operator replays.|
+
+### Confirmed exit blocker and bounded correction
+
+At 1280×720 in a saved empty project, Edit → Add Strings → Instrument → Glass Bow (unapplied) → Edit → Undo removed the owner. Tempo-up replaced Redo. Neither Apply nor Cancel was reachable, Ctrl+N offered no way forward, and native X11 Close deferred while demanding that decision. [Preserve R; finish the assigned replays](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7972657065).
+
+`task/astra093-r11-repair` at `9dd0e1424d384835757d03e4257c98f98f9d59bc`, tree `c9d103729332dc639ffaf2b7a9da44a5857737e6`, parent `27035cf4127de782b528eeeb4342d33ed03c2a4e` (regression on R). Document Undo/Redo from Edit, shortcuts, command search and top controls share a draft check before invoking the controller. Local instrument history remains separate. Five Studio files only. `git diff --check`, changed-file `rustfmt --edition 2024 --check --config skip_children=true` and guarded cached `rustc --edition=2024 --emit=metadata` library + Studio test base and pair passed. No linked correction, no runtime pass, no candidate replacement.
+
+On the eventual combined repair verify `session::strings_pending_tests::undo_cannot_orphan_a_strings_draft_before_a_history_fork` alongside its three existing controls and the [short GUI replay](wsp2-r11-runtime-challenge.md#shortest-verification-after-a-failure). Do not start an intermediate repair build while R findings are pending. The guarded R listing helper intentionally rejects this source.
 
 ### Isolated Studio evidence
 
@@ -49,7 +60,7 @@ Supplemental branch `task/astra093-r11-check` at `56208fcf7c2ff7a5d03aa6e56f1166
 
 ## Resource allocation
 
-* Coordinator: approximately 0.83 GiB free, temporary filesystem 280 MiB, shared memory 826 MiB, swap effectively full. No local linking. Private itemized inventory prepared, zero removal authorized. Treat all candidate storage as occupied. Retain historical binaries, evidence, source, recovery, profiles, caches, recordings and projects.
+* Coordinator: approximately 0.74 GiB free, temporary filesystem 280 MiB, shared memory 826 MiB, swap effectively full. No local linking. Private itemized inventory prepared, zero removal authorized. Treat all candidate storage as occupied. Retain historical binaries, evidence, source, recovery, profiles, caches, recordings and projects.
 * RE1: 8.7 GiB free at handoff, projected 1.5–2.5 GiB after admitted work against ≥5 GiB plus reserve for R. Earlier wheel/diagnostic target reclamation reported before cleanup stop; executables reported preserved. No reliance on further reclamation.
 * RE2: 91 GiB free, ~29.3 GiB RAM available at admission. [Reserve 8 GiB plus headroom](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7971973499) for mounted/lib after GUI. No cross-host cache or binary copying.
 * Baba: 9.1 GiB persistent free, 184 GiB ephemeral, ~10 GiB RAM available without swap; 1920×1200 at 1×, virtual sink. At admission budget private persistent space first for the executable, session, originals, working copies, exports and evidence. Only replaceable build intermediates may rely on temporary capacity; verify usable paths and report a shortfall before building. Windows: ~48 GB free at last report, serial `-j1` only with operator available and separate writable roots. Existing hosts only.
