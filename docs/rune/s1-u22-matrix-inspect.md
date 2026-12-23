@@ -110,7 +110,8 @@ U06 is unmerged and based on `afa702af`; its diff touches only
   `matrix_inspect::required_height` plus `PAGE_GAP` in the Matrix page height
   and appends `matrix_inspect::view(&e.draft, t, bw, ready, &dock)` below the
   unchanged `matrix::view(...)` (`forge-matrix-page` key preserved). When there
-  are no occupied routes the view renders zero height and no elements; when
+  are no occupied routes the view renders a zero-height container with no
+  keyed elements; when
   `matrix_section_view` rejects the draft it shows one read-only unavailable
   line.
 
