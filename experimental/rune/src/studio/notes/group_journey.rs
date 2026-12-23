@@ -2674,6 +2674,9 @@ fn full_width_group_drag_and_shift_resize_each_undo_once() -> anyhow::Result<()>
         assert!(rt.state.song.ctl.undo()?);
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         assert!(rt.state.song.ctl.redo()?);
+        // This harness mutates history outside an input handler; invalidate the
+        // mounted view before measuring the post-redo hit targets.
+        rt.update(|_, tx| tx.instant());
         rt.frame(0.016);
         assert_pair_selected(&rt.state);
     }
