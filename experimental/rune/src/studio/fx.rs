@@ -69,6 +69,10 @@ pub struct State {
     /// Open source picker for a device key input. The popup is mounted outside
     /// the clipped pedal enclosure but anchors to this device's KEY badge.
     pub(super) key_menu: Option<DeviceId>,
+    /// Reducer state for the transfer display mounted in the tall Shaper
+    /// pedal. The model itself is derived from live device parameters.
+    #[cfg(feature = "workspace-experimental")]
+    transfer_ui: crate::workspace_ui::transfer::TransferUi,
 }
 
 // A source belongs to the selected clip, not necessarily the whole track.
@@ -4122,7 +4126,7 @@ impl Rack<'_> {
             // clipped row.
             self.control_row(vec![curve, drive, output, mix, oversample], compact)
         } else {
-            self.centered_sections_gap(
+            let controls = self.centered_sections_gap(
                 vec![
                     curve,
                     drive,
@@ -4130,7 +4134,33 @@ impl Rack<'_> {
                 ],
                 compact,
                 16.0,
-            )
+            );
+            // The tall Devices page has room for the six controls beside a
+            // static analytical transfer display derived from those same live
+            // parameters. The compact bottom-rack key row above stays single-
+            // rank and omits the graph rather than clipping it.
+            #[cfg(feature = "workspace-experimental")]
+            {
+                let model = shaper_transfer_model(
+                    slot.id(),
+                    slot.params(),
+                    s.song.ctl.document_revision(),
+                );
+                row()
+                    .key("fx-shaper-tall")
+                    .center_y()
+                    .justify_center()
+                    .gap(10.0)
+                    .child(controls)
+                    .child(crate::workspace_ui::transfer::view_embedded::<Studio>(
+                        self.t,
+                        &model,
+                    ))
+            }
+            #[cfg(not(feature = "workspace-experimental"))]
+            {
+                controls
+            }
         }
     }
 
@@ -5135,6 +5165,101 @@ fn display(desc: ParamDesc, v: f32) -> String {
     }
 }
 
+#[cfg(feature = "workspace-experimental")]
+const SHAPER_TRANSFER_PREFIX: &str = "fx-shaper-transfer-";
+
+#[cfg(feature = "workspace-experimental")]
+const SHAPER_TRANSFER_SEGMENTS: usize = 128;
+
+#[cfg(feature = "workspace-experimental")]
+fn shaper_transfer_key(device: DeviceId) -> String {
+    format!("{SHAPER_TRANSFER_PREFIX}{device}")
+}
+
+/// Static analytical Shaper transfer for the tall pedal display. Calls the
+/// trusted `rizz_dsp::shaper::transfer` curve and applies only the documented
+/// memoryless drive, zero-input offset, output gain and mix stages.
+/// Oversampling anti-alias FIRs, the 10 Hz DC blocker, 120-sample latency and
+/// 20 ms parameter smoothing are deliberately omitted and disclosed by the
+/// view. It reflects the stored parameter targets, not automation/modulation
+/// or in-flight ramps. Coordinates clamp to the ±1 display range. No measured
+/// dataset is fabricated.
+#[cfg(feature = "workspace-experimental")]
+fn shaper_transfer_model(
+    device: DeviceId,
+    params: &rizz_core::ParamValues,
+    revision: u64,
+) -> crate::workspace_ui::transfer::TransferModel {
+    use crate::workspace_ui::transfer::{TransferMode, TransferModel};
+    let descs = rizz_dsp::builtin_params(BuiltinKind::Shaper);
+    let curve_desc = find_desc(descs, "curve");
+    let curve = curve_desc.clamp(params.get("curve").unwrap_or(curve_desc.default));
+    let curve = (curve.round() as usize).min(curve_desc.choices.len().saturating_sub(1));
+    let read = |key: &str| {
+        let desc = find_desc(descs, key);
+        desc.clamp(params.get(key).unwrap_or(desc.default))
+    };
+    let drive = f64::from(rizz_dsp::db_to_lin(read("drive_db")));
+    let bias = f64::from(read("bias"));
+    let output = f64::from(rizz_dsp::db_to_lin(read("output_db")));
+    let mix = f64::from(read("mix") * 0.01);
+    let offset = if curve == 3 { bias.tanh() } else { 0.0 };
+    let analytical = (0..=SHAPER_TRANSFER_SEGMENTS)
+        .map(|i| {
+            let x = -1.0 + 2.0 * i as f32 / SHAPER_TRANSFER_SEGMENTS as f32;
+            let wet = rizz_dsp::shaper::transfer(curve, drive * f64::from(x), bias) - offset;
+            let y = f64::from(x) * (1.0 - mix) + wet * output * mix;
+            (x, y.clamp(-1.0, 1.0) as f32)
+        })
+        .collect();
+    TransferModel {
+        key: shaper_transfer_key(device),
+        mode: TransferMode::Analytical,
+        analytical,
+        measured: Vec::new(),
+        revision,
+    }
+}
+
+#[cfg(feature = "workspace-experimental")]
+impl crate::workspace_ui::transfer::TransferHost for Studio {
+    fn transfer_ui(&self) -> &crate::workspace_ui::transfer::TransferUi {
+        &self.fx.transfer_ui
+    }
+
+    fn transfer_ui_mut(&mut self) -> &mut crate::workspace_ui::transfer::TransferUi {
+        &mut self.fx.transfer_ui
+    }
+
+    fn transfer_model(&self, key: &str) -> Option<crate::workspace_ui::transfer::TransferModel> {
+        let device = key
+            .strip_prefix(SHAPER_TRANSFER_PREFIX)?
+            .parse::<DeviceId>()
+            .ok()?;
+        let doc = self.song.doc();
+        let slot = doc
+            .tracks()
+            .iter()
+            .flat_map(|track| track.devices().iter())
+            .chain(doc.master().devices().iter())
+            .find(|slot| {
+                slot.id() == device
+                    && matches!(slot.kind(), DeviceKind::Builtin(BuiltinKind::Shaper))
+            })?;
+        Some(shaper_transfer_model(
+            device,
+            slot.params(),
+            self.song.ctl.document_revision(),
+        ))
+    }
+
+    fn emit_transfer(&mut self, _intent: crate::workspace_ui::transfer::TransferIntent) {
+        // Only the static analytical curve is supplied. There is no measured-
+        // experiment provider, so the reducer refuses every mode change and
+        // there is no host-side mode state to update.
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6089,6 +6214,330 @@ mod tests {
         rt.click("fx-choice-curve-6");
         assert_eq!(value(&rt, "curve"), 6.0);
         rt.click("fx-remove");
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    fn shaper_static_oracle(params: &rizz_core::ParamValues, x: f32) -> f32 {
+        let descs = rizz_dsp::builtin_params(BuiltinKind::Shaper);
+        let read = |key: &str| {
+            let desc = descs
+                .iter()
+                .copied()
+                .find(|d| d.key == key)
+                .expect("shaper descriptor");
+            desc.clamp(params.get(key).unwrap_or(desc.default))
+        };
+        let curve = read("curve").round() as usize;
+        let drive = f64::from(rizz_dsp::db_to_lin(read("drive_db")));
+        let bias = f64::from(read("bias"));
+        let output = f64::from(rizz_dsp::db_to_lin(read("output_db")));
+        let mix = f64::from(read("mix") * 0.01);
+        let offset = if curve == 3 { bias.tanh() } else { 0.0 };
+        let wet = rizz_dsp::shaper::transfer(curve, drive * f64::from(x), bias) - offset;
+        let y = f64::from(x) * (1.0 - mix) + wet * output * mix;
+        y.clamp(-1.0, 1.0) as f32
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn shaper_analytical_transfer_matches_trusted_processor_output() -> anyhow::Result<()> {
+        use rizz_core::processor::{ParamBlock, Processor};
+        let descs = rizz_dsp::builtin_params(BuiltinKind::Shaper);
+        let index = |key: &str| {
+            descs
+                .iter()
+                .position(|d| d.key == key)
+                .expect("shaper descriptor")
+        };
+        let x = 0.25_f32;
+        let cases = [
+            (0.0, 6.0, 0.0, 0.0, 100.0),
+            (1.0, 12.0, 0.0, -3.0, 100.0),
+            (2.0, 18.0, 0.0, 0.0, 100.0),
+            (3.0, 6.0, 0.6, 0.0, 100.0),
+            (4.0, 0.0, 0.0, -6.0, 100.0),
+            (5.0, 0.0, 0.0, 0.0, 100.0),
+            (6.0, 6.0, 0.0, 0.0, 100.0),
+            (2.0, 18.0, 0.0, 6.0, 50.0),
+        ];
+        let dc_pole = (-std::f64::consts::TAU * 10.0 / 48_000.0).exp();
+        for (curve, drive_db, bias, output_db, mix) in cases {
+            let values = rizz_core::ParamValues::new()
+                .with("curve", curve)
+                .with("drive_db", drive_db)
+                .with("bias", bias)
+                .with("output_db", output_db)
+                .with("mix", mix)
+                .with("oversample", 0.0);
+            let model = shaper_transfer_model(DeviceId::new(), &values, 1);
+            assert_eq!(model.analytical.len(), SHAPER_TRANSFER_SEGMENTS + 1);
+            assert_eq!(model.analytical[0].0, -1.0);
+            assert_eq!(model.analytical[SHAPER_TRANSFER_SEGMENTS].0, 1.0);
+            assert!(model.analytical.iter().all(|&(xi, yi)| {
+                (-1.0..=1.0).contains(&xi) && (-1.0..=1.0).contains(&yi)
+            }));
+            assert!(model.measured.is_empty());
+            let (_, y) = model
+                .analytical
+                .iter()
+                .copied()
+                .find(|(xi, _)| (*xi - x).abs() < 1e-6)
+                .expect("x = 0.25 is a sampled grid point");
+            assert!((y - shaper_static_oracle(&values, x)).abs() <= 1e-6);
+
+            let mut block = ParamBlock::from_descs(descs);
+            block.set(index("curve"), curve);
+            block.set(index("drive_db"), drive_db);
+            block.set(index("bias"), bias);
+            block.set(index("output_db"), output_db);
+            block.set(index("mix"), mix);
+            block.set(index("oversample"), 0.0);
+            let mut processor = rizz_dsp::shaper::create();
+            Processor::set_sample_rate(&mut *processor, 48_000, 512);
+            let mut left = [0.0_f32; 256];
+            let mut right = [0.0_f32; 256];
+            left[0] = x;
+            right[0] = x;
+            Processor::process(&mut *processor, &mut left, &mut right, 256, &block);
+            // The 1x path has exactly the documented 120-sample latency and
+            // the first sample out of the 10 Hz DC blocker is pole-scaled.
+            let dry = f64::from(x) * (1.0 - f64::from(mix * 0.01));
+            let wet = f64::from(y) - dry;
+            let expected = dry + dc_pole * wet;
+            assert!(
+                (f64::from(left[120]) - expected).abs() < 2e-5,
+                "curve {curve} left: got {}, want {expected}",
+                left[120]
+            );
+            assert_eq!(left, right, "stereo channels share the transfer");
+            assert!(
+                left[..120].iter().all(|&v| v == 0.0),
+                "curve {curve} must not appear before the 120-sample latency"
+            );
+            assert!(
+                left[120].abs() > 1e-4,
+                "curve {curve} needs a measurable response"
+            );
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn shaper_transfer_follows_live_device_parameters() -> anyhow::Result<()> {
+        use crate::workspace_ui::transfer::{TransferHost, TransferMode};
+        let mut rt = test_runtime()?;
+        rt.click("fx-next-track");
+        rt.click("fx-add-shaper");
+        rt.frame(0.016);
+        let track = rt.state.song.doc().tracks()[1].id();
+        let device = rt.state.song.doc().tracks()[1].devices()[0].id();
+        let target = DeviceTarget::Track(track);
+        let key = shaper_transfer_key(device);
+        let curve_at = |rt: &Runtime<Studio>, x: f32| -> f32 {
+            let model = rt
+                .state
+                .transfer_model(&key)
+                .expect("shaper transfer model");
+            assert_eq!(model.key, key);
+            assert_eq!(model.mode, TransferMode::Analytical);
+            assert!(
+                model.measured.is_empty(),
+                "measured must stay unsupplied"
+            );
+            assert_eq!(model.revision, rt.state.song.ctl.document_revision());
+            model
+                .analytical
+                .iter()
+                .copied()
+                .find(|(xi, _)| (*xi - x).abs() < 1e-6)
+                .expect("sample at x")
+                .1
+        };
+        let x = 0.5_f32;
+        let defaults = rt.state.song.doc().tracks()[1].devices()[0]
+            .params()
+            .clone();
+        let initial = curve_at(&rt, x);
+        assert!((initial - shaper_static_oracle(&defaults, x)).abs() <= 1e-6);
+        let mut previous = initial;
+        let mut previous_revision = rt.state.song.ctl.document_revision();
+        for (param, value) in [
+            ("curve", 2.0),
+            ("drive_db", 24.0),
+            ("output_db", -12.0),
+            ("mix", 50.0),
+            ("curve", 3.0),
+            ("bias", 0.6),
+        ] {
+            rt.state
+                .song
+                .ctl
+                .set_builtin_param(target, device, param, value)?;
+            rt.frame(0.016);
+            let revision = rt.state.song.ctl.document_revision();
+            assert!(revision > previous_revision, "{param} revision");
+            previous_revision = revision;
+            let slot = rt.state.song.doc().tracks()[1].devices()[0].clone();
+            let current = curve_at(&rt, x);
+            assert!(
+                (current - shaper_static_oracle(slot.params(), x)).abs() <= 1e-6,
+                "{param} trusted oracle"
+            );
+            assert!(
+                (current - previous).abs() > 1e-4,
+                "{param} did not move the analytical curve: {previous} -> {current}"
+            );
+            previous = current;
+        }
+        // Oversampling is disclosed as omitted from the static analytical
+        // map; changing it must not fake a curve change or measured data.
+        let before = curve_at(&rt, x);
+        rt.state
+            .song
+            .ctl
+            .set_builtin_param(target, device, "oversample", 0.0)?;
+        rt.frame(0.016);
+        let after = curve_at(&rt, x);
+        assert_eq!(after, before, "static curve omits oversampling filters");
+        assert!(rt.state.transfer_model(&key).unwrap().measured.is_empty());
+        assert!(rt
+            .state
+            .transfer_model("fx-shaper-transfer-not-a-device")
+            .is_none());
+        let missing = shaper_transfer_key(DeviceId::new());
+        assert!(rt.state.transfer_model(&missing).is_none());
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn tall_shaper_mounts_honest_analytical_transfer_and_fits_enclosure() -> anyhow::Result<()> {
+        use crate::workspace_ui::transfer::{TransferHost, TransferMode};
+        let mut rt = test_runtime()?;
+        rt.click("fx-next-track");
+        rt.click("fx-add-shaper");
+        rt.frame(0.016);
+        let device = rt.state.song.doc().tracks()[1].devices()[0].id();
+        let key = shaper_transfer_key(device);
+        let root = format!("wui-tf-{key}");
+        assert!(
+            rect(&rt, &format!("{root}-canvas")).is_some(),
+            "tall Shaper mounts the transfer canvas"
+        );
+        let switch_key = format!("{root}-switch");
+        let label_key = format!("{root}-switch-label");
+        let axes_key = format!("{root}-axes");
+        let elements = rt.elements();
+        let switch = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(switch_key.as_str()))
+            .expect("mode switch");
+        assert!(
+            switch.disabled,
+            "measured mode unavailable without real capture data"
+        );
+        let label = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(label_key.as_str()))
+            .and_then(|e| e.text.clone())
+            .expect("switch label");
+        assert_eq!(label, "measured (experiment) unavailable — no data");
+        let axes = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some(axes_key.as_str()))
+            .and_then(|e| e.text.clone())
+            .expect("axes caption");
+        drop(elements);
+        assert!(axes.starts_with("analytical (static) · input"));
+        assert!(axes.contains("input −1..+1 × output −1..+1"));
+        assert!(axes.contains("dry reference (y = x)"));
+        assert!(axes.contains("display clamp ±1"));
+        assert!(axes.contains(
+            "omits oversampling FIR, DC blocker, latency, smoothing"
+        ));
+        assert!(!axes.contains("measured (experiment) ·"));
+        let model = rt.state.transfer_model(&key).expect("host model");
+        assert_eq!(model.mode, TransferMode::Analytical);
+        assert!(model.measured.is_empty());
+        // A disabled switch press neither edits the document nor emits.
+        let before_doc = rt.state.song.doc().clone();
+        let (x, y) = rt.find(&switch_key).unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before_doc, rt.state.song.doc()));
+        assert_eq!(rt.state.fx.transfer_ui.gesture_seq, 0);
+        assert!(rt.state.transfer_model(&key).is_some());
+
+        // Tall enclosure: graph and every control stay inside the content box.
+        let pedal = rect(&rt, "fx-pedal-builtin.shaper").expect("shaper pedal");
+        let content_top = pedal[1] + 14.0 + 38.0 + 8.0;
+        let content_bottom = pedal[1] + pedal[3] - 14.0 - 44.0 - 8.0;
+        let content_left = pedal[0] + 14.0;
+        let content_right = pedal[0] + pedal[2] - 14.0;
+        let tolerance = 0.75;
+        let canvas = rect(&rt, &format!("{root}-canvas")).expect("canvas rect");
+        assert!(
+            canvas[0] >= content_left - tolerance
+                && canvas[0] + canvas[2] <= content_right + tolerance
+                && canvas[1] >= content_top - tolerance
+                && canvas[1] + canvas[3] <= content_bottom + tolerance,
+            "canvas {canvas:?} escapes tall content x {content_left}..{content_right} y {content_top}..{content_bottom}"
+        );
+        for key in ["curve", "drive_db", "bias", "output_db", "mix", "oversample"] {
+            let control =
+                control_rect(&rt, key).unwrap_or_else(|| panic!("missing tall control {key}"));
+            assert!(
+                control[0] >= content_left - tolerance
+                    && control[0] + control[2] <= content_right + tolerance
+                    && control[1] >= content_top - tolerance
+                    && control[1] + control[3] <= content_bottom + tolerance,
+                "tall {key} {control:?} escapes content x {content_left}..{content_right} y {content_top}..{content_bottom}"
+            );
+        }
+        // Removing the device removes the derived model (no stale alias).
+        rt.click("fx-remove");
+        rt.frame(0.016);
+        assert!(rt.state.transfer_model(&key).is_none());
+        assert!(rect(&rt, &format!("{root}-canvas")).is_none());
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn compact_shaper_keeps_control_row_and_omits_tall_transfer() -> anyhow::Result<()> {
+        use crate::workspace_ui::transfer::TransferHost;
+        let mut rt = compact_test_runtime()?;
+        rt.click("fx-next-track");
+        let track = rt.state.song.doc().tracks()[1].id();
+        rt.state.run(move |c| {
+            c.insert_builtin(DeviceTarget::Track(track), 0, BuiltinKind::Shaper)?;
+            Ok(())
+        });
+        rt.invalidate();
+        rt.frame(0.016);
+        let device = rt.state.song.doc().tracks()[1].devices()[0].id();
+        let key = shaper_transfer_key(device);
+        let root = format!("wui-tf-{key}");
+        assert!(
+            rt.elements()
+                .iter()
+                .all(|e| e.key.as_deref().is_none_or(|k| !k.starts_with(root.as_str()))),
+            "compact row must not mount the tall transfer graph"
+        );
+        assert!(rect(&rt, &format!("{root}-canvas")).is_none());
+        let pedal = rect(&rt, "fx-pedal-builtin.shaper").expect("compact shaper pedal");
+        for control_key in ["curve", "drive_db", "output_db", "mix", "oversample"] {
+            let control = control_rect(&rt, control_key)
+                .unwrap_or_else(|| panic!("missing compact control {control_key}"));
+            assert_inside_compact_content(pedal, control, control_key);
+        }
+        // The derived model stays available to the host, measured stays empty.
+        let model = rt.state.transfer_model(&key).expect("host model");
+        assert_eq!(model.key, key);
+        assert!(model.measured.is_empty());
         Ok(())
     }
 

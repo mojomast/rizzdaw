@@ -5,7 +5,9 @@
 //! exact distinct label, and a dataset that was never supplied renders the
 //! honest empty state rather than borrowing the other mode's curve. The
 //! dry reference (y = x) is always drawn as a reference, labelled as such.
-//! Axis labels exact. Self-contained behind `TransferHost`.
+//! Axis labels exact; supplied coordinates clamp to the ±1 display range,
+//! and static analytical curves disclose the stages they omit. Self-contained
+//! behind `TransferHost`.
 
 use crate::design::{CAPTION, Tokens};
 use rune::tok::space::S1;
@@ -28,7 +30,7 @@ pub struct TransferModel {
     pub key: String,
     pub mode: TransferMode,
     /// Static analytical transfer curve as (input, output) pairs in
-    /// -1..=1, host-supplied. Empty = not supplied.
+    /// -1..=1, host-supplied and display-clamped. Empty = not supplied.
     pub analytical: Vec<(f32, f32)>,
     /// Measured fixed-experiment capture, same units, host-supplied.
     /// Empty = not supplied.
@@ -69,7 +71,9 @@ pub enum TransferIntent {
 pub trait TransferHost {
     fn transfer_ui(&self) -> &TransferUi;
     fn transfer_ui_mut(&mut self) -> &mut TransferUi;
-    fn transfer_model(&self, key: &str) -> Option<&TransferModel>;
+    /// Owned because hosts such as Studio derive the curve from live device
+    /// parameters rather than caching a stale precomputed dataset.
+    fn transfer_model(&self, key: &str) -> Option<TransferModel>;
     fn emit_transfer(&mut self, intent: TransferIntent);
 }
 
@@ -103,9 +107,11 @@ pub fn dispatch_transfer<S: TransferHost>(s: &mut S, action: TransferAction) {
 fn transfer_shape(model: &TransferModel, t: Tokens) -> Shape {
     let mut shape = Shape::new();
     let to_xy = |(xi, yi): (f32, f32)| -> [f32; 2] {
+        let x = if xi.is_finite() { xi.clamp(-1.0, 1.0) } else { 0.0 };
+        let y = if yi.is_finite() { yi.clamp(-1.0, 1.0) } else { 0.0 };
         [
-            (xi * 0.5 + 0.5) * TRANSFER_WIDTH,
-            (1.0 - (yi * 0.5 + 0.5)) * TRANSFER_HEIGHT,
+            (x * 0.5 + 0.5) * TRANSFER_WIDTH,
+            (1.0 - (y * 0.5 + 0.5)) * TRANSFER_HEIGHT,
         ]
     };
     // Dry reference y = x, always present, visually distinct (dim).
@@ -124,6 +130,13 @@ fn transfer_shape(model: &TransferModel, t: Tokens) -> Shape {
 }
 
 pub fn view<S: TransferHost + 'static>(_s: &S, _cx: &mut Cx<S>, t: Tokens, model: &TransferModel) -> El {
+    view_embedded::<S>(t, model)
+}
+
+/// Cx-free entry point for embedding the transfer display inside a host
+/// layout such as a Studio pedal inspector. Interaction still flows through
+/// [`TransferHost`]; the caller supplies the already-derived model.
+pub fn view_embedded<S: TransferHost + 'static>(t: Tokens, model: &TransferModel) -> El {
     let key = format!("wui-tf-{}", model.key);
     let tkey = model.key.clone();
 
@@ -131,6 +144,7 @@ pub fn view<S: TransferHost + 'static>(_s: &S, _cx: &mut Cx<S>, t: Tokens, model
         .key(key.clone())
         .role("group")
         .label("Transfer curve")
+        .w(TRANSFER_WIDTH)
         .gap(S1);
 
     if model.active_curve().is_empty() {
@@ -138,6 +152,8 @@ pub fn view<S: TransferHost + 'static>(_s: &S, _cx: &mut Cx<S>, t: Tokens, model
             text(format!("{} — no data supplied", model.active_label()))
                 .font(CAPTION)
                 .color(t.secondary)
+                .w(TRANSFER_WIDTH)
+                .wrap()
                 .key(format!("{key}-nodata")),
         );
     }
@@ -193,14 +209,237 @@ pub fn view<S: TransferHost + 'static>(_s: &S, _cx: &mut Cx<S>, t: Tokens, model
             .w(TRANSFER_WIDTH)
             .h(TRANSFER_HEIGHT),
     );
-    // Exact axis labels and mode disclosure.
+    // Exact axis labels and mode disclosure. Static analytical curves also
+    // disclose the ±1 display clamp and the processing stages this memoryless
+    // map omits; a measured capture makes no such analytical claim.
+    let mut axes = format!(
+        "{} · input −1..+1 × output −1..+1 · dry reference (y = x)",
+        model.active_label(),
+    );
+    if model.mode == TransferMode::Analytical {
+        axes.push_str(
+            " · display clamp ±1 · omits oversampling FIR, DC blocker, latency, smoothing",
+        );
+    }
     panel.child(
-        text(format!(
-            "{} · input −1..+1 × output −1..+1 · dashed dim line: dry reference (y = x)",
-            model.active_label(),
-        ))
-        .font(CAPTION)
-        .color(t.secondary)
-        .key(format!("{key}-axes")),
+        text(axes)
+            .font(CAPTION)
+            .color(t.secondary)
+            .w(TRANSFER_WIDTH)
+            .wrap()
+            .key(format!("{key}-axes")),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Host {
+        ui: TransferUi,
+        model: Option<TransferModel>,
+        emitted: Vec<TransferIntent>,
+    }
+
+    impl Host {
+        fn with(model: TransferModel) -> Self {
+            Self {
+                ui: TransferUi::default(),
+                model: Some(model),
+                emitted: Vec::new(),
+            }
+        }
+    }
+
+    impl TransferHost for Host {
+        fn transfer_ui(&self) -> &TransferUi {
+            &self.ui
+        }
+        fn transfer_ui_mut(&mut self) -> &mut TransferUi {
+            &mut self.ui
+        }
+        fn transfer_model(&self, key: &str) -> Option<TransferModel> {
+            self.model
+                .as_ref()
+                .filter(|model| model.key == key)
+                .cloned()
+        }
+        fn emit_transfer(&mut self, intent: TransferIntent) {
+            self.emitted.push(intent);
+        }
+    }
+
+    fn model(
+        mode: TransferMode,
+        analytical: &[(f32, f32)],
+        measured: &[(f32, f32)],
+    ) -> TransferModel {
+        TransferModel {
+            key: "tf".into(),
+            mode,
+            analytical: analytical.to_vec(),
+            measured: measured.to_vec(),
+            revision: 7,
+        }
+    }
+
+    #[test]
+    fn measured_unavailable_is_never_selected_or_aliased() {
+        let analytical = [(-1.0, -0.8), (0.0, 0.0), (1.0, 0.8)];
+        let mut host = Host::with(model(TransferMode::Analytical, &analytical, &[]));
+        {
+            let active = host.model.as_ref().unwrap();
+            assert_eq!(active.active_curve(), analytical.as_slice());
+            assert_eq!(active.active_label(), "analytical (static)");
+            assert!(active.measured.is_empty());
+        }
+        let action = TransferAction::SelectMode {
+            transfer: "tf".into(),
+            mode: TransferMode::Measured,
+            revision: 7,
+        };
+        assert!(reduce(&mut host, action.clone()).is_empty());
+        assert_eq!(host.ui.gesture_seq, 0);
+        dispatch_transfer(&mut host, action);
+        assert!(
+            host.emitted.is_empty(),
+            "unavailable measured dataset emits no intent"
+        );
+        let active = host.model.as_ref().unwrap();
+        assert_eq!(active.mode, TransferMode::Analytical);
+        assert!(
+            active.measured.is_empty(),
+            "analytical data never aliases into measured"
+        );
+    }
+
+    #[test]
+    fn selecting_measured_requires_real_data_and_keeps_series_separate() {
+        let analytical = [(-1.0, -0.8), (0.0, 0.0), (1.0, 0.8)];
+        let measured = [(-1.0, -0.7), (0.0, 0.0), (1.0, 0.7)];
+        let mut host = Host::with(model(TransferMode::Analytical, &analytical, &measured));
+        assert_ne!(analytical.as_slice(), measured.as_slice());
+        let intents = reduce(
+            &mut host,
+            TransferAction::SelectMode {
+                transfer: "tf".into(),
+                mode: TransferMode::Measured,
+                revision: 7,
+            },
+        );
+        assert_eq!(
+            intents,
+            vec![TransferIntent::ModeSelect {
+                transfer: "tf".into(),
+                mode: TransferMode::Measured,
+                gesture_id: 1,
+            }]
+        );
+        host.emitted = intents;
+        host.model.as_mut().unwrap().mode = TransferMode::Measured;
+        {
+            let active = host.model.as_ref().unwrap();
+            assert_eq!(active.active_curve(), measured.as_slice());
+            assert_ne!(active.active_curve(), analytical.as_slice());
+            assert_eq!(active.active_label(), "measured (experiment)");
+        }
+        // Same dataset, stale revision and unknown key are all no-ops.
+        assert!(reduce(
+            &mut host,
+            TransferAction::SelectMode {
+                transfer: "tf".into(),
+                mode: TransferMode::Measured,
+                revision: 7,
+            },
+        )
+        .is_empty());
+        assert!(reduce(
+            &mut host,
+            TransferAction::SelectMode {
+                transfer: "tf".into(),
+                mode: TransferMode::Analytical,
+                revision: 6,
+            },
+        )
+        .is_empty());
+        assert!(reduce(
+            &mut host,
+            TransferAction::SelectMode {
+                transfer: "other".into(),
+                mode: TransferMode::Analytical,
+                revision: 7,
+            },
+        )
+        .is_empty());
+        let back = reduce(
+            &mut host,
+            TransferAction::SelectMode {
+                transfer: "tf".into(),
+                mode: TransferMode::Analytical,
+                revision: 7,
+            },
+        );
+        assert_eq!(back.len(), 1);
+        assert!(matches!(
+            &back[0],
+            TransferIntent::ModeSelect {
+                transfer,
+                mode: TransferMode::Analytical,
+                gesture_id: 2,
+            } if transfer == "tf"
+        ));
+        assert_eq!(host.ui.gesture_seq, 2);
+    }
+
+    #[test]
+    fn empty_active_dataset_is_honest_and_never_borrows_the_other_mode() {
+        let measured = [(-1.0, -0.7), (1.0, 0.7)];
+        let mut host = Host::with(model(TransferMode::Analytical, &[], &measured));
+        {
+            let active = host.model.as_ref().unwrap();
+            assert!(active.active_curve().is_empty());
+            assert_eq!(active.active_label(), "analytical (static)");
+        }
+        // Selecting analytical again is a no-op; measured is genuinely supplied.
+        assert!(reduce(
+            &mut host,
+            TransferAction::SelectMode {
+                transfer: "tf".into(),
+                mode: TransferMode::Analytical,
+                revision: 7,
+            },
+        )
+        .is_empty());
+        assert_eq!(
+            reduce(
+                &mut host,
+                TransferAction::SelectMode {
+                    transfer: "tf".into(),
+                    mode: TransferMode::Measured,
+                    revision: 7,
+                },
+            )
+            .len(),
+            1
+        );
+
+        // Measured mode with no measured capture shows no curve, never analytical.
+        let mut measured_empty =
+            Host::with(model(TransferMode::Measured, &[(-1.0, -0.8), (1.0, 0.8)], &[]));
+        {
+            let active = measured_empty.model.as_ref().unwrap();
+            assert!(active.active_curve().is_empty());
+            assert_eq!(active.active_label(), "measured (experiment)");
+        }
+        assert!(reduce(
+            &mut measured_empty,
+            TransferAction::SelectMode {
+                transfer: "tf".into(),
+                mode: TransferMode::Measured,
+                revision: 7,
+            },
+        )
+        .is_empty());
+    }
 }
