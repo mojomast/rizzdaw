@@ -29,6 +29,11 @@ class StudioGate(unittest.TestCase):
             with patch.object(gate, 'run', side_effect=lists), self.assertRaises(ValueError):
                 gate.discover('rizzdaw_rune', gate.HERE / 'Cargo.toml', {})
 
+    def test_full_run_cannot_silently_skip_an_empty_target(self):
+        with patch.object(gate, 'discover', return_value=set()), \
+                self.assertRaisesRegex(ValueError, 'empty: zero runnable tests'):
+            gate.exercise({'empty': 'example'}, True)
+
     def test_zero_matches_with_success_exit_is_rejected(self):
         with patch.object(gate, 'discover', return_value=set(gate.SMOKE['studio'])), \
                 patch.object(gate, 'run', return_value='running 0 tests'), \

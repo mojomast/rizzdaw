@@ -104,6 +104,7 @@ def regressions(full):
 
 
 def exercise(bins, full):
+    require(bins, 'No test artifacts selected')
     print('Headless Studio: physical audition output is not assessed.')
     with tempfile.TemporaryDirectory(prefix='studio-profile-') as temp:
         env = dict(os.environ, HOME=temp, XDG_CONFIG_HOME=temp, XDG_DATA_HOME=temp,
@@ -113,8 +114,7 @@ def exercise(bins, full):
         failures = []
         for name, names in expected.items():
             selected = names if full else SMOKE[name]
-            if not selected:
-                continue
+            require(selected, f'{name}: zero runnable tests selected')
             filters = [] if full else ['--exact', *selected]
             try:
                 log = run(bins[name], '--test-threads=1', *filters, capture=True, env=env)
