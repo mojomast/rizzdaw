@@ -1,5 +1,9 @@
 # S1 integration and conflict register
 
+## Cycle 22 · UI target discovery
+
+Local `3055b4e0625e69adfc8511a4cdcde99543c8847b` extends `62d579e09` with U03/06/12. Twelve Rust files passed formatting using Rune 2024 and preview 2021. Locked offline metadata discovered Studio, Rune library, workspace preview and consumer contract targets. Clean checkout; compilation and execution pending. RE2 replay targets the earlier 4j only.
+
 ## Cycle 20 · local source trials
 
 * `d1561fb4c4a4ff2565da80773460ba84ef803cd6`: E28–35 in order on S, eight engine test files only. Locked offline metadata identified all eight targets; rustfmt and diff checks passed. No independent engine execution yet.

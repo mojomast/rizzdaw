@@ -1,5 +1,10 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 22 · replay assignments
+
+* [Gate 4j automated replay](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8007198324) assigned to RE2 on its existing host. Awaiting pickup. RE1 remains reserved for Baba; access still blocked.
+* [Lucas verification follow-up](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8007198339) covers MIDI ordering, modulation and lane identity. Upstream only.
+
 ### Cycle 20 · independent intake
 
 RE2 comparator `00216b1ac` passed 17/17 including synthetic CLI. E28–35 combined locally: eight Cargo targets discovered, execution pending. Seven UI topics staged locally on 4j; [workspace order and follow-ups](https://github.com/mojomast/rizzdaw/issues/107#issuecomment-8006905377). Baba access and RE2 resource confirmation remain outstanding.
