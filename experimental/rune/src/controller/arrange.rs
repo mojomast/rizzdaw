@@ -812,6 +812,12 @@ mod tests {
     }
 
     fn open(configure: impl FnOnce(&mut Value)) -> Result<(Folder, DocumentController, ClipId)> {
+        open_project(|project| configure(&mut project["tracks"][0]))
+    }
+
+    fn open_project(
+        configure: impl FnOnce(&mut Value),
+    ) -> Result<(Folder, DocumentController, ClipId)> {
         let folder = Folder(std::env::temp_dir().join(format!("arrange-{}", ClipId::new())));
         fs::create_dir(&folder.0)?;
         let mut file: Value = serde_json::from_str(include_str!(
@@ -821,7 +827,7 @@ mod tests {
         project["media"] = json!([project["media"][0]]);
         project["tracks"] = json!([project["tracks"][0]]);
         project["extensions"]["future"] = json!([1, "opaque"]);
-        configure(&mut project["tracks"][0]);
+        configure(project);
         fs::write(
             folder.0.join("break.wav"),
             include_bytes!("../../../../examples/afterglow/break.wav"),
@@ -1192,6 +1198,83 @@ mod tests {
         assert!(Arc::ptr_eq(ctl.project(), &before));
         assert_eq!(ctl.undo_stack().undo_len(), undo);
         assert_eq!(ctl.project().tracks()[0].clips().len(), 3);
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_dense_nested_selection_allows_exact_contact_and_refuses_positive_overlap()
+    -> Result<()> {
+        let (_folder, mut ctl, _) = open_project(|project| {
+            let template_track = project["tracks"][0].clone();
+            let template_clip = template_track["clips"][0].clone();
+            let lengths = [
+                vec![480; 16],
+                vec![960; 8],
+                (0..8).flat_map(|_| [240, 720]).collect::<Vec<_>>(),
+            ];
+            let mut tracks = Vec::new();
+            for (lane, lengths) in lengths.into_iter().enumerate() {
+                let mut track = template_track.clone();
+                track["id"] = json!(TrackId::new().to_string());
+                track["name"] = json!(format!("Dense {lane}"));
+                let mut clips = Vec::new();
+                let mut start = 0;
+                for length in lengths {
+                    let mut clip = template_clip.clone();
+                    clip["id"] = json!(ClipId::new().to_string());
+                    clip["start_ticks"] = json!(start);
+                    clip["length_ticks"] = json!(length);
+                    clips.push(clip);
+                    start += length;
+                }
+                assert_eq!(start, 7680);
+                let mut witness = template_clip.clone();
+                witness["id"] = json!(ClipId::new().to_string());
+                witness["start_ticks"] = json!(15360);
+                witness["length_ticks"] = json!(240);
+                clips.push(witness);
+                track["clips"] = json!(clips);
+                tracks.push(track);
+            }
+            project["tracks"] = json!(tracks);
+        })?;
+        let before = ctl.project().clone();
+        let mut witnesses = Vec::new();
+        let mut ids = Vec::new();
+        for track in before.tracks() {
+            let split = track.clips().len() - 1;
+            ids.extend(track.clips()[..split].iter().map(|clip| clip.id()));
+            witnesses.push(track.clips()[split].id());
+        }
+        assert_eq!(ids.len(), 40);
+        let undo = ctl.undo_stack().undo_len();
+
+        let copies = ctl.duplicate_selection_ids(&ids)?;
+        assert_eq!(copies.len(), ids.len());
+        assert_eq!(ctl.undo_stack().undo_len(), undo + 1);
+        for (lane, track) in ctl.project().tracks().iter().enumerate() {
+            let witness = track.clip(witnesses[lane]).unwrap();
+            assert_eq!(witness.start(), Ticks(15360));
+            assert!(
+                track
+                    .clips()
+                    .iter()
+                    .any(|clip| clip.start() >= Ticks(7680) && clip.end() == witness.start()),
+                "lane {lane} copy exactly contacts its witness"
+            );
+        }
+        assert!(ctl.undo()?);
+        assert!(Arc::ptr_eq(ctl.project(), &before));
+
+        ctl.move_clip(witnesses[2], -1)?;
+        let blocked = ctl.project().clone();
+        let blocked_undo = ctl.undo_stack().undo_len();
+        let err = ctl
+            .duplicate_selection_ids(&ids)
+            .expect_err("one tick of independent overlap must block the copy");
+        assert!(err.to_string().contains("15359..15360"), "{err}");
+        assert!(Arc::ptr_eq(ctl.project(), &blocked));
+        assert_eq!(ctl.undo_stack().undo_len(), blocked_undo);
         Ok(())
     }
 
