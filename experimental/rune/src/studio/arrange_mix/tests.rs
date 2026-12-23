@@ -100,9 +100,7 @@ fn reopened_muted_gold_finch_follows_menu_undo_solo_and_instrument() -> anyhow::
         s.run(|ctl| ctl.set_forge_enabled(id, false));
     });
     settle(&mut rt);
-    assert_status(&rt, id, Some("Forge instrument disabled"));
-    rt.update(|s, _| s.run(|ctl| ctl.set_forge_enabled(id, true)));
-    settle(&mut rt);
+    assert!(rt.state.notice.contains("PRINT unavailable"));
     assert_status(&rt, id, None);
     let track = rt.state.song.doc().track(id).unwrap();
     assert_eq!(track.clips(), before.track(id).unwrap().clips());

@@ -1652,6 +1652,14 @@ pub(crate) fn studio_key_capture(s: &mut Studio, event: &rune::KeyEvent, tx: &mu
     if typing::down(s, event, tx) {
         return true;
     }
+    // Route the first press to Rune's focused on_press, swallowing only
+    // auto-repeat so holding either activation key creates one undo step.
+    if event.mods.is_empty()
+        && (event.key == rune::Key::Enter || matches!(&event.key, rune::Key::Text(k) if k == " "))
+        && tx.focused() == Some("forge-enabled")
+    {
+        return tx.key_repeat();
+    }
     match &event.key {
         rune::Key::Command('q') if !event.mods.alt && !event.mods.shift => {
             s.request(Transition::Quit, tx);

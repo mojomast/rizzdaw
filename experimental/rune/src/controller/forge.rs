@@ -923,15 +923,21 @@ impl DocumentController {
         }
         if live::checked_marker(current)? {
             ensure!(!view.opaque, "Cannot toggle an unverified live instrument");
+            // A direct MIDI lane has no backing WAV. Older saves may already
+            // be disabled; allow those to return through normal verification.
+            ensure!(
+                enabled,
+                "PRINT unavailable: no verified audio print. Live MIDI remains active."
+            );
             let mut slot = view.slot();
-            slot.enabled = enabled;
+            slot.enabled = true;
             self.ensure_forge_editable(track)?;
-            let label = if enabled {
-                "Enable Forge"
-            } else {
-                "Disable Forge"
-            };
-            return self.commit_live_edit((**self.project()).clone(), track, slot, label.into());
+            return self.commit_live_edit(
+                (**self.project()).clone(),
+                track,
+                slot,
+                "Enable Forge".into(),
+            );
         }
         if !view.opaque {
             let mut slot = view.slot();
@@ -1018,6 +1024,64 @@ mod tests {
         tx.send(Ok(prepared))
             .map_err(|_| anyhow::anyhow!("Cannot queue Forge result"))?;
         Ok(result)
+    }
+
+    fn assert_audible(ctl: &DocumentController) -> Result<()> {
+        use rizz_engine::{EngineConfig, MediaCacheProvider, NoPlugins, OfflineRenderer, compile};
+        let rate = ctl.render_rate();
+        let plan = compile(
+            ctl.project(),
+            &MediaCacheProvider::new(ctl.audio.cache.clone()),
+            &DspProcessorFactory::new(),
+            &NoPlugins,
+            EngineConfig::new(rate, 256),
+        )
+        .map_err(|e| anyhow::anyhow!("{:?}", e.errors))?;
+        let (l, r) = OfflineRenderer::new(Arc::new(plan), 256)?.render(rate as usize * 2);
+        assert!(l.iter().chain(&r).any(|x| x.abs() > 1e-5));
+        Ok(())
+    }
+
+    #[test]
+    fn live_midi_refuses_print_without_silencing_or_history() -> Result<()> {
+        let dir = folder("live-print")?;
+        let path = DocumentController::create(&dir.0.join("Song.rizz"))?;
+        let mut ctl = DocumentController::open(path, true)?;
+        let track = ctl.add_forge_track("Gold Finch")?;
+        let clip = ctl.project().track(track).unwrap().clips()[0].clone();
+        ctl.insert_note(&clip, 0, 60, 240, 100)?;
+        assert_audible(&ctl)?;
+        let before = ctl.project().clone();
+        let depth = ctl.undo_stack().undo_len();
+        let err = ctl.set_forge_enabled(track, false).unwrap_err();
+        assert!(err.to_string().contains("PRINT unavailable"));
+        assert!(Arc::ptr_eq(&before, ctl.project()));
+        assert_eq!(depth, ctl.undo_stack().undo_len());
+        assert_audible(&ctl)?;
+        assert_audible(&DocumentController::open(ctl.save_copy()?, true)?)
+    }
+
+    #[test]
+    fn backing_print_stays_audible_after_toggle_history_and_reopen() -> Result<()> {
+        let dir = folder("backed-print")?;
+        let (mut ctl, print, _) = draft_fixture(&dir.0)?;
+        ctl.set_forge_enabled(print.track, false)?;
+        assert_audible(&ctl)?;
+        assert!(ctl.undo()?);
+        assert!(ctl.redo()?);
+        let mut reopened = DocumentController::open(ctl.save_copy()?, true)?;
+        assert!(
+            !reopened
+                .project()
+                .track(print.track)
+                .unwrap()
+                .native_instrument()
+                .unwrap()
+                .enabled
+        );
+        assert_audible(&reopened)?;
+        reopened.set_forge_enabled(print.track, true)?;
+        assert_audible(&reopened)
     }
 
     fn draft_fixture(
