@@ -1717,3 +1717,501 @@ fn strings_performance_retrigger_release_lanes_reopen_pcm_and_preview_focus_loss
     assert!(!label(&rt, "strings-keys-map").contains("held A"));
     Ok(())
 }
+
+#[test]
+fn draft_pick_bow_and_applied_articulation_across_save_undo_redo_and_cold_reopen_both_channels()
+-> Result<()> {
+    use rizzdaw_rune::controller::manifold::Attack;
+
+    let render_stereo = |ctl: &mut crate::Controller,
+                         track: rizz_core::TrackId,
+                         instance: rizz_core::DeviceId|
+     -> Result<(Vec<f32>, Vec<f32>)> {
+        let prepared = ctl
+            .prepare_manifold_print(track, instance, 1920)?
+            .render_native()?;
+        let clip = ctl.commit_manifold_print(prepared)?;
+        let media = ctl
+            .project()
+            .track(track)
+            .unwrap()
+            .clip(clip)
+            .unwrap()
+            .media();
+        let audio = ctl.native_audio(media).unwrap();
+        let channels = audio.channels();
+        assert_eq!(channels.len(), 2, "Strings print must be stereo");
+        let left = channels[0].to_vec();
+        let right = channels[1].to_vec();
+        assert!(!left.is_empty());
+        assert_eq!(left.len(), right.len());
+        assert!(
+            left.iter().all(|s| s.is_finite()),
+            "left channel non-finite"
+        );
+        assert!(
+            right.iter().all(|s| s.is_finite()),
+            "right channel non-finite"
+        );
+        ctl.undo()?;
+        Ok((left, right))
+    };
+    let render_stereo_from_file = |path: &std::path::Path,
+                                   track: rizz_core::TrackId,
+                                   instance: rizz_core::DeviceId|
+     -> Result<(Vec<f32>, Vec<f32>)> {
+        let mut score = crate::Score::load(path, true)?;
+        render_stereo(&mut score.ctl, track, instance)
+    };
+    let channel_stats = |samples: &[f32]| -> (f32, f32) {
+        let peak = samples
+            .iter()
+            .copied()
+            .map(f32::abs)
+            .fold(0.0_f32, f32::max);
+        let rms = (samples.iter().map(|s| (*s as f64).powi(2)).sum::<f64>()
+            / samples.len().max(1) as f64)
+            .sqrt() as f32;
+        (peak, rms)
+    };
+    let max_abs_diff = |a: &[f32], b: &[f32]| -> f32 {
+        assert_eq!(a.len(), b.len());
+        a.iter()
+            .zip(b.iter())
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0_f32, f32::max)
+    };
+
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut s = studio(&dir)?;
+    let (track, part) = selected(&s).unwrap();
+    let instance = part.instance();
+    let doc = s.song.doc().clone();
+    s.song.ctl.replace_manifold_notes(
+        &doc,
+        track,
+        instance,
+        vec![super::super::Note {
+            occurrence: 1,
+            channel: 0,
+            key: 62,
+            velocity: 100,
+            start: 0,
+            duration: 480,
+        }],
+    )?;
+    workspace_sync(&mut s);
+
+    let mut rt = compose(s);
+
+    // 0. Baseline applied Pluck: verify UI and both stereo channels (active, finite, distinct L/R).
+    assert_eq!(label(&rt, "strings-applied-attack"), "Pluck · no bow");
+    assert_eq!(label(&rt, "strings-draft-attack"), "Pluck · no bow");
+    let pluck_readout = label(&rt, "strings-excitation-readout");
+    assert!(
+        pluck_readout.contains("Pick 0.220")
+            && pluck_readout.contains("Bow 0.000")
+            && !pluck_readout.contains("->"),
+        "{pluck_readout}"
+    );
+    let (l_pluck, r_pluck) = render_stereo(&mut rt.state.song.ctl, track, instance)?;
+    let (pl_peak, pl_rms) = channel_stats(&l_pluck);
+    let (pr_peak, pr_rms) = channel_stats(&r_pluck);
+    assert!(
+        pl_peak > 0.01 && pl_rms > 0.001,
+        "pluck L: {pl_peak}/{pl_rms}"
+    );
+    assert!(
+        pr_peak > 0.01 && pr_rms > 0.001,
+        "pluck R: {pr_peak}/{pr_rms}"
+    );
+    assert!(
+        max_abs_diff(&l_pluck, &r_pluck) > 1e-4,
+        "pluck stereo channels must be distinct at default stereoWidth 0.35"
+    );
+    rt.update(|s, tx| {
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+
+    // 1. Draft pick/bow into Hybrid (Pluck + bow), verify saved-vs-proposed UI, then Apply.
+    let strip_key = format!("wui-strings-{}-strip", current(&rt.state).unwrap().0.key);
+    let [sx, sy, sw, sh] = rt.presented(&strip_key).unwrap().0;
+    rt.pointer_down(sx + sw * 0.72, sy + sh * 0.5);
+    rt.pointer_up(sx + sw * 0.72, sy + sh * 0.5);
+    rt.frame(0.016);
+    let [px, py, pw, ph] = rt.presented("strings-pressure").unwrap().0;
+    rt.pointer_down(px + pw * 0.42, py + ph * 0.5);
+    rt.pointer_up(px + pw * 0.42, py + ph * 0.5);
+    rt.frame(0.016);
+    assert!(draft_pending(&rt.state));
+    assert_eq!(label(&rt, "strings-applied-attack"), "Pluck · no bow");
+    assert_eq!(label(&rt, "strings-draft-attack"), "Pluck + bow");
+    let hybrid_draft = label(&rt, "strings-excitation-readout");
+    assert!(
+        hybrid_draft.contains("Pick 0.220 ->") && hybrid_draft.contains("Bow 0.000 ->"),
+        "{hybrid_draft}"
+    );
+    click(&mut rt, "strings-apply");
+    let (_, hybrid_part) = selected(&rt.state).unwrap();
+    assert_eq!(hybrid_part.attack(), Attack::Pluck);
+    assert!(hybrid_part.base().pick_position > 0.5);
+    assert!(hybrid_part.base().bow_pressure > 0.3);
+    assert_eq!(label(&rt, "strings-applied-attack"), "Pluck + bow");
+    assert_eq!(label(&rt, "strings-draft-attack"), "Pluck + bow");
+    assert!(!label(&rt, "strings-excitation-readout").contains("->"));
+    let (l_hybrid, r_hybrid) = render_stereo(&mut rt.state.song.ctl, track, instance)?;
+    let (hl_peak, hl_rms) = channel_stats(&l_hybrid);
+    let (hr_peak, hr_rms) = channel_stats(&r_hybrid);
+    assert!(
+        hl_peak > 0.01 && hl_rms > 0.001,
+        "hybrid L: {hl_peak}/{hl_rms}"
+    );
+    assert!(
+        hr_peak > 0.01 && hr_rms > 0.001,
+        "hybrid R: {hr_peak}/{hr_rms}"
+    );
+    assert!(max_abs_diff(&l_hybrid, &r_hybrid) > 1e-4);
+    assert!(max_abs_diff(&l_hybrid, &l_pluck) > 1e-3);
+    assert!(max_abs_diff(&r_hybrid, &r_pluck) > 1e-3);
+    rt.update(|s, tx| {
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+
+    // 2. Apply factory Bow preset, then drag custom pick/bow and Apply -> audible Bow.
+    let presets_key = format!("wui-strings-{}-presets", current(&rt.state).unwrap().0.key);
+    click(&mut rt, &presets_key);
+    let bow_preset = current(&rt.state)
+        .unwrap()
+        .1
+        .presets
+        .iter()
+        .position(|p| p.values[4] > 0.2)
+        .expect("factory bow preset");
+    click(&mut rt, &format!("strings-preset-{bow_preset}"));
+    assert_eq!(label(&rt, "strings-applied-attack"), "Pluck + bow");
+    assert_eq!(
+        label(&rt, "strings-draft-attack"),
+        "Bow · velocity controls pressure"
+    );
+    click(&mut rt, "strings-apply");
+    let (_, factory_bow_part) = selected(&rt.state).unwrap();
+    assert_eq!(factory_bow_part.attack(), Attack::Bow);
+
+    let strip_key = format!("wui-strings-{}-strip", current(&rt.state).unwrap().0.key);
+    let [sx, sy, sw, sh] = rt.presented(&strip_key).unwrap().0;
+    rt.pointer_down(sx + sw * 0.68, sy + sh * 0.5);
+    rt.pointer_up(sx + sw * 0.68, sy + sh * 0.5);
+    rt.frame(0.016);
+    let [px, py, pw, ph] = rt.presented("strings-pressure").unwrap().0;
+    rt.pointer_down(px + pw * 0.62, py + ph * 0.5);
+    rt.pointer_up(px + pw * 0.62, py + ph * 0.5);
+    rt.frame(0.016);
+    assert!(draft_pending(&rt.state));
+    assert!(label(&rt, "strings-excitation-readout").contains("->"));
+    click(&mut rt, "strings-apply");
+    let (_, bow_part) = selected(&rt.state).unwrap();
+    assert_eq!(bow_part.attack(), Attack::Bow);
+    assert!(bow_part.base().bow_pressure > 0.45);
+    assert_eq!(
+        label(&rt, "strings-applied-attack"),
+        "Bow · velocity controls pressure"
+    );
+    assert_eq!(
+        label(&rt, "strings-draft-attack"),
+        "Bow · velocity controls pressure"
+    );
+    let (l_bow, r_bow) = render_stereo(&mut rt.state.song.ctl, track, instance)?;
+    let (bl_peak, bl_rms) = channel_stats(&l_bow);
+    let (br_peak, br_rms) = channel_stats(&r_bow);
+    assert!(
+        bl_peak > 0.01 && bl_rms > 0.001,
+        "bow L: {bl_peak}/{bl_rms}"
+    );
+    assert!(
+        br_peak > 0.01 && br_rms > 0.001,
+        "bow R: {br_peak}/{br_rms}"
+    );
+    assert!(max_abs_diff(&l_bow, &r_bow) > 1e-4);
+    assert!(max_abs_diff(&l_bow, &l_pluck) > 1e-3);
+    assert!(max_abs_diff(&r_bow, &r_pluck) > 1e-3);
+    rt.update(|s, tx| {
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+
+    // 3. Create an unapplied draft pick/bow and Save: live UI keeps the draft, while cold reopen
+    //    loads ONLY the applied Bow articulation and bit-identical L/R audio with no pending draft.
+    let strip_key = format!("wui-strings-{}-strip", current(&rt.state).unwrap().0.key);
+    let [sx, sy, sw, sh] = rt.presented(&strip_key).unwrap().0;
+    rt.pointer_down(sx + sw * 0.30, sy + sh * 0.5);
+    rt.pointer_up(sx + sw * 0.30, sy + sh * 0.5);
+    rt.frame(0.016);
+    let [px, py, pw, ph] = rt.presented("strings-pressure").unwrap().0;
+    rt.pointer_down(px + pw * 0.18, py + ph * 0.5);
+    rt.pointer_up(px + pw * 0.18, py + ph * 0.5);
+    rt.frame(0.016);
+    assert!(draft_pending(&rt.state));
+    assert!(label(&rt, "strings-excitation-readout").contains("->"));
+    assert!(label(&rt, "strings-route").contains("Apply to hear the draft"));
+
+    let draft_save_path = dir.path().join("StringsI19DraftSave.rizz");
+    assert!(
+        rt.state
+            .song
+            .ctl
+            .save_as_verified(&draft_save_path)?
+            .is_some()
+    );
+    assert!(
+        draft_pending(&rt.state),
+        "saving must not silently discard the live pending draft"
+    );
+    assert!(label(&rt, "strings-excitation-readout").contains("->"));
+
+    {
+        let mut reopened = Studio::new(crate::Score::load(&draft_save_path, true)?);
+        let idx = reopened
+            .song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == track)
+            .unwrap();
+        reopened.select_track(idx);
+        workspace_sync(&mut reopened);
+        let reopened_rt = compose(reopened);
+        assert!(!draft_pending(&reopened_rt.state));
+        assert_eq!(selected(&reopened_rt.state).unwrap().1, bow_part);
+        assert_eq!(
+            label(&reopened_rt, "strings-applied-attack"),
+            "Bow · velocity controls pressure"
+        );
+        assert_eq!(
+            label(&reopened_rt, "strings-draft-attack"),
+            "Bow · velocity controls pressure"
+        );
+        let reopened_readout = label(&reopened_rt, "strings-excitation-readout");
+        assert!(
+            reopened_readout.contains(&format!("Pick {:.3}", bow_part.base().pick_position))
+                && reopened_readout.contains(&format!("Bow {:.3}", bow_part.base().bow_pressure))
+                && !reopened_readout.contains("->"),
+            "{reopened_readout}"
+        );
+        assert!(label(&reopened_rt, "strings-route").contains("Print for playback + track FX"));
+        let (l_reopen, r_reopen) = render_stereo_from_file(&draft_save_path, track, instance)?;
+        assert_eq!(l_reopen, l_bow);
+        assert_eq!(r_reopen, r_bow);
+    }
+
+    // 4. Undo while the draft is still pending -> editor becomes stale, Apply is hidden, and Reload
+    //    clears the stale draft to the undone applied state without destroying the redo stack.
+    rt.update(|s, tx| {
+        s.run(|c| c.undo().map(drop));
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(rt.find("strings-resolve").is_some());
+    assert!(rt.find("strings-apply").is_none());
+    assert!(rt.state.song.ctl.undo_stack().can_redo());
+    click(&mut rt, "strings-resolve");
+    assert!(!draft_pending(&rt.state));
+    assert_eq!(selected(&rt.state).unwrap().1, factory_bow_part);
+    assert!(rt.state.song.ctl.undo_stack().can_redo());
+    assert!(!label(&rt, "strings-excitation-readout").contains("->"));
+
+    // 5. Undo back through Hybrid (Pluck + bow) to initial Pluck, verifying UI and both channels
+    //    via non-destructive saved snapshots so the redo stack stays intact.
+    rt.update(|s, tx| {
+        s.run(|c| c.undo().map(drop));
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert_eq!(selected(&rt.state).unwrap().1, hybrid_part);
+    assert_eq!(label(&rt, "strings-applied-attack"), "Pluck + bow");
+    assert_eq!(label(&rt, "strings-draft-attack"), "Pluck + bow");
+    assert!(!label(&rt, "strings-excitation-readout").contains("->"));
+    let redo_depth = rt.state.song.ctl.undo_stack().redo_len();
+    let undo_hybrid_path = dir.path().join("StringsI19UndoHybrid.rizz");
+    assert!(
+        rt.state
+            .song
+            .ctl
+            .save_as_verified(&undo_hybrid_path)?
+            .is_some()
+    );
+    assert_eq!(rt.state.song.ctl.undo_stack().redo_len(), redo_depth);
+    let (l_undo_hybrid, r_undo_hybrid) =
+        render_stereo_from_file(&undo_hybrid_path, track, instance)?;
+    assert_eq!(l_undo_hybrid, l_hybrid);
+    assert_eq!(r_undo_hybrid, r_hybrid);
+
+    rt.update(|s, tx| {
+        s.run(|c| c.undo().map(drop));
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert_eq!(label(&rt, "strings-applied-attack"), "Pluck · no bow");
+    assert_eq!(label(&rt, "strings-draft-attack"), "Pluck · no bow");
+    let undo_pluck_readout = label(&rt, "strings-excitation-readout");
+    assert!(
+        undo_pluck_readout.contains("Pick 0.220")
+            && undo_pluck_readout.contains("Bow 0.000")
+            && !undo_pluck_readout.contains("->"),
+        "{undo_pluck_readout}"
+    );
+    let undo_pluck_path = dir.path().join("StringsI19UndoPluck.rizz");
+    assert!(
+        rt.state
+            .song
+            .ctl
+            .save_as_verified(&undo_pluck_path)?
+            .is_some()
+    );
+    let (l_undo_pluck, r_undo_pluck) = render_stereo_from_file(&undo_pluck_path, track, instance)?;
+    assert_eq!(l_undo_pluck, l_pluck);
+    assert_eq!(r_undo_pluck, r_pluck);
+
+    // Redo all three steps back to custom audible Bow and verify UI + exact L/R parity.
+    for _ in 0..3 {
+        rt.update(|s, tx| {
+            s.run(|c| c.redo().map(drop));
+            workspace_sync(s);
+            tx.instant();
+        });
+        rt.frame(0.016);
+    }
+    assert_eq!(selected(&rt.state).unwrap().1, bow_part);
+    assert_eq!(
+        label(&rt, "strings-applied-attack"),
+        "Bow · velocity controls pressure"
+    );
+    assert_eq!(
+        label(&rt, "strings-draft-attack"),
+        "Bow · velocity controls pressure"
+    );
+    let redo_readout = label(&rt, "strings-excitation-readout");
+    assert!(
+        redo_readout.contains(&format!("Pick {:.3}", bow_part.base().pick_position))
+            && redo_readout.contains(&format!("Bow {:.3}", bow_part.base().bow_pressure))
+            && !redo_readout.contains("->"),
+        "{redo_readout}"
+    );
+    let (l_redo_bow, r_redo_bow) = render_stereo(&mut rt.state.song.ctl, track, instance)?;
+    assert_eq!(l_redo_bow, l_bow);
+    assert_eq!(r_redo_bow, r_bow);
+    rt.update(|s, tx| {
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+
+    // 6. Silent Bow (zero pressure while in Bow attack) across Apply, Save, Cold Reopen, Undo, Redo:
+    //    both L and R channels must be silent (<= 1e-6) in Silent Bow and recover exact (l_bow, r_bow) on Undo.
+    rt.update(|_, tx| tx.focus("strings-pressure", true));
+    rt.frame(0.016);
+    let del = KeyEvent::from(Key::Delete);
+    rt.key(del.clone());
+    rt.key_up(del);
+    rt.frame(0.016);
+    assert!(label(&rt, "strings-draft-attack").contains("silent at zero pressure"));
+    assert!(label(&rt, "strings-excitation-readout").contains("silent Bow"));
+    click(&mut rt, "strings-apply");
+    let (_, silent_part) = selected(&rt.state).unwrap();
+    assert_eq!(silent_part.attack(), Attack::Bow);
+    assert_eq!(silent_part.base().bow_pressure, 0.0);
+    assert_eq!(
+        label(&rt, "strings-applied-attack"),
+        "Bow · silent at zero pressure"
+    );
+
+    let silent_save_path = dir.path().join("StringsI19SilentBow.rizz");
+    assert!(
+        rt.state
+            .song
+            .ctl
+            .save_as_verified(&silent_save_path)?
+            .is_some()
+    );
+    {
+        let mut reopened = Studio::new(crate::Score::load(&silent_save_path, true)?);
+        let idx = reopened
+            .song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == track)
+            .unwrap();
+        reopened.select_track(idx);
+        workspace_sync(&mut reopened);
+        let reopened_rt = compose(reopened);
+        assert_eq!(selected(&reopened_rt.state).unwrap().1, silent_part);
+        assert_eq!(
+            label(&reopened_rt, "strings-applied-attack"),
+            "Bow · silent at zero pressure"
+        );
+        assert_eq!(
+            label(&reopened_rt, "strings-draft-attack"),
+            "Bow · silent at zero pressure"
+        );
+        assert!(label(&reopened_rt, "strings-excitation-readout").contains("silent Bow"));
+        assert!(label(&reopened_rt, "strings-route").contains("Silent bow"));
+        let (l_silent, r_silent) = render_stereo_from_file(&silent_save_path, track, instance)?;
+        let (sl_peak, _) = channel_stats(&l_silent);
+        let (sr_peak, _) = channel_stats(&r_silent);
+        assert!(sl_peak <= 1e-6, "silent Bow L peak {sl_peak}");
+        assert!(sr_peak <= 1e-6, "silent Bow R peak {sr_peak}");
+    }
+
+    // Undo Silent Bow -> back to audible Bow (both channels match bit-for-bit).
+    rt.update(|s, tx| {
+        s.run(|c| c.undo().map(drop));
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert_eq!(selected(&rt.state).unwrap().1, bow_part);
+    assert_eq!(
+        label(&rt, "strings-applied-attack"),
+        "Bow · velocity controls pressure"
+    );
+    assert!(!label(&rt, "strings-excitation-readout").contains("silent"));
+    let undo_silent_path = dir.path().join("StringsI19UndoSilent.rizz");
+    assert!(
+        rt.state
+            .song
+            .ctl
+            .save_as_verified(&undo_silent_path)?
+            .is_some()
+    );
+    let (l_undo_silent, r_undo_silent) =
+        render_stereo_from_file(&undo_silent_path, track, instance)?;
+    assert_eq!(l_undo_silent, l_bow);
+    assert_eq!(r_undo_silent, r_bow);
+
+    // Redo Silent Bow -> silent again on both L and R channels.
+    rt.update(|s, tx| {
+        s.run(|c| c.redo().map(drop));
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert_eq!(selected(&rt.state).unwrap().1, silent_part);
+    assert_eq!(
+        label(&rt, "strings-applied-attack"),
+        "Bow · silent at zero pressure"
+    );
+    let (l_redo_silent, r_redo_silent) = render_stereo(&mut rt.state.song.ctl, track, instance)?;
+    let (rsl_peak, _) = channel_stats(&l_redo_silent);
+    let (rsr_peak, _) = channel_stats(&r_redo_silent);
+    assert!(rsl_peak <= 1e-6, "redo silent Bow L peak {rsl_peak}");
+    assert!(rsr_peak <= 1e-6, "redo silent Bow R peak {rsr_peak}");
+    Ok(())
+}
