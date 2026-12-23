@@ -1,5 +1,10 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 13 · history audit and reserves
+
+* [History audit](s1-history-recovery.md) extends UI01 discovery. RE1 confirmed the seven macro checks and absence of verified backing creation; Baba slot confirmation pending.
+* [Lucas reserves](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8005239216) after nine upstream deliveries. [RE2 reserves](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8005278125) after E16 pressure opt-in, E19 re-entry and E20 queue recovery receipts. I19 staged locally on Gate 4h at `1a36fb86d` (498-line test suffix preserved, rustfmt passed, execution pending).
+
 ### Cycle 12 · CP4d admitted for independent musician evaluation
 
 * [RE1 handoff requested](https://github.com/mojomast/rizzdaw/issues/35#issuecomment-8005083072) for `1951cd622`. [Baba assignment](https://github.com/mojomast/rizzdaw/issues/37#issuecomment-8005083104) awaits pickup. Preserve unaided chronology.
