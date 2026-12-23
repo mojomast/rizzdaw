@@ -1807,8 +1807,8 @@ impl TransferHost for Preview {
     fn transfer_ui_mut(&mut self) -> &mut TransferUi {
         &mut self.transfer_ui
     }
-    fn transfer_model(&self, key: &str) -> Option<&TransferModel> {
-        self.transfers.iter().find(|m| m.key == key)
+    fn transfer_model(&self, key: &str) -> Option<TransferModel> {
+        self.transfers.iter().find(|m| m.key == key).cloned()
     }
     fn emit_transfer(&mut self, intent: TransferIntent) {
         self.log.push(format!("{intent:?}"));
