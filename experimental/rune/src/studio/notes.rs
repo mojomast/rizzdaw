@@ -1453,6 +1453,13 @@ fn grid_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
             }
             return true;
         }
+        rune::Key::Text(ref key) if key == "x" => {
+            if !tx.key_repeat() && !tx.text_focused() {
+                length::retrograde_entry(s, tx);
+                tx.instant();
+            }
+            return true;
+        }
         rune::Key::Text(ref key)
             if cfg!(feature = "workspace-experimental") && (key == "v" || key == "m") =>
         {
