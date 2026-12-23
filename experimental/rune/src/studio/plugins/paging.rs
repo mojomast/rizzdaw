@@ -25,12 +25,15 @@ impl ParamListHost for Cursor {
     }
 }
 
-fn navigate(rows: &[GenericParam], anchor: Option<u32>, delta: i32) -> usize {
+pub(super) fn navigate<'a>(
+    rows: impl Iterator<Item = &'a GenericParam>,
+    anchor: Option<u32>,
+    delta: i32,
+) -> usize {
     let Some(id) = anchor else {
         return 0;
     };
     let rows = rows
-        .iter()
         .map(|p| ParamRow {
             param_id: p.info.id.to_string(),
             label: p.info.name.clone(),
@@ -65,14 +68,6 @@ fn navigate(rows: &[GenericParam], anchor: Option<u32>, delta: i32) -> usize {
     cursor.ui.focus.cursor.unwrap_or(0)
 }
 
-pub(super) fn reanchor(rows: &[GenericParam], anchor: Option<u32>) -> usize {
-    navigate(rows, anchor, 0)
-}
-
-pub(super) fn step(rows: &[GenericParam], first: usize, delta: i32) -> usize {
-    navigate(rows, rows.get(first).map(|row| row.info.id), delta)
-}
-
 #[cfg(test)]
 #[test]
 fn page_tracks_param_id_across_reorder_and_retires_an_ambiguous_bank() {
@@ -93,12 +88,12 @@ fn page_tracks_param_id_across_reorder_and_retires_an_ambiguous_bank() {
         normalized: Some(0.),
     };
     let mut rows: Vec<_> = (0..15).map(row).collect();
-    assert_eq!(step(&rows, 0, 7), 7);
+    assert_eq!(navigate(rows.iter(), Some(0), 7), 7);
     rows.swap(7, 12);
-    assert_eq!(reanchor(&rows, Some(7)), 12);
-    assert_eq!(step(&rows, 12, -7), 5);
+    assert_eq!(navigate(rows.iter(), Some(7), 0), 12);
+    assert_eq!(navigate(rows.iter(), Some(7), -7), 5);
     rows.remove(12);
-    assert_eq!(reanchor(&rows, Some(7)), 0);
+    assert_eq!(navigate(rows.iter(), Some(7), 0), 0);
     let mut duplicate = row(1);
     duplicate.info.is_hidden = true;
     rows.push(duplicate);

@@ -13,6 +13,7 @@ use std::{path::PathBuf, sync::Arc};
 pub(super) fn begin(state: &Inspector, id: u32) -> Gesture {
     let snap = Snapshot {
         rows: &state.rows,
+        visible: &state.discovery.visible,
         readbacks: &state.readbacks,
         reports: &state.reports,
         generation: state.generation,
@@ -181,7 +182,7 @@ fn reorder_then_hidden_collision_retires_the_entire_bank_even_after_recovery() {
 // Explicit opt-in only: scan_one executes the supplied native module. Use
 // the repository's test-support/rizz-test-plugin, never an installed plugin.
 // Two disposable instances, null audio, no editor and no project publication.
-fn pair() -> Result<(Studio, DeviceId, DeviceId)> {
+pub(super) fn pair() -> Result<(Studio, DeviceId, DeviceId)> {
     let path = PathBuf::from(std::env::var_os("RIZZ_TEST_PLUGIN").context("RIZZ_TEST_PLUGIN")?);
     let key = FileKey::from_file(&path)?;
     let plugins = rizz_plugin_clap::scan_one(&path)?;
@@ -202,7 +203,7 @@ fn pair() -> Result<(Studio, DeviceId, DeviceId)> {
     Ok((s, a, b))
 }
 
-fn select_gain(s: &mut Studio, device: DeviceId) -> Gesture {
+pub(super) fn select_gain(s: &mut Studio, device: DeviceId) -> Gesture {
     s.fx.select(Some(device));
     poll(s);
     let snap = snapshot(s).unwrap();

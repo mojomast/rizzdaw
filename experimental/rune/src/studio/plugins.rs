@@ -551,10 +551,9 @@ fn parameter_rows(
             );
         }
         Ok(snapshot) => {
-            let params = snapshot.rows;
-            let first = s.plugins.param.min(params.len().saturating_sub(1));
-            let len = params.len();
-            if len == 0 {
+            let len = snapshot.visible.len();
+            let first = s.plugins.param.min(len.saturating_sub(1));
+            if snapshot.rows.is_empty() {
                 return panel.child(p.label("No visible plugin parameters", 13., 550., p.dim));
             }
             let mode = snapshot.point_mode(s);
@@ -567,7 +566,13 @@ fn parameter_rows(
             let count = ((h / u - 40.) / stride).floor().max(1.) as usize;
             let name_w = (width - if show_points && !stacked { 206. } else { 96. }) * 0.58;
             let value_x = name_w + 10.;
-            let header_w = (width - 170.) * u;
+            let header = (width * 0.32).clamp(92., 168.);
+            let header_w = header * u;
+            let summary = if len == 0 {
+                "No matches".to_owned()
+            } else {
+                format!("{}–{} of {len}", first + 1, (first + count).min(len))
+            };
             let mut count_y = 8.;
             if let inspector::PointMode::Blocked(status, help) = mode {
                 count_y = 0.;
@@ -583,43 +588,54 @@ fn parameter_rows(
             }
             panel = panel
                 .child(
-                    p.label(
-                        format!("{}–{} of {len}", first + 1, (first + count).min(len)),
-                        12.,
-                        650.,
-                        p.dim,
-                    )
-                    .w(header_w)
-                    .truncate()
-                    .absolute(0., count_y * u),
+                    p.label(&summary, 12., 650., p.dim)
+                        .w(header_w)
+                        .truncate()
+                        .help(format!(
+                            "{summary} · {} visible parameters before search",
+                            snapshot.rows.len()
+                        ))
+                        .absolute(0., count_y * u),
+                )
+                .child(
+                    snapshot
+                        .search(s, p, width - header - 82.)
+                        .absolute((header + 6.) * u, 0.),
                 )
                 .child(
                     p.control(
                         "param-prev",
-                        "Previous",
-                        82.,
+                        "‹",
+                        32.,
                         false,
                         snapshot.page(first, -(count as i32)),
                     )
                     .press_on_return()
                     .label("Previous plugin parameters")
                     .disabled(first == 0)
-                    .absolute((width - 164.) * u, 0.),
+                    .absolute((width - 70.) * u, 0.),
                 )
                 .child(
                     p.control(
                         "param-next",
-                        "Next",
-                        72.,
+                        "›",
+                        32.,
                         false,
                         snapshot.page(first, count as i32),
                     )
                     .press_on_return()
                     .label("Next plugin parameters")
                     .disabled(first + count >= len)
-                    .absolute((width - 72.) * u, 0.),
+                    .absolute((width - 32.) * u, 0.),
                 );
-            for (i, param) in params.iter().skip(first).take(count).enumerate() {
+            for (i, &index) in snapshot.visible.iter().skip(first).take(count).enumerate() {
+                let param = &snapshot.rows[index];
+                let module = param.info.module.trim();
+                let name = if module.is_empty() {
+                    format!("{} · #{}", param.info.name, param.info.id)
+                } else {
+                    format!("{} · {module} · #{}", param.info.name, param.info.id)
+                };
                 let y = (46. + stride * i as f32) * u;
                 let value = param
                     .value_text
@@ -647,13 +663,15 @@ fn parameter_rows(
                     let button_y = y + if stacked { 27. } else { -6. } * u;
                     panel = panel.child(buttons.absolute(x, button_y));
                 }
-                panel = panel.child(
-                    p.label(&param.info.name, 13., 550., p.dim)
-                        .w(name_w * u)
-                        .truncate()
-                        .help_when_truncated(param.info.name.clone())
-                        .absolute(0., y),
-                );
+                panel = panel
+                    .child(snapshot.pin(s, p, param).absolute(0., y - 6. * u))
+                    .child(
+                        p.label(&name, 13., 550., p.dim)
+                            .w((name_w - 32.) * u)
+                            .truncate()
+                            .help_when_truncated(name.clone())
+                            .absolute(32. * u, y),
+                    );
                 let mut readout = p
                     .label(&value, 13., 600., p.accent)
                     .w(((end - 88. - value_x) * u).max(1.))
@@ -681,7 +699,7 @@ fn parameter_rows(
                     readout = readout
                         .key(adjust.focus_key())
                         .role("slider")
-                        .label(format!("{plugin_name} · {}", param.info.name))
+                        .label(format!("{plugin_name} · {name}"))
                         .a11y_value(value.clone())
                         .range_value(plain, param.info.min, param.info.max)
                         .range_step(step * span)
@@ -705,10 +723,7 @@ fn parameter_rows(
                                     let _ = gesture.commit(s, val.clamp(0., 1.));
                                 },
                             )
-                            .label(format!(
-                                "{plugin_name} · {} {label} · {value}",
-                                param.info.name
-                            ))
+                            .label(format!("{plugin_name} · {name} {label} · {value}"))
                             .press_on_return()
                             .disabled(v == val.clamp(0., 1.))
                             .absolute((end - 82. + 44. * k as f32) * u, y - 6. * u),

@@ -9,6 +9,9 @@ use rizzdaw_rune::controller::plugins::{ParamGuard, ParamQueued, ParamReports, P
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+#[path = "discovery.rs"]
+mod discovery;
+
 #[cfg(feature = "workspace-experimental")]
 #[path = "paging.rs"]
 mod paging;
@@ -85,6 +88,7 @@ pub(super) struct Inspector {
     generation: u64,
     next: Option<Instant>,
     rows: Vec<GenericParam>,
+    discovery: discovery::Discovery,
     // Only numeric changes invalidate a press. Meter churn elsewhere and
     // text-only changes must not cancel edits on a stable parameter.
     readbacks: HashMap<u32, u64>,
@@ -101,6 +105,7 @@ impl Inspector {
         self.generation = self.generation.wrapping_add(1);
         self.next = None;
         self.rows.clear();
+        self.discovery.visible.clear();
         self.readbacks.clear();
         self.reports = ParamReports::default();
         self.track_locked = false;
@@ -153,13 +158,15 @@ impl Inspector {
         if !switched && self.rows == rows && self.error == error {
             return false;
         }
-        if !switched
-            && !self
-                .rows
-                .iter()
-                .map(|p| &p.info)
-                .eq(rows.iter().map(|p| &p.info))
-        {
+        let structural = !self
+            .rows
+            .iter()
+            .map(|p| &p.info)
+            .eq(rows.iter().map(|p| &p.info));
+        if switched || structural {
+            self.discovery.index(target, &rows);
+        }
+        if !switched && structural {
             self.generation = self.generation.wrapping_add(1);
             self.readbacks.clear();
         } else {
@@ -219,10 +226,11 @@ pub(super) fn poll(s: &mut Studio) -> bool {
     let inspector = &mut s.plugins.inspector;
     let old_generation = inspector.generation;
     let anchor = inspector
-        .rows
+        .discovery
+        .visible
         .get(s.plugins.param)
         .filter(|_| same_instance)
-        .map(|p| p.info.id);
+        .map(|&index| inspector.rows[index].info.id);
     let mut eligible = None;
     let reports = target.and_then(|t| ctl.plugin_param_reports(t.instance));
     let reported = reports.is_some_and(|bank| !bank.same_bank(&inspector.reports));
@@ -256,13 +264,12 @@ pub(super) fn poll(s: &mut Studio) -> bool {
     if old_generation != inspector.generation {
         #[cfg(feature = "workspace-experimental")]
         {
-            s.plugins.param = paging::reanchor(&inspector.rows, anchor);
+            s.plugins.param = paging::navigate(inspector.projected(), anchor, 0);
         }
         #[cfg(not(feature = "workspace-experimental"))]
         {
             s.plugins.param = inspector
-                .rows
-                .iter()
+                .projected()
                 .position(|row| Some(row.info.id) == anchor)
                 .unwrap_or(0);
         }
@@ -288,6 +295,7 @@ pub(super) fn poll(s: &mut Studio) -> bool {
 
 pub(super) struct Snapshot<'a> {
     pub rows: &'a [GenericParam],
+    pub visible: &'a [usize],
     readbacks: &'a HashMap<u32, u64>,
     reports: &'a ParamReports,
     pub generation: u64,
@@ -310,6 +318,7 @@ pub(super) fn snapshot(s: &Studio) -> Result<Snapshot<'_>, &str> {
     }
     Ok(Snapshot {
         rows: &state.rows,
+        visible: &state.discovery.visible,
         readbacks: &state.readbacks,
         reports: &state.reports,
         generation: state.generation,
@@ -380,13 +389,14 @@ impl Snapshot<'_> {
             }
             #[cfg(feature = "workspace-experimental")]
             {
-                s.plugins.param = paging::step(&inspector.rows, first, delta);
+                let anchor = inspector.projected().nth(first).map(|p| p.info.id);
+                s.plugins.param = paging::navigate(inspector.projected(), anchor, delta);
             }
             #[cfg(not(feature = "workspace-experimental"))]
             {
                 s.plugins.param = first
                     .saturating_add_signed(delta as isize)
-                    .min(inspector.rows.len().saturating_sub(1));
+                    .min(inspector.discovery.visible.len().saturating_sub(1));
             }
         }
     }
@@ -715,6 +725,7 @@ mod tests {
                     let target = state.target.unwrap();
                     let snapshot = Snapshot {
                         rows: &state.rows,
+                        visible: &state.discovery.visible,
                         readbacks: &state.readbacks,
                         reports: &state.reports,
                         target,
@@ -754,6 +765,17 @@ mod tests {
             assert!(write.focusable && !write.disabled);
             assert!(by_suffix("param-prev").disabled);
             assert!(!by_suffix("param-next").disabled);
+            let [find_x, _, find_w, _] = by_suffix("-find").rect;
+            let [clear_x, _, clear_w, _] = by_suffix("-find-clear").rect;
+            assert!(find_w >= 80. && find_x + find_w <= clear_x);
+            assert!(clear_x + clear_w <= by_suffix("param-prev").rect[0]);
+            assert_eq!(
+                nodes
+                    .iter()
+                    .filter(|n| n.key.as_deref().is_some_and(|k| k.ends_with("-pin")))
+                    .count(),
+                1
+            );
             let [x, y, width, height] = write.rect;
             let [plus_x, plus_y, plus_w, plus_h] = by_suffix("-1").rect;
             assert!(x >= 0. && y >= 0. && x + width <= w && y + height <= h);
