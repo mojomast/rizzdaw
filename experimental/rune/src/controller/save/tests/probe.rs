@@ -99,7 +99,8 @@ fn repeated_growth() -> Result<()> {
         let prior = fs::read(ctl.source())?;
         total += prior.len();
         expected.push(prior);
-        ctl.set_tempo(130. + f64::from(n % 2))?;
+        // Keep fixed-length audio valid and make each backup distinguishable.
+        ctl.rename_track(ctl.project().tracks()[0].id(), &format!("Take {n}"))?;
         target.save(&mut ctl)?;
         assert!(!ctl.undo_stack().is_dirty());
         if matches!(n, 1 | 10 | 100) {
