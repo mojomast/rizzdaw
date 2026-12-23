@@ -823,7 +823,7 @@ fn collected_grain_print_moves_with_source_but_not_live_recipe() -> Result<()> {
         .collect_copy(folder.path())?;
     let moved = folder.path().join("Moved");
     fs::rename(collected.parent().unwrap(), &moved)?;
-    fs::remove_dir_all(&original)?;
+    fs::rename(&original, folder.path().join("Offline"))?;
     assert!(!collected.exists() && !done.path.exists());
     let reopened = crate::Score::load(&moved.join(collected.file_name().unwrap()), true)?;
     for (id, start, bytes) in expected {
