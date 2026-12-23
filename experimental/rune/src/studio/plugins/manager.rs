@@ -140,6 +140,24 @@ mod tests {
     }
 
     #[test]
+    fn cancelled_folder_never_enters_rescan_scope() -> anyhow::Result<()> {
+        use super::super::{Request, finish_roots, prepare};
+        let mut roots = vec![std::path::PathBuf::from("trusted")];
+        let cache = fixture();
+        let mut location = 0;
+        for cancelled in [true, false] {
+            let (paths, _) = prepare(&roots, &cache, &Request::Add("second".into()))?;
+            let mut pending = Some(paths);
+            finish_roots(&mut roots, &mut location, &mut pending, cancelled);
+            assert!(pending.is_none());
+            let (scope, _) = prepare(&roots, &cache, &Request::Rescan)?;
+            assert_eq!(scope.contains(&"second".into()), !cancelled);
+            assert_eq!(location, usize::from(!cancelled));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn rescan_reuses_locations_without_releasing_failures() -> anyhow::Result<()> {
         use super::super::{Request, prepare};
         let cache = fixture();

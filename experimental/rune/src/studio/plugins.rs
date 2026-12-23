@@ -16,6 +16,8 @@ pub(super) mod manager;
 pub struct State {
     scanner: Option<ScanService>,
     roots: Vec<PathBuf>,
+    pending_roots: Option<Vec<PathBuf>>,
+    cancel_requested: bool,
     location: usize,
     retry: Option<FileKey>,
     status: String,
@@ -33,6 +35,21 @@ impl State {
         self.inspector.retire();
         self.device_key = Default::default();
         self.param = 0;
+    }
+}
+
+fn finish_roots(
+    roots: &mut Vec<PathBuf>,
+    location: &mut usize,
+    pending: &mut Option<Vec<PathBuf>>,
+    canceled: bool,
+) {
+    if let Some(paths) = pending.take()
+        && !canceled
+        && !paths.is_empty()
+    {
+        *location = paths.len() - 1;
+        *roots = paths;
     }
 }
 
@@ -104,11 +121,13 @@ fn start(s: &mut Studio, request: Request) -> anyhow::Result<()> {
     }
     let mut scanner = ScanService::for_hosted_plugins(ChildScanner::new(std::env::current_exe()?));
     scanner.start(&paths, snapshot)?;
+    s.plugins.cancel_requested = false;
     if let Request::Retry(key) = request {
         s.plugins.retry = Some(key);
     } else {
-        s.plugins.location = paths.len() - 1;
-        s.plugins.roots = paths;
+        // A folder selection authorizes this attempt. Only a completed
+        // scan admits it into the subsequent Rescan all scope.
+        s.plugins.pending_roots = Some(paths);
     }
     s.plugins.scanner = Some(scanner);
     s.plugins.status = "Scanning…".into();
@@ -124,6 +143,7 @@ fn submit(s: &mut Studio, tx: &mut Tx, request: Request) {
 
 fn scan(s: &mut Studio, tx: &mut Tx) {
     if let Some(scan) = &s.plugins.scanner {
+        s.plugins.cancel_requested = true;
         scan.cancel();
         return;
     }
@@ -164,6 +184,13 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
                     cache, canceled, ..
                 } => {
                     s.plugins.offset = 0;
+                    let canceled = canceled || s.plugins.cancel_requested;
+                    finish_roots(
+                        &mut s.plugins.roots,
+                        &mut s.plugins.location,
+                        &mut s.plugins.pending_roots,
+                        canceled,
+                    );
                     let result = match &s.plugins.retry {
                         // Even a folder scan can prune entries before it is
                         // cancelled. Keep the complete pre-scan catalog.
@@ -192,6 +219,8 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
             tx.wake_after(Duration::from_millis(80));
         } else {
             s.plugins.scanner = None;
+            s.plugins.pending_roots = None;
+            s.plugins.cancel_requested = false;
             s.plugins.retry = None;
             changed = true;
         }
