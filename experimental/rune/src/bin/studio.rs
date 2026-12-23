@@ -1506,6 +1506,11 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     session::project_overlay(s, &palette, w, h, tree)
 }
 
+fn extended_modifier(tx: &Tx) -> bool {
+    let state = tx.key_modifier_state();
+    state.alt_graph() || state.hyper() || state.xkb_meta()
+}
+
 // Rune calls capture before the focused control and on_key either with no
 // focus or after the control declined a key. Both routes must respect the
 // same owner, including the gap between opening a field and mounting it.
@@ -1513,13 +1518,12 @@ fn local_keyboard(s: &Studio, tx: &Tx) -> bool {
     tx.text_focused()
         || (s.edit.tempo_entry.is_some()
             && float::Panel::from_window_key(tx.window_key()).is_none())
-        || s.project_path.owns_keyboard()
+        || s.project_path.owns_keyboard(tx)
         || s.prompt.is_some()
         || s.forge.replace.is_some()
         || s.commands.is_open()
         || s.dock.modal()
-        || tx.key_modifier_state().hyper()
-        || tx.key_modifier_state().xkb_meta()
+        || extended_modifier(tx)
 }
 
 pub(crate) fn studio_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
@@ -1558,7 +1562,7 @@ pub(crate) fn studio_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) ->
     // edit (e.g. AltGr+A or Super+Ctrl+A) isn't a clip edit either.
     if matches!(
         event.key,
-        rune::Key::Command('a' | 'c' | 'x' | 'v' | 'd' | 'z' | 'y')
+        rune::Key::Command('a' | 'c' | 'x' | 'v' | 'd' | 'j' | 'z' | 'y')
     ) && event.edit_command_on(tx.key_platform()).is_none()
     {
         return false;
@@ -1618,8 +1622,8 @@ pub(crate) fn studio_key_capture(s: &mut Studio, event: &rune::KeyEvent, tx: &mu
     if event.key == rune::Key::Escape && tx.key_repeat() {
         return true;
     }
-    if s.project_path.owns_keyboard() {
-        return s.capture_path_key(event, tx);
+    if s.capture_path_key(event, tx) {
+        return true;
     }
     #[cfg(feature = "workspace-experimental")]
     if workspace::menu_open(s) {

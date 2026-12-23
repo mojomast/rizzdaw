@@ -179,6 +179,99 @@ fn only_unmodified_and_shift_space_control_transport_outside_entry() -> anyhow::
 }
 
 #[test]
+fn outstanding_save_allows_shortcuts_but_escape_retires_its_reply() -> anyhow::Result<()> {
+    let (dir, mut rt) = mount(Page::Arrange)?;
+    let before = rt.state.song.doc().clone();
+    let source = rt.state.song.ctl.source().to_owned();
+    let late = dir.path().join("Too late.rizz");
+    press(&mut rt, Key::Command('s'), primary() | Mods::SHIFT);
+    assert!(rt.file_dialog().is_some());
+    select_all(&mut rt);
+    assert_eq!(rt.state.edit.group.len(), 2);
+    rt.state.pending = 0;
+    press(&mut rt, Key::Text(" ".into()), Mods::NONE);
+    assert!(rt.state.pending > 0);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    rt.resolve_file_dialog(Some(late.clone())).unwrap();
+    rt.frame(0.016);
+    assert!(!late.exists());
+    assert_eq!(rt.state.song.ctl.source(), source);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn floating_select_all_cannot_reselect_the_main_path() -> anyhow::Result<()> {
+    use crate::float::{Panel, float};
+    let (_dir, mut rt) = mount(Page::Arrange)?;
+    let group = rt.state.edit.group.clone();
+    rt.update(|s, tx| float(s, Panel::Mixer, tx));
+    rt.frame(0.016);
+    let mixer = rt.state.float_handles[Panel::Mixer.key()].key().to_owned();
+    // A native MIDI picker shields its own window, not this unrelated float.
+    rt.update(crate::notes::import);
+    rt.frame(0.016);
+    assert!(rt.file_dialog().is_some());
+    rt.with_window(&mixer, |w| {
+        w.window_focus(true);
+        w.frame(0.016);
+        w.state.pending = 0;
+        press(w, Key::Text(" ".into()), Mods::NONE);
+        assert!(w.state.pending > 0);
+    })
+    .unwrap();
+    rt.resolve_file_dialog(None).unwrap();
+    rt.window_focus(true);
+    rt.frame(0.016);
+    rt.click("project-save-path");
+    rt.frame(0.016);
+    press(&mut rt, Key::Text("prefix".into()), Mods::NONE);
+    assert_eq!(path(&rt), "prefix");
+    rt.with_window(&mixer, |w| {
+        w.window_focus(true);
+        w.frame(0.016);
+        assert!(w.find("project-path").is_none());
+        select_all(w);
+    })
+    .unwrap();
+    rt.window_focus(true);
+    rt.frame(0.016);
+    press(&mut rt, Key::Text("-tail".into()), Mods::NONE);
+    assert_eq!(path(&rt), "prefix-tail");
+    assert_eq!(rt.state.edit.group, group);
+    Ok(())
+}
+
+#[test]
+fn alt_graph_and_ctrl_alt_j_do_not_dispatch_arrangement_commands() -> anyhow::Result<()> {
+    let (_dir, mut rt) = mount(Page::Arrange)?;
+    let before = rt.state.song.doc().clone();
+    let group = rt.state.edit.group.clone();
+    rt.state.pending = 0;
+    rt.set_key_modifier_state(rune::KeyModifierState::default().with_alt_graph(true));
+    select_all(&mut rt);
+    press(&mut rt, Key::Text(" ".into()), Mods::NONE);
+    press(&mut rt, Key::Command('j'), primary());
+    assert_eq!(rt.state.edit.group, group);
+    assert_eq!(rt.state.pending, 0);
+    rt.set_key_modifier_state(Default::default());
+    select_all(&mut rt);
+    assert_eq!(rt.state.edit.group.len(), 2);
+    press(&mut rt, Key::Command('j'), primary() | Mods::ALT);
+    assert_eq!(
+        rt.state.pending, 0,
+        "even a rejected render would wake Studio"
+    );
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    press(&mut rt, Key::Command('j'), primary());
+    assert!(
+        rt.state.pending > 0,
+        "plain Consolidate should still dispatch"
+    );
+    Ok(())
+}
+
+#[test]
 fn escape_owns_native_midi_request_then_fallback_press_over_the_roll() -> anyhow::Result<()> {
     let (dir, mut rt) = mount(Page::Notes)?;
     rt.click("notes-pitch-in");
@@ -188,9 +281,12 @@ fn escape_owns_native_midi_request_then_fallback_press_over_the_roll() -> anyhow
     rt.click("notes-import");
     rt.frame(0.016);
     assert!(rt.file_dialog().is_some());
+    rt.state.pending = 0;
+    press(&mut rt, Key::Text(" ".into()), Mods::NONE);
+    assert_eq!(rt.state.pending, 0);
     press(&mut rt, Key::Escape, Mods::NONE);
     assert!(rt.state.page == Page::Notes);
-    assert!(!rt.state.project_path.owns_keyboard());
+    rt.update(|s, tx| assert!(!s.project_path.owns_keyboard(tx)));
     let late = dir.path().join("late.mid");
     std::fs::write(&late, b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk\0\0\0\x0e\x81\x70\x92\x40\x60\x83\x60\x82\x40\0\0\xff\x2f\0")?;
     rt.resolve_file_dialog(Some(late)).unwrap();

@@ -9,7 +9,9 @@ use rune::{El, FileDialogOptions, Key, KeyEvent, TextEdit, TextStyle, el, text_i
 
 #[derive(Default)]
 pub(crate) struct PathState {
+    // A continuation token only. Portals can leave it outstanding forever.
     chooser: Option<ProjectId>,
+    midi_window: Option<String>,
     draft: Option<Draft>,
     footer_save: bool,
     pub(super) retry_name: Option<String>,
@@ -20,14 +22,14 @@ impl PathState {
         self.draft.is_some()
     }
 
-    // A native request can be superseded by a manual path. It still owns
-    // keyboard input until its reply, cancellation or replacement.
-    pub(crate) fn owns_keyboard(&self) -> bool {
-        self.chooser.is_some() || self.active()
+    pub(crate) fn owns_keyboard(&self, tx: &Tx) -> bool {
+        self.active()
+            || self.midi_window.as_deref() == Some(tx.window_key().unwrap_or("studio-main"))
     }
 
     pub(super) fn invalidate(&mut self) {
         self.chooser = None;
+        self.midi_window = None;
     }
 }
 
@@ -42,6 +44,7 @@ pub(super) struct Ticket {
 impl Ticket {
     pub(super) fn begin(s: &mut Studio) -> Self {
         let id = ProjectId::new();
+        s.project_path.invalidate();
         s.project_path.chooser = Some(id);
         Self {
             id,
@@ -131,25 +134,41 @@ impl Studio {
     /// Rune skips capture during IME preedit. Leave ordinary field edits,
     /// Tab traversal and button activation to the mounted dialog itself.
     pub(crate) fn capture_path_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if self.project_path.chooser.is_some() {
-            if event.key == Key::Escape {
-                // A portal can outlive its parent-window Escape. Retire the
-                // continuation, not a prompt or path underneath the chooser.
-                self.project_path.invalidate();
-                tx.cancel_pointer();
-                tx.instant();
+        // Shared windows see the same draft, but only Studio mounts it. Never
+        // select its contents or request its focus from a floating panel.
+        if self.project_path.active()
+            && crate::float::Panel::from_window_key(tx.window_key()).is_some()
+        {
+            return !tx.text_focused();
+        }
+        if self.project_path.chooser.is_some()
+            && event.key == Key::Escape
+            && (self.project_path.midi_window.is_none() || self.project_path.owns_keyboard(tx))
+        {
+            // Retire a late reply without clearing a dirty prompt or recovery
+            // draft underneath. An unrelated editor still gets its Escape.
+            self.project_path.invalidate();
+            if tx.text_focused() && !tx.focus_within(FIELD) {
+                return false;
             }
+            tx.cancel_pointer();
+            tx.instant();
             return true;
         }
         let Some(draft) = &self.project_path.draft else {
-            return false;
+            // Shield the MIDI opener from keys meant for its picker. Ordinary
+            // project tickets don't disable shortcuts or manual path entry.
+            return self.project_path.owns_keyboard(tx) && !tx.text_focused();
         };
         let id = draft.ticket.id;
         if event.key == Key::Escape {
             cancel(self, tx, id);
             return true;
         }
-        if !tx.focus_within(FIELD) && event.edit_command_on(tx.key_platform()) == Some('a') {
+        if !tx.focus_within(FIELD)
+            && !crate::extended_modifier(tx)
+            && event.edit_command_on(tx.key_platform()) == Some('a')
+        {
             // The dialog has one field. Select it even from an action button
             // or before the first commit has moved focus from the opener.
             select_path(self, tx, id, false);
@@ -319,6 +338,7 @@ impl Studio {
         tx.cancel_pointer();
         crate::link::before_chooser(self);
         let ticket = Ticket::begin(self);
+        self.project_path.midi_window = Some(tx.window_key().unwrap_or("studio-main").to_owned());
         let save = request.exporting();
         let reply = move |s: &mut Studio, answer: rune::FileDialogResult, tx: &mut Tx| {
             if !ticket.accept(s) {
