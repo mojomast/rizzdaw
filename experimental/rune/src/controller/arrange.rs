@@ -186,18 +186,12 @@ impl DocumentController {
         Ok(id)
     }
 
-    fn arrange_clip(&self, id: ClipId, change: Change) -> Result<&Clip> {
-        let (track, clip) = self
-            .project()
-            .tracks()
-            .iter()
-            .find_map(|t| t.clip(id).map(|c| (t, c)))
-            .context("clip not found")?;
+    fn check_arrange_clip(&self, track: &Track, clip: &Clip, change: Change) -> Result<()> {
         editable(track)?;
         let fields = unlocked(clip.passthrough())?;
         // CR-002: the embedded recipe (including MIDI/rack data) is cloned by
         // core. A legacy-only field would be missing on a new ID and in undo.
-        if let Some(legacy) = self.extensions.clips.get(&id) {
+        if let Some(legacy) = self.extensions.clips.get(&clip.id()) {
             ensure!(
                 legacy.keys().all(|key| fields.contains_key(key)),
                 "clip has metadata outside the undo snapshot"
@@ -217,6 +211,17 @@ impl DocumentController {
                 "resolve track comps and crossfades before changing clip placement"
             );
         }
+        Ok(())
+    }
+
+    fn arrange_clip(&self, id: ClipId, change: Change) -> Result<&Clip> {
+        let (track, clip) = self
+            .project()
+            .tracks()
+            .iter()
+            .find_map(|t| t.clip(id).map(|c| (t, c)))
+            .context("clip not found")?;
+        self.check_arrange_clip(track, clip, change)?;
         Ok(clip)
     }
 
@@ -668,37 +673,76 @@ impl DocumentController {
     }
     /// Same order as `ids`, including when the selection spans tracks.
     pub fn duplicate_selection_ids(&mut self, ids: &[ClipId]) -> Result<Vec<ClipId>> {
-        let selection = self.copy_selection(ids)?;
-        ensure!(
-            selection.len() == ids.len() && !selection.is_empty(),
-            "Choose distinct clips"
-        );
-        let span = selection.span().get();
+        ensure!(!ids.is_empty(), "the selection is empty");
+        let mut locations = std::collections::HashMap::new();
+        for (lane, track) in self.project().tracks().iter().enumerate() {
+            for clip in track.clips() {
+                locations.insert(clip.id(), (lane, track, clip));
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut selected = Vec::with_capacity(ids.len());
+        let mut min_start = i64::MAX;
+        let mut max_end = i64::MIN;
         for &id in ids {
-            let clip = self.arrange_clip(id, Change::Membership)?;
+            ensure!(seen.insert(id), "Choose distinct clips");
+            let &(lane, track, clip) = locations.get(&id).context("clip not found")?;
+            self.check_arrange_clip(track, clip, Change::Membership)?;
+            min_start = min_start.min(clip.start().get());
+            max_end = max_end.max(clip.end().get());
+            selected.push((lane, clip));
+        }
+        let span = max_end - min_start;
+        let mut copies = Vec::with_capacity(selected.len());
+        for (lane, clip) in selected {
             self.check_end(clip, span)?;
             let copy_start = clip.start().get() + span;
             let copy_end = clip.end().get() + span;
-            let track = self
-                .project()
-                .tracks()
-                .iter()
-                .find(|track| track.clip(id).is_some())
-                .context("clip not found")?;
+            copies.push((lane, clip, copy_start, copy_end));
+        }
+        copies.sort_by_key(|(lane, _, start, _)| (*lane, *start));
+        let mut index = 0;
+        while index < copies.len() {
+            let lane = copies[index].0;
+            let group_end =
+                copies[index..].partition_point(|(other_lane, ..)| *other_lane == lane) + index;
+            let lane_copies = &copies[index..group_end];
+            let track = &self.project().tracks()[lane];
+            // Both lanes are start-sorted. For every existing clip, only
+            // copies starting before its end can overlap it. Track the
+            // longest-running copy in that prefix so validation stays
+            // logarithmic in dense arrangements instead of comparing every
+            // copy with every clip. Selected originals cannot overlap their
+            // copies: every copy starts at or after the selection's max end.
+            let mut longest = Vec::with_capacity(lane_copies.len());
+            let mut best = 0;
+            for (i, copy) in lane_copies.iter().enumerate() {
+                if copy.3 >= lane_copies[best].3 {
+                    best = i;
+                }
+                longest.push(best);
+            }
             for other in track.clips() {
-                if ids.contains(&other.id()) {
+                let count = lane_copies
+                    .partition_point(|(.., copy_start, _)| *copy_start < other.end().get());
+                if count == 0 {
                     continue;
                 }
-                let overlap = copy_start.max(other.start().get())..copy_end.min(other.end().get());
-                ensure!(
-                    overlap.start >= overlap.end,
-                    "duplicating {} would overlap {} at ticks {}..{}",
-                    clip.name(),
-                    other.name(),
-                    overlap.start,
-                    overlap.end
-                );
+                let (_, clip, copy_start, copy_end) = lane_copies[longest[count - 1]];
+                if copy_end > other.start().get() {
+                    let overlap =
+                        copy_start.max(other.start().get())..copy_end.min(other.end().get());
+                    ensure!(
+                        overlap.start >= overlap.end,
+                        "duplicating {} would overlap {} at ticks {}..{}",
+                        clip.name(),
+                        other.name(),
+                        overlap.start,
+                        overlap.end
+                    );
+                }
             }
+            index = group_end;
         }
         let new_ids: Vec<_> = ids.iter().map(|_| ClipId::new()).collect();
         self.edit(EditCommand::DuplicateClips {
@@ -1148,6 +1192,34 @@ mod tests {
         assert!(Arc::ptr_eq(ctl.project(), &before));
         assert_eq!(ctl.undo_stack().undo_len(), undo);
         assert_eq!(ctl.project().tracks()[0].clips().len(), 3);
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_whole_adjacent_selection_copies_after_the_span() -> Result<()> {
+        let (_folder, mut ctl, first) = open(|_| {})?;
+        let second = ctl.project().tracks()[0].clips()[1].id();
+        let before = ctl.undo_stack().undo_len();
+        let copies = ctl.duplicate_selection_ids(&[first, second])?;
+        assert_eq!(copies.len(), 2);
+        let lane = ctl.project().tracks()[0].clone();
+        assert_eq!(
+            (
+                lane.clip(copies[0]).unwrap().start(),
+                lane.clip(copies[0]).unwrap().end()
+            ),
+            (Ticks(15360), Ticks(23040))
+        );
+        assert_eq!(
+            (
+                lane.clip(copies[1]).unwrap().start(),
+                lane.clip(copies[1]).unwrap().end()
+            ),
+            (Ticks(23040), Ticks(30720))
+        );
+        assert_eq!(ctl.undo_stack().undo_len(), before + 1);
+        assert!(ctl.undo()?);
+        assert_eq!(ctl.project().tracks()[0].clips().len(), 2);
         Ok(())
     }
 
