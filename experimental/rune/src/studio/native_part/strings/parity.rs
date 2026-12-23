@@ -861,7 +861,10 @@ fn restore_blockers_explain_real_predicate_and_valid_restore_keeps_print_and_red
     });
     rt.frame(0.016);
     assert!(rt.find(&restore).is_none());
-    assert!(label(&rt, "strings-status-hint").contains("finish its draft"));
+    let hint = label(&rt, "strings-status-hint");
+    let owner = rt.state.song.doc().track(second_track).unwrap().name();
+    assert!(hint.contains(&format!("Pending draft on {owner}")), "{hint}");
+    assert!(hint.contains("Apply or Discard"), "{hint}");
     let draft_doc = rt.state.song.doc().clone();
     let draft_rev = rt.state.song.ctl.document_revision();
     rt.state.native_part_intent(NativePartAction::Restore {
