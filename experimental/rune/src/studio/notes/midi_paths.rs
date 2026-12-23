@@ -130,7 +130,9 @@ fn cancelled_midi_chooser_disarms_stationary_press_and_existing_note_move() -> a
     let doc = rt.state.song.doc().clone();
     let depth = rt.state.song.ctl.undo_stack().undo_len();
     let selected = rt.state.notes.selected.as_ref().map(|(_, i)| *i);
-    for (from, to) in [(960, 960), (240, 240), (240, 1920)] {
+    // The fixture's E4 spans ticks 480..1440. Its visible sustain is an
+    // existing-note target; use a separate empty cell to exercise creation.
+    for (from, to, creating) in [(1920, 1920, true), (960, 960, false), (480, 1920, false)] {
         let start = rt
             .find(&super::tests::cell_key(&rt.state, 64, from))
             .unwrap();
@@ -141,7 +143,8 @@ fn cancelled_midi_chooser_disarms_stationary_press_and_existing_note_move() -> a
             rt.pointer_move(end.0, end.1);
             settle(&mut rt);
         }
-        assert!(rt.state.notes.create.is_some() || rt.state.notes.drag.is_some());
+        assert_eq!(rt.state.notes.create.is_some(), creating);
+        assert_eq!(rt.state.notes.drag.is_some(), !creating);
         rt.update(import);
         settle(&mut rt);
         rt.resolve_file_dialog(None).unwrap();
@@ -152,7 +155,7 @@ fn cancelled_midi_chooser_disarms_stationary_press_and_existing_note_move() -> a
         assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
         assert_eq!(rt.state.notes.selected.as_ref().map(|(_, i)| *i), selected);
     }
-    rt.click(&super::tests::cell_key(&rt.state, 64, 960));
+    rt.click(&super::tests::cell_key(&rt.state, 64, 1920));
     settle(&mut rt);
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
     assert!(rt.state.song.ctl.undo()?);
@@ -167,7 +170,7 @@ fn midi_chooser_retires_held_piano_roll_draw_before_cancel() -> anyhow::Result<(
     let doc = rt.state.song.doc().clone();
     let depth = rt.state.song.ctl.undo_stack().undo_len();
     let start = rt
-        .find(&super::tests::cell_key(&rt.state, 64, 960))
+        .find(&super::tests::cell_key(&rt.state, 64, 1680))
         .unwrap();
     let end = rt
         .find(&super::tests::cell_key(&rt.state, 64, 1920))
@@ -188,7 +191,7 @@ fn midi_chooser_retires_held_piano_roll_draw_before_cancel() -> anyhow::Result<(
     assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
     // The cancelled gesture must not disable the next deliberate edit.
-    rt.click(&super::tests::cell_key(&rt.state, 64, 960));
+    rt.click(&super::tests::cell_key(&rt.state, 64, 1680));
     settle(&mut rt);
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
     assert!(rt.state.song.ctl.undo()?);
