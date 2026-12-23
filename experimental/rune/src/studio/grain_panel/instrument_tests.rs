@@ -1093,6 +1093,10 @@ fn grain_orphan_source_collects_and_offline_recall_preserves_pcm() -> Result<()>
     assert_eq!(repair.issues().len(), 1);
     assert!(repair.locate(0, &local).is_err());
     repair.locate(0, &moved.join("Quarantined.wav"))?;
+    fs::rename(moved.join("Quarantined.wav"), moved.join("Withheld.wav"))?;
+    assert!(repair.publish(48_000).is_err());
+    assert!(fs::read(&path)? == original_project);
+    fs::rename(moved.join("Withheld.wav"), moved.join("Quarantined.wav"))?;
     let sibling = repair.publish(48_000)?;
     assert_ne!(sibling, path);
     let mut repaired = mount(crate::Score::load(&sibling, true)?)?;

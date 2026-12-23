@@ -113,7 +113,15 @@ impl Repair {
         let target = dir.join(format!("Rune Relinked {}.rizz", ProjectId::new()));
         // Recheck every reference (including previously healthy ones) and
         // validate native metadata from the same bytes used for decoding.
-        project::decode(&doc, &target, rate, &mut Vec::new())?;
+        let decoded = project::decode(&doc, &target, rate, &mut Vec::new())?;
+        // Ordinary Open can leave a recipe-only dependency offline. A repair
+        // must prove the selected bytes still exist at publication time.
+        ensure!(
+            self.issues
+                .iter()
+                .all(|item| decoded.native(item.media.id()).is_some()),
+            "Replacement audio changed before repair · locate the original again"
+        );
         ensure!(
             hash_file(&self.source)? == self.digest,
             "Project changed. Open it again."
