@@ -2296,14 +2296,23 @@ impl Palette {
             .as_ref()
             .filter(|model| model.active)
         {
-            let panel = crate::workspace_ui::drop_overlay::target_card(
+            let card_max = (width - 8. * u).max(128.);
+            let panel = crate::workspace_ui::drop_overlay::target_card_sized(
                 &s.edit.file_drop_ui,
                 self.tokens,
                 model,
+                card_max,
             );
-            let card = crate::workspace_ui::drop_overlay::CARD_WIDTH;
-            let px = (x + width - card - 8. * u).max(x + 4. * u);
-            let py = (ruler + 6. * u).min((h - 104. * u).max(4. * u));
+            let card = crate::workspace_ui::drop_overlay::CARD_WIDTH.min(card_max);
+            let card_h = (if model.payload_label.is_some() {
+                20. * u
+            } else {
+                0.
+            }) + model.targets.len() as f32
+                * crate::workspace_ui::drop_overlay::ROW_HEIGHT
+                + 16. * u;
+            let px = (x + width - card - 4. * u).max(x + 4. * u);
+            let py = (ruler + 6. * u).min((h - card_h - 4. * u).max(4. * u));
             body = body.child(panel.absolute(px, py));
         }
         s.viewport.set((left, ppt, width));

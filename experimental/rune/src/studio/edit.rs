@@ -56,6 +56,17 @@ pub(super) struct FadeEntry {
 }
 
 impl State {
+    /// Page/tab changes retire browser drag feedback; a detached arrangement
+    /// target must never remount as an active overlay with no drag in flight.
+    pub(crate) fn clear_file_drop(&mut self) {
+        self.file_drop = None;
+        #[cfg(feature = "workspace-experimental")]
+        {
+            self.file_drop_overlay = None;
+            self.file_drop_ui.pointer = None;
+        }
+    }
+
     // Shared windows retain independent focus, but share one inspector draft.
     pub(super) fn cancel_fade(&mut self, floating: bool) -> bool {
         self.fade_entry

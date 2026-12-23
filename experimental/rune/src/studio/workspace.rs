@@ -725,6 +725,7 @@ pub fn interrupt(s: &mut Studio) {
     retire_chooser(s);
     s.workspace.picker.dismiss();
     notes::interrupt_workspace(s);
+    s.edit.clear_file_drop();
     automation::compose::interrupt(s);
     crate::audio_panel::interrupt(s);
     crate::discovery::interrupt(s);
