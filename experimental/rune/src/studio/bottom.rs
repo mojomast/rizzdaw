@@ -1013,7 +1013,7 @@ mod tests {
         key(&mut rt, Key::Left);
         check_action(&rt, "bottom-zoom");
         key(&mut rt, Key::Enter);
-        assert_eq!(rt.state.page, Page::Devices);
+        assert!(matches!(rt.state.page, Page::Devices));
         Ok(())
     }
 
