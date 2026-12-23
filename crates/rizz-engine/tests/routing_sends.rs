@@ -106,9 +106,7 @@ fn ninth_send_refusal_leaves_graph_and_output_unchanged() {
     assert_eq!(Patch::read(&p.track(source_id)).unwrap(), valid);
     let after = render(p.compile(97), 97, 512);
     assert_eq!(after, before);
-    eprintln!(
-        "routing_sends_ninth valid_slots=8 refusal="{error}" output_equal=1 graph_equal=1"
-    );
+    eprintln!("routing_sends_ninth valid_slots=8 refusal={error:?} output_equal=1 graph_equal=1");
 }
 
 #[test]
