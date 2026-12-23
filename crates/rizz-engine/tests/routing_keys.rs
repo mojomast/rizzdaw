@@ -120,7 +120,7 @@ fn detector_seek_drops_stale_input_and_gain_release() {
     let mut p = Proj::new();
     let key = audio(&mut p, dc(0., 24000), trigger);
     let source = p.add_track(key.with_mute(true));
-    let probe = Arc::new(builtin(BuiltinKind::GainPan));
+    let probe = Arc::new(builtin(BuiltinKind::Compressor));
     let gate = Arc::new(builtin(BuiltinKind::Gate).with_params(ParamValues::new().with("key", 1.)));
     let main = hard_left(audio(&mut p, dc(0.25, 24000), dc(0., 24000)))
         .with_devices(vec![probe.clone(), gate.clone()]);
