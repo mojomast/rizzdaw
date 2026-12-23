@@ -364,6 +364,90 @@ fn scale_lock_edits_survive_save_and_reopen() -> anyhow::Result<()> {
 }
 
 #[test]
+fn scale_lock_paste_refusal_preserves_clipboard_and_redo() -> anyhow::Result<()> {
+    let folder =
+        std::env::temp_dir().join(format!("rune-scale-paste-{}", rizz_core::ProjectId::new()));
+    std::fs::create_dir(&folder)?;
+    let path = folder.join("Scale Paste.rizz");
+    crate::Controller::create(&path)?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    let track = s.song.doc().tracks()[0].id();
+    let id = s.song.ctl.append_midi_bars(track, 4)?;
+    let clip = s.song.doc().tracks()[0].clip(id).unwrap().clone();
+    s.song.ctl.set_midi_key(&clip, 0, Scale::Major)?;
+    let clip = s.song.doc().tracks()[0].clip(id).unwrap().clone();
+    s.song.ctl.insert_note(&clip, 1440, 61, 240, 91)?;
+    let index = s.song.doc().tracks()[0]
+        .clips()
+        .iter()
+        .position(|clip| clip.id() == id)
+        .expect("inserted clip");
+    s.select_clip(0, index);
+    s.switch(crate::Page::Notes);
+    let mut rt = Runtime::new(s, crate::view, (1600., 940.), Env::new(true, 1.));
+    rt.frame(0.);
+    let original = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+
+    rt.click("notes-scale-lock");
+    rt.frame(0.016);
+    assert!(rt.state.notes.lock);
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+    let from = rt
+        .find(&cell_key(&rt.state, 61, 1440))
+        .expect("off-scale drag source");
+    let to = rt
+        .find(&cell_key(&rt.state, 61, 1680))
+        .expect("off-scale drag target");
+    drag(&mut rt, from, to);
+    assert!(
+        notes_of(&rt)?
+            .iter()
+            .any(|note| note.key == 61 && note.start == 1680)
+    );
+    assert!(rt.state.song.ctl.undo()?);
+    rt.invalidate();
+    rt.frame(0.016);
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().redo_len(), 1);
+
+    rt.click(&cell_key(&rt.state, 61, 1440));
+    rt.frame(0.016);
+    rt.update(|_, tx| tx.focus("notes-grid", true));
+    rt.frame(0.016);
+    key(&mut rt, rune::Key::Command('c'));
+    key(&mut rt, rune::Key::Command('v'));
+    assert!(
+        rt.state
+            .notice
+            .contains("clipboard contains out-of-key notes"),
+        "{}",
+        rt.state.notice
+    );
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    assert_eq!(rt.state.song.ctl.undo_stack().redo_len(), 1);
+
+    rt.click("notes-scale-lock");
+    rt.frame(0.016);
+    assert!(!rt.state.notes.lock);
+    key(&mut rt, rune::Key::Command('v'));
+    let notes = notes_of(&rt)?;
+    for start in [1440, 1680] {
+        assert!(
+            notes.iter().any(|note| {
+                note.key == 61 && note.start == start && note.duration == 240 && note.velocity == 91
+            }),
+            "missing exact clipboard note at {start}: {notes:?}"
+        );
+    }
+    assert_eq!(rt.state.song.ctl.undo_stack().redo_len(), 0);
+    drop(rt);
+    std::fs::remove_dir_all(folder)?;
+    Ok(())
+}
+
+#[test]
 fn folded_rows_draw_scroll_zoom_and_hit_testing_agree() -> anyhow::Result<()> {
     let mut rt = studio_runtime_sized(1600., 940.)?;
     rt.frame(0.);
