@@ -368,6 +368,24 @@ enum PrintSource {
     Region(TrackId, ClipId),
 }
 
+// Sound edits must not silently retime a recalled phrase. A newly authored
+// phrase follows the current project; the original spelling retains its clock.
+fn phrase_tempo(s: &Studio) -> Result<f64> {
+    let panel = &s.grain_panel;
+    if let Some(Origin::Clip { selection, .. }) = panel.capture.as_ref().map(|c| &c.origin)
+        && let Some(recipe) = selection.recipe.as_deref()
+        && let Performance::Phrase(saved) = &recipe.performance
+        && saved == &panel.instrument.phrase.text
+    {
+        ensure!(
+            recipe.rate == s.song.ctl.render_rate(),
+            "Return to the saved sample rate to reproduce the phrase"
+        );
+        return Ok(f64::from_bits(recipe.tempo_bits));
+    }
+    Ok(s.song.doc().tempo().get())
+}
+
 // All offline sources share the same conflict checks, crop verification,
 // publication and handoff. None prepares keys and never prints.
 fn start_for(s: &mut Studio, revision: u64, request: Option<PrintSource>) -> Result<()> {
@@ -433,10 +451,9 @@ fn start_for(s: &mut Studio, revision: u64, request: Option<PrintSource>) -> Res
         let (performance, events) = match request {
             PrintSource::Phrase => {
                 let text = &state.instrument.phrase.text;
-                (
-                    Performance::Phrase(text.clone()),
-                    notes(text, rate, doc.tempo().get())?,
-                )
+                let tempo = phrase_tempo(s)?;
+                tempo_bits = tempo.to_bits();
+                (Performance::Phrase(text.clone()), notes(text, rate, tempo)?)
             }
             PrintSource::Region(owner, clip) => {
                 if let Some(snapshot) = donor::snapshot(s) {
@@ -709,13 +726,10 @@ fn print_block(s: &Studio, editing: bool) -> Option<String> {
     } else if state.phrase.text.trim().is_empty() {
         Some("Type a phrase or choose Example to print".into())
     } else {
-        notes(
-            &state.phrase.text,
-            s.song.ctl.render_rate(),
-            s.song.doc().tempo().get(),
-        )
-        .err()
-        .map(|err| err.to_string())
+        phrase_tempo(s)
+            .and_then(|tempo| notes(&state.phrase.text, s.song.ctl.render_rate(), tempo))
+            .err()
+            .map(|err| err.to_string())
     }
 }
 

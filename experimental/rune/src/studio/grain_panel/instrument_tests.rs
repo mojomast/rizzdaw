@@ -796,6 +796,17 @@ fn recall_take(s: &mut Studio, id: ClipId) -> Result<()> {
 
 #[test]
 fn collected_grain_recipe_reprints_exact_pcm_in_one_undoable_take() -> Result<()> {
+    verify_moved_take(None)
+}
+
+#[test]
+#[ignore = "requires the separately built pre-recipe CP4c witness"]
+fn grain_recipe_survives_legacy_reader_edit() -> Result<()> {
+    let reader = std::env::var_os("RIZZ_TEST_LEGACY_READER").context("explicit reader required")?;
+    verify_moved_take(Some(Path::new(&reader)))
+}
+
+fn verify_moved_take(legacy: Option<&Path>) -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let original = folder.path().join("Original");
     fs::create_dir(&original)?;
@@ -850,7 +861,20 @@ fn collected_grain_recipe_reprints_exact_pcm_in_one_undoable_take() -> Result<()
     fs::rename(collected.parent().unwrap(), &moved)?;
     fs::rename(&original, folder.path().join("Offline"))?;
     assert!(!collected.exists() && !done.path.exists());
-    let reopened = crate::Score::load(&moved.join(collected.file_name().unwrap()), true)?;
+    let mut input = moved.join(collected.file_name().unwrap());
+    if let Some(reader) = legacy {
+        ensure!(
+            reader.is_absolute() && reader.is_file(),
+            "Invalid legacy reader"
+        );
+        let result = std::process::Command::new(reader)
+            .arg(&input)
+            .arg("org.rizzdaw.grain.v1")
+            .status()?;
+        ensure!(result.success(), "Legacy edit failed");
+        input = moved.join("LegacyResave.rizz");
+    }
+    let reopened = crate::Score::load(&input, true)?;
     for (id, start, bytes) in expected {
         let clip = reopened
             .doc()
@@ -895,6 +919,11 @@ fn collected_grain_recipe_reprints_exact_pcm_in_one_undoable_take() -> Result<()
         }
     );
     assert_eq!(*texture, Texture::default());
+    let saved_tempo = fresh.song.doc().tempo().get();
+    fresh
+        .song
+        .ctl
+        .set_tempo(if saved_tempo == 96. { 120. } else { 96. })?;
     let before = fresh.song.doc().clone();
     recall_take(&mut fresh, done.clip)?;
     let c = fresh
@@ -925,6 +954,7 @@ fn collected_grain_recipe_reprints_exact_pcm_in_one_undoable_take() -> Result<()
     );
     assert_eq!((c.preview.position, c.preview.spray), (0.375, 0.25));
     assert_eq!(fresh.grain_panel.instrument.phrase.text, "60:48 - 67:112 -");
+    assert_eq!(phrase_tempo(&fresh)?, saved_tempo);
     assert!(!ready(&fresh));
     assert!(std::sync::Arc::ptr_eq(&before, fresh.song.doc()));
     fresh.position = 3840;
@@ -1057,6 +1087,12 @@ fn grain_orphan_source_collects_and_offline_recall_preserves_pcm() -> Result<()>
         assert!(s.song.ctl.native_audio(print).unwrap().channels() == pcm.as_slice());
         assert!(std::sync::Arc::ptr_eq(&before, s.song.doc()));
     }
+    fs::rename(&local, moved.join("Rejected.wav"))?;
+    fs::rename(moved.join("Quarantined.wav"), &local)?;
+    let mut restored = mount(crate::Score::load(&path, true)?)?;
+    recall_take(&mut restored, take.clip)?;
+    assert!(restored.grain_panel.capture.is_some());
+    assert!(restored.song.ctl.native_audio(print).unwrap().channels() == pcm.as_slice());
     Ok(())
 }
 
