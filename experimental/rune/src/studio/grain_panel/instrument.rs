@@ -358,6 +358,16 @@ fn ready(s: &Studio) -> bool {
         && monitor_free(s)
 }
 
+pub(super) fn prepare_enabled(s: &Studio) -> bool {
+    let panel = &s.grain_panel;
+    // An armed button is Stop, including during an independent print.
+    ready(s)
+        || (!panel.instrument.busy()
+            && !panel.editing()
+            && panel.ui.drag.is_none()
+            && monitor_free(s))
+}
+
 fn play(s: &mut Studio, revision: u64, pitch: u8) -> Result<()> {
     if !ready(s)
         || !editor::current(s, revision)
@@ -551,7 +561,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
     )
     .help("Prepare reads the verified crop without playing it. Tap a key to hear the dry grains. Prepare again after edits.")
     .press_on_return()
-    .disabled(!armed && (state.busy() || editing || monitor_blocked));
+    .disabled(!prepare_enabled(s));
     // Rune resolves a held press by path at release. A replacement crop
     // must not inherit a Print press, or turn a held Stop into Prepare.
     let mut piano = row().key(format!("grain-pads-{epoch}")).gap(3.);

@@ -66,7 +66,6 @@ pub(crate) fn enter_instrument(s: &Studio, tx: &mut Tx) -> bool {
     let state = &s.grain_panel;
     if state.editing()
         || state.ui.drag.is_some()
-        || state.instrument.busy()
         || !state
             .capture
             .as_ref()
@@ -74,8 +73,15 @@ pub(crate) fn enter_instrument(s: &Studio, tx: &mut Tx) -> bool {
     {
         return false;
     }
-    tx.scroll_into_view_in("bottom-slot", "grain-prepare");
-    tx.focus_in("grain-instrument", "grain-prepare", true);
+    // The offline phrase remains editable even if another keyboard owns
+    // the monitor. Reveal the same enabled control that receives focus.
+    let target = if instrument::prepare_enabled(s) {
+        "grain-prepare"
+    } else {
+        "grain-phrase"
+    };
+    tx.scroll_into_view_in("bottom-slot", target);
+    tx.focus_in("grain-instrument", target, true);
     tx.instant();
     true
 }

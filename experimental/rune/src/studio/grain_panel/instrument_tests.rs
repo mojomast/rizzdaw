@@ -373,12 +373,8 @@ fn texture_edit_retires_monitor_and_invalidates_old_jobs_and_reset_callbacks() -
     Ok(())
 }
 
-#[test]
-fn narrow_compose_tab_enters_verified_grains_without_starting_a_job() -> Result<()> {
+fn narrow_tab(s: Studio, target: &str) -> rune::Runtime<Studio> {
     use rune::{AppSpec, Env, Key, KeyEvent};
-    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
-    let mut s = print_fixture(folder.path())?;
-    s.paths.local = folder.path().join("profile");
     let before = s.song.doc().clone();
     let size = (760., 320.);
     let mut rt = AppSpec {
@@ -400,10 +396,60 @@ fn narrow_compose_tab_enters_verified_grains_without_starting_a_job() -> Result<
     rt.frame(0.016);
     rt.settle_all();
     rt.frame(0.016);
-    assert_eq!(rt.presented_focus_key(), Some("grain-prepare"));
+    assert_eq!(rt.presented_focus_key(), Some(target));
+    let prepare = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("grain-prepare"))
+        .unwrap();
+    assert_eq!(prepare.disabled, target == "grain-phrase");
     assert!(workspace::mounted(&rt.state, workspace::Panel::Grains));
-    assert!(!rt.state.grain_panel.instrument.busy() && !ready(&rt.state));
     assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    rt
+}
+
+#[test]
+fn narrow_compose_tab_enters_verified_grains_without_starting_a_job() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    s.paths.local = folder.path().join("profile");
+    let rt = narrow_tab(s, "grain-prepare");
+    assert!(!rt.state.grain_panel.instrument.busy() && !ready(&rt.state));
+    Ok(())
+}
+
+#[test]
+fn narrow_tab_reveals_editable_phrase_when_output_is_lost() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    s.paths.local = folder.path().join("profile");
+    s.lost = true;
+    s.grain_panel.instrument.phrase = TextEdit::default();
+    let mut rt = narrow_tab(s, "grain-phrase");
+    rt.paste("64 - 67");
+    rt.frame(0.016);
+    assert_eq!(rt.state.grain_panel.instrument.phrase.text, "64 - 67");
+    assert!(!rt.state.grain_panel.instrument.busy() && !ready(&rt.state));
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.key.as_deref() == Some("grain-print") && !e.disabled)
+    );
+    Ok(())
+}
+
+#[test]
+fn narrow_tab_enters_phrase_while_prepare_is_pending() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    s.paths.local = folder.path().join("profile");
+    let revision = s.grain_panel.revision;
+    start(&mut s, revision, false)?;
+    // No poll: the preparation still owns the worker slot even if finished.
+    let mut rt = narrow_tab(s, "grain-phrase");
+    let job = rt.state.grain_panel.instrument.job.take().unwrap();
+    assert!(matches!(job.handle.join().unwrap()?, Output::Prepared(_)));
+    assert!(!ready(&rt.state));
     Ok(())
 }
 
