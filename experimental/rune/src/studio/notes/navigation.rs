@@ -137,7 +137,7 @@ pub(super) fn stamp_ready(
     Ok(())
 }
 
-fn clear_step(
+pub(super) fn clear_step(
     s: &Studio,
     dest: &Clip,
     next: &rizzdaw_rune::controller::Grid,
