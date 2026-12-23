@@ -1,7 +1,11 @@
-//! S1 characterization of the blocking Studio path, not a retention policy.
-use super::{Controller, Folder, Result, SaveTarget};
+//! S1 characterization of blocking and background Studio saves.
+use super::{Controller, Folder, Result, SaveFlight, SaveTarget};
 use crate::controller::project;
-use std::{fs, path::PathBuf, time::Instant};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
 fn siblings(dir: &Folder, prefix: &str) -> Result<Vec<PathBuf>> {
     let mut paths = Vec::new();
@@ -143,9 +147,7 @@ fn repeated_growth() -> Result<()> {
     Ok(())
 }
 
-#[test]
-#[ignore = "disk timing: run serially on each target volume"]
-fn guarded_latency() -> Result<()> {
+fn latency_cases(run: impl Fn(&str, &Path, &rizz_persist::Extensions) -> Result<()>) -> Result<()> {
     for (case, tracks, bytes) in [
         ("small", 1, 0),
         ("typical", 24, 1 << 20),
@@ -176,12 +178,22 @@ fn guarded_latency() -> Result<()> {
                 .insert("probe".into(), String::from_utf8(payload)?.into());
         }
         let path = project::publish(&seed, &dir.0.join("song.rizz"), &doc, &extensions)?;
-        let mut ctl = Controller::open_preserving(&path, true)?;
-        let mut target = SaveTarget::adopt(&ctl)?;
         eprintln!(
             "case={case} tracks={tracks} payload={bytes} path={}",
             path.display()
         );
+        run(case, &path, &extensions)?;
+        assert_eq!(siblings(&dir, "Rune Backup ")?.len(), 7);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "disk timing: run serially on each target volume"]
+fn guarded_latency() -> Result<()> {
+    latency_cases(|case, path, extensions| {
+        let mut ctl = Controller::open_preserving(path, true)?;
+        let mut target = SaveTarget::adopt(&ctl)?;
         for sample in 1..=7 {
             ctl.set_tempo(135. + f64::from(sample))?;
             let start = Instant::now();
@@ -190,14 +202,67 @@ fn guarded_latency() -> Result<()> {
             assert!(!ctl.undo_stack().is_dirty());
             eprintln!(
                 "case={case} sample={sample} file_bytes={} save_us={}",
-                fs::metadata(&path)?.len(),
+                fs::metadata(path)?.len(),
                 elapsed.as_micros()
             );
         }
-        assert_eq!(siblings(&dir, "Rune Backup ")?.len(), 7);
-        let reopened = project::load(&path)?;
+        let reopened = project::load(path)?;
         assert_eq!(&reopened.document, ctl.project());
         assert_eq!(reopened.extensions.extensions, extensions.extensions);
-    }
-    Ok(())
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "disk timing: compare serially with guarded_latency on the same volume"]
+fn save_flight_latency() -> Result<()> {
+    latency_cases(|case, path, extensions| {
+        let mut ctl = Controller::open_preserving(path, true)?;
+        let mut slot = Some(SaveTarget::adopt(&ctl)?);
+        for sample in 1..=7 {
+            ctl.set_tempo(135. + f64::from(sample))?;
+            let captured = ctl.project().clone();
+            let start = Instant::now();
+            let mut flight = SaveFlight::start(&mut slot, &mut ctl)?;
+            let dispatched = Instant::now();
+            ctl.set_tempo(155. + f64::from(sample))?;
+            let edited = ctl.project().clone();
+
+            // The public API acknowledges inside the terminal poll. Worker
+            // wall time is observed from start's return through that poll,
+            // including the intervening edit and polling cadence.
+            let mut max_poll = Duration::ZERO;
+            let (worker, ack) = loop {
+                let before = Instant::now();
+                let reply = flight.poll(&mut ctl);
+                let after = Instant::now();
+                let cost = after - before;
+                max_poll = max_poll.max(cost);
+                if let Some(result) = reply {
+                    slot = Some(result?);
+                    break (after - dispatched, cost);
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            };
+
+            let reopened = project::load(path)?;
+            assert_eq!(reopened.document, captured);
+            assert_eq!(reopened.extensions.extensions, extensions.extensions);
+            assert_eq!(ctl.project(), &edited);
+            assert!(ctl.undo_stack().is_dirty());
+            assert!(ctl.undo()? && !ctl.undo_stack().is_dirty());
+            assert_eq!(ctl.project(), &captured);
+            assert!(ctl.redo()? && ctl.undo_stack().is_dirty());
+            assert_eq!(ctl.project(), &edited);
+            eprintln!(
+                "case={case} sample={sample} file_bytes={} ui_capture_us={} worker_observed_us={} max_poll_ns={} ack_poll_ns={}",
+                fs::metadata(path)?.len(),
+                (dispatched - start).as_micros(),
+                worker.as_micros(),
+                max_poll.as_nanos(),
+                ack.as_nanos(),
+            );
+        }
+        Ok(())
+    })
 }
