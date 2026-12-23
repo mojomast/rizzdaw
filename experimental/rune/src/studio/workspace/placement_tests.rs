@@ -45,6 +45,12 @@ fn click(rt: &mut Runtime<Studio>, id: &str) {
     settle(rt);
 }
 
+fn rect(rt: &Runtime<Studio>, key: &str) -> [f32; 4] {
+    rt.presented(key)
+        .unwrap_or_else(|| panic!("missing {key}"))
+        .0
+}
+
 fn layouts(rt: &mut Runtime<Studio>) {
     click(rt, "wui-menu-compose");
     click(rt, "wui-item-compose-layouts");
@@ -327,5 +333,116 @@ fn pointer_can_split_and_rejoin_beyond_the_visible_surface() -> anyhow::Result<(
     assert!(rt.find("arrangement").is_some());
     assert!(rt.find("compose-pane-notes").is_some());
     assert!(rt.find("compose-pane-forge").is_some());
+    Ok(())
+}
+
+#[test]
+fn pointer_grip_drop_commits_solved_split_and_focuses_moved_tab() -> anyhow::Result<()> {
+    let mut rt = mounted((1920., 1080.))?;
+    let doc = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let selection = (rt.state.track, rt.state.clip);
+    let arrangement = rt.find("arrangement").unwrap();
+    let original = rt.state.workspace.lower.current().clone();
+    let editors = rt.state.workspace.lower.group_of(Panel::Notes);
+    let forge_group = rt.state.workspace.lower.group_of(Panel::Forge);
+    let [gx, gy, gw, gh] = rect(&rt, "compose-grip");
+    let [fx, fy, fw, fh] = rect(&rt, "compose-pane-forge");
+    let (px, py) = (fx + fw * 0.875, fy + fh * 0.5);
+    rt.pointer_down(gx + gw * 0.5, gy + gh * 0.5);
+    rt.pointer_move(px, py);
+    rt.frame(0.016);
+    assert!(rt.find("compose-snap").is_some());
+    rt.pointer_up(px, py);
+    settle(&mut rt);
+    settle(&mut rt);
+
+    assert!(rt.find("compose-snap").is_none());
+    assert_eq!(rt.presented_focus_key(), Some("wui-tab-notes"));
+    assert!(rt.state.workspace.dragging.is_none());
+    let notes = rt.state.workspace.lower.group_of(Panel::Notes).unwrap();
+    assert_ne!(Some(notes), editors);
+    assert_ne!(Some(notes), forge_group);
+    assert_eq!(rt.state.workspace.lower.group_of(Panel::Forge), forge_group);
+    assert!(workspace::mounted(&rt.state, Panel::Notes));
+    assert!(workspace::mounted(&rt.state, Panel::Forge));
+    let [fx, _, _, _] = rect(&rt, "compose-pane-forge");
+    let [nx, _, _, _] = rect(&rt, "compose-pane-notes");
+    assert!(fx < nx, "the pointer drop lands to the right of Forge");
+    assert_eq!(
+        rt.state.workspace.lower.current().revision(),
+        original.revision() + 1
+    );
+    assert_eq!(rt.find("arrangement"), Some(arrangement));
+    assert_eq!((rt.state.track, rt.state.clip), selection);
+    assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+
+    let solution = rt.state.workspace.lower.solution(1920., 420.).unwrap().0;
+    assert_eq!(solution.panels.len(), Panel::EDITORS.len() + 1);
+    assert_eq!(
+        solution.panels.iter().filter(|pane| pane.active).count(),
+        3,
+        "one pane per live stack; no duplicate or orphan panes"
+    );
+    let encoded = rt.state.workspace.lower.encode().unwrap();
+    let mut restored = crate::workspace::compose::Compose::default();
+    assert!(restored.restore(&encoded, Panel::Notes));
+    assert_eq!(
+        restored.solution(1920., 420.).unwrap(),
+        rt.state.workspace.lower.solution(1920., 420.).unwrap()
+    );
+    Ok(())
+}
+
+#[test]
+fn escape_during_pointer_drag_restores_move_trigger_and_keeps_layout() -> anyhow::Result<()> {
+    let mut rt = mounted((1920., 1080.))?;
+    let original = rt.state.workspace.lower.current().clone();
+    let encoded = rt.state.workspace.lower.encode();
+    let [gx, gy, gw, gh] = rect(&rt, "compose-grip");
+    let [fx, fy, fw, fh] = rect(&rt, "compose-pane-forge");
+    let (px, py) = (fx + fw * 0.875, fy + fh * 0.5);
+    rt.pointer_down(gx + gw * 0.5, gy + gh * 0.5);
+    rt.pointer_move(px, py);
+    rt.frame(0.016);
+    assert!(rt.find("compose-snap").is_some());
+
+    key(&mut rt, Key::Escape, false);
+    settle(&mut rt);
+    settle(&mut rt);
+    assert!(rt.find("compose-snap").is_none());
+    assert_eq!(rt.presented_focus_key(), Some("compose-move"));
+    assert!(rt.state.workspace.dragging.is_none());
+    assert_eq!(rt.state.workspace.lower.current(), &original);
+    assert_eq!(rt.state.workspace.lower.encode(), encoded);
+    assert!(rt.find("compose-placement").is_none());
+    assert!(rt.find("compose-pane-notes").is_some());
+    Ok(())
+}
+
+#[test]
+fn move_chooser_refuses_a_destination_after_the_solved_layout_changes() -> anyhow::Result<()> {
+    let mut rt = mounted((1920., 1080.))?;
+    let doc = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let selection = (rt.state.track, rt.state.clip);
+    click(&mut rt, "compose-move");
+    assert!(rt.find("compose-placement").is_some());
+    rt.update(|s, _| s.workspace.lower.resize(0.62, true));
+    let revised = rt.state.workspace.lower.current().clone();
+    key(&mut rt, Key::Enter, false);
+    assert!(rt.find("compose-placement").is_none());
+    assert!(rt.state.notice.contains("Layout changed"));
+    assert_eq!(rt.state.workspace.lower.current(), &revised);
+    assert_eq!(rt.state.workspace.lower.ratio_bp(), 6200);
+    assert_eq!(
+        rt.state.workspace.lower.group_of(Panel::Notes),
+        rt.state.workspace.lower.group_of(Panel::Automation)
+    );
+    assert_eq!(rt.presented_focus_key(), Some("compose-move"));
+    assert_eq!((rt.state.track, rt.state.clip), selection);
+    assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
     Ok(())
 }
