@@ -335,6 +335,107 @@ fn chord_stamp_preflights_capacity_trim_and_pitch_before_publishing() -> Result<
 }
 
 #[test]
+fn chord_progression_is_atomic_undoable_and_refuses_at_the_clip_end() -> Result<()> {
+    let (_folder, mut ctl, id) = rolled_chord()?;
+    let source = clip(&ctl, id);
+    let window = ctl.midi_window(&source);
+    assert_eq!(window, 0..BAR);
+    let before = ctl.project().clone();
+    let depth = ctl.undo_stack().undo_len();
+    let revision = ctl.document_revision();
+    let chords = vec![
+        vec![60, 64, 67],
+        vec![67, 71, 74],
+        vec![69, 72, 76],
+        vec![65, 69, 72],
+    ];
+    let overflow = vec![60, 64, 128];
+    for (start, stride, duration, candidate) in [
+        (1921_i64, 480_i64, 480_i64, chords.clone()),
+        (1920, 480, 481, chords.clone()),
+        (1920, 0, 480, chords.clone()),
+        (1920, 480, 0, chords.clone()),
+        (1920, 480, 480, vec![vec![60, 60, 67]; 4]),
+        (1920, 480, 480, vec![vec![64, 60, 67]; 4]),
+        (1920, 480, 480, vec![overflow.clone(); 4]),
+        (1920, 480, 480, vec![]),
+        (1920, 480, 480, vec![vec![]; 4]),
+    ] {
+        assert!(
+            ctl.insert_progression(&source, start, stride, &candidate, duration, 90)
+                .is_err(),
+            "{start}/{stride}/{duration}"
+        );
+        assert!(Arc::ptr_eq(&before, ctl.project()));
+        assert_eq!(ctl.undo_stack().undo_len(), depth);
+        assert_eq!(ctl.document_revision(), revision);
+    }
+    let mut grid = DocumentController::midi_grid(&source)?;
+    grid.notes.resize(MAX_NOTES - 5, note(100, 100, 40, 70));
+    assert!(!grid.progression_fits(&window, 1920, 480, 480, &chords));
+    assert!(grid.progression_fits(&window, 1920, 480, 480, &chords[..1]));
+
+    let expected = [
+        note(1920, 480, 60, 90),
+        note(1920, 480, 64, 90),
+        note(1920, 480, 67, 90),
+        note(2400, 480, 67, 90),
+        note(2400, 480, 71, 90),
+        note(2400, 480, 74, 90),
+        note(2880, 480, 69, 90),
+        note(2880, 480, 72, 90),
+        note(2880, 480, 76, 90),
+        note(3360, 480, 65, 90),
+        note(3360, 480, 69, 90),
+        note(3360, 480, 72, 90),
+    ];
+    ctl.insert_progression(&source, 1920, 480, &chords, 480, 90)?;
+    let after = ctl.project().clone();
+    assert_ne!(before, after);
+    assert_eq!(ctl.undo_stack().undo_len(), depth + 1);
+    assert_eq!(
+        &DocumentController::midi_grid(&clip(&ctl, id))?.notes[4..],
+        &expected[..]
+    );
+    let reopened = DocumentController::open(ctl.save_copy()?, true)?;
+    assert_eq!(
+        &DocumentController::midi_grid(&clip(&reopened, id))?.notes[4..],
+        &expected[..]
+    );
+    // The pre-edit clip handle is stale after publication.
+    assert!(
+        ctl.insert_progression(&source, 1920, 480, &chords, 480, 90)
+            .is_err()
+    );
+    assert!(Arc::ptr_eq(&after, ctl.project()));
+    assert_eq!(ctl.undo_stack().undo_len(), depth + 1);
+    assert!(ctl.undo()?);
+    assert!(Arc::ptr_eq(&before, ctl.project()));
+    assert!(ctl.redo()?);
+    assert_eq!(ctl.project(), &after);
+    assert!(ctl.undo()?);
+    assert!(Arc::ptr_eq(&before, ctl.project()));
+
+    // An off-grid cursor keeps its exact phase; nothing snaps to the grid.
+    ctl.insert_progression(&source, 360, 480, &chords[..2], 240, 77)?;
+    let notes = DocumentController::midi_grid(&clip(&ctl, id))?.notes;
+    assert_eq!(
+        &notes[4..],
+        &[
+            note(360, 240, 60, 77),
+            note(360, 240, 64, 77),
+            note(360, 240, 67, 77),
+            note(840, 240, 67, 77),
+            note(840, 240, 71, 77),
+            note(840, 240, 74, 77),
+        ]
+    );
+    assert!(ctl.undo()?);
+    assert!(Arc::ptr_eq(&before, ctl.project()));
+    Ok(())
+}
+
+#[test]
 fn staccato_gates_playable_tails_without_reordering_doubles_or_touching_archives() -> Result<()> {
     let (_folder, mut ctl, id) = rolled_chord()?;
     ctl.set_tempo(120.)?;

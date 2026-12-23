@@ -164,6 +164,39 @@ impl Grid {
             && keys.windows(2).all(|pair| pair[0] < pair[1])
     }
 
+    /// Validate a whole chord progression before anything is written. Every
+    /// chord must fit its own slot, and the combined voicing must respect the
+    /// single pattern capacity rather than checking each chord against the
+    /// unchanged base list.
+    pub fn progression_fits(
+        &self,
+        window: &std::ops::Range<i64>,
+        start: i64,
+        stride: i64,
+        duration: i64,
+        chords: &[Vec<u8>],
+    ) -> bool {
+        if chords.is_empty() || stride <= 0 || duration <= 0 {
+            return false;
+        }
+        let Some(total) = chords
+            .iter()
+            .try_fold(0usize, |sum, keys| sum.checked_add(keys.len()))
+        else {
+            return false;
+        };
+        if total > MAX_NOTES.saturating_sub(self.notes.len()) {
+            return false;
+        }
+        chords.iter().enumerate().all(|(i, keys)| {
+            let slot = i64::try_from(i)
+                .ok()
+                .and_then(|i| i.checked_mul(stride))
+                .and_then(|offset| start.checked_add(offset));
+            slot.is_some_and(|tick| self.stamp_fits(window, tick, duration, keys))
+        })
+    }
+
     fn selection_mask(&self, indices: &[usize]) -> Result<Vec<bool>> {
         ensure!(!indices.is_empty(), "No notes selected");
         ensure!(indices.len() <= self.notes.len(), "Too many notes selected");
@@ -891,6 +924,40 @@ impl DocumentController {
                 key,
                 velocity,
             }));
+            Ok(true)
+        })
+    }
+
+    /// Place every chord in one undoable edit. All slots are validated against
+    /// the playable window, pattern length, pitch range and pattern capacity
+    /// before the snapshot is written, so an end-of-clip clash refuses the
+    /// whole progression instead of leaving earlier chords behind.
+    pub fn insert_progression(
+        &mut self,
+        source: &Arc<Clip>,
+        start: i64,
+        stride: i64,
+        chords: &[Vec<u8>],
+        duration: i64,
+        velocity: u8,
+    ) -> Result<()> {
+        self.ensure_midi_batch_ready()?;
+        let window = self.midi_window(source);
+        self.change_midi(source, "Insert chord progression", |grid| {
+            ensure!(
+                grid.progression_fits(&window, start, stride, duration, chords)
+                    && (1..=127).contains(&velocity),
+                "Progression does not fit inside the clip · nothing written"
+            );
+            for (i, keys) in chords.iter().enumerate() {
+                let tick = start + i as i64 * stride;
+                grid.notes.extend(keys.iter().map(|&key| Note {
+                    start: tick,
+                    duration,
+                    key,
+                    velocity,
+                }));
+            }
             Ok(true)
         })
     }

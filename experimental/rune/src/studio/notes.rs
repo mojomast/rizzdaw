@@ -41,6 +41,8 @@ pub(super) mod overview;
 #[cfg(feature = "workspace-experimental")]
 #[path = "notes/performance.rs"]
 mod performance;
+#[path = "notes/progression.rs"]
+mod progression;
 #[path = "notes/ruler.rs"]
 pub(super) mod ruler;
 #[path = "notes/targets.rs"]
@@ -1492,6 +1494,11 @@ fn grid_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
             tx.instant();
             return true;
         }
+        rune::Key::Text(ref key) if key == "g" => {
+            progression::place(s);
+            tx.instant();
+            return true;
+        }
         _ => return false,
     };
     target.is_some_and(|index| choose_note(s, tx, index))
@@ -1759,6 +1766,7 @@ fn toolbar_model(s: &Studio) -> Vec<(String, bool)> {
         if tiers.octave_controls {
             items.push(("notes-octave-down".into(), octave_target(s, -1).is_some()));
             items.push(("notes-octave-up".into(), octave_target(s, 1).is_some()));
+            items.push((progression::BUTTON.to_owned(), progression::ready(s)));
         }
     }
     let velocity = s.notes.new_velocity.unwrap_or(96);
@@ -1839,6 +1847,7 @@ fn toolbar_cursor_index(s: &Studio, items: &[(String, bool)]) -> Option<usize> {
                         | "notes-length"
                         | "notes-transforms"
                         | "notes-staccato"
+                        | "notes-progression"
                 ))
                 && Some(key) == s.notes.toolbar_cursor.as_ref()
         })
@@ -1878,7 +1887,8 @@ fn toolbar_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         | "notes-scale"
         | "notes-scale-root"
         | "notes-step-dur-up"
-        | "notes-step-dur-down"),
+        | "notes-step-dur-down"
+        | "notes-progression"),
     ) = s.notes.toolbar_cursor.as_deref()
         && !items.iter().any(|(key, _)| key == old)
         && matches!(&event.key, rune::Key::Enter | rune::Key::Text(_))
@@ -2119,6 +2129,11 @@ fn activate_toolbar(s: &mut Studio, tx: &mut Tx, key: &str) -> bool {
         }
         "notes-chord" => {
             cycle_stamp(s);
+            tx.instant();
+            true
+        }
+        "notes-progression" => {
+            progression::place(s);
             tx.instant();
             true
         }
@@ -3336,7 +3351,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .label(format!(
             concat!(
                 "Piano roll for {}. {} notes, {} bars. {}Arrows select, Enter seeks. Shift+Enter cues the first sounding note of the selection and reports its range. L sets the rehearsal loop to the played selection. {primary}+Shift+Left or Right moves the loop one pass earlier or later. {primary}+Shift+W previews a copy one stored loop earlier in this clip, {primary}+Shift+D one loop later. Enter applies, Escape cancels. {primary}+Shift+P compares with the stored loop. {primary}+Shift+Home reveals its first missed edge without seeking. {primary}+Shift+End extends the loop to cover the selection without toggling playback. {primary}+Shift+Page Up selects attacks in the loop, Page Down with the same modifiers includes held notes. ",
-                "P picks up the primary note's pitch and velocity for step entry. O picks up its onset. Q picks up its written duration as an exact advance and gate. N rests one step. B or C finds the previous or next free step for the full gated voicing. Shift+End continues at an adjacent clip. I subdivides one note into ratchet strikes. R repeats the selected phrase by count and beat interval. ",
+                "P picks up the primary note's pitch and velocity for step entry. O picks up its onset. Q picks up its written duration as an exact advance and gate. N rests one step. B or C finds the previous or next free step for the full gated voicing. Shift+End continues at an adjacent clip. I subdivides one note into ratchet strikes. R repeats the selected phrase by count and beat interval. G places the diatonic 1-5-6-4 chord progression using the current inversion, advance and gate. ",
                 "{primary}+Shift+M previews moving the first attack to the step cursor. {primary}+Shift+F aligns the last release instead. Enter applies, Escape cancels. ",
                 "Period previews staccato. Type a percentage of each playable length, Enter applies, Escape cancels. {primary}+Shift+R strums simultaneous notes by signed ticks in pitch order, preserving releases. ",
                 "{primary}+Shift+H accents every nth selected attack, counting chords once. {}",
@@ -4351,6 +4366,27 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 );
             }
         }
+        if tiers.octave_controls {
+            let enabled = progression::ready(s);
+            toolbar = toolbar.child(
+                toolbar_wire(
+                    p.control(progression::BUTTON, "1-5-6-4", 80., false, |s| {
+                        progression::place(s);
+                    })
+                    .label(
+                        "Place diatonic 1-5-6-4 progression at the step cursor using the current inversion, advance and gate. One undo.",
+                    )
+                    .help(
+                        "Uses the clip key and the current step advance, gate and velocity. Refuses at the clip end without partial writes. Grid shortcut G.",
+                    )
+                    .disabled(!enabled),
+                    progression::BUTTON,
+                    cursor_key.as_deref() == Some(progression::BUTTON),
+                    p.accent,
+                )
+                .absolute(1012. * u, y - 36. * u),
+            );
+        }
         let bar = cursor / BAR + 1;
         let beat = (cursor % BAR) / (BAR / 4) + 1;
         panel = panel.child(
@@ -4687,6 +4723,10 @@ mod tests {
 
     mod navigation_tests {
         include!("notes/navigation_tests.rs");
+    }
+
+    mod progression_tests {
+        include!("notes/progression_tests.rs");
     }
 
     #[test]
