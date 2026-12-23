@@ -85,6 +85,17 @@ impl Sound {
         )
     }
 
+    fn apply_preview(self, s: &mut Studio) {
+        super::instrument::interrupt(s);
+        if let Some(capture) = &mut s.grain_panel.capture
+            && let Origin::Clip { texture, .. } = &mut capture.origin
+        {
+            *texture = self.texture;
+            capture.preview.position = self.position;
+            capture.preview.spray = self.spray;
+        }
+    }
+
     fn recall(self, s: &mut Studio, revision: u64, name: &str) {
         if !self.valid() || Self::read(s, revision).is_none() {
             return;
@@ -103,9 +114,26 @@ impl Sound {
     }
 }
 
+fn factory_entries() -> [(&'static str, Sound); 3] {
+    [
+        FACTORY[0],
+        FACTORY[1],
+        (
+            "Init",
+            Sound {
+                texture: Texture::default(),
+                position: 0.5,
+                spray: 0.,
+            },
+        ),
+    ]
+}
+
 pub(super) struct Picker {
     revision: u64,
     token: Uuid,
+    initial: Sound,
+    comparing: Option<(String, Sound)>,
     bank: Bank,
     name: TextEdit,
     confirm: Option<usize>,
@@ -113,7 +141,10 @@ pub(super) struct Picker {
 }
 
 fn open(s: &mut Studio, revision: u64) {
-    if s.grain_panel.presets.is_some() || Sound::read(s, revision).is_none() {
+    let Some(initial) = Sound::read(s, revision) else {
+        return;
+    };
+    if s.grain_panel.presets.is_some() {
         return;
     }
     match Bank::load(&s.paths.local) {
@@ -121,6 +152,8 @@ fn open(s: &mut Studio, revision: u64) {
             s.grain_panel.presets = Some(Picker {
                 revision,
                 token: Uuid::new_v4(),
+                initial,
+                comparing: None,
                 bank,
                 name: TextEdit::default(),
                 confirm: None,
@@ -183,8 +216,11 @@ pub(super) fn bar(s: &Studio, t: Tokens, revision: u64) -> El {
 #[derive(Clone, Copy)]
 enum Action {
     Close,
+    Revert,
     Save,
     Load(usize),
+    CompareSaved(usize),
+    CompareFactory(usize),
     Arm(usize),
     Delete(usize),
     Cancel,
@@ -198,25 +234,72 @@ fn act(s: &mut Studio, token: Uuid, action: Action) {
         return;
     }
     let revision = p.revision;
+    let initial = p.initial;
+    let comparing = p.comparing.is_some();
     let Some(sound) = Sound::read(s, revision) else {
         return;
     };
     let Some(p) = s.grain_panel.presets.as_mut() else {
         return;
     };
-    if p.confirm.is_some() && !matches!(action, Action::Close | Action::Cancel | Action::Delete(_))
+    if p.confirm.is_some()
+        && !matches!(
+            action,
+            Action::Close | Action::Revert | Action::Cancel | Action::Delete(_)
+        )
     {
         return;
     }
     let result = match action {
         Action::Close => {
-            s.grain_panel.presets = None;
+            if comparing {
+                interrupt(s);
+            } else {
+                s.grain_panel.presets = None;
+            }
+            return;
+        }
+        Action::Revert => {
+            initial.recall(s, revision, "Cancelled");
             return;
         }
         Action::Load(index) => {
             if let Some((name, preset)) = p.bank.entries().get(index).cloned() {
                 preset.recall(s, revision, &name);
             }
+            return;
+        }
+        Action::CompareSaved(index) => {
+            let Some((name, preset)) = p.bank.entries().get(index).cloned() else {
+                return;
+            };
+            if !preset.valid() {
+                return;
+            }
+            p.comparing = Some((name.clone(), preset));
+            p.message = format!(
+                "Comparing {name}: {} · original: {}",
+                preset.describe(),
+                initial.describe()
+            );
+            preset.apply_preview(s);
+            return;
+        }
+        Action::CompareFactory(index) => {
+            let entries = factory_entries();
+            let Some(&(name, preset)) = entries.get(index) else {
+                return;
+            };
+            if !preset.valid() {
+                return;
+            }
+            p.comparing = Some((name.to_owned(), preset));
+            p.message = format!(
+                "Comparing {name}: {} · original: {}",
+                preset.describe(),
+                initial.describe()
+            );
+            preset.apply_preview(s);
             return;
         }
         Action::Save => p.bank.add(&s.paths.local, &p.name.text, sound).map(|_| {
@@ -256,13 +339,27 @@ pub(super) fn view(p: &Picker, t: Tokens, w: f32, h: f32) -> El {
     let action = |key: &str, face: &str, label: &str, size, event| {
         button(t, key, face, label, size, move |s| act(s, token, event)).press_on_return()
     };
+    let comparing = p.comparing.is_some();
     let mut head = row().gap(6.).center_y().child(action(
         "grain-presets-back",
-        "Back",
-        "Return to grain instrument",
+        if comparing { "Keep" } else { "Back" },
+        if comparing {
+            "Keep compared preset and return to grain instrument"
+        } else {
+            "Return to grain instrument"
+        },
         56.,
         Action::Close,
     ));
+    if comparing && p.confirm.is_none() {
+        head = head.child(action(
+            "grain-presets-revert",
+            "Cancel",
+            "Restore original five grain controls and close",
+            68.,
+            Action::Revert,
+        ));
+    }
     if let Some(index) = p.confirm {
         head = head
             .child(action(
@@ -286,7 +383,7 @@ pub(super) fn view(p: &Picker, t: Tokens, w: f32, h: f32) -> El {
             .placeholder("Name this texture", t.secondary)
             .single_line()
             .max_len(32)
-            .size(width - 146., 28.)
+            .size((width - if comparing { 220. } else { 146. }).max(96.), 28.)
             .padding(4.)
             .fill(t.background)
             .color(t.text)
@@ -327,6 +424,8 @@ pub(super) fn view(p: &Picker, t: Tokens, w: f32, h: f32) -> El {
                 token,
                 if confirming {
                     Action::Cancel
+                } else if comparing {
+                    Action::Revert
                 } else {
                     Action::Close
                 },
@@ -346,6 +445,30 @@ pub(super) fn view(p: &Picker, t: Tokens, w: f32, h: f32) -> El {
                 .w(width)
                 .wrap(),
         );
+    let mut factory_row = row()
+        .gap(4.)
+        .center_y()
+        .child(text("Factory").font(CAPTION).color(t.secondary).w(54.));
+    for (i, (name, sound)) in factory_entries().into_iter().enumerate() {
+        let active = p
+            .comparing
+            .as_ref()
+            .is_some_and(|(n, s)| n == name && *s == sound);
+        let btn = action(
+            &format!("grain-preset-compare-factory-{i}"),
+            name,
+            &format!("Compare factory {name}: {}", sound.describe()),
+            64.,
+            Action::CompareFactory(i),
+        )
+        .disabled(confirming);
+        factory_row = factory_row.child(if active {
+            btn.fill(t.accent.alpha(0.24))
+        } else {
+            btn
+        });
+    }
+    let body = body.child(factory_row);
     if p.bank.entries().is_empty() {
         return body.child(text("No saved textures yet").font(LABEL).color(t.text));
     }
@@ -358,7 +481,11 @@ pub(super) fn view(p: &Picker, t: Tokens, w: f32, h: f32) -> El {
     for (i, (name, sound)) in p.bank.entries().iter().enumerate() {
         let details = sound.describe();
         let show_details = width >= 640.;
-        let name_w = width - 80. - if show_details { 368. } else { 0. };
+        let name_w = (width - 156. - if show_details { 368. } else { 0. }).max(72.);
+        let active = p
+            .comparing
+            .as_ref()
+            .is_some_and(|(n, s)| n == name && *s == *sound);
         let load = action(
             &format!("grain-preset-load-{i}"),
             name,
@@ -368,7 +495,20 @@ pub(super) fn view(p: &Picker, t: Tokens, w: f32, h: f32) -> El {
         )
         .help(details.clone())
         .disabled(confirming);
-        let mut line = row().gap(6.).center_y().child(load);
+        let compare = action(
+            &format!("grain-preset-compare-{i}"),
+            "Compare",
+            &format!("Compare {name} without closing. {details}"),
+            70.,
+            Action::CompareSaved(i),
+        )
+        .disabled(confirming);
+        let compare = if active {
+            compare.fill(t.accent.alpha(0.24))
+        } else {
+            compare
+        };
+        let mut line = row().gap(6.).center_y().child(load).child(compare);
         if show_details {
             line = line.child(
                 text(details)
@@ -392,4 +532,244 @@ pub(super) fn view(p: &Picker, t: Tokens, w: f32, h: f32) -> El {
         );
     }
     body.child(list)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::{self, Panel};
+    use rune::{Cx, Env, KeyEvent, Runtime};
+    use std::{
+        path::Path,
+        sync::Arc,
+        time::{Duration, Instant},
+    };
+
+    fn current_five(s: &Studio) -> [f32; 5] {
+        let capture = s.grain_panel.capture.as_ref().unwrap();
+        let Origin::Clip { texture, .. } = &capture.origin else {
+            panic!("expected clip origin");
+        };
+        [
+            texture.size_ms,
+            texture.density,
+            texture.pitch,
+            capture.preview.position,
+            capture.preview.spray,
+        ]
+    }
+
+    fn current_crop(s: &Studio) -> super::super::frames::Span {
+        let capture = s.grain_panel.capture.as_ref().unwrap();
+        let Origin::Clip { crop, .. } = &capture.origin else {
+            panic!("expected clip origin");
+        };
+        crop.current
+    }
+
+    #[test]
+    fn compare_saved_and_factory_presets_cancel_cleanly_preserve_crop_phrase_retire_keys_persist_and_refuse_stale()
+    -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let local = dir.path().join("local");
+        std::fs::create_dir_all(&local)?;
+        let path = crate::Controller::create(&dir.path().join("Presets.rizz"))?;
+        let mut song = crate::Score::load(&path, true)?;
+        let audio =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow/break.wav");
+        let track = song.ctl.add_track("Grain Source")?;
+        let clip_a = song.ctl.import_audio(&audio, track, 0)?;
+        let clip_b = song.ctl.duplicate_clip(clip_a)?;
+        song.ctl.move_clip(clip_b, 3840)?;
+        let saved_path = dir.path().join("PresetsSaved.rizz");
+        song.ctl.save_as(&saved_path)?;
+        song.reindex();
+
+        let ti = song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == track)
+            .unwrap();
+        let before = song.doc().clone();
+
+        let setup_studio = |song: crate::Score| {
+            let mut s = Studio::new(song);
+            s.paths.local = local.clone();
+            s.switch(crate::Page::Arrange);
+            s.layout = Default::default();
+            s.select_clip(ti, 0);
+            workspace::open(&mut s);
+            workspace::activate_editor(&mut s, Panel::Grains);
+            super::super::request_clip(&mut s);
+            let until = Instant::now() + Duration::from_secs(15);
+            while s.grain_panel.loader.waiting() {
+                super::super::project::poll(&mut s);
+                assert!(Instant::now() < until);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            s
+        };
+
+        let mut s = setup_studio(song);
+        // Set a custom 5-control sound, custom crop, and custom phrase.
+        let initial_sound = Sound {
+            texture: Texture {
+                size_ms: 95.,
+                density: 14.,
+                pitch: 3.5,
+            },
+            position: 0.31,
+            spray: 0.07,
+        };
+        let rev0 = s.grain_panel.revision;
+        initial_sound.recall(&mut s, rev0, "Custom");
+        s.grain_panel.instrument.test_phrase_mut().text = "c4:8 d4:8 e4:4".into();
+        if let Some(c) = &mut s.grain_panel.capture
+            && let Origin::Clip { crop, .. } = &mut c.origin
+        {
+            let next = super::super::frames::Span {
+                start: crop.bounds.start + 32,
+                end: crop.bounds.end - 32,
+            };
+            assert!(crop.set(next));
+            (c.preview.crop_start, c.preview.crop_end) = crop.current.normalized(crop.bounds);
+        }
+        let saved_crop = current_crop(&s);
+        let saved_five = [95., 14., 3.5, 0.31, 0.07];
+        assert_eq!(current_five(&s), saved_five);
+
+        let mut rt = Runtime::new(
+            s,
+            |s, cx: &mut Cx<Studio>| super::super::view(s, cx, 760., 460.),
+            (760., 460.),
+            Env::new(true, 1.),
+        );
+        rt.poll = Some(crate::poll);
+        rt.frame(0.);
+
+        // 1. Save a custom preset to local bank, then close picker.
+        rt.click("grain-presets");
+        rt.frame(0.016);
+        rt.update(|s, tx| {
+            s.grain_panel.presets.as_mut().unwrap().name.text = "Warm Pad".into();
+            tx.instant();
+        });
+        rt.frame(0.016);
+        rt.click("grain-preset-save");
+        rt.frame(0.016);
+        assert!(rt.find("grain-preset-load-0").is_some());
+        rt.click("grain-presets-back");
+        rt.frame(0.016);
+
+        // 2. Change to a distinct starting sound, prepare keys and hold a key gate!
+        let working = Sound {
+            texture: Texture {
+                size_ms: 60.,
+                density: 24.,
+                pitch: -4.0,
+            },
+            position: 0.62,
+            spray: 0.22,
+        };
+        let rev1 = rt.state.grain_panel.revision;
+        working.recall(&mut rt.state, rev1, "Working");
+        let working_five = [60., 24., -4.0, 0.62, 0.22];
+        assert_eq!(current_five(&rt.state), working_five);
+
+        rt.click("grain-prepare");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !rt.state.grain_panel.instrument.test_ready() {
+            assert!(Instant::now() < deadline, "{}", rt.state.notice);
+            rt.frame(0.016);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rt.frame(0.016);
+        rt.click("grain-note-60");
+        rt.frame(0.016);
+        assert!(rt.state.grain_panel.instrument.test_gate());
+
+        // 3. Open picker, compare factory Vocal, compare saved "Warm Pad", verify held-key retirement,
+        //    5-control recall, and crop/phrase preservation.
+        rt.click("grain-presets");
+        rt.frame(0.016);
+        rt.click("grain-preset-compare-factory-0");
+        rt.frame(0.016);
+        assert_eq!(current_five(&rt.state), [110., 18., 0., 0.45, 0.12]);
+        assert!(!rt.state.grain_panel.instrument.test_gate());
+        assert!(!rt.state.grain_panel.instrument.test_ready());
+        assert_eq!(current_crop(&rt.state), saved_crop);
+        assert_eq!(
+            rt.state.grain_panel.instrument.test_phrase(),
+            "c4:8 d4:8 e4:4"
+        );
+        assert!(rt.find("grain-presets-revert").is_some());
+
+        rt.click("grain-preset-compare-0");
+        rt.frame(0.016);
+        assert_eq!(current_five(&rt.state), saved_five);
+        assert_eq!(current_crop(&rt.state), saved_crop);
+        assert_eq!(
+            rt.state.grain_panel.instrument.test_phrase(),
+            "c4:8 d4:8 e4:4"
+        );
+
+        // 4. Clean cancel via Escape restores exact `working_five` and closes picker.
+        let esc = KeyEvent::from(Key::Escape);
+        rt.key(esc.clone());
+        rt.key_up(esc);
+        rt.frame(0.016);
+        assert!(rt.state.grain_panel.presets.is_none());
+        assert_eq!(current_five(&rt.state), working_five);
+        assert_eq!(current_crop(&rt.state), saved_crop);
+        assert_eq!(
+            rt.state.grain_panel.instrument.test_phrase(),
+            "c4:8 d4:8 e4:4"
+        );
+
+        // 5. Re-open, compare factory Scatter, and cleanly cancel via Cancel button (`grain-presets-revert`).
+        rt.click("grain-presets");
+        rt.frame(0.016);
+        rt.click("grain-preset-compare-factory-1");
+        rt.frame(0.016);
+        assert_eq!(current_five(&rt.state), [28., 32., 0., 0.02, 0.18]);
+        rt.click("grain-presets-revert");
+        rt.frame(0.016);
+        assert!(rt.state.grain_panel.presets.is_none());
+        assert_eq!(current_five(&rt.state), working_five);
+
+        // 6. Stale-selection refusal: capture token + revision, swap clip selection, verify stale act/recall no-ops.
+        rt.click("grain-presets");
+        rt.frame(0.016);
+        let stale_token = rt.state.grain_panel.presets.as_ref().unwrap().token;
+        let stale_rev = rt.state.grain_panel.revision;
+        rt.update(|s, tx| {
+            s.select_clip(ti, 1);
+            tx.instant();
+        });
+        act(&mut rt.state, stale_token, Action::CompareSaved(0));
+        initial_sound.recall(&mut rt.state, stale_rev, "Stale");
+        assert_eq!(current_five(&rt.state), working_five);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+
+        // 7. Restart persistence: fresh Studio instance loads "Warm Pad" from `local` and recalls all 5 controls.
+        let reloaded_song = crate::Score::load(&saved_path, true)?;
+        let mut s2 = setup_studio(reloaded_song);
+        let rev2 = s2.grain_panel.revision;
+        open(&mut s2, rev2);
+        let tok2 = s2.grain_panel.presets.as_ref().unwrap().token;
+        assert_eq!(
+            s2.grain_panel
+                .presets
+                .as_ref()
+                .unwrap()
+                .bank
+                .entries()
+                .len(),
+            1
+        );
+        act(&mut s2, tok2, Action::Load(0));
+        assert_eq!(current_five(&s2), saved_five);
+        Ok(())
+    }
 }

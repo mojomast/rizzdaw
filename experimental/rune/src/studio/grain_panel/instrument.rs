@@ -96,6 +96,26 @@ impl State {
             .as_ref()
             .is_some_and(|job| job.stamp.region.is_some())
     }
+
+    #[cfg(test)]
+    pub(super) fn test_phrase_mut(&mut self) -> &mut TextEdit {
+        &mut self.phrase
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_phrase(&self) -> &str {
+        &self.phrase.text
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_ready(&self) -> bool {
+        self.ready.is_some()
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_gate(&self) -> bool {
+        self.gate.is_some()
+    }
 }
 
 struct Stamp {
