@@ -1,5 +1,9 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 28 · CP4d assessment received
+
+[Baba](https://github.com/mojomast/rizzdaw/issues/37#issuecomment-8008203149): core 90/100, professional workspace 82.5/100. Four prior productions revised, reopened and exported. Daily use withheld: missing demo blocks launch, path-field Ctrl+A, project-folder clutter. Listening unassessed. Prioritize portable Welcome startup.
+
 ### Cycle 27 · Gate 4j
 
 [RE2 passed 87 selected automated tests](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8007941638). Legacy recipe compatibility remains blocked on the witness executable. [Follow-up assigned](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8008088031). Ordinary application qualification pending.

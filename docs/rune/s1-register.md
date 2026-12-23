@@ -1,5 +1,9 @@
 # S1 integration and conflict register
 
+## Cycle 28 · #37 startup blocker
+
+CP4d and UI trial `3055b4e06` share the same Linux demo resolver. Isolated extracted Rust probe returned a nonexistent path without installed or source examples and found an adjacent sentinel with the expected name. This tests resolution only. Welcome propagates open failure; relink also depends on the demo. Require a safe fallback with no overwrite, no phantom recents and preserved explicit-project errors. Check path focus, sibling file provenance (#207), missing export folders and Strings panel identity separately.
+
 ## Cycle 27 · Gate 4j replay
 
 Verified `f0e3dd740` triple and both lock hashes against RE2 receipt. Trial merge with `a8a192fef` produced tree `8ed5cd776bffb5a53cc61e0a67961b87803f64ce`, differing from 4j only in dashboard and register. RE2 passed 87/87 selected tests; separate legacy reader probe exited 101 without the required witness. V9–16 assigned using isolated witness source `75152e38e` and preserved 4j executables. Integration pending.
