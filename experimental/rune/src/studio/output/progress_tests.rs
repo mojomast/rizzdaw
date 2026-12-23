@@ -316,6 +316,17 @@ fn silent_stem_report_tracks_the_delivered_job_and_retires_on_master_export() ->
     let id = &rt.state.output.tasks.model.as_ref().unwrap().jobs[0].job_id;
     let key = format!("wui-exr-{id}-0-stem-0");
     assert!(rt.find(&key).is_some());
+    let label = element_label(&rt, &key);
+    assert!(
+        label.contains("samples over 0 dBFS L0 R0") && label.contains("silent pre-dither"),
+        "{label}"
+    );
+    assert!(
+        element_text(&rt, &format!("wui-exr-{id}-0-stem-0-text")).contains("silent pre-dither")
+    );
+    assert!(element_text(&rt, "export-report-master").contains("Stems only · no master"));
+    assert!(element_text(&rt, "export-report-preclamp").contains("stems only"));
+    assert!(rt.find(&format!("wui-exr-{id}-0-master")).is_none());
     assert!(rt.state.output.message.contains(&names[0]));
     let last = rt.state.output.last.clone().unwrap();
     rt.update(|s, tx| {
@@ -338,6 +349,18 @@ fn silent_stem_report_tracks_the_delivered_job_and_retires_on_master_export() ->
     assert!(rt.state.output.progress.completed_silent_stems().is_none());
     assert!(rt.find(&key).is_none());
     assert!(rt.find("export-report-master").is_some());
+    assert!(element_text(&rt, "export-report-master").contains("Master silent pre-dither"));
+    assert!(element_text(&rt, "export-report-stems").contains("Mix only · no stems"));
+    let master_report = format!(
+        "{}-0",
+        rt.state.output.tasks.model.as_ref().unwrap().jobs[0].job_id
+    );
+    let master_face = element_text(&rt, &format!("wui-exr-{master_report}-master"));
+    assert!(master_face.contains("silent pre-dither"), "{master_face}");
+    assert!(
+        !master_face.contains("no measurement") && !master_face.contains("missing"),
+        "{master_face}"
+    );
     Ok(())
 }
 
@@ -601,5 +624,380 @@ fn delayed_success_keeps_newer_notice_and_extensionless_retry_cannot_replace_wav
     assert!(!base.exists());
     assert_eq!(std::fs::read(&target)?, original);
     std::fs::remove_file(target)?;
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn element_text(rt: &Runtime<Studio>, key: &str) -> String {
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+        .and_then(|e| e.text)
+        .unwrap_or_else(|| panic!("missing text element {key}"))
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn element_label(rt: &Runtime<Studio>, key: &str) -> String {
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+        .and_then(|e| e.label)
+        .unwrap_or_else(|| panic!("missing label element {key}"))
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn decoded_levels(path: &std::path::Path) -> anyhow::Result<([f32; 2], [f64; 2], [u64; 2], u64)> {
+    let audio = rizz_media::decode_file(path)?.buffer;
+    let frames = audio.frames();
+    let mut peak = [0_f32; 2];
+    let mut energy = [0_f64; 2];
+    let mut clipped = [0_u64; 2];
+    for ch in 0..2 {
+        for &sample in audio.channel(ch) {
+            peak[ch] = peak[ch].max(sample.abs());
+            let x = f64::from(sample);
+            energy[ch] += x * x;
+            clipped[ch] += u64::from(sample.abs() > 1.);
+        }
+    }
+    let rms = energy.map(|sum| (sum / frames as f64).sqrt());
+    Ok((peak, rms, clipped, frames as u64))
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn db_display(linear: f64) -> String {
+    format!("{:+.1}", (20. * linear.log10()) as f32)
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn stereo_report_fixture() -> anyhow::Result<(Runtime<Studio>, usize, rizzdaw_cli::Staging)> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let project = crate::Controller::create(&folder.path().join("Report.rizz"))?;
+    let source = folder.path().join("Stereo.wav");
+    let mut writer = hound::WavWriter::create(
+        &source,
+        hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        },
+    )?;
+    for i in 0..6_000 {
+        let left = match i % 4 {
+            0 => 0.99_f32,
+            1 => -0.8_f32,
+            2 => 0.25_f32,
+            _ => 0.1_f32,
+        };
+        let right = if i % 3 == 0 { -0.125_f32 } else { 0.0625_f32 };
+        writer.write_sample(left)?;
+        writer.write_sample(right)?;
+    }
+    writer.finalize()?;
+    let mut song = crate::Score::load(&project, true)?;
+    song.ctl.set_tempo(120.)?;
+    let track = song.doc().tracks()[0].id();
+    song.ctl.import_audio(&source, track, 0)?;
+    song.ctl.set_volume(track, 6.)?;
+    song.reindex();
+    let track_index = song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == track)
+        .unwrap();
+    let mut studio = Studio::new(song);
+    studio.switch(Page::Output);
+    let mut rt = Runtime::new(
+        studio,
+        crate::view,
+        (1600., 1080.),
+        rune::Env::new(true, 1.),
+    );
+    rt.poll = Some(crate::poll);
+    rt.frame(0.);
+    Ok((rt, track_index, folder))
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn report_matches_decoded_stereo_wav_and_exposes_pre_clamp_separately() -> anyhow::Result<()> {
+    let (mut rt, track_index, _fixture) = stereo_report_fixture()?;
+    let parent = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    rt.click("deliver");
+    rt.resolve_file_dialog(Some(parent.path().to_owned()))
+        .unwrap();
+    rt.frame(0.016);
+    rt.click("confirm-export");
+    rt.frame(0.016);
+    finish(&mut rt);
+    rt.frame(0.016);
+
+    let set = rt.state.output.last.clone().expect("published delivery");
+    let (report_key, stem_name, stem_measure, master_measure, pre_clamp) = {
+        let tasks = rt
+            .state
+            .output
+            .tasks
+            .model
+            .as_ref()
+            .expect("export report model");
+        let report_key = format!("{}-0", tasks.jobs[0].job_id);
+        let stem = &rt
+            .state
+            .output
+            .progress
+            .completed_stems()
+            .expect("stem levels")[0];
+        (
+            report_key,
+            stem.name.clone(),
+            stem.levels,
+            rt.state
+                .output
+                .progress
+                .completed_master_stereo()
+                .expect("master stereo levels"),
+            rt.state
+                .output
+                .progress
+                .completed_master()
+                .expect("pre-clamp master levels"),
+        )
+    };
+    let (master_peak, master_rms, master_clipped, master_frames) =
+        decoded_levels(&set.join("Master.wav"))?;
+    let (stem_peak, stem_rms, stem_clipped, stem_frames) = decoded_levels(&set.join(&stem_name))?;
+    assert_eq!((master_frames, stem_frames), (6_000, 6_000));
+    assert_eq!(master_peak, master_measure.peak);
+    assert_eq!(master_clipped, master_measure.clipped);
+    for ch in 0..2 {
+        assert!((master_rms[ch] - master_measure.rms[ch]).abs() < 1e-12);
+    }
+    assert_eq!(stem_peak, stem_measure.peak);
+    assert_eq!(stem_clipped, stem_measure.clipped);
+    for ch in 0..2 {
+        assert!((stem_rms[ch] - stem_measure.rms[ch]).abs() < 1e-12);
+    }
+    assert!(
+        stem_clipped[0] > 0 && stem_clipped[1] == 0,
+        "{stem_clipped:?}"
+    );
+    assert_eq!(
+        master_clipped,
+        [0, 0],
+        "engine output clamp reaches the delivered master"
+    );
+    assert!(
+        pre_clamp.clipped > 0 && pre_clamp.peak > 1.,
+        "{pre_clamp:?}"
+    );
+
+    let master_summary = element_text(&rt, "export-report-master");
+    let expected_master = format!(
+        "Master RMS L{} R{} dBFS · peak L{} R{} dBFS",
+        db_display(master_rms[0]),
+        db_display(master_rms[1]),
+        db_display(f64::from(master_peak[0])),
+        db_display(f64::from(master_peak[1])),
+    );
+    assert!(
+        master_summary.contains(&expected_master),
+        "{master_summary}"
+    );
+    assert!(
+        master_summary.contains("after clamp: samples over 0 dBFS L0 R0"),
+        "{master_summary}"
+    );
+    assert!(
+        master_summary.contains(&format!(
+            "{} clipped channel samples before output clamp",
+            pre_clamp.clipped
+        )),
+        "{master_summary}"
+    );
+    let face_master = element_text(&rt, &format!("wui-exr-{report_key}-master"));
+    let expected_face = format!(
+        "master — peak L{} R{} dBFS",
+        db_display(f64::from(master_peak[0])),
+        db_display(f64::from(master_peak[1])),
+    );
+    assert!(face_master.contains(&expected_face), "{face_master}");
+
+    let preclamp_row = element_text(&rt, "export-report-preclamp");
+    assert!(
+        preclamp_row.contains("pre-clamp sample peak"),
+        "{preclamp_row}"
+    );
+    assert!(
+        preclamp_row.contains(&format!("{:+.2} dBFS", 20. * pre_clamp.peak.log10())),
+        "{preclamp_row}"
+    );
+    assert!(
+        preclamp_row.contains(&format!("{} clipped channel samples", pre_clamp.clipped)),
+        "{preclamp_row}"
+    );
+
+    let delivery = element_text(&rt, "export-report-delivery");
+    assert!(delivery.contains("Mix + stems"), "{delivery}");
+    assert!(delivery.contains("6000 frames @ 48000 Hz"), "{delivery}");
+    assert!(delivery.contains("stereo 32-bit float"), "{delivery}");
+    assert!(delivery.contains("before dither"), "{delivery}");
+
+    let stem_summary = element_text(&rt, "export-report-stems");
+    assert!(
+        stem_summary.contains("1 stems · 0 silent · 1 over 0 dBFS before encoding"),
+        "{stem_summary}"
+    );
+    let stem_text = element_text(&rt, &format!("wui-exr-{report_key}-stem-0-text"));
+    let expected_stem = format!(
+        "peak L{} R{} dBFS · RMS L{} R{} dBFS",
+        db_display(f64::from(stem_peak[0])),
+        db_display(f64::from(stem_peak[1])),
+        db_display(stem_rms[0]),
+        db_display(stem_rms[1]),
+    );
+    assert!(stem_text.contains(&expected_stem), "{stem_text}");
+    assert!(
+        !stem_text.contains("CLIPPED"),
+        "float WAV preserves overs: {stem_text}"
+    );
+    let stem_row = format!("wui-exr-{report_key}-stem-0");
+    let label = element_label(&rt, &stem_row);
+    assert!(
+        label.contains(&format!(
+            "{stem_name} · samples over 0 dBFS L{} R{}",
+            stem_clipped[0], stem_clipped[1]
+        )),
+        "{label}"
+    );
+
+    rt.click(&stem_row);
+    rt.frame(0.016);
+    assert_eq!(rt.state.page, Page::Arrange);
+    assert_eq!(rt.state.track, track_index);
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn pcm_report_keeps_pre_dither_measurements_separate_from_delivered_wav() -> anyhow::Result<()> {
+    let (mut rt, _track_index, _fixture) = stereo_report_fixture()?;
+    rt.click("depth-2");
+    let parent = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    rt.click("deliver");
+    rt.resolve_file_dialog(Some(parent.path().to_owned()))
+        .unwrap();
+    rt.frame(0.016);
+    rt.click("confirm-export");
+    rt.frame(0.016);
+    finish(&mut rt);
+    rt.frame(0.016);
+
+    let set = rt.state.output.last.clone().expect("published delivery");
+    let (report_key, stem_name, levels) = {
+        let tasks = rt
+            .state
+            .output
+            .tasks
+            .model
+            .as_ref()
+            .expect("export report model");
+        let stem = &rt
+            .state
+            .output
+            .progress
+            .completed_stems()
+            .expect("stem levels")[0];
+        (
+            format!("{}-0", tasks.jobs[0].job_id),
+            stem.name.clone(),
+            stem.levels,
+        )
+    };
+    let (decoded_peak, _decoded_rms, decoded_clipped, decoded_frames) =
+        decoded_levels(&set.join(&stem_name))?;
+    assert_eq!(decoded_frames, 6_000);
+    assert_eq!(
+        decoded_clipped,
+        [0, 0],
+        "PCM delivery clamps samples over full scale"
+    );
+    assert!(decoded_peak[0] <= 1.0);
+    assert!(
+        levels.peak[0] > 1.0 && levels.clipped[0] > 0 && levels.clipped[1] == 0,
+        "pre-dither encoder input stays distinct: {levels:?}"
+    );
+
+    let stem_text = element_text(&rt, &format!("wui-exr-{report_key}-stem-0-text"));
+    assert!(
+        stem_text.contains(&format!(
+            "peak L{} R{} dBFS",
+            db_display(f64::from(levels.peak[0])),
+            db_display(f64::from(levels.peak[1]))
+        )),
+        "{stem_text}"
+    );
+    assert!(stem_text.contains("CLIPPED"), "{stem_text}");
+    assert!(element_text(&rt, "export-report-missing").contains("before dither"));
+    let delivery = element_text(&rt, "export-report-delivery");
+    assert!(delivery.contains("stereo 16-bit PCM"), "{delivery}");
+    assert!(delivery.contains("before dither"), "{delivery}");
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn replaced_document_cannot_reuse_a_matching_revision_report() -> anyhow::Result<()> {
+    use crate::workspace_ui::export_issues::{ExportReportAction, ExportReportHost};
+    let mut rt = runtime()?;
+    rt.poll = Some(crate::poll);
+    let target =
+        std::env::temp_dir().join(format!("u08-report-{}.wav", rizz_core::ProjectId::new()));
+    rt.click("render");
+    rt.resolve_file_dialog(Some(target.clone())).unwrap();
+    rt.frame(0.016);
+    finish(&mut rt);
+    rt.frame(0.016);
+    std::fs::remove_file(&target)?;
+    let (report_key, action, doc_revision) = {
+        let tasks = rt
+            .state
+            .output
+            .tasks
+            .model
+            .as_ref()
+            .expect("export report model");
+        let report = format!("{}-0", tasks.jobs[0].job_id);
+        let revision = rt.state.song.ctl.document_revision();
+        let action = ExportReportAction::NavigateToTrack {
+            report: report.clone(),
+            stem: "0".into(),
+            track_index: 0,
+            job: tasks.revision,
+            revision,
+        };
+        (report, action, revision)
+    };
+    rt.update(|s, _| s.select_track(1));
+    let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/afterglow/Afterglow.rizz.json");
+    let fresh = crate::Score::load(&source, true)?;
+    assert_eq!(
+        fresh.ctl.document_revision(),
+        doc_revision,
+        "colliding revision fixture"
+    );
+    rt.update(move |s, _| s.song = fresh);
+    rt.frame(0.016);
+    assert!(element_text(&rt, "export-report-status").starts_with("Stale report"));
+    let row = format!("wui-exr-{report_key}-stem-0");
+    assert!(rt.find(&row).is_some());
+    rt.click(&row);
+    rt.frame(0.016);
+    assert_eq!((rt.state.page, rt.state.track), (Page::Output, 1));
+    rt.state.export_report_intent(action);
+    assert_eq!((rt.state.page, rt.state.track), (Page::Output, 1));
     Ok(())
 }
