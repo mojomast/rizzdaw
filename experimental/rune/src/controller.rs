@@ -168,6 +168,17 @@ pub type Controller = DocumentController;
 impl DocumentController {
     /// Publish a blank session through the same verified no-overwrite path as a copy.
     pub fn create(path: &Path) -> Result<PathBuf> {
+        let doc = Self::blank_document(path);
+        let path = std::path::absolute(path)?;
+        project::publish(
+            &path.with_file_name(".rune-new"),
+            &path,
+            &doc,
+            &Extensions::default(),
+        )
+    }
+
+    fn blank_document(path: &Path) -> Document {
         use rizz_core::{ProjectId, ProjectMeta, Track};
         let stamp = rizz_persist::autosave::format_utc_compact(std::time::SystemTime::now());
         let date = format!(
@@ -181,7 +192,7 @@ impl DocumentController {
             &stamp[15..18]
         );
         let title = path.file_stem().unwrap_or_default().to_string_lossy();
-        let doc = Document::new(ProjectMeta::new(
+        Document::new(ProjectMeta::new(
             ProjectId::new(),
             title,
             date,
@@ -191,14 +202,28 @@ impl DocumentController {
             TrackId::new(),
             "Audio 1",
             rizz_core::document::Rgb::new(94, 206, 202),
-        )));
-        let path = std::path::absolute(path)?;
-        project::publish(
-            &path.with_file_name(".rune-new"),
-            &path,
-            &doc,
-            &Extensions::default(),
-        )
+        )))
+    }
+
+    /// An unsaved Welcome backdrop. The suggested path grants no in-place
+    /// save authority: history has no opened generation until Save As.
+    pub fn welcome_blank(path: &Path, null_audio: bool) -> Result<Self> {
+        let source = std::path::absolute(path)?;
+        let document = Arc::new(Self::blank_document(&source));
+        let mut warnings = Vec::new();
+        let audio = Audio::start(&document, &source, null_audio, &mut warnings)?;
+        let import_remaining = project::snapshot_limit(&document, audio.map.sample_rate())?;
+        Ok(Self {
+            auto_crossfade: false,
+            audio,
+            history: History::new(document),
+            source,
+            extensions: Extensions::default(),
+            warnings,
+            import_remaining,
+            browser_import: None,
+            forge_job: None,
+        })
     }
 
     /// Adopt a new verified sibling as the saved session. Never replace an input file.

@@ -314,11 +314,12 @@ fn blank_project_path() -> PathBuf {
 
 // Only the implicit Welcome backdrop is optional. Never reinterpret a
 // musician's explicit or recent project as a request for a new document.
-fn welcome_backdrop<E>(
-    demo: PathBuf,
-    create: impl FnOnce() -> Result<PathBuf, E>,
-) -> Result<PathBuf, E> {
-    if demo.is_file() { Ok(demo) } else { create() }
+fn welcome_backdrop(demo: PathBuf) -> anyhow::Result<Score> {
+    if demo.is_file() {
+        Score::open(&demo)
+    } else {
+        Score::welcome_blank(&blank_project_path())
+    }
 }
 
 #[cfg(test)]
@@ -326,23 +327,21 @@ mod backdrop_tests {
     use super::welcome_backdrop;
 
     #[test]
-    fn portable_launch_uses_published_path_and_propagates_creation_errors() {
+    fn portable_launch_has_no_published_backdrop() -> anyhow::Result<()> {
         let missing = std::env::current_exe().unwrap().join("missing-demo");
-        let published = std::path::PathBuf::from("verified.rizz");
-        assert_eq!(
-            welcome_backdrop(missing.clone(), || Ok::<_, ()>(published.clone())),
-            Ok(published)
-        );
-        assert_eq!(welcome_backdrop(missing, || Err("denied")), Err("denied"));
+        for _ in 0..2 {
+            let song = welcome_backdrop(missing.clone())?;
+            assert_eq!(song.clips, 0);
+            assert!(!song.ctl.source().try_exists()?);
+            assert!(!song.ctl.undo_stack().is_dirty());
+        }
+        Ok(())
     }
 
     #[test]
-    fn installed_backdrop_does_not_create_a_project() {
-        let file = std::env::current_exe().unwrap();
-        assert_eq!(
-            welcome_backdrop::<()>(file.clone(), || panic!("unexpected write")),
-            Ok(file)
-        );
+    fn existing_invalid_project_is_not_replaced_by_blank() {
+        let file = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert!(welcome_backdrop(file).is_err());
     }
 }
 
@@ -1770,11 +1769,7 @@ fn main() -> anyhow::Result<()> {
                     recent.path.clone()
                 } else {
                     show_welcome = true;
-                    welcome_backdrop(welcome::startup_demo()?, || -> anyhow::Result<PathBuf> {
-                        let blank = blank_project_path();
-                        std::fs::create_dir_all(projects_dir())?;
-                        Controller::create(&blank)
-                    })?
+                    welcome::startup_demo()?
                 }
             }
             layout::StartupBehavior::Blank => blank_project_path(),
@@ -1805,7 +1800,12 @@ fn main() -> anyhow::Result<()> {
             Controller::create(&path)?;
         }
     }
-    let mut state = match Score::open(&path) {
+    let opened = if show_welcome {
+        welcome_backdrop(path.clone())
+    } else {
+        Score::open(&path)
+    };
+    let mut state = match opened {
         Ok(song) => Studio::new(song),
         Err(e) if !show_welcome => {
             let Ok(demo) = welcome::startup_demo() else {

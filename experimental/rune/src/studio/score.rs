@@ -101,6 +101,17 @@ impl Score {
             Some(generation) => Controller::open_reviewed(path, null, generation)?,
             None => Controller::open_preserving(path, null)?,
         };
+        Ok(Self::from_controller(ctl))
+    }
+
+    pub(super) fn welcome_blank(path: &Path) -> anyhow::Result<Self> {
+        let null = cfg!(test) || std::env::var("RIZZ_AUDIO").as_deref() == Ok("0");
+        Ok(Self::from_controller(Controller::welcome_blank(
+            path, null,
+        )?))
+    }
+
+    fn from_controller(ctl: Controller) -> Self {
         let mut song = Self {
             ctl,
             index: ClipIndex::new(std::iter::empty()),
@@ -112,7 +123,7 @@ impl Score {
             patterns: BTreeMap::new(),
         };
         song.reindex();
-        Ok(song)
+        song
     }
 
     pub fn reindex(&mut self) {
