@@ -13,7 +13,7 @@ use rizz_core::{ProjectId, Track, TrackId, document::Rgb};
 use rizz_engine::mix::{self, v2};
 use rizz_persist::{Extensions, NoCodec, SaveOptions, container, open_project, save_atomic};
 use rizzdaw_rune::controller::Controller;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 struct Scratch(PathBuf);
 
@@ -372,5 +372,60 @@ fn routing_v1_examples_keep_legacy_wire_shape_and_reader_behavior() -> Result<()
     {
         assert_eq!(after.passthrough(), before.passthrough());
     }
+    Ok(())
+}
+
+#[test]
+fn k5_midi_fx_track_record_is_preserved_but_not_applied_by_rune() -> Result<()> {
+    let scratch = Scratch::new("midi-fx")?;
+    let source = Controller::create(&scratch.0.join("Song.rizz"))?;
+    let mut ctl = Controller::open(&source, true)?;
+    let track = ctl.add_forge_track("Gold Finch")?;
+    let clip = ctl
+        .project()
+        .track(track)
+        .context("missing Forge track")?
+        .clips()[0]
+        .clone();
+    ctl.insert_note(&clip, 0, 60, 240, 100)?;
+    let copy = ctl.save_copy()?;
+    let mut wire: Value = serde_json::from_slice(&container::decode(&fs::read(copy)?)?)?;
+    let chain = json!({"version":1,"effects":[{"type":"chord","intervals":[7]}]});
+    wire["project"]["tracks"][0]["org.rizzdaw.midi-fx"] = chain.clone();
+    let legacy = scratch.0.join("Legacy Midi FX.rizz.json");
+    fs::write(&legacy, serde_json::to_vec(&wire)?)?;
+
+    let reopened = Controller::open(&legacy, true)?;
+    let track = &reopened.project().tracks()[0];
+    assert_eq!(
+        opaque_json(track.passthrough())["org.rizzdaw.midi-fx"],
+        chain
+    );
+    // K5 applied the chain at plan compile time (C4 plus a fifth). Current
+    // Rune has no MIDI FX reader: the clip still contains only the written C4.
+    let sources = reopened.forge_midi_sources(track.id())?;
+    assert_eq!(sources.len(), 1);
+    let grid = Controller::midi_grid(&sources[0])?;
+    assert_eq!(grid.notes.len(), 1);
+    assert_eq!(grid.notes[0].key, 60);
+
+    let saved = reopened.save_copy()?;
+    let saved_wire: Value = serde_json::from_slice(&container::decode(&fs::read(saved)?)?)?;
+    assert_eq!(
+        saved_wire["project"]["tracks"][0]["org.rizzdaw.midi-fx"],
+        chain
+    );
+
+    // K5 persistence rejected unknown versions and ambiguous or oversized
+    // records at admission. Rune treats the key as opaque metadata and opens it.
+    let future_record = json!({"version":2,"effects":[]});
+    wire["project"]["tracks"][0]["org.rizzdaw.midi-fx"] = future_record.clone();
+    let future = scratch.0.join("Future Midi FX.rizz.json");
+    fs::write(&future, serde_json::to_vec(&wire)?)?;
+    let opened = Controller::open(&future, true)?;
+    assert_eq!(
+        opaque_json(opened.project().tracks()[0].passthrough())["org.rizzdaw.midi-fx"],
+        future_record
+    );
     Ok(())
 }
