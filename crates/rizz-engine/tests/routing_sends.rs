@@ -62,6 +62,7 @@ fn changing_solo_never_reveals_hidden_dry_audio() {
 fn ninth_send_refusal_leaves_graph_and_output_unchanged() {
     let mut p = Proj::new();
     let mut sends = vec![];
+    let mut ninth = None;
     for index in 0..9 {
         let target = p.add_track(
             Patch {
@@ -77,12 +78,11 @@ fn ninth_send_refusal_leaves_graph_and_output_unchanged() {
                 db: -(index as f32),
                 tap: Tap::PostFader,
             });
+        } else {
+            ninth = Some(target);
         }
     }
-    let ninth = sends
-        .last()
-        .map(|_| p.doc.tracks().last().expect("ninth return").id())
-        .expect("ninth return");
+    let ninth = ninth.expect("ninth return");
     let media = p.mono(dc(0.125, 24000));
     let source = track(vec![clip(media, 0, BEAT)]);
     let valid = Patch {
