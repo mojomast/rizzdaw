@@ -947,17 +947,17 @@ pub fn transport(s: &Studio, p: &Palette) -> El {
     }
     let loop_help = match s.song.doc().loop_range() {
         Some((start, end)) if s.song.doc().loop_enabled() => format!(
-            "Loop on · ticks {}–{}. Space or Enter turns looping off; the range is kept.",
+            "Loop on · ticks {}–{}. Enter turns looping off; the range is kept.",
             start.get(),
             end.get()
         ),
         Some((start, end)) => format!(
-            "Loop off · range ticks {}–{}. Space or Enter turns looping on.",
+            "Loop off · range ticks {}–{}. Enter turns looping on.",
             start.get(),
             end.get()
         ),
         None => format!(
-            "No loop range. Space or Enter sets ticks 0–{} and toggles looping.",
+            "No loop range. Enter sets ticks 0–{} and toggles looping.",
             s.song.end as i64
         ),
     };
@@ -1052,7 +1052,10 @@ fn loop_help_reports_the_exact_range_and_whole_arrangement_default() -> anyhow::
     };
     let initial = help(&rt);
     assert!(
-        initial.contains("Loop on") && initial.contains("ticks 0–15360"),
+        initial.contains("Loop on")
+            && initial.contains("ticks 0–15360")
+            && initial.contains("Enter")
+            && !initial.contains("Space"),
         "{initial}"
     );
     // Turning the loop off keeps the existing range; the help reports both
@@ -1097,6 +1100,44 @@ fn loop_help_reports_the_exact_range_and_whole_arrangement_default() -> anyhow::
         Some((0, end))
     );
     assert!(rt.state.song.doc().loop_enabled());
+    Ok(())
+}
+
+#[test]
+fn loop_focused_enter_toggles_while_space_stays_transport() -> anyhow::Result<()> {
+    use rune::{Env, Runtime};
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/afterglow/Afterglow.rizz.json");
+    let mut rt = Runtime::new(
+        Studio::new(crate::Score::load(&path, true)?),
+        crate::view,
+        (1280., 720.),
+        Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    rt.update(|_, tx| tx.focus("loop", true));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("loop"));
+    let initial = rt.state.song.doc().loop_enabled();
+    // Enter reaches the focused switch via press_on_return.
+    let enter = KeyEvent::from(Key::Enter);
+    rt.key(enter.clone());
+    rt.key_up(enter);
+    rt.frame(0.016);
+    assert_eq!(
+        rt.state.song.doc().loop_enabled(),
+        !initial,
+        "{}",
+        rt.state.notice
+    );
+    // Space is claimed by the production transport capture, never forwarded
+    // to the focused loop switch.
+    let space = KeyEvent::from(Key::Text(" ".into()));
+    let mut captured = false;
+    rt.update(|s, tx| captured = crate::studio_key_capture(s, &space, tx));
+    assert!(captured, "Space capture claims transport");
+    rt.frame(0.016);
+    assert_eq!(rt.state.song.doc().loop_enabled(), !initial);
     Ok(())
 }
 
