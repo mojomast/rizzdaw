@@ -24,8 +24,7 @@ class StudioGate(unittest.TestCase):
             gate.artifacts('\n'.join(lines))
 
     def test_ignored_or_renamed_is_not_coverage(self):
-        name, = gate.SMOKE['rizzdaw_rune']
-        row = f'{name}: test\n'
+        row = ''.join(f'{name}: test\n' for name in gate.SMOKE['rizzdaw_rune'])
         for lists in [(row, row), ('other: test\n', ''), (row + row, '')]:
             with patch.object(gate, 'run', side_effect=lists), self.assertRaises(ValueError):
                 gate.discover('rizzdaw_rune', gate.HERE / 'Cargo.toml', {})

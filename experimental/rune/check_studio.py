@@ -20,10 +20,20 @@ PINS = {
     'https://github.com/ShamanicArts/manifold.git': 'cc42fb663b94811eea403b369a63cc8c53659d03',
 }
 SMOKE = {
-    'rizzdaw_rune': ['controller::forge::tests::gold_finch_cutoff_changes_e4_export_and_restores_exact_audio'],
+    'rizzdaw_rune': ['controller::forge::tests::gold_finch_cutoff_changes_e4_export_and_restores_exact_audio',
+                     'controller::browser_preview::tests::clear_discards_queued_project_preview_completion',
+                     'controller::save::guarded::worker_commit_keeps_later_edit_dirty_and_refuses_another_session',
+                     'controller::save::tests::probe::blocked_commit_leaves_two_recoverable_generations'],
     'studio': ['journey::new_import_save_and_reopen_through_rune_dialogs',
                'drums::tests::channel_actions_preserve_an_uncommitted_mixer_wheel_preview',
-               'forge::editor::tests::audition_renders_settled_edits_against_the_clip_score'],
+               'forge::editor::tests::audition_renders_settled_edits_against_the_clip_score',
+               'bottom::tests::devices_actions_share_one_stop_and_leave_close_reachable',
+               'browser::tests::moved_project_preview_ignores_replacement_at_original_path',
+               'browser::tests::recovered_project_preview_uses_verified_relative_and_absolute_fallback',
+               'plugins::inspector::tests::mounted_point_actions_fit_beside_or_below_the_value_and_explain_blocks',
+               'grain_panel::instrument::tests::grain_duplicated_and_split_takes_remain_recallable_and_keep_offline_open',
+               'grain_panel::instrument::tests::grain_offline_recipe_source_allows_save_and_save_as_for_unrelated_edits',
+               'grain_panel::instrument::tests::mounted_grain_print_keeps_capture_live_for_consecutive_reprints'],
 }
 
 
@@ -109,9 +119,10 @@ def exercise(bins, full):
             try:
                 log = run(bins[name], '--test-threads=1', *filters, capture=True, env=env)
                 print(log)
-                passed = {line.removeprefix('test ').removesuffix(' ... ok') for line in log.splitlines()
-                          if line.startswith('test ') and line.endswith(' ... ok')}
-                require(passed == set(selected), f'{name}: unexpected executed set: {passed ^ set(selected)}')
+                passed = [line.removeprefix('test ').removesuffix(' ... ok') for line in log.splitlines()
+                          if line.startswith('test ') and line.endswith(' ... ok')]
+                require(len(passed) == len(selected) and set(passed) == set(selected),
+                        f'{name}: unexpected executed set: {set(passed) ^ set(selected)}')
             except subprocess.CalledProcessError as error:
                 print(error.stdout)
                 failures.append(name)
@@ -198,8 +209,15 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=['preflight', 'dependencies', 'fast', 'integration'])
     parser.add_argument('--base', default='HEAD^', help='fast format comparison commit')
+    parser.add_argument('--require', nargs=2, action='append', default=[], metavar=('TARGET', 'EXACT_NAME'),
+                        help='also require a non-ignored library or Studio regression and execute it')
     args = parser.parse_args()
     mode = args.mode
+    for target, name in args.require:
+        if mode not in ('fast', 'integration') or target not in SMOKE or not name.strip():
+            parser.error('--require needs fast/integration, studio or rizzdaw_rune, and an exact name')
+        if name not in SMOKE[target]:
+            SMOKE[target].append(name)
     os.environ.pop('UPDATE_SNAPSHOTS', None)
     before = state()
     if mode == 'integration':
