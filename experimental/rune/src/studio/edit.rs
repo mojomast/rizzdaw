@@ -27,6 +27,11 @@ pub struct State {
     pub(super) fade_entry: Option<FadeEntry>,
     /// Arrangement insertion point while a browser file drag is overhead.
     pub file_drop: Option<FileDropTarget>,
+    /// Honest target overlay for live in-app browser payload drags (U09).
+    #[cfg(feature = "workspace-experimental")]
+    pub file_drop_overlay: Option<crate::workspace_ui::drop_overlay::DropOverlayModel>,
+    #[cfg(feature = "workspace-experimental")]
+    pub file_drop_ui: crate::workspace_ui::drop_overlay::DropOverlayUi,
 }
 
 pub(super) struct RenameEntry {
