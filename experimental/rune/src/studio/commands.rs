@@ -10,7 +10,11 @@ use std::borrow::Cow;
 
 #[path = "commands/keymap.rs"]
 mod keymap;
+#[path = "commands/preferences.rs"]
+mod preferences;
+use crate::art::theme::Theme;
 use keymap::{Chord, Chord::Alt, Chord::Primary, Profile};
+use preferences::{keyboard, semantic};
 
 pub(super) const PRIMARY: &str = if cfg!(target_os = "macos") {
     "Cmd"
@@ -37,13 +41,31 @@ fn localize(hint: Cow<'static, str>) -> Cow<'static, str> {
     hint
 }
 
-#[derive(Default)]
 pub struct State {
     profile: Profile,
     open: bool,
     query: TextEdit,
     selected: usize,
     wheel: f32,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        let profile = if cfg!(test) {
+            Profile::default()
+        } else {
+            let (profile, saved) = preferences::load(&crate::AppPaths::local().local);
+            crate::art::theme::set_saved(saved);
+            profile
+        };
+        Self {
+            profile,
+            open: false,
+            query: TextEdit::default(),
+            selected: 0,
+            wheel: 0.,
+        }
+    }
 }
 
 pub fn open(s: &mut Studio) {
@@ -399,6 +421,46 @@ const COMMANDS: &[(&str, &str, Action)] = &[
             s.commands.profile = Profile::default();
             s.notice = "Factory: Alt+1 Notes · Alt+2 Drums".into();
         }),
+    ),
+    (
+        "Keyboard profile: Producer (remember)",
+        "",
+        Run(|s, _| keyboard(s, true)),
+    ),
+    (
+        "Keyboard profile: Reset to Factory",
+        "",
+        Run(|s, _| keyboard(s, false)),
+    ),
+    (
+        "Semantic theme: Studio Dark (remember)",
+        "",
+        Run(|s, _| semantic(s, Some(Theme::StudioDark))),
+    ),
+    (
+        "Semantic theme: Midnight (remember)",
+        "",
+        Run(|s, _| semantic(s, Some(Theme::Midnight))),
+    ),
+    (
+        "Semantic theme: Graphite (remember)",
+        "",
+        Run(|s, _| semantic(s, Some(Theme::Graphite))),
+    ),
+    (
+        "Semantic theme: High Contrast (remember)",
+        "",
+        Run(|s, _| semantic(s, Some(Theme::HighContrast))),
+    ),
+    (
+        "Semantic theme: Light Studio (remember)",
+        "",
+        Run(|s, _| semantic(s, Some(Theme::LightStudio))),
+    ),
+    (
+        "Semantic theme: Reset to Direction",
+        "",
+        Run(|s, _| semantic(s, None)),
     ),
 ];
 

@@ -1,15 +1,19 @@
 //! Process-local preview for Studio chrome. Set RIZZ_STUDIO_THEME to
 //! studio-dark, midnight, graphite, high-contrast or light-studio before
-//! launch. Unknown/unset leaves the selected Direction and accent untouched.
-//! No project, layout, or settings state participates in preview selection.
+//! launch. A valid preview overrides the saved choice without replacing it.
+//! Without either, the selected Direction and accent remain untouched.
 
 use super::Palette;
 use rizzdaw_rune::design::{Accent, Tokens, accent_override};
 use rune::Color;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+// Mirror the process-wide accent for shared windows, without I/O during paint.
+static SAVED: AtomicU8 = AtomicU8::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Theme {
+pub(crate) enum Theme {
     StudioDark,
     Midnight,
     Graphite,
@@ -18,15 +22,15 @@ pub(super) enum Theme {
 }
 
 impl Theme {
-    fn parse(value: &str) -> Option<Self> {
-        match value.trim() {
-            "studio-dark" => Some(Self::StudioDark),
-            "midnight" => Some(Self::Midnight),
-            "graphite" => Some(Self::Graphite),
-            "high-contrast" => Some(Self::HighContrast),
-            "light-studio" => Some(Self::LightStudio),
-            _ => None,
-        }
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        THEMES
+            .iter()
+            .find(|(id, _)| *id == value.trim())
+            .map(|&(_, theme)| theme)
+    }
+
+    pub(crate) fn id(self) -> &'static str {
+        THEMES[self as usize].0
     }
 
     // Keep the Direction's radii and spacing. Tracks are the signal inks:
@@ -98,17 +102,43 @@ fn contrast(a: Color, b: Color) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
+const THEMES: [(&str, Theme); 5] = [
+    ("studio-dark", Theme::StudioDark),
+    ("midnight", Theme::Midnight),
+    ("graphite", Theme::Graphite),
+    ("high-contrast", Theme::HighContrast),
+    ("light-studio", Theme::LightStudio),
+];
+
+pub(crate) fn set_saved(theme: Option<Theme>) {
+    SAVED.store(theme.map_or(0, |t| t as u8 + 1), Ordering::Relaxed);
+}
+
+pub(crate) fn environment() -> Option<Theme> {
+    static CHOICE: OnceLock<Option<Theme>> = OnceLock::new();
+    *CHOICE.get_or_init(|| {
+        std::env::var("RIZZ_STUDIO_THEME")
+            .ok()
+            .and_then(|v| Theme::parse(&v))
+    })
+}
+
+fn effective(preview: Option<Theme>, saved: u8) -> Option<Theme> {
+    preview.or_else(|| {
+        THEMES
+            .get(usize::from(saved.checked_sub(1)?))
+            .map(|&(_, theme)| theme)
+    })
+}
+
 impl Palette {
     /// Only opt in at an owned surface boundary. Editors with their own colour
     /// systems keep the original palette, even inside a themed Compose frame.
     pub(crate) fn preview(&self) -> Self {
-        static CHOICE: OnceLock<Option<Theme>> = OnceLock::new();
-        let choice = CHOICE.get_or_init(|| {
-            std::env::var("RIZZ_STUDIO_THEME")
-                .ok()
-                .and_then(|value| Theme::parse(&value))
-        });
-        self.with_theme(*choice, accent_override())
+        self.with_theme(
+            effective(environment(), SAVED.load(Ordering::Relaxed)),
+            accent_override(),
+        )
     }
 
     fn with_theme(&self, choice: Option<Theme>, accent: Option<Accent>) -> Self {
@@ -162,13 +192,19 @@ mod tests {
     use super::*;
     use crate::art::Style;
 
-    const THEMES: [(&str, Theme); 5] = [
-        ("studio-dark", Theme::StudioDark),
-        ("midnight", Theme::Midnight),
-        ("graphite", Theme::Graphite),
-        ("high-contrast", Theme::HighContrast),
-        ("light-studio", Theme::LightStudio),
-    ];
+    #[test]
+    fn preview_wins_without_changing_saved_selection() {
+        assert_eq!(effective(None, 0), None);
+        for (name, theme) in THEMES {
+            assert_eq!(theme.id(), name);
+            let saved = theme as u8 + 1;
+            assert_eq!(
+                effective(Some(Theme::Graphite), saved),
+                Some(Theme::Graphite)
+            );
+            assert_eq!(effective(Theme::parse("unknown"), saved), Some(theme));
+        }
+    }
 
     #[test]
     fn preview_is_optional_and_keeps_style_geometry() {

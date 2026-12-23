@@ -13,7 +13,7 @@ mod envelopes;
 #[path = "art/fade.rs"]
 mod fade;
 #[path = "art/theme.rs"]
-mod theme;
+pub(crate) mod theme;
 
 fn seek_edge(s: &mut Studio, forward: bool, tx: &mut rune::Tx) {
     if s.lost
