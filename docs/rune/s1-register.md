@@ -1,5 +1,11 @@
 # S1 integration and conflict register
 
+## Gate 4f and safety checks
+
+* `task/astra093-s1-gate4f` `b1fa0d6394321ce0eb4b9e930340004fe58c9a76`, tree `e1c11afbf6a797dfb76767ee78ee681ffcf5f9b9`. I12 `90ccdd468308df1778d211c827d71d277e288a8f` via `f960c2c0223796d84eaf925da1e37656a096d87e`, then I13 `53f34ef97ab23e849f5859c7084d02450d330367`. Resolved both append conflicts after exact S prefix checks. Test-only candidate awaiting combined execution.
+* #204 `56a77873431bd457f231508950810c191a545f81`: independent Rust 1.100.1 standalone GNU Linux module replay 7/7 including real cross-device refusal in both directions. Verified test copy 7390832 bytes SHA-256 `2a6ce69098fb7159bf65a27fff8fabd998a9f04673b3506acfd2198c61416f93`. No cross-device copy or actual FAT qualification.
+* #119 `5115e09a86bb5cefa92014ad1d0a1a109f10438f` test-only child of `978ee0c4f`, independent RT replay pending. Manifold #21–26 head/tree and PR #18 parent verified against both receipts; each changes a single test file, upstream execution evidence only.
+
 ## Gate 4e · Strings ownership and Granular safety
 
 I9 `0fec3c7bcc6b4da003f4f0afdf95619f04663641` via `35db23c33` and I10 `ce0a92575c5ce4b2616edcc3ff1d2206db1efb63` combined at `6975c064d`. Retained both parity test additions, Restore refusal reasons and stale-tempo eligibility. **92/93**: the prior assertion expected “finish its draft”. `5e4804a35` checks the pending owner's actual name and Apply/Discard guidance while retaining the blocked Restore and history guards.

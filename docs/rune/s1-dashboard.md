@@ -1,5 +1,11 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 5 · independent verification
+
+* CP4d `1951cd622`: RE1 last reported compiling; Baba awaits execution. P3 remains assigned. [Gate 4f replay](https://github.com/mojomast/rizzdaw/issues/96#issuecomment-8003696913) requested after P3 because coordinator scratch space is below reserve. I12/I13 staged; I7/I8 correction receipts pending. AWK draft unchanged.
+* [RE2 E6 callback review](https://github.com/mojomast/rizzdaw/issues/119#issuecomment-8003613312): author reports allocation-free direct/queued seeks with Limiter and Shaper. Zero-latency unkeyed tails survive. Keep reset scope narrow pending independent execution; E9–15 queued.
+* Lucas completed six verification reserves; [seven ready and two dependent follow-ons](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8003450459), #56 first. [#59/#60 upstream scope clarified](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8003691511); pickup pending.
+
 ### Cycle 4 · Gate 4e
 
 * RE1 [confirmed CP4d](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8003204292) `1951cd622`, clean triple and locks, ordinary release build underway. Baba waits for independent execution. PRODUCER P3 follows P2; AWK #16 unchanged.
