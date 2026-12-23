@@ -113,6 +113,16 @@ First library build attempt inherited the isolated Studio test HOME. Rustup atte
 
 E4 `82fc03b7f` **held** after K2 identified unresolved directory initialization, stage ownership, unwritable marked shelf, redirected leaf and mixed-family review cases. E4 owns fail-closed correction and tests, E5 from the same pin owns media resolution, Browser identity and native name suggestions. No shelf activation in the integration revision. Protect historical generations.
 
+### 2b · mounted PASS, independent challenge pending
+
+[Frozen checkpoint 2](https://github.com/mojomast/rizzdaw/tree/task/astra093-r12-cp2) `3de569e34` produced Studio test SHA-256 `1370c4397b6c901bab12d02b1a6c05d03d41099509150ed14584f90d456c4d81`, 139463888 bytes. Cached development dependencies, test profile, paired features, private profiles. 1087 discovered, six ignored, 50 unique exact names, **50 passed, zero failed or ignored**, 1037 filtered, serial 89.82 s. All six 2a failures passed on this pin. New region and crop cases include MIDI donor selection, a Strings conflict and retaining a readable non-silent WAV without publishing a track after a late crop change. No monitored evaluation. [RE1 independent use](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7988944467) awaits capacity and a separate build slot after RE2.
+
+### 3a · integrated development source
+
+`752a7474951e046496ea35eede5e0873bbadf9de`, tree `8b91a15bcdf2927f2cc46730cfbe629bd67f08f2`, parent `b1a5c2564a09148bbcf276528caf3b9cab3d85ea`. C3 `bb4f877fe`, D1–3 `ca3f6b93a` through `7429bd502`, K3 `b1a5c2564`. First paired Studio metadata failed E0282 on the pin-focus transaction; explicit `rune::Tx` fixed at `752a74749`. Rechecked base and paired library, controller tests and Studio tests: six metadata passes. No execution attributed to 3a. The new search and pins use Studio-owned production snapshots. Contributor UI adoption and transactional processor receipts are still open.
+
+**Queue:** RE2 independent CP1 release execution, RE1 CP2 first-use challenge, E4 managed-storage correction, E5 `970e22013` media-anchor and name tests on the isolated shelf branch, 3a live fixture checks and serialized controlled retirement measurements. With 646 MiB disk, 239 MiB temporary and 169 MiB shared memory free, further coordinator linking is suspended. Use the existing verification hosts. [A decision](../changes/CR-draft-R12-A.md) · [E decision](../changes/CR-draft-R12-E.md).
+
 ## Replenishment and release boundaries
 
 1. **Checkpoint 1:** B/C/E/H. First linked gate on an immutable subset if publication work is still in review. Preserve failing fixtures and exact counts. C2: compare/restore, matrix and mappings with real consumers. E3: project identity, recent/recovery labels and preservation fault cases.
