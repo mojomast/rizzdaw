@@ -198,9 +198,31 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     true
 }
 
+// Selection can change without a document edit, and undo can restore the same Arc.
+#[derive(Clone, Copy, PartialEq)]
+struct GraphSource {
+    track: TrackId,
+    index: usize,
+    session: rizz_core::ProjectId,
+    revision: u64,
+}
+
+impl GraphSource {
+    fn current(self, s: &Studio) -> bool {
+        self.session == s.session_id
+            && self.revision == s.song.ctl.document_revision()
+            && self.index == s.automation.macro_lanes.index.min(7) + 1
+            && s.song
+                .doc()
+                .tracks()
+                .get(s.track)
+                .is_some_and(|t| t.id() == self.track)
+    }
+}
+
 struct Drag {
     doc: Arc<Document>,
-    index: usize,
+    source: GraphSource,
     old: Option<Point>,
     point: Point,
     origin: [f32; 2],
@@ -390,7 +412,12 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let span = (16 * PPQ) >> state.zoom;
     let start = state.start.min(i64::MAX - span);
     let graph = Graph {
-        index: index + 1,
+        source: GraphSource {
+            track: id,
+            index: index + 1,
+            session: s.session_id,
+            revision: s.song.ctl.document_revision(),
+        },
         start,
         span,
         w: w - 400. * u,
@@ -400,7 +427,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let drag = state
         .drag
         .as_ref()
-        .filter(|d| d.index == index + 1 && Arc::ptr_eq(&d.doc, doc));
+        .filter(|d| d.source == graph.source && Arc::ptr_eq(&d.doc, doc));
     let mut tick = state.tick;
     if let Some(d) = drag {
         lane.points.retain(|x| Some(*x) != d.old);
@@ -739,7 +766,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
 
 #[derive(Clone, Copy)]
 struct Graph {
-    index: usize,
+    source: GraphSource,
     start: i64,
     span: i64,
     w: f32,
@@ -834,7 +861,7 @@ impl Graph {
                 if s.automation.active() {
                     return;
                 }
-                if d.cancelled() {
+                if d.cancelled() || !self.source.current(s) {
                     s.automation.macro_lanes.drag = None;
                     return;
                 }
@@ -850,7 +877,7 @@ impl Graph {
                         .map(|(_, pt)| pt);
                     s.automation.macro_lanes.drag = Some(Drag {
                         doc: s.song.doc().clone(),
-                        index: self.index,
+                        source: self.source,
                         old,
                         point: old.unwrap_or_else(|| self.point(d.x, d.y, Shape::Linear)),
                         origin: [d.x, d.y],
@@ -859,7 +886,7 @@ impl Graph {
                 let Some(mut drag) = s.automation.macro_lanes.drag.take() else {
                     return;
                 };
-                if drag.index != self.index || !Arc::ptr_eq(&drag.doc, s.song.doc()) {
+                if drag.source != self.source || !Arc::ptr_eq(&drag.doc, s.song.doc()) {
                     return;
                 }
                 let dx = d.x - drag.origin[0];
@@ -879,10 +906,10 @@ impl Graph {
                 };
                 if d.phase == Phase::Up {
                     if drag.old == Some(drag.point) {
-                        s.automation.macro_lanes.index = self.index - 1;
+                        s.automation.macro_lanes.index = self.source.index - 1;
                         s.automation.macro_lanes.tick = Some(drag.point.tick);
                     } else {
-                        commit(s, self.index, drag.old, Some(drag.point));
+                        commit(s, self.source.index, drag.old, Some(drag.point));
                     }
                 } else {
                     s.automation.macro_lanes.drag = Some(drag);
@@ -895,6 +922,47 @@ impl Graph {
 mod tests {
     use super::*;
     use rizz_core::{ProjectId, ProjectMeta};
+
+    #[test]
+    fn graph_release_rejects_another_rack_and_an_undo_restored_snapshot() -> anyhow::Result<()> {
+        use rune::{Env, Runtime};
+
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let file = crate::Controller::create(&dir.path().join("macros.rizz"))?;
+        let mut score = crate::Score::load(&file, true)?;
+        let a = score.ctl.add_forge_track("Ballast")?;
+        let b = score.ctl.add_forge_track("Gold Finch")?;
+        score.reindex();
+        let before = score.doc().clone();
+        let row = |id| before.tracks().iter().position(|t| t.id() == id).unwrap();
+        let mut s = Studio::new(score);
+        s.select_track(row(a));
+        s.switch(crate::Page::Automation);
+        s.automation.rack = true;
+        let mut rt = Runtime::new(s, crate::view, (1920., 1080.), Env::new(true, 1.));
+        rt.frame(0.);
+        rt.settle_all();
+        let (x, y) = rt.find("macro-lane-graph").unwrap();
+        for owner in [a, b] {
+            rt.pointer_down(x, y);
+            rt.frame(0.016);
+            assert!(rt.state.automation.macro_lanes.drag.is_some());
+            if owner == a {
+                rt.update(|s, _| s.select_track(row(b)));
+                rt.frame(0.016);
+            } else {
+                rt.state.song.ctl.set_pan(b, 0.25)?;
+                assert!(rt.state.song.ctl.undo()?);
+            }
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+            rt.pointer_up(x + 40., y);
+            rt.frame(0.016);
+            assert!(rt.state.automation.macro_lanes.drag.is_none());
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+            assert!(rt.state.song.ctl.rack_macro_lane(b, 1)?.points.is_empty());
+        }
+        Ok(())
+    }
 
     fn lane() -> Lane {
         Lane {

@@ -168,6 +168,7 @@ pub struct State {
     cursor: Option<MixerStrip>,
     control_row: MixerControlRow,
     control_column: usize,
+    page_owner: Option<MixerControlItem>,
 }
 
 struct Entry {
@@ -281,6 +282,20 @@ impl MixerControlItem {
             Self::Pan { target, .. } | Self::Volume { target, .. } => Some(target),
             _ => None,
         }
+    }
+
+    fn page_input(self, s: &mut Studio, input: Input, tx: &mut Tx) -> bool {
+        if let Some(target) = self.value_target() {
+            dispatch_input(s, target, input, tx);
+        } else if let Self::SendLevel { target } = self {
+            // A stale send binding discarded by poll must not be recaptured on repeat.
+            if s.mix.page_owner.is_none() || s.mix.sends.gestures.contains_key(&target) {
+                dispatch_routing_input(s, target, input, tx);
+            }
+        } else {
+            return false;
+        }
+        true
     }
 }
 
@@ -994,6 +1009,7 @@ fn dispatch_input(s: &mut Studio, target: Target, input: Input, tx: &mut Tx) {
 /// such as undo. Committing gestures have already cleared their active source,
 /// so this is a no-op for the edit they are in the middle of publishing.
 pub fn cancel_gestures(s: &mut Studio) {
+    s.mix.page_owner = None;
     s.mix.sends.gestures.clear();
     #[cfg(feature = "workspace-experimental")]
     s.mix.navigator.dismiss();
@@ -4457,33 +4473,15 @@ fn bank_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx, strip_height: f
             true
         }
         Key::PageUp | Key::PageDown => {
-            let steps = if event.key == Key::PageUp { 10 } else { -10 };
-            if let MixerControlItem::SendLevel { target } = active.item {
-                // Key only: the control accumulates repeated steps as preview
-                // and commits once when the physical key-up arrives via
-                // bank_key_up. Committing here would write one history entry
-                // per repeat of a held key.
-                dispatch_routing_input(
-                    s,
-                    target,
-                    Input::Key {
-                        steps,
-                        fine: event.mods.shift,
-                    },
-                    tx,
-                );
-                return true;
-            }
-            if let Some(target) = active.item.value_target() {
-                dispatch_input(
-                    s,
-                    target,
-                    Input::Key {
-                        steps,
-                        fine: event.mods.shift,
-                    },
-                    tx,
-                );
+            // The cursor can move while the key is held. Repeats and release
+            // belong to the first control, for one commit at physical key-up.
+            let owner = s.mix.page_owner.unwrap_or(active.item);
+            let input = Input::Key {
+                steps: if event.key == Key::PageUp { 10 } else { -10 },
+                fine: event.mods.shift,
+            };
+            if owner.page_input(s, input, tx) {
+                s.mix.page_owner = Some(owner);
                 return true;
             }
             let target = if event.key == Key::PageUp {
@@ -4498,40 +4496,6 @@ fn bank_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx, strip_height: f
         }
         _ => false,
     }
-}
-
-/// The release half of Page Up/Page Down stepping: the control state machine
-/// commits the accumulated gesture exactly once here. Resolution mirrors the
-/// keydown path; nothing else about key-up matters to the composite.
-fn bank_key_up(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx, strip_height: f32) -> bool {
-    if !matches!(event.key, Key::PageUp | Key::PageDown) {
-        return false;
-    }
-    let order = mixer_strip_order(s.song.doc().tracks(), &s.mix.folded_groups);
-    let Some(cursor) = resolve_mixer_cursor(s, &order) else {
-        return false;
-    };
-    let routing_strips = s.song.ctl.mixer_strips();
-    let Some(active) = resolve_mixer_control(
-        s.song.doc().tracks(),
-        &routing_strips,
-        &s.mix.expanded_sends,
-        cursor,
-        s.mix.control_row,
-        s.mix.control_column,
-        strip_height,
-    ) else {
-        return false;
-    };
-    if let MixerControlItem::SendLevel { target } = active.item {
-        dispatch_routing_input(s, target, Input::KeyUp, tx);
-        return true;
-    }
-    if let Some(target) = active.item.value_target() {
-        dispatch_input(s, target, Input::KeyUp, tx);
-        return true;
-    }
-    false
 }
 
 pub fn view(s: &Studio, w: f32, h: f32) -> El {
@@ -4818,7 +4782,18 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         .focusable(true)
         .focus_ring(2.0, 2.0, t.accent)
         .on_key(move |s: &mut Studio, event, tx| bank_key(s, event, tx, strip_h))
-        .on_key_up(move |s: &mut Studio, event, tx| bank_key_up(s, event, tx, strip_h));
+        .on_key_up(|s: &mut Studio, event, tx| {
+            matches!(event.key, Key::PageUp | Key::PageDown)
+                && s.mix
+                    .page_owner
+                    .take()
+                    .is_some_and(|owner| owner.page_input(s, Input::KeyUp, tx))
+        })
+        .on_focus_change(|s: &mut Studio, focused, tx| {
+            if !focused && let Some(owner) = s.mix.page_owner.take() {
+                owner.page_input(s, Input::Cancel, tx);
+            }
+        });
     #[cfg(feature = "workspace-experimental")]
     if show_nav {
         bank = bank.on_key_preview(move |s: &mut Studio, event, tx| {
@@ -6869,6 +6844,56 @@ mod tests {
             undo_before + 1,
             "three repeats plus one release must commit exactly one history entry"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn held_page_key_keeps_its_control_across_strip_navigation() -> anyhow::Result<()> {
+        use MixerControlRow::{Pan, Send, Volume};
+        for row in [Volume, Pan, Send(0)] {
+            let (mut rt, source, _) = routing_runtime(1)?;
+            rt.frame(0.);
+            let control = match row {
+                Volume => format!("mix-volume-{source}"),
+                Pan => format!("mix-pan-{source}"),
+                Send(_) => format!("mix-send-level-{source}-0"),
+                _ => unreachable!(),
+            };
+            rt.click(&control);
+            rt.frame(0.016);
+            assert_eq!(rt.state.mix.control_row, row);
+            let before = rt.state.song.doc().clone();
+            let next = before.tracks()[1].id();
+            let depth = rt.state.song.ctl.undo_stack().undo_len();
+
+            let down = KeyEvent::from(Key::PageDown);
+            rt.key(down.clone());
+            rt.frame(0.016);
+            key(&mut rt, Key::Right);
+            assert_eq!(rt.state.mix.cursor, Some(MixerStrip::Track(next)));
+            rt.key(down.clone());
+            rt.frame(0.016);
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+            rt.key_up(down);
+            rt.frame(0.016);
+
+            let after = rt.state.song.doc();
+            let track = after.track(source).unwrap();
+            match row {
+                Volume => assert_eq!(
+                    track.volume_db().get(),
+                    before.tracks()[0].volume_db().get() - 10.
+                ),
+                Pan => assert_eq!(track.pan(), -0.2),
+                Send(_) => assert_eq!(v2::Patch::read(track).unwrap().sends[0].db, -22.),
+                _ => unreachable!(),
+            }
+            assert!(Arc::ptr_eq(&before.tracks()[1], &after.tracks()[1]));
+            assert!(!group::busy(&rt.state));
+            assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+            assert!(rt.state.song.ctl.undo()?);
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        }
         Ok(())
     }
 
