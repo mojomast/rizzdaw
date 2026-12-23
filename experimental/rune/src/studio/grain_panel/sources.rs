@@ -263,12 +263,13 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
         )
         .child(note(guidance));
     #[cfg(feature = "manifold-experimental")]
-    if s.selected()
-        .and_then(|clip| clip.passthrough().as_json())
-        .is_some_and(|raw| {
-            raw.contains(rizzdaw_rune::controller::manifold::grain_voice::print::recipe::KEY)
-        })
-    {
+    if s.selected().is_some_and(|clip| {
+        rizzdaw_rune::controller::manifold::grain_voice::print::recipe::Recipe::recall(
+            s.song.doc(),
+            clip,
+        )
+        .is_ok()
+    }) {
         body = body.child(button(t, "grain-recall", "Recall recipe", "Verify the original grain source and restore the print settings", 124., move |s| {
             if s.session_id == session && s.song.ctl.document_revision() == revision && s.selected().map(|c| c.id()) == selected_id {
                 project::recall(s);

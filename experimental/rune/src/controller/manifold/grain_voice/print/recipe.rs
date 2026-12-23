@@ -172,7 +172,6 @@ impl Recipe {
         ensure!(
             take.schema == 1
                 && take.renderer == 1
-                && take.clip == clip.id()
                 && take.media == media.id()
                 && take.wav == media.content_hash().as_str()
                 && take.recipe.rate == media.native_rate()

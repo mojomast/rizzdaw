@@ -2220,3 +2220,227 @@ fn preparation_is_silent_and_a_tap_expires_without_key_up() -> Result<()> {
     assert!(rt.state.grain_panel.instrument.gate.is_none());
     Ok(())
 }
+
+#[test]
+fn grain_duplicated_and_split_takes_remain_recallable_and_keep_offline_open() -> Result<()> {
+    use print::recipe::{KEY, Recipe};
+    use rizz_persist::container;
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let orig = folder.path().join("Orig");
+    fs::create_dir(&orig)?;
+    let mut s = print_fixture(&orig)?;
+    let source_clip = s.song.doc().tracks()[0].clips()[0].id();
+    let job = print_job(&mut s)?;
+    let take = finish_print_import(&mut s, job)?;
+
+    let dup = s.song.ctl.duplicate_clip(take.clip)?;
+    let start = s
+        .song
+        .doc()
+        .track(take.track)
+        .unwrap()
+        .clip(take.clip)
+        .unwrap()
+        .start();
+    let split_right = s.song.ctl.split_clip(take.clip, start.get() + 480)?;
+    let dup_clip = s.song.doc().track(take.track).unwrap().clip(dup).unwrap();
+    let dup_media = dup_clip.media();
+    let right_clip = s
+        .song
+        .doc()
+        .track(take.track)
+        .unwrap()
+        .clip(split_right)
+        .unwrap();
+    assert!(Recipe::recall(s.song.doc(), dup_clip).is_ok());
+    assert!(Recipe::recall(s.song.doc(), right_clip).is_ok());
+
+    // Also verify corrupt/future recipes do NOT render the grain-recall button.
+    {
+        let base = orig.join("BaseUI.rizz");
+        s.song.ctl.save_as(&base)?;
+        let lane = s
+            .song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == take.track)
+            .unwrap();
+        let mut wire: serde_json::Value =
+            serde_json::from_slice(&container::decode(&fs::read(&base)?)?)?;
+        wire["project"]["tracks"][lane]["clips"][0][KEY] = serde_json::json!({"schema": 99});
+        let future_path = orig.join("FutureUI.rizz");
+        fs::write(
+            &future_path,
+            container::encode(&serde_json::to_vec(&wire)?)?,
+        )?;
+        let future_s = mount(crate::Score::load(&future_path, true)?)?;
+        let mut rt = reload_grain_panel(future_s)?;
+        rt.update(|s, tx| {
+            s.select_clip(lane, 0);
+            tx.instant();
+        });
+        rt.frame(0.016);
+        assert!(rt.find("grain-recall").is_none());
+    }
+
+    // Delete original source clip + original take + split half, leaving only the duplicate.
+    s.song.ctl.delete_clip(source_clip)?;
+    s.song.ctl.delete_clip(take.clip)?;
+    s.song.ctl.delete_clip(split_right)?;
+    let copy = s.song.ctl.collect_copy(folder.path())?;
+    let source_media = s
+        .song
+        .doc()
+        .media()
+        .keys()
+        .copied()
+        .find(|id| *id != dup_media)
+        .context("missing orphan source media")?;
+    drop(s);
+
+    // Move original folder offline and delete collected orphan source WAV -> project MUST still open.
+    let rel = {
+        let tmp = crate::Score::load(&copy, true)?;
+        tmp.doc().media()[&source_media]
+            .path_relative()
+            .context("missing collected rel path")?
+            .to_owned()
+    };
+    fs::rename(&orig, folder.path().join("Offline"))?;
+    let local = copy.parent().unwrap().join(rel);
+    assert!(local.exists());
+    fs::remove_file(&local)?;
+    let reopened = crate::Score::load(&copy, true)?;
+    assert!(reopened.ctl.native_audio(dup_media).is_some());
+    Ok(())
+}
+
+#[test]
+fn grain_offline_recipe_source_allows_save_and_save_as_for_unrelated_edits() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let orig = folder.path().join("Orig");
+    fs::create_dir(&orig)?;
+    let mut s = print_fixture(&orig)?;
+    let source_clip = s.song.doc().tracks()[0].clips()[0].id();
+    let source_media = s.song.doc().tracks()[0].clips()[0].media();
+    let job = print_job(&mut s)?;
+    let take = finish_print_import(&mut s, job)?;
+    let print_media = s
+        .song
+        .doc()
+        .track(take.track)
+        .unwrap()
+        .clip(take.clip)
+        .unwrap()
+        .media();
+    let pcm = s
+        .song
+        .ctl
+        .native_audio(print_media)
+        .unwrap()
+        .channels()
+        .to_vec();
+    s.song.ctl.delete_clip(source_clip)?;
+    let copy = s.song.ctl.collect_copy(folder.path())?;
+    drop(s);
+
+    let moved = folder.path().join("Moved");
+    fs::rename(copy.parent().unwrap(), &moved)?;
+    fs::rename(&orig, folder.path().join("Offline"))?;
+    let path = moved.join(copy.file_name().unwrap());
+    let rel = {
+        let tmp = crate::Score::load(&path, true)?;
+        tmp.doc().media()[&source_media]
+            .path_relative()
+            .context("missing rel")?
+            .to_owned()
+    };
+    let local = moved.join(rel);
+    fs::rename(&local, moved.join("Quarantined.wav"))?;
+
+    for (label, corrupt) in [("missing", false), ("mismatched", true)] {
+        if corrupt {
+            fs::write(&local, b"not the original source")?;
+        }
+        let mut s = mount(crate::Score::load(&path, true)?)?;
+        let extra = s.song.ctl.add_track(label)?;
+        s.song.ctl.set_mute(extra, true)?;
+        let out = moved.join(format!("Saved_{label}.rizz"));
+        s.target = s.song.ctl.save_as_verified(&out)?;
+        assert!(s.target.is_some());
+        s.song.ctl.set_mute(extra, false)?;
+        s.save();
+        drop(s);
+
+        let reopened = crate::Score::load(&out, true)?;
+        assert!(reopened.ctl.native_audio(print_media).unwrap().channels() == pcm.as_slice());
+        assert!(reopened.doc().track(extra).is_some());
+        // Still repairable with the quarantined original source.
+        let mut repair = rizzdaw_rune::controller::relink::Repair::inspect(&out)?
+            .context("Saved offline project must remain repairable")?;
+        repair.locate(0, &moved.join("Quarantined.wav"))?;
+        let sibling = repair.publish(48_000)?;
+        let mut repaired = mount(crate::Score::load(&sibling, true)?)?;
+        recall_take(&mut repaired, take.clip)?;
+        assert!(repaired.grain_panel.capture.is_some());
+    }
+    Ok(())
+}
+
+#[test]
+fn mounted_grain_print_keeps_capture_live_for_consecutive_reprints() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = fixture_with(folder.path(), |i| 1024 + (i % 64) as i16 * 32)?;
+    s.grain_panel.instrument.phrase.text = "60:96".into();
+    let mut rt = reload_grain_panel(s)?;
+    rt.poll = Some(crate::poll);
+    rt.frame(0.016);
+    let tracks_before = rt.state.song.doc().tracks().len();
+
+    // First print via mounted UI button.
+    rt.click("grain-print");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while rt.state.song.doc().tracks().len() == tracks_before {
+        assert!(
+            Instant::now() < deadline,
+            "first print timed out: {}",
+            rt.state.notice
+        );
+        rt.frame(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.frame(0.016);
+    assert!(
+        rt.state.grain_panel.capture.is_some(),
+        "capture must stay live after own print import"
+    );
+    let first_take = rt.state.selected().context("first take selected")?.id();
+
+    // Immediately adjust pitch and print a second take without re-recalling.
+    adjust(&mut rt.state, Field::Pitch, 7.);
+    rt.frame(0.016);
+    rt.click("grain-print");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while rt.state.song.doc().tracks().len() == tracks_before + 1 {
+        assert!(
+            Instant::now() < deadline,
+            "second print timed out: {}",
+            rt.state.notice
+        );
+        rt.frame(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let second_take = rt.state.selected().context("second take selected")?.id();
+    assert_ne!(first_take, second_take);
+    assert!(
+        rt.state
+            .song
+            .doc()
+            .tracks()
+            .iter()
+            .any(|t| t.clip(first_take).is_some()),
+        "first take must remain preserved"
+    );
+    Ok(())
+}

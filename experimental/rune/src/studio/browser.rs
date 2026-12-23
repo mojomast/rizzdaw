@@ -916,6 +916,8 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
             if let Some((track_index, clip_index)) = location {
                 s.select_clip(track_index, clip_index);
             }
+            #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+            crate::grain_panel::on_print_imported(s, done.track, done.clip);
             if import::finish(s, true) {
                 s.switch(crate::Page::Arrange);
                 if crate::float::Panel::from_window_key(tx.window_key()).is_some() {

@@ -52,6 +52,24 @@ impl Selection {
         })
     }
 
+    #[cfg(feature = "manifold-experimental")]
+    pub(super) fn rebind(
+        &mut self,
+        revision: u64,
+        track: TrackId,
+        clip: ClipId,
+        media: MediaId,
+        path: PathBuf,
+        recipe: Arc<Recipe>,
+    ) {
+        self.revision = revision;
+        self.track = track;
+        self.clip = clip;
+        self.media = media;
+        self.path = path;
+        self.recipe = Some(recipe);
+    }
+
     pub(super) fn current(&self, s: &Studio) -> bool {
         self.session == s.session_id
             && self.revision == s.song.ctl.document_revision()
