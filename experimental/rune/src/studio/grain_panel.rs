@@ -59,6 +59,27 @@ impl State {
     }
 }
 
+// The tab strip is after the panes in traversal order. Enter the live
+// instrument without queuing focus for a future crop or starting a job.
+#[cfg(feature = "manifold-experimental")]
+pub(crate) fn enter_instrument(s: &Studio, tx: &mut Tx) -> bool {
+    let state = &s.grain_panel;
+    if state.editing()
+        || state.ui.drag.is_some()
+        || state.instrument.busy()
+        || !state
+            .capture
+            .as_ref()
+            .is_some_and(|c| matches!(c.origin, Origin::Clip { .. }) && c.current(s))
+    {
+        return false;
+    }
+    tx.scroll_into_view_in("bottom-slot", "grain-prepare");
+    tx.focus_in("grain-instrument", "grain-prepare", true);
+    tx.instant();
+    true
+}
+
 struct Capture {
     hints: Option<hints::Hints>,
     original: CloudModel,

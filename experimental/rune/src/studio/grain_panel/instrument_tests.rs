@@ -374,6 +374,40 @@ fn texture_edit_retires_monitor_and_invalidates_old_jobs_and_reset_callbacks() -
 }
 
 #[test]
+fn narrow_compose_tab_enters_verified_grains_without_starting_a_job() -> Result<()> {
+    use rune::{AppSpec, Env, Key, KeyEvent};
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    s.paths.local = folder.path().join("profile");
+    let before = s.song.doc().clone();
+    let size = (760., 320.);
+    let mut rt = AppSpec {
+        on_key: Some(crate::studio_key),
+        ..AppSpec::without_init("Studio", size, crate::view)
+    }
+    .with_state(s)
+    .on_key_capture(crate::studio_key_capture)
+    .modifier_keys()
+    .headless_runtime(size, Env::new(true, 1.));
+    rt.frame(0.);
+    rt.settle_all();
+    rt.update(|_, tx| tx.focus("wui-tab-grains", true));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("wui-tab-grains"));
+    let tab = KeyEvent::from(Key::Tab);
+    rt.key(tab.clone());
+    rt.key_up(tab);
+    rt.frame(0.016);
+    rt.settle_all();
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("grain-prepare"));
+    assert!(workspace::mounted(&rt.state, workspace::Panel::Grains));
+    assert!(!rt.state.grain_panel.instrument.busy() && !ready(&rt.state));
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
 fn texture_compact_controls_support_drag_exact_entry_and_reset() -> Result<()> {
     use rune::{Cx, Env, Key, KeyEvent, Runtime};
     let mut rt = Runtime::new(

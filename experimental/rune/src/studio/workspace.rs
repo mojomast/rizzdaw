@@ -860,6 +860,23 @@ pub fn view(s: &Studio, cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32) 
     let strip = tabs::view(s, t, (w - tools - start - 4.).max(1.), bar).on_key_preview(
         move |s: &mut Studio, ev, tx| {
             use rizz_workspace_model::DropEdge;
+            #[cfg(feature = "manifold-experimental")]
+            if ev.key == rune::Key::Tab
+                && !ev.mods.shift
+                && !ev.mods.alt
+                && !ev.mods.ctrl
+                && !ev.mods.cmd
+                && !ev.mods.logo
+                && tx.focused() == Some("wui-tab-grains")
+                && s.workspace.chrome.active.as_deref() == Some(Panel::Grains.key())
+                && mounted(s, Panel::Grains)
+                && !menu_open(s)
+                && !s.automation.active()
+                && s.workspace.dragging.is_none()
+                && !s.workspace.lower.previewing()
+            {
+                return crate::grain_panel::enter_instrument(s, tx);
+            }
             if !ev.mods.alt
                 || ev.mods.ctrl
                 || ev.mods.cmd
