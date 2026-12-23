@@ -1,5 +1,9 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 20 · independent intake
+
+RE2 comparator `00216b1ac` passed 17/17 including synthetic CLI. E28–35 combined locally: eight Cargo targets discovered, execution pending. Seven UI topics staged locally on 4j; [workspace order and follow-ups](https://github.com/mojomast/rizzdaw/issues/107#issuecomment-8006905377). Baba access and RE2 resource confirmation remain outstanding.
+
 ### Cycle 18 · composition trials
 
 * [Pitch inversion](https://github.com/mojomast/rizzdaw/pull/213) and [retrograde](https://github.com/mojomast/rizzdaw/pull/212) staged separately on 4j. P6–11 remain. RE2 acknowledged E28–35 and comparator correction; resource confirmation requested before any uncertain child activity. Scan/index evidence supports retaining opt-in. #37 access still blocked.

@@ -1,5 +1,10 @@
 # S1 integration and conflict register
 
+## Cycle 20 · local source trials
+
+* `d1561fb4c4a4ff2565da80773460ba84ef803cd6`: E28–35 in order on S, eight engine test files only. Locked offline metadata identified all eight targets; rustfmt and diff checks passed. No independent engine execution yet.
+* `62d579e09d375b68f205c0d0f5bf3b146bbd4719`: 4j then U02/07/04/05/08/09/11. Clean textual merges only. U03/06/12 held for separate docs/preview scope review. Verify dirty draft, focus, floating precedence and cold reopen before promotion.
+
 ## Cycle 18 · local trials only
 
 Gate 4j plus P4 `c723c50fe` produced `8668baa573470e8e2f81530f2fd6297183447f3c`; separately plus P5 `345fb56b6` produced `6d8cf54ea4418e3bc90caba0421800e1bc1a2c9b`. Each preserves the existing group journey and appends the exact contributor suffix after verifying the S prefix. Journey rustfmt, unique top-level function names, diff and lock checks passed. Combining them still conflicts in controller group tests, Studio group journey and `notes/length.rs`. Resolve entry ownership before executable qualification.
