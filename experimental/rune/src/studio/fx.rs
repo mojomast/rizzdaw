@@ -21,6 +21,25 @@ use super::{Studio, art::Style, board};
 #[path = "fx/forge_button.rs"]
 mod forge_button;
 
+/// Shared crossover-graph interaction state plus the host-side controller
+/// gesture that makes one pointer drag one undo entry.
+#[cfg(feature = "workspace-experimental")]
+#[derive(Default)]
+pub(super) struct MultibandState {
+    pub(super) ui: crate::workspace_ui::multiband::MultibandUi,
+    gesture: Option<MultibandGesture>,
+}
+
+#[cfg(feature = "workspace-experimental")]
+struct MultibandGesture {
+    gesture_id: u64,
+    multiband: String,
+    target: DeviceTarget,
+    device: DeviceId,
+    key: &'static str,
+    start: Arc<Document>,
+}
+
 #[derive(Default)]
 pub struct State {
     master: bool,
@@ -30,6 +49,8 @@ pub struct State {
     folded: Option<DeviceId>,
     card_reveal: Option<DeviceId>,
     band: usize,
+    #[cfg(feature = "workspace-experimental")]
+    multiband: MultibandState,
     drag_start: Option<Arc<Document>>,
     /// Insertion gap a board drag hovers over, in pre-drop chain indices.
     pub(super) insertion: Option<usize>,
@@ -3634,14 +3655,22 @@ impl Rack<'_> {
                 vec![threshold, ratio, attack, release, makeup, solo, bypass],
                 compact,
             );
-            self.centered_sections(
-                vec![
-                    self.control_row(vec![low_x, high_x], compact),
-                    selector,
-                    band_controls,
-                ],
-                compact,
-            )
+            let mut sections = Vec::new();
+            #[cfg(feature = "workspace-experimental")]
+            {
+                // Bind the shared draggable crossover graph to the real
+                // low_hz / high_hz processor descriptors. Compact strips keep
+                // the existing dense knob row; the tall Devices page has room
+                // for the graph, matching Pump's custom-curve policy.
+                let model = multiband_model_for_slot(s, slot);
+                sections.push(crate::workspace_ui::multiband::view_embedded::<Studio>(
+                    s, self.t, &model,
+                ));
+            }
+            sections.push(self.control_row(vec![low_x, high_x], compact));
+            sections.push(selector);
+            sections.push(band_controls);
+            self.centered_sections(sections, compact)
         }
     }
 
@@ -4545,6 +4574,7 @@ impl Rack<'_> {
         params: &'static [ParamDesc],
         colors: PedalColors,
         compact: bool,
+        content_size: (f32, f32),
     ) -> El {
         match kind {
             BuiltinKind::GainPan => self.gain_pan_layout(s, slot, params, colors, compact),
@@ -4561,7 +4591,22 @@ impl Rack<'_> {
             BuiltinKind::Gate => self.gate_layout(s, slot, params, colors, compact),
             BuiltinKind::DeEsser => self.deesser_layout(s, slot, params, colors, compact),
             BuiltinKind::Equalizer => self.equalizer_layout(s, slot, params, colors, compact),
-            BuiltinKind::Multiband => self.multiband_layout(s, slot, params, colors, compact),
+            BuiltinKind::Multiband => {
+                let body = self.multiband_layout(s, slot, params, colors, compact);
+                if compact {
+                    body
+                } else {
+                    // The graph + band ranks exceed the available tall-pedal
+                    // height at common window sizes; keep the pedal enclosure
+                    // intact and scroll its content instead of overlapping
+                    // the header/footer chrome.
+                    col()
+                        .key("fx-multiband-scroll")
+                        .size(content_size.0, content_size.1)
+                        .scroll(ScrollSpec::default())
+                        .child(body)
+                }
+            }
             BuiltinKind::Limiter => self.limiter_layout(s, slot, params, colors, compact),
             BuiltinKind::Imager => self.imager_layout(s, slot, params, colors, compact),
             BuiltinKind::Squash => self.squash_layout(s, slot, params, colors, compact),
@@ -4751,8 +4796,14 @@ impl Rack<'_> {
         }
         let header = header.child(spacer()).child(operations);
 
+        let pad = if compact { 8.0 } else { 14.0 };
+        let gap = if compact { 3.0 } else { 8.0 };
+        let content_size = (
+            (pedal_w - 2.0 * pad).max(1.0),
+            (pedal_h - 2.0 * pad - header_h - footer_h - 2.0 * gap).max(1.0),
+        );
         let content = self
-            .pedal_content(s, slot, *kind, params, colors, compact)
+            .pedal_content(s, slot, *kind, params, colors, compact, content_size)
             .grow(1.0)
             .min_h(0.0);
         let footer = row()
@@ -4812,6 +4863,261 @@ impl Rack<'_> {
     }
 }
 
+#[cfg(feature = "workspace-experimental")]
+fn multiband_key(device: DeviceId) -> String {
+    format!("mb-{device}")
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn find_multiband<'a>(s: &'a Studio, key: &str) -> Option<(DeviceTarget, &'a DeviceSlot)> {
+    let doc = s.song.doc();
+    for track in doc.tracks() {
+        for slot in track.devices() {
+            if multiband_key(slot.id()) == key
+                && matches!(slot.kind(), DeviceKind::Builtin(BuiltinKind::Multiband))
+            {
+                let slot: &DeviceSlot = slot;
+                return Some((DeviceTarget::Track(track.id()), slot));
+            }
+        }
+    }
+    for slot in doc.master().devices() {
+        if multiband_key(slot.id()) == key
+            && matches!(slot.kind(), DeviceKind::Builtin(BuiltinKind::Multiband))
+        {
+            let slot: &DeviceSlot = slot;
+            return Some((DeviceTarget::Master, slot));
+        }
+    }
+    None
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn multiband_param(crossover: crate::workspace_ui::multiband::Crossover) -> &'static str {
+    use crate::workspace_ui::multiband::Crossover;
+    match crossover {
+        Crossover::Low => "low_hz",
+        Crossover::High => "high_hz",
+    }
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn multiband_model_for_slot(
+    s: &Studio,
+    slot: &DeviceSlot,
+) -> crate::workspace_ui::multiband::MultibandModel {
+    use crate::workspace_ui::multiband::{Crossover, MultibandModel, clamp_crossover};
+    let params = rizz_dsp::builtin_params(BuiltinKind::Multiband);
+    let low = find_desc(params, "low_hz");
+    let high = find_desc(params, "high_hz");
+    let raw_low = low.clamp(slot.params().get("low_hz").unwrap_or(low.default));
+    let raw_high = high.clamp(slot.params().get("high_hz").unwrap_or(high.default));
+    let mut model = MultibandModel {
+        key: multiband_key(slot.id()),
+        crossover_low: raw_low,
+        crossover_high: raw_high,
+        // No authentic per-band gain-reduction measurement reaches the UI.
+        // Supplying None renders the component's honest no-data state.
+        gain_reduction: [None; 3],
+        sample_rate: s.song.ctl.render_rate() as f32,
+        revision: s.song.ctl.document_revision(),
+        low_min_hz: low.min,
+        low_max_hz: low.max,
+        high_min_hz: high.min,
+        high_max_hz: high.max,
+    };
+    model.crossover_low = clamp_crossover(&model, Crossover::Low, raw_low);
+    model.crossover_high = clamp_crossover(&model, Crossover::High, raw_high);
+    model
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn rollback_multiband(s: &mut Studio, gesture: MultibandGesture) {
+    if let Err(error) = s
+        .song
+        .ctl
+        .cancel_builtin_drag(&gesture.start, gesture.device, gesture.key)
+    {
+        s.notice = error.to_string();
+    }
+    s.song.ctl.end_gesture();
+}
+
+/// Root Escape owner for an open multiband exact-entry field: cancel only the
+/// entry, keep the Devices page and restore focus to the crossing readout.
+#[cfg(feature = "workspace-experimental")]
+pub(crate) fn multiband_escape(s: &mut Studio, tx: &mut rune::Tx) -> bool {
+    let Some(target) = s.fx.multiband.ui.entry.clone() else {
+        return false;
+    };
+    crate::workspace_ui::multiband::dispatch_multiband(
+        s,
+        crate::workspace_ui::multiband::MultibandAction::CancelEntry,
+    );
+    let name = match target.crossover {
+        crate::workspace_ui::multiband::Crossover::Low => "low",
+        crate::workspace_ui::multiband::Crossover::High => "high",
+    };
+    tx.focus(format!("wui-mb-{}-{name}", target.multiband), true);
+    tx.instant();
+    true
+}
+
+/// Cancel an in-flight crossover drag and close any open exact-entry field.
+/// Called from the workspace interrupt path before tabs, pages or projects
+/// replace the interaction owner.
+#[cfg(feature = "workspace-experimental")]
+pub(crate) fn interrupt_multiband(s: &mut Studio) {
+    let gesture = s.fx.multiband.gesture.take();
+    if let Some(gesture) = gesture {
+        rollback_multiband(s, gesture);
+    }
+    let ui = &mut s.fx.multiband.ui;
+    ui.drag = None;
+    ui.active_crossover = None;
+    ui.entry = None;
+    ui.entry_revision = None;
+    ui.entry_error = None;
+}
+
+#[cfg(feature = "workspace-experimental")]
+impl crate::workspace_ui::multiband::MultibandHost for Studio {
+    fn multiband_ui(&self) -> &crate::workspace_ui::multiband::MultibandUi {
+        &self.fx.multiband.ui
+    }
+
+    fn multiband_ui_mut(&mut self) -> &mut crate::workspace_ui::multiband::MultibandUi {
+        &mut self.fx.multiband.ui
+    }
+
+    fn multiband_model(&self, key: &str) -> Option<crate::workspace_ui::multiband::MultibandModel> {
+        let (_, slot) = find_multiband(self, key)?;
+        Some(multiband_model_for_slot(self, slot))
+    }
+
+    fn emit_multiband(&mut self, intent: crate::workspace_ui::multiband::MultibandIntent) {
+        use crate::workspace_ui::multiband::{MultibandIntent, clamp_crossover};
+        match intent {
+            MultibandIntent::BeginGesture {
+                multiband,
+                crossover,
+                gesture_id,
+            } => {
+                // A second press without a release must never strand the
+                // previous live preview or its undo gesture.
+                let old = self.fx.multiband.gesture.take();
+                if let Some(old) = old {
+                    rollback_multiband(self, old);
+                }
+                let (target, device) = {
+                    let Some((target, slot)) = find_multiband(self, &multiband) else {
+                        return;
+                    };
+                    (target, slot.id())
+                };
+                let key = multiband_param(crossover);
+                if crate::forge::pending(self) {
+                    self.notice =
+                        "Apply or cancel the Forge draft before editing multiband crossovers"
+                            .into();
+                    return;
+                }
+                if let DeviceTarget::Track(id) = target {
+                    let Some(track) = self.song.doc().track(id) else {
+                        return;
+                    };
+                    if let Err(error) = rizz_engine::freeze::ensure_editable(track) {
+                        self.notice = error;
+                        return;
+                    }
+                }
+                if self
+                    .song
+                    .ctl
+                    .extensions()
+                    .params
+                    .get(&device)
+                    .is_some_and(|raw| raw.contains_key(key))
+                {
+                    self.notice = "Unrecognized saved value · parameter is read-only".into();
+                    return;
+                }
+                self.song.ctl.begin_gesture("Adjust multiband crossover");
+                let start = self.song.doc().clone();
+                self.fx.multiband.gesture = Some(MultibandGesture {
+                    gesture_id,
+                    multiband,
+                    target,
+                    device,
+                    key,
+                    start,
+                });
+            }
+            MultibandIntent::SetCrossover {
+                multiband,
+                crossover,
+                hz,
+                gesture_id,
+            } => {
+                let Some((target, device, key)) = self
+                    .fx
+                    .multiband
+                    .gesture
+                    .as_ref()
+                    .filter(|g| g.gesture_id == gesture_id && g.multiband == multiband)
+                    .map(|g| (g.target, g.device, g.key))
+                else {
+                    return;
+                };
+                let Some(model) =
+                    <Self as crate::workspace_ui::multiband::MultibandHost>::multiband_model(
+                        self, &multiband,
+                    )
+                else {
+                    return;
+                };
+                let hz = clamp_crossover(&model, crossover, hz);
+                self.run(|c| c.set_builtin_param(target, device, key, hz));
+            }
+            MultibandIntent::EndGesture {
+                multiband,
+                gesture_id,
+            } => {
+                let matches = self
+                    .fx
+                    .multiband
+                    .gesture
+                    .as_ref()
+                    .is_some_and(|g| g.gesture_id == gesture_id && g.multiband == multiband);
+                if !matches {
+                    return;
+                }
+                self.fx.multiband.gesture = None;
+                self.song.ctl.end_gesture();
+            }
+            MultibandIntent::CancelGesture {
+                multiband,
+                gesture_id,
+            } => {
+                let matches = self
+                    .fx
+                    .multiband
+                    .gesture
+                    .as_ref()
+                    .is_some_and(|g| g.gesture_id == gesture_id && g.multiband == multiband);
+                if !matches {
+                    return;
+                }
+                let gesture = self.fx.multiband.gesture.take();
+                let Some(gesture) = gesture else {
+                    return;
+                };
+                rollback_multiband(self, gesture);
+            }
+        }
+    }
+}
+
 fn display(desc: ParamDesc, v: f32) -> String {
     if let Some(choice) = desc.choices.get(v as usize) {
         return choice.replace('_', " ");
@@ -4832,6 +5138,8 @@ fn display(desc: ParamDesc, v: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "workspace-experimental")]
+    use crate::workspace_ui::multiband::{Crossover, MultibandHost};
     use rune::{Cx, Env, Key, KeyEvent, Mods, PhysicalInput, Runtime};
     use std::fs;
     use std::path::PathBuf;
@@ -6153,6 +6461,490 @@ mod tests {
         }
         Ok(())
     }
+    #[cfg(feature = "workspace-experimental")]
+    fn multiband_readout(rt: &Runtime<Studio>, key: &str) -> String {
+        let readout = format!("wui-mb-{key}-readout");
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(readout.as_str()))
+            .and_then(|e| e.text)
+            .unwrap_or_default()
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    fn multiband_drag(
+        rt: &mut Runtime<Studio>,
+        device: DeviceId,
+        which: Crossover,
+        target_hz: f32,
+    ) {
+        let surface_key = format!("wui-mb-mb-{device}-surface");
+        let model_key = format!("mb-{device}");
+        let model = <Studio as MultibandHost>::multiband_model(&rt.state, &model_key)
+            .expect("multiband model");
+        let [left, top, width, height] = rect(rt, &surface_key).expect("multiband surface rect");
+        let start_hz = match which {
+            Crossover::Low => model.crossover_low,
+            Crossover::High => model.crossover_high,
+        };
+        let x0 = left + crate::workspace_ui::multiband::freq_to_x(&model, start_hz) * width;
+        let x1 = left + crate::workspace_ui::multiband::freq_to_x(&model, target_hz) * width;
+        let y = top + height / 2.0;
+        rt.pointer_move(x0, y);
+        rt.pointer_down(x0, y);
+        rt.frame(0.016);
+        rt.pointer_move(x1, y);
+        rt.frame(0.016);
+        rt.pointer_up(x1, y);
+        rt.frame(0.016);
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn multiband_graph_binds_real_crossovers_with_one_undo_and_truthful_telemetry()
+    -> anyhow::Result<()> {
+        let mut rt = test_runtime()?;
+        rt.click("fx-next-track");
+        rt.click("fx-add-multiband");
+        rt.frame(0.016);
+        let device = rt.state.song.doc().tracks()[1].devices()[0].id();
+        let model_key = format!("mb-{device}");
+        let surface_key = format!("wui-mb-mb-{device}-surface");
+        assert!(
+            rt.find(&surface_key).is_some(),
+            "shared crossover graph mounts on the tall Devices pedal"
+        );
+        assert!(
+            rt.find("fx-param-low_hz").is_some() && rt.find("fx-param-high_hz").is_some(),
+            "existing crossover knobs remain mounted"
+        );
+        let model = <Studio as MultibandHost>::multiband_model(&rt.state, &model_key)
+            .expect("real multiband graph model");
+        assert_eq!(model.crossover_low, 160.0);
+        assert_eq!(model.crossover_high, 3200.0);
+        assert_eq!((model.low_min_hz, model.low_max_hz), (40.0, 800.0));
+        assert_eq!((model.high_min_hz, model.high_max_hz), (1000.0, 12000.0));
+        assert_eq!(model.sample_rate, rt.state.song.ctl.render_rate() as f32);
+        assert_eq!(
+            model.gain_reduction,
+            [None, None, None],
+            "no per-band reduction measurements exist; never synthesize them"
+        );
+        assert!(multiband_readout(&rt, &model_key).contains("160.0 Hz"));
+        assert!(multiband_readout(&rt, &model_key).contains("3200.0 Hz"));
+        for band in 0..3 {
+            let key = format!("wui-mb-{model_key}-gr-{band}");
+            let text = rt
+                .elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key.as_str()))
+                .and_then(|e| e.text)
+                .unwrap_or_default();
+            assert!(
+                text.contains("no data"),
+                "band {band} must say no data, got {text:?}"
+            );
+        }
+
+        // The tall graph + ranks must scroll inside the pedal enclosure at
+        // common window sizes rather than overlap header/footer chrome.
+        let pedal = rect(&rt, "fx-pedal-builtin.multiband").expect("multiband pedal rect");
+        let scroll = rect(&rt, "fx-multiband-scroll").expect("multiband scroll viewport");
+        assert!(
+            scroll[1] >= pedal[1] && scroll[1] + scroll[3] <= pedal[1] + pedal[3],
+            "scroll viewport {scroll:?} must stay inside pedal {pedal:?}"
+        );
+        assert!(scroll[3] >= 200., "usable tall scroll height: {scroll:?}");
+        let [left, top, width, height] = rect(&rt, &surface_key).expect("surface rect");
+        assert!(
+            left >= scroll[0] - 1.0
+                && top >= scroll[1] - 1.0
+                && top + height <= scroll[1] + scroll[3] + 1.0,
+            "graph {left},{top},{width},{height} starts inside scroll viewport {scroll:?}"
+        );
+        let y = top + height / 2.0;
+        let model =
+            <Studio as MultibandHost>::multiband_model(&rt.state, &model_key).expect("model");
+        let lx =
+            left + crate::workspace_ui::multiband::freq_to_x(&model, model.crossover_low) * width;
+        let target_x = left + crate::workspace_ui::multiband::freq_to_x(&model, 400.0) * width;
+        let before = rt.state.song.doc().clone();
+        let history = rt.state.song.ctl.undo_stack().undo_len();
+        rt.pointer_move(lx, y);
+        rt.pointer_down(lx, y);
+        rt.frame(0.016);
+        assert!(
+            Arc::ptr_eq(&before, rt.state.song.doc()),
+            "press alone does not jump or edit"
+        );
+        assert!(rt.state.song.ctl.undo_stack().in_gesture());
+        for step in 1..=3 {
+            let x = lx + (target_x - lx) * step as f32 / 3.0;
+            rt.pointer_move(x, y);
+            rt.frame(0.016);
+        }
+        assert!(
+            !Arc::ptr_eq(&before, rt.state.song.doc()),
+            "drag writes the real parameter live"
+        );
+        assert_eq!(
+            rt.state.song.ctl.undo_stack().undo_len(),
+            history,
+            "drag remains one open gesture"
+        );
+        rt.pointer_up(target_x, y);
+        rt.frame(0.016);
+        assert!(!rt.state.song.ctl.undo_stack().in_gesture());
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history + 1);
+        let low = value(&rt, "low_hz");
+        assert!(
+            (low - 400.0).abs() < 8.0,
+            "low crossover followed pointer: {low}"
+        );
+        assert_eq!(value(&rt, "high_hz"), 3200.0);
+        assert!(multiband_readout(&rt, &model_key).contains(&format!("{low:.1} Hz")));
+
+        assert!(rt.state.song.ctl.undo()?);
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(value(&rt, "low_hz"), 160.0);
+        assert!(rt.state.song.ctl.redo()?);
+        rt.frame(0.016);
+        assert!((value(&rt, "low_hz") - low).abs() < 0.001);
+        assert!(rt.state.song.ctl.undo()?);
+        rt.frame(0.016);
+
+        // Cancel restores the exact original snapshot and records no undo.
+        let model =
+            <Studio as MultibandHost>::multiband_model(&rt.state, &model_key).expect("model");
+        let hx =
+            left + crate::workspace_ui::multiband::freq_to_x(&model, model.crossover_high) * width;
+        let cancel_x = left + crate::workspace_ui::multiband::freq_to_x(&model, 1200.0) * width;
+        let before_cancel = rt.state.song.doc().clone();
+        let history = rt.state.song.ctl.undo_stack().undo_len();
+        rt.pointer_move(hx, y);
+        rt.pointer_down(hx, y);
+        rt.frame(0.016);
+        rt.pointer_move(cancel_x, y);
+        rt.frame(0.016);
+        assert!(!Arc::ptr_eq(&before_cancel, rt.state.song.doc()));
+        assert!(rt.state.song.ctl.undo_stack().in_gesture());
+        rt.cancel_pointer();
+        rt.frame(0.016);
+        assert!(
+            Arc::ptr_eq(&before_cancel, rt.state.song.doc()),
+            "Cancel restores the original state"
+        );
+        assert!(!rt.state.song.ctl.undo_stack().in_gesture());
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history);
+
+        // Dragging past the processor bounds clamps truthfully and keeps order.
+        let model =
+            <Studio as MultibandHost>::multiband_model(&rt.state, &model_key).expect("model");
+        let lx =
+            left + crate::workspace_ui::multiband::freq_to_x(&model, model.crossover_low) * width;
+        rt.pointer_move(lx, y);
+        rt.pointer_down(lx, y);
+        rt.frame(0.016);
+        rt.pointer_move(left + width - 1.0, y);
+        rt.frame(0.016);
+        rt.pointer_up(left + width - 1.0, y);
+        rt.frame(0.016);
+        assert_eq!(value(&rt, "low_hz"), 800.0, "low clamps to descriptor max");
+        let model =
+            <Studio as MultibandHost>::multiband_model(&rt.state, &model_key).expect("model");
+        let hx =
+            left + crate::workspace_ui::multiband::freq_to_x(&model, model.crossover_high) * width;
+        rt.pointer_move(hx, y);
+        rt.pointer_down(hx, y);
+        rt.frame(0.016);
+        rt.pointer_move(left, y);
+        rt.frame(0.016);
+        rt.pointer_up(left, y);
+        rt.frame(0.016);
+        assert_eq!(
+            value(&rt, "high_hz"),
+            1000.0,
+            "high clamps to descriptor min"
+        );
+        assert!(
+            value(&rt, "low_hz") < value(&rt, "high_hz"),
+            "ordering held"
+        );
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn multiband_keyboard_and_exact_entry_use_real_bounds_and_stale_guards() -> anyhow::Result<()> {
+        let mut rt = test_runtime()?;
+        rt.click("fx-next-track");
+        rt.click("fx-add-multiband");
+        rt.frame(0.016);
+        let device = rt.state.song.doc().tracks()[1].devices()[0].id();
+        let key = format!("mb-{device}");
+        let low_key = format!("wui-mb-{key}-low");
+        let high_key = format!("wui-mb-{key}-high");
+        let history = rt.state.song.ctl.undo_stack().undo_len();
+        rt.update(|_, tx| tx.focus(low_key.clone(), true));
+        rt.frame(0.016);
+        key_press(&mut rt, Key::Right, false);
+        assert!(
+            (value(&rt, "low_hz") - 320.0).abs() < 0.01,
+            "octave up on low"
+        );
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history + 1);
+        key_press(&mut rt, Key::Right, true);
+        let semitone = 320.0 * 2.0_f32.powf(1.0 / 12.0);
+        assert!(
+            (value(&rt, "low_hz") - semitone).abs() < 0.05,
+            "shift semitone step"
+        );
+        for _ in 0..4 {
+            key_press(&mut rt, Key::Right, false);
+        }
+        assert_eq!(
+            value(&rt, "low_hz"),
+            800.0,
+            "keyboard clamps at the processor max"
+        );
+        assert!(rt.state.song.ctl.undo()?);
+        rt.frame(0.016);
+        let low_baseline = value(&rt, "low_hz");
+        assert!(low_baseline < 800.0);
+
+        // Exact entry on the high readout.
+        rt.update(|_, tx| tx.focus(high_key.clone(), true));
+        rt.frame(0.016);
+        key_press(&mut rt, Key::Enter, false);
+        let entry = format!("wui-mb-{key}-entry-high");
+        assert!(
+            rt.find(&entry).is_some(),
+            "Enter opens exact Hz entry: {}",
+            rt.state.notice
+        );
+        let before_invalid = rt.state.song.doc().clone();
+        let undo_before = rt.state.song.ctl.undo_stack().undo_len();
+        rt.update(|s, _| s.fx.multiband.ui.entry_edit_mut().replace_text("500"));
+        rt.frame(0.016);
+        key_press(&mut rt, Key::Enter, false);
+        assert!(rt.find(&entry).is_some(), "invalid entry stays editable");
+        assert!(rt.find(&format!("wui-mb-{key}-error-high")).is_some());
+        assert!(Arc::ptr_eq(&before_invalid, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo_before);
+
+        rt.update(|s, _| s.fx.multiband.ui.entry_edit_mut().replace_text("5000"));
+        rt.frame(0.016);
+        key_press(&mut rt, Key::Enter, false);
+        assert!(
+            rt.find(&entry).is_none(),
+            "valid entry closes: {}",
+            rt.state.notice
+        );
+        assert_eq!(value(&rt, "high_hz"), 5000.0);
+        assert_eq!(
+            rt.state.song.ctl.undo_stack().undo_len(),
+            undo_before + 1,
+            "exact entry is one transaction"
+        );
+        assert!(rt.state.song.ctl.undo()?);
+        rt.frame(0.016);
+        assert_eq!(value(&rt, "high_hz"), 3200.0);
+
+        // Low keeps its own 800 Hz descriptor max even though 900 < high.
+        rt.update(|_, tx| tx.focus(low_key.clone(), true));
+        rt.frame(0.016);
+        key_press(&mut rt, Key::Enter, false);
+        let low_entry = format!("wui-mb-{key}-entry-low");
+        assert!(rt.find(&low_entry).is_some());
+        rt.update(|s, _| s.fx.multiband.ui.entry_edit_mut().replace_text("900"));
+        rt.frame(0.016);
+        key_press(&mut rt, Key::Enter, false);
+        assert!(rt.find(&format!("wui-mb-{key}-error-low")).is_some());
+        assert_eq!(
+            value(&rt, "low_hz"),
+            low_baseline,
+            "entry is validated against processor limits, never clamped silently"
+        );
+        // Escape cancels exact entry without a write.
+        key_press(&mut rt, Key::Escape, false);
+        rt.frame(0.016);
+        assert!(rt.find(&low_entry).is_none());
+        assert!(rt.find(&format!("wui-mb-{key}-error-low")).is_none());
+        assert_eq!(value(&rt, "low_hz"), low_baseline);
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn multiband_escape_cancels_entry_without_leaving_devices() -> anyhow::Result<()> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut s = Studio::new(crate::score::Score::load(&path, true)?);
+        let track = s.song.doc().tracks()[1].id();
+        let mut device = None;
+        s.run(|c| {
+            device =
+                Some(c.insert_builtin(DeviceTarget::Track(track), 0, BuiltinKind::Multiband)?);
+            Ok(())
+        });
+        let device = device.expect("inserted multiband");
+        s.select_track(1);
+        s.switch(crate::Page::Devices);
+        s.fx.device = Some(device);
+        let mut rt = Runtime::new(s, crate::view, (1280., 720.), Env::new(true, 1.));
+        rt.frame(0.016);
+        rt.settle_all();
+        rt.frame(0.016);
+        let key = format!("mb-{device}");
+        let low = format!("wui-mb-{key}-low");
+        rt.update(|_, tx| tx.focus(low.clone(), true));
+        rt.frame(0.016);
+        key_press(&mut rt, Key::Enter, false);
+        let entry_key = format!("wui-mb-{key}-entry-low");
+        assert!(
+            rt.find(&entry_key).is_some(),
+            "exact entry opened: {}",
+            rt.state.notice
+        );
+        let before = rt.state.song.doc().clone();
+        let undo = rt.state.song.ctl.undo_stack().undo_len();
+        rt.update(|s, _| s.fx.multiband.ui.entry_edit_mut().replace_text("abc"));
+        rt.frame(0.016);
+        key_press(&mut rt, Key::Enter, false);
+        assert!(rt.find(&entry_key).is_some(), "invalid entry stays open");
+        let error_key = format!("wui-mb-{key}-error-low");
+        assert!(rt.find(&error_key).is_some(), "error visible before Escape");
+        key_press(&mut rt, Key::Escape, false);
+        rt.frame(0.016);
+        assert!(rt.find(&entry_key).is_none(), "Escape closes exact entry");
+        assert!(
+            rt.state.page == crate::Page::Devices,
+            "Escape must stay on Devices: {}",
+            rt.state.notice
+        );
+        assert_eq!(rt.presented_focus_key().as_deref(), Some(low.as_str()));
+        assert!(
+            rt.find(&error_key).is_none(),
+            "error clears with cancellation"
+        );
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn multiband_crossovers_save_and_cold_reopen() -> anyhow::Result<()> {
+        let dir = std::env::temp_dir().join(format!("fx-mb-save-{}", rizz_core::ProjectId::new()));
+        fs::create_dir(&dir)?;
+        let _guard = Fixture(dir.clone());
+        let path = copy_afterglow(&dir)?;
+        let mut rt = Runtime::new(
+            Studio::new(crate::score::Score::load(&path, true)?),
+            large_test_view,
+            (1100., 760.),
+            Env::new(true, 1.),
+        );
+        rt.click("fx-next-track");
+        rt.click("fx-add-multiband");
+        rt.frame(0.016);
+        let device = rt.state.song.doc().tracks()[1].devices()[0].id();
+        let model_key = format!("mb-{device}");
+        multiband_drag(&mut rt, device, Crossover::Low, 500.0);
+        multiband_drag(&mut rt, device, Crossover::High, 6000.0);
+        let low = value(&rt, "low_hz");
+        let high = value(&rt, "high_hz");
+        assert!((low - 500.0).abs() < 10.0, "low drag landed: {low}");
+        assert!((high - 6000.0).abs() < 80.0, "high drag landed: {high}");
+        let saved = rt.state.song.ctl.save_copy_to(dir.join("Multiband.rizz"))?;
+        drop(rt);
+        let mut reopened = Runtime::new(
+            Studio::new(crate::score::Score::load(&saved, true)?),
+            large_test_view,
+            (1100., 760.),
+            Env::new(true, 1.),
+        );
+        reopened.click("fx-next-track");
+        reopened.frame(0.016);
+        let slot = &reopened.state.song.doc().tracks()[1].devices()[0];
+        assert_eq!(slot.id(), device);
+        assert!(
+            (slot.params().get("low_hz").unwrap() - low).abs() < 0.01,
+            "saved low crossover"
+        );
+        assert!(
+            (slot.params().get("high_hz").unwrap() - high).abs() < 0.01,
+            "saved high crossover"
+        );
+        let model = <Studio as MultibandHost>::multiband_model(&reopened.state, &model_key)
+            .expect("reopened graph model");
+        assert_eq!(model.crossover_low, low);
+        assert_eq!(model.crossover_high, high);
+        assert!(
+            reopened
+                .find(&format!("wui-mb-mb-{device}-surface"))
+                .is_some()
+        );
+        let readout = multiband_readout(&reopened, &model_key);
+        assert!(
+            readout.contains(&format!("{low:.1} Hz")) && readout.contains(&format!("{high:.1} Hz"))
+        );
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn multiband_graph_drag_preserves_automation_lane_ownership() -> anyhow::Result<()> {
+        use rizz_engine::automation::{Point, Shape};
+        let mut rt = test_runtime()?;
+        rt.click("fx-next-track");
+        rt.click("fx-add-multiband");
+        rt.frame(0.016);
+        let track = rt.state.song.doc().tracks()[1].id();
+        let device = rt.state.song.doc().tracks()[1].devices()[0].id();
+        let target = rizz_core::edit::DeviceTarget::Track(track);
+        let point = Point {
+            tick: 0,
+            value: 300.0,
+            shape: Shape::Linear,
+        };
+        rt.state
+            .song
+            .ctl
+            .edit_automation(target, device, "low_hz", None, Some(point))?;
+        rt.frame(0.016);
+        let lane = rt
+            .state
+            .song
+            .ctl
+            .automation_lane(target, device, "low_hz")?;
+        assert_eq!(lane.points, vec![point]);
+        let history = rt.state.song.ctl.undo_stack().undo_len();
+        multiband_drag(&mut rt, device, Crossover::Low, 600.0);
+        assert!((value(&rt, "low_hz") - 600.0).abs() < 15.0);
+        assert_eq!(
+            rt.state
+                .song
+                .ctl
+                .automation_lane(target, device, "low_hz")?,
+            lane,
+            "crossover drag edits the base value, never the automation lane"
+        );
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history + 1);
+        assert!(rt.state.song.ctl.undo()?);
+        rt.frame(0.016);
+        assert_eq!(
+            rt.state
+                .song
+                .ctl
+                .automation_lane(target, device, "low_hz")?,
+            lane
+        );
+        assert_eq!(value(&rt, "low_hz"), 160.0);
+        Ok(())
+    }
+
     /// MEASUREMENT-ONLY baseline: focus-stop counts per Forge editor page
     /// (Sound/Matrix/Perform) in the docked editor, recorded before the Linux
     /// docked-composite rework lands. Run with

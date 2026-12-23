@@ -1166,6 +1166,11 @@ impl Default for Preview {
                 gain_reduction: [Some(-3.2), Some(-6.5), None],
                 sample_rate: 48000.0,
                 revision: 1,
+                // Preview fixture keeps the open 20 Hz–Nyquist editing axis.
+                low_min_hz: 20.0,
+                low_max_hz: 20000.0,
+                high_min_hz: 20.0,
+                high_max_hz: 20000.0,
             }],
             strings_ui: StringsUi::default(),
             strings: vec![StringsModel {
@@ -1619,17 +1624,18 @@ impl MultibandHost for Preview {
     fn multiband_ui_mut(&mut self) -> &mut MultibandUi {
         &mut self.multiband_ui
     }
-    fn multiband_model(&self, key: &str) -> Option<&MultibandModel> {
-        self.multibands.iter().find(|m| m.key == key)
+    fn multiband_model(&self, key: &str) -> Option<MultibandModel> {
+        self.multibands.iter().find(|m| m.key == key).cloned()
     }
     fn emit_multiband(&mut self, intent: MultibandIntent) {
         self.log.push(format!("{intent:?}"));
-        let MultibandIntent::SetCrossover { crossover, hz, .. } = intent;
-        match crossover {
-            workspace_ui::multiband::Crossover::Low => self.multibands[0].crossover_low = hz,
-            workspace_ui::multiband::Crossover::High => self.multibands[0].crossover_high = hz,
+        if let MultibandIntent::SetCrossover { crossover, hz, .. } = intent {
+            match crossover {
+                workspace_ui::multiband::Crossover::Low => self.multibands[0].crossover_low = hz,
+                workspace_ui::multiband::Crossover::High => self.multibands[0].crossover_high = hz,
+            }
+            self.multibands[0].revision += 1;
         }
-        self.multibands[0].revision += 1;
     }
 }
 

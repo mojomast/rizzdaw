@@ -1008,4 +1008,137 @@ mod tests {
         assert_eq!(key_source(&ctl, owner, device), Some(source));
         Ok(())
     }
+
+    fn render_offline(ctl: &DocumentController, frames: usize) -> Result<(Vec<f32>, Vec<f32>)> {
+        use rizz_engine::{
+            DspProcessorFactory, EngineConfig, MediaCacheProvider, NoPlugins, OfflineRenderer,
+            compile,
+        };
+        let rate = ctl.render_rate();
+        let plan = compile(
+            ctl.project(),
+            &MediaCacheProvider::new(ctl.audio.cache.clone()),
+            &DspProcessorFactory::new(),
+            &NoPlugins,
+            EngineConfig::new(rate, 256),
+        )
+        .map_err(|e| anyhow::anyhow!("{:?}", e.errors))?;
+        let mut renderer = OfflineRenderer::new(Arc::new(plan), 256)?;
+        Ok(renderer.render(frames))
+    }
+
+    #[test]
+    fn multiband_crossovers_reach_plan_params_offline_audio_and_keep_automation() -> Result<()> {
+        use rizz_engine::automation::{Point, Shape};
+
+        let (_dir, mut ctl) = afterglow_controller()?;
+        let master = DeviceTarget::Master;
+        let device = ctl.insert_builtin(master, 0, BuiltinKind::Multiband)?;
+        // Make the band dynamics clearly active so a crossover change is
+        // audible on the fixture instead of relying on programme level.
+        for (key, value) in [
+            ("low_threshold_db", -45.),
+            ("low_ratio", 8.),
+            ("high_threshold_db", -45.),
+            ("high_ratio", 8.),
+        ] {
+            ctl.set_builtin_param(master, device, key, value)?;
+        }
+        let frames = ctl.render_rate() as usize * 2;
+        let baseline = render_offline(&ctl, frames)?;
+        let rms =
+            |pcm: &[f32]| (pcm.iter().map(|x| x * x).sum::<f32>() / pcm.len().max(1) as f32).sqrt();
+        assert!(rms(&baseline.0) > 1e-4, "fixture must be audible");
+
+        let descs = ctl
+            .audio
+            .plan
+            .device_param_descs(device)
+            .context("pinned multiband descriptors")?;
+        let low_index = descs
+            .iter()
+            .position(|d| d.key == "low_hz")
+            .context("low_hz descriptor")?;
+        let high_index = descs
+            .iter()
+            .position(|d| d.key == "high_hz")
+            .context("high_hz descriptor")?;
+        {
+            let block = ctl
+                .audio
+                .plan
+                .device_params(device)
+                .context("pinned multiband block")?;
+            assert_eq!(block.get(low_index), 160.);
+            assert_eq!(block.get(high_index), 3200.);
+        }
+
+        // These are the exact parameters the crossover graph writes.
+        ctl.set_builtin_param(master, device, "low_hz", 700.)?;
+        ctl.set_builtin_param(master, device, "high_hz", 1100.)?;
+        {
+            let block = ctl
+                .audio
+                .plan
+                .device_params(device)
+                .context("pinned multiband block")?;
+            assert_eq!(block.get(low_index), 700.);
+            assert_eq!(block.get(high_index), 1100.);
+        }
+        let changed = render_offline(&ctl, frames)?;
+        let max_diff = baseline
+            .0
+            .iter()
+            .zip(&changed.0)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            max_diff > 1e-3,
+            "crossover edits change rendered PCM: max diff {max_diff}"
+        );
+
+        // Whole-device bypass removes the multiband processing from output.
+        ctl.set_builtin_enabled(master, device, false)?;
+        let bypassed = render_offline(&ctl, frames)?;
+        let bypass_diff = changed
+            .0
+            .iter()
+            .zip(&bypassed.0)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            bypass_diff > 1e-4,
+            "bypass changes rendered PCM: max diff {bypass_diff}"
+        );
+        ctl.set_builtin_enabled(master, device, true)?;
+
+        // Automation lane ownership: editing the base crossover never edits
+        // the lane, and the compiled plan keeps the curve bound.
+        let point = Point {
+            tick: 0,
+            value: 400.0,
+            shape: Shape::Linear,
+        };
+        ctl.edit_automation(master, device, "low_hz", None, Some(point))?;
+        assert_eq!(
+            ctl.audio.plan.builtin_param_automated(device, "low_hz"),
+            Some(true)
+        );
+        let lane = ctl.automation_lane(master, device, "low_hz")?;
+        let history = ctl.undo_stack().undo_len();
+        ctl.set_builtin_param(master, device, "low_hz", 650.)?;
+        assert_eq!(
+            ctl.automation_lane(master, device, "low_hz")?,
+            lane,
+            "base crossover edit leaves the automation lane intact"
+        );
+        assert_eq!(
+            ctl.audio.plan.builtin_param_automated(device, "low_hz"),
+            Some(true)
+        );
+        assert_eq!(ctl.undo_stack().undo_len(), history + 1);
+        assert!(ctl.undo()?);
+        assert_eq!(ctl.automation_lane(master, device, "low_hz")?, lane);
+        Ok(())
+    }
 }
