@@ -1,6 +1,23 @@
 # Round 11 · Convergence register · 2026-12-23 UTC
 
-**Corrected engineering source K:** `task/astra093-r11-qualified-src` at `543e6752990b2117de96262982efbd3caba28a77`, tree `b0af813bd2237cf1ef615465ff774863aee6c611`, parent `4516ff443ce5a86368368b2085a77cdef9748e4b`. [RE2 engineering assignment](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7973973805). Independent execution pending. Evaluation and distribution remain on hold.
+**Frozen K:** `task/astra093-r11-qualified-src` at `543e6752990b2117de96262982efbd3caba28a77`, tree `b0af813bd2237cf1ef615465ff774863aee6c611`, parent `4516ff443ce5a86368368b2085a77cdef9748e4b`. [RE2 engineering assignment](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7973973805) · [ACK 00:55 UTC](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7974117373) · [early evidence request](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7974157952). RE2 reported starting isolated setup. No prior executable qualifies K.
+
+## Acceptance matrix
+
+|Milestone|Current evidence|Decision and next required evidence|
+|---|---|---|
+|Implemented source|**Verified** K, 78 commits since C. Same protected roots and locks. Four metadata steps on K.|Freeze exact triple. Preserve any failed evidence before considering a separate demonstrated correction.|
+|Independent executable|**Admitted, identity pending.** RE2 reported no active build at ACK. Two earlier Studio processes open.|Locked release, paired features, genuine non-test Cargo artifact, SHA-256/bytes, clean cwd before/after. Match window PID to that executable.|
+|A · Strings production integrity|**Blocked on replay.** R lost both decisions and trapped native exit.|Stage on new owner, try Undo and fork history. Retain reachable decisions. Apply once or explicitly Cancel, verify Undo/Redo, second track isolation, safe replacement, save and native Close.|
+|B · Grains production keyboard|**Blocked on replay.** R lost keyboard entry at 760×320.|Reach live tab, plain Tab shows focus on Prepare without firing it. Keyboard operation through print, change pane, verify import once to intended song, close protection, cold reopen. Record if fast completion prevented observation.|
+|Other critical defects|No additional demonstrated K failure at ACK. Static observations below.|Stop affected admission for a demonstrated loss, unsafe write, trapped session or other material evaluation blocker. Record first failing build, path, smallest replay and retained evidence.|
+|Baba|**Waiting for identity + A + B** and disposition of any other demonstrated blocker.|Dispatch [independent brief](wsp2-r11-independent-session.md) alone. Same source, local build, original and prior-work revisions, independent comparative scores and recommendations.|
+|Windows|**Waiting for same gates.** [Planning only](https://github.com/mojomast/rizzdaw/pull/8#issuecomment-7974196128).|Separate [Windows procedure](wsp2-r11-windows.md), operator idle window and verified containment. Local executable identity and first playable card first; complete native programme thereafter.|
+|Kyle|**Awaiting tested K card.** Existing C launch stays available.|Kyle confirms personal session, actual listening conditions, work retained, usability and product decision. Native automation cannot substitute for his verdict.|
+|Mounted, library and other production journeys|**K results pending.** No R, I or Q count carried forward.|Require positive exact discovery and parent counts, dispositions of failures, save/recovery/print/record/delivery evidence. Continue alongside evaluation after A/B.|
+|Real-time reliability|**HOLD.** Two C deadline misses. No K sentinel or native clearance.|Apply the separate [reliability criteria](#reliability-and-promotion) below.|
+|Main integration|**HOLD.** No merge recommended at this stage.|Source reconciliation, compatibility, native and repository gates, musician and owner signoff, reliability disposition and rollback evidence.|
+|Distribution|**HOLD.** Current packaging does not reproduce K.|Separate artifact parity, legal notices and grants, delivery/rollback rehearsal and explicit publication authority.|
 
 **Preserved intermediate I:** `task/astra093-r11-integrity` at `96b6ee2aa8e085f9888b3112ab7ec60e5dfe087e`, tree `3541b73405f57b1b078f9e6cdd566251b4b8fcde`, parent `d003a7cf24edc49162708f819c77e8abd1476941`. [Held before new work](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7973817893) on receipt of the second R finding. Never retarget admitted work.
 
@@ -41,7 +58,9 @@ At 760×320 after verified import, 45 Tabs from `wui-tab-grains` reached Arrange
 1. No additional R, intermediate or Q builds. Preserve prior evidence and any active work separately.
 2. After the capacity check, RE2 alone takes K in a new isolated checkout, target and profile. Run the commands below at K, app first. Require non-test Cargo artifact path, SHA-256 and bytes, then both blocker replays including the [owner and history sequence](wsp2-r11-integrity.md#strings-verification-order-for-one-successor), native close, print and restore, original preservation, validated recovery, edit/save/quit/reopen and delivery. Preserve the application before and after the single test build. Main harness results and exact first failures only, no private paths. No microphone or physical capture. Positive discovery includes injected MIDI and a fake-backend audio take.
 3. [RE1 independent review](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7973837475) of I complete. Recommended runtime qualification; no additional demonstrated blocker. Probe unchanged-value Apply, same-track mixer changes with draft and Grains import retirement. Conservative refusals and stale-edit risks remain distinct from lost edits. Untouched plugin, Forge, automation, recovery and modal paths do not acquire runtime credit from static review.
-4. Admit Baba and Windows to the same verified source only upon genuine corrected application identity, proven exit recovery, substantive mounted and ordinary workflow checks, and disposition of material failures. No scheduling dependency on packaging or unrelated reliability work. Keep both earlier environments intact; separate native isolation and operator availability still required. Original musician method below; disclose no engineering solutions or targets.
+4. Admit Baba and Windows promptly after genuine K identity and both blocker journeys pass, unless another material evaluation blocker has been demonstrated. Do not wait for the remainder of the harness, packaging or unrelated reliability work. Keep both earlier environments intact; separate native isolation and operator availability still required. Original musician method below; disclose no engineering solutions or targets.
+
+Focused residual challenges, not confirmed defects: stage on B, select A, Undo/Redo unrelated history, return to B and Apply exactly once; verify A unchanged and one Undo restores the pre-Apply document. A floating Browser could drain print completion before the main poll sees an empty slot; immediate reuse could transiently defer Close on an unrelated import. Distinguish that notice from wrong-project adoption or an actual exit trap. Neither warrants changing K without evidence.
 
 ### Isolated Studio evidence
 
@@ -72,6 +91,26 @@ On each RE2 test executable save `--list` and `--ignored --list`. From the clean
 
 Static inventory vs S: R 32 new Studio declarations; I 45; K 46 (43 ordinary, 3 fixture). Each has 2 new library declarations (1 ordinary, 1 lifecycle). Include all eight `session::strings_pending_tests::` cases and two recovery journeys. Simulated additions to actual S Studio listings plus synthetic library input checked CLI selection, R/I rejection at K, missing, duplicate, ignored and foreign controls. This does not count as K discovery or execution.
 
+### Execution cross-check
+
+Keep the admitted selector at `293324c9d`. The S listing plus K source additions models 145 ordinary Studio names (40 Grains) and 3 ignored fixture names. An independent source reconstruction estimated 139 ordinary. Use the actual K listings to resolve the difference. Compare exact full names, modules and ignore status. The first model's `--corrected studio` stdout (UTF-8, LF) SHA-256 is `95acabeb98dd2811d5bea05e88ebb9678afa9e0367407f52880a9dac1635f9f3`; investigate mismatches without filtering out failures. A prediction is not a pass threshold.
+
+Never invoke empty `--exact` argv. Reconcile every selected name with a parent outcome and the final parent summary. Open path, Welcome, dirty recovery and recovery-flow parents can spawn child harnesses. Do not sum child successes. Confirm each recovery reader actually ran its named test; its writer deliberately exits 42. A zero-test child is insufficient. Count skipped unauthorized modules explicitly.
+
+Following the main execution, exercise these remaining ordinary controls on the same binaries where positively discovered and not already selected. No new build or evaluation delay. Use isolated project staging and profile roots; stop on unexpected writes.
+
+```text
+Studio
+browser::tests::search_help_leads_from_text_to_commands_in_dock_and_page
+drums::tests::short_editor_keeps_every_pad_between_velocity_and_sound_controls
+forge::playable_journey::playable_instrument_milestone_chain
+native_part::tests::forge_and_string_group_filter_and_aligned_delivery_survive_reopen
+session::interruption_tests::stale_save_as_cannot_undo_a_new_destination_at_the_same_revision
+session::tests::recovery_review_dirty_prompt_rejects_replacement_before_relink
+Library
+controller::manifold::tests::granular_region_relocates_with_collected_strings_and_rejects_replaced_bytes
+```
+
 ## Test-only findings and controls
 
 Supplemental branch `task/astra093-r11-check` at `56208fcf7c2ff7a5d03aa6e56f11664a4b267e4d`, tree `6e9d1f9352ff63196ce75102b5a88e7c2ae1e3a6`, parent `1ec79b3fdc2ab7c121fd4215ca10874e05320b1a`. Based on R; **two test files/regions only**, +7/−3. Rustfmt and diff checks and guarded cached `rustc --emit=metadata` library, Studio test and library test passed. The two fixes were carried into K as `c03758bd0` and `4516ff443` on the evidence below. No linked R or Q Studio test result. Credit the exact tests only at the pin that runs them.
@@ -79,12 +118,47 @@ Supplemental branch `task/astra093-r11-check` at `56208fcf7c2ff7a5d03aa6e56f1166
 * **Q1 Welcome** `local_studies_only_offer_independent_working_copies`: the test backdrop and the offline study were in different directories. The unchanged sibling guard rejects Save As. A small controller probe using the cached predecessor library reproduced `choose a new sibling file`; original unchanged. Authoring the fixture beside the WAV then passed sibling save, reviewed open, independent collection, correct path, same-process controller reopen, 96 BPM and one media entry. Control SHA-256 `9fb59ad83f0265e9544b8c3548ae62b6b19766eba54c68fd95fd96b606a07c8a`, 36314032 bytes. No current Studio UI credit.
 * **Q2 Mixer** `r11_compact_routes_edit_a_hidden_send_and_show_its_return`, `r11_point_feedback_follows_stored_lanes_and_undo`: direct state mutation in a no-poll Rune control retained the old presented label after a frame; `Runtime::update` presented the new one. Control SHA-256 `57638739fb291d62731d084b9265001ea1a6ae04aa1de0402802d644efb51265`, 64621640 bytes. Both tests now invalidate on Undo in the supplement. Confirm the actual labels in Studio separately.
 
+## Round 10 findings carried to K
+
+[Original musician record](wsp2-r10-findings.md) remains the baseline. This is an engineering crosswalk for the reviewer; send only the independent session brief to Baba. Identifiers below refer to source changes or test names, not K passes.
+
+|Finding|Implementation or deferral|Remaining observation|
+|---|---|---|
+|Dismissal apparently edited Notes|`46b68a594`, `session::r10_modal::`|Original symptom unconfirmed. Check native Save/Cancel pointer release, document and history.|
+|Name retry, unexpected Copy|`2388e54d5`, `768a93326`, `compact_save_repeat_click_is_not_copy_consent`|Verify focus, paste/Enter, collisions, repeated click and next Save target. Sibling-only policy retained.|
+|Unavailable chooser and MIDI|`06520bc8e`, `42d041697`, `notes::midi_paths::`|Real unavailable chooser, retry/cancel, stale selection and undoable import.|
+|Export naming, wrong destination|`f0b2ee438`, `save_as_retires_open_export_`|Reject stale confirmation and deliver at the new destination. R passed this journey.|
+|Recovery after clean quit|`9e1a274e8`, `a547b811d`, recovery modal and flow|Distinguish per-file checkpoint from copy on restart. Exercise interruption and genuine recovery. Original offer identity unresolved.|
+|Backup clutter, title versus filename|`2388e54d5`, `art.rs`, `welcome.rs`|Identify active sibling on restart. Preserve titles and generations; backup relocation deferred.|
+|Portability and absolute references|`42d041697`, `3c4ba1cbe`, `collect_names_the_actual_copy`|Relocate collection independent of original tree, verify all media, reopen/export, unchanged originals.|
+|Browser shortcuts and focus|`501266400`, `948587347`, `palette_cancel_`|Native keyboard/IME, focus return, unaided discovery.|
+|Tempo versus track control|`transport_tempo_help_matches_pointer_and_keyboard_steps`|Visual association and recognition at musician dimensions.|
+|Pan appears inert|`12329cd7e`, `r10_pan_`|Native page and dock gestures, exact entry, Undo and discoverability.|
+|Northbound Pad −17.77 versus −6 dB|`mounted_pad_fader_updates_its_arrangement_header_through_save` diagnostic only|Reconcile exact track, lane/base values, visible header and saved/reopened value. No root cause claimed.|
+|Hidden sends and automation feedback|`3299f66c1`, `870c59271`, Q2|Compact summary, return/send Undo, point readback. R summary visibility incomplete. Broader recipes deferred.|
+|Sidechain meaning|`c56f5f5b0`, `assigned_key_detector_`|Verify assignment, tap and detector separately. Level deferred pending authentic fresh signal.|
+|Strings discovery|`48966ac0a`, `4dcca4bd1`|Unaided opening versus creation and keyboard landing.|
+|Strings articulation and score|`7ef9d591d`, `984001f7a`, I|A plus audition, print, effects, restore and monitored timbre.|
+|Granular discovery|`48966ac0a`, `39fe507db`, K|B plus unaided discovery. Live Granular track deferred.|
+|Drum Rack overlap|`e08f30563`, `88dbf944f`|Short editor, small native floats, scrolling, DPI and fourth-row editing.|
+|Output, Link and dash ambiguity|`e5a82ebaf`, `4b8568441`, `playback_status_`|Physical monitored output, actual signal and interpretation.|
+|Drum versus instrument level|Broad gain/default changes deferred|Matched-pattern and matched-velocity monitored comparison.|
+|Workspace clarity and persistence|`cc1888760`, `0a7f7d5b7`, `4b8568441`|Cold layout recall, zoom, mixed DPI, accessibility and musician verdict.|
+
 ## Resource allocation
 
-* Coordinator: 713 MiB free, temporary filesystem 280 MiB, shared memory 826 MiB, swap effectively full. No local linking. Private itemized inventory prepared, zero removal authorized. Treat all candidate storage as occupied. Retain historical binaries, evidence, source, recovery, profiles, caches, recordings and projects.
+* Coordinator: about 700 MiB free, temporary filesystem 280 MiB, shared memory 826 MiB, swap effectively full. Coordination only. Suspend discretionary writes; stop nonessential work below 512 MiB free or 2 GiB available RAM. Zero removal authorized. The private conditional recovery plan provides no defensible 20 GiB.
 * RE1 [00:40 UTC review ACK](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7973720686): 5.8 GiB free persistent, 28 GiB RAM available, no competing workload. Review only. Earlier wheel/diagnostic target reclamation reported before cleanup stop; executables reported preserved.
-* RE2: 89 GiB free and 29,197 MiB RAM available at R closeout. Recheck before K. [Reserve 8 GiB plus headroom](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7971973499) for mounted/lib after GUI. No cross-host cache or binary copying.
+* RE2: 89 GiB free and 29,164 MiB RAM available at K ACK. One heavy job at a time. [Reserve 8 GiB plus headroom](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7971973499) for mounted/lib after GUI. Recommend no new heavy stages below 15 GiB free or 6 GiB available RAM. No cross-host cache or binary copying.
 * Baba: 9.1 GiB persistent free, 184 GiB ephemeral, ~10 GiB RAM available without swap; 1920×1200 at 1×, virtual sink. At admission budget private persistent space first for the executable, session, originals, working copies, exports and evidence. Only replaceable build intermediates may rely on temporary capacity; verify usable paths and report a shortfall before building. Windows: ~48 GB free at last report, serial `-j1` only with operator available and separate writable roots. Existing hosts only.
+
+## Reliability and promotion
+
+1. **K sentinel:** one exact ignored lib discovery and execution `controller::audio::mixed_callback::mixed_stream_generation_and_retirement_receipts`, one pass, zero failed/ignored and `mixed_stream` stderr. Check 128 guarded warmups plus 256 guarded stepped renders at 48 kHz/256, uninterrupted binding, zero skips, matching generation each block, two replacements, no missed plans or fault reset and no retained old plans after teardown. `observed_live_max` samples ownership, not queue depth. Serial fake F64 does not exercise native F32 deadlines.
+2. **Reliability HOLD:** [C controlled evidence](wsp2-qualification-d39538b44.md) includes 2/20,480 steady calls at 7.94/6.99 ms versus 5.333 ms. Keep the zero-miss scheduler-probed series separate. A native receipt needs format, duration, frames, callbacks, deadline misses, busy skips, backend/engine xruns, missed plans and interruptions. SPEC §4.10's proposed reference benchmark is 32×8 at 48 kHz/256 for 600 seconds (28.8M frames, 112,500 fixed callbacks), zero xruns and mean load ≤40%. No independent WSP2 allowance has been approved. Obtain retirement high-water, full/holding events and drain latency, plus stop-to-join bounds per worker including recording before clearance. Neither the 5 ms poll nor aggregate drop time proves them. No extra timing run assigned here.
+3. **Contributor accounting:** incremental check at 00:57 UTC: 467 advertised heads, all 14 PR heads matched the [inventory](wsp2-pr/inventory.md). Since the original 452-head census, 450 unchanged, two advanced, 15 added, none removed. Only non-Astra advance already accounted: Windows `89ca6019f` → `cb6aebe76`, 22 harness paths. #16 remains contributor-owned; a local Git object does not establish archival custody. No new unaccounted advertised delivery identified.
+4. **Recommendation: hold main.** Re-pin the [promotion preflight](wsp2-promotion.md) to the ultimately accepted revision. Reconfirm ancestry against live main, scope, roots, lock and ownership review. Require native feature matrix, full `scripts/check.ps1`, compatibility/migration and rollback evidence, independent assessments, reliability disposition and Kyle's explicit authorization before any integration. Keep working v0.9.2, C and K identities plus untouched projects and profiles. Rehearse downgrade/refusal on disposable copies. Feature flags cannot undo shared engine changes; any published correction requires separately reviewed forward work.
+5. **Hold distribution independently.** [Release accounting](wsp2-pr/release.md): default 0.9.2 package and provenance label do not reproduce dual-feature Studio. Establish approved artifact list including delivery tool and examples, Windows accessibility/renderer parity, locked fresh outputs, archive and extracted manifest hashes, contained media and clean-profile smoke away from checkout assets. Verify exact root and Rune dependency notices including Classic, AccessKit versions, Manifold transitives, Anomaly license scope, midir grant, MPL source availability and asset rights. These are verification gaps. Require separate version, signing and publication decisions. Do not bundle third-party plugins.
 
 ## Remaining boundaries
 
