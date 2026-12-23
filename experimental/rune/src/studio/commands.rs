@@ -477,8 +477,11 @@ fn focus_tab(s: &Studio, tx: &mut Tx, panel: crate::workspace::Panel) {
 pub(super) fn open_grains(s: &mut Studio, tx: &mut Tx) {
     open_compose(s);
     if crate::workspace::active(s) && !s.automation.active() {
-        crate::workspace::activate_editor(s, crate::workspace::Panel::Grains);
+        if !crate::workspace::mounted(s, crate::workspace::Panel::Grains) {
+            crate::workspace::activate_editor(s, crate::workspace::Panel::Grains);
+        }
         focus_tab(s, tx, crate::workspace::Panel::Grains);
+        s.notice = crate::grain_panel::entry_hint(s).into();
     }
 }
 

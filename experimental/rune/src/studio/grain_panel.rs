@@ -59,31 +59,92 @@ impl State {
     }
 }
 
-// The tab strip is after the panes in traversal order. Enter the live
-// instrument without queuing focus for a future crop or starting a job.
+pub(crate) fn entry_hint(s: &Studio) -> &'static str {
+    let state = &s.grain_panel;
+    let current = state.capture.as_ref().filter(|c| c.current(s));
+    if let Some(c) = current
+        && matches!(c.origin, Origin::Clip { .. })
+    {
+        #[cfg(feature = "manifold-experimental")]
+        if state.instrument.prepared(s) {
+            return "Grains editor ready · Tab to audition keys or edit phrase (editor only, no live track)";
+        }
+        return "Grains editor · Tab to Prepare dry audition or edit phrase (editor only, no live track)";
+    }
+    if !state.loader.waiting()
+        && !s.song.ctl.browser_import_active()
+        && s.selected()
+            .is_some_and(|clip| project::unavailable(s, clip).is_none())
+    {
+        return "Grains editor · Tab to Load selected audio clip (no implicit print or playback)";
+    }
+    let has_any_clip = s
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .any(|track| !track.clips().is_empty());
+    if has_any_clip {
+        "Grains editor · Select an audio clip in Arrange or Tab to Import audio"
+    } else {
+        "Grains editor · No audio clips yet · Tab to Import audio"
+    }
+}
+
+// The tab strip is after the panes in traversal order. Enter the next valid
+// Grains action without creating tracks, starting a print, or playing audio.
 #[cfg(feature = "manifold-experimental")]
 pub(crate) fn enter_instrument(s: &Studio, tx: &mut Tx) -> bool {
     let state = &s.grain_panel;
-    if state.editing()
-        || state.ui.drag.is_some()
-        || !state
-            .capture
-            .as_ref()
-            .is_some_and(|c| matches!(c.origin, Origin::Clip { .. }) && c.current(s))
-    {
+    if state.editing() || state.ui.drag.is_some() {
         return false;
     }
-    // The offline phrase remains editable even if another keyboard owns
-    // the monitor. Reveal the same enabled control that receives focus.
-    let target = if instrument::prepare_enabled(s) {
-        "grain-prepare"
-    } else {
-        "grain-phrase"
-    };
-    tx.scroll_into_view_in("bottom-slot", target);
-    tx.focus_in("grain-instrument", target, true);
-    tx.instant();
-    true
+    let current = state.capture.as_ref().filter(|c| c.current(s));
+    match current.map(|c| &c.origin) {
+        Some(Origin::Clip { .. }) => {
+            // The offline phrase remains editable even if another keyboard owns
+            // the monitor. Reveal the same enabled control that receives focus.
+            let target = if instrument::prepare_enabled(s) {
+                "grain-prepare"
+            } else {
+                "grain-phrase"
+            };
+            tx.scroll_into_view_in("bottom-slot", target);
+            tx.focus_in("grain-instrument", target, true);
+            tx.instant();
+            true
+        }
+        Some(Origin::Reference { .. }) => {
+            let eligible = !state.loader.waiting()
+                && !s.song.ctl.browser_import_active()
+                && s.selected()
+                    .is_some_and(|clip| project::unavailable(s, clip).is_none());
+            let target = if eligible {
+                "grain-selected-clip"
+            } else {
+                "grain-sources"
+            };
+            tx.scroll_into_view_in("bottom-slot", target);
+            tx.focus(target, true);
+            tx.instant();
+            true
+        }
+        None => {
+            let eligible = !state.loader.waiting()
+                && !s.song.ctl.browser_import_active()
+                && s.selected()
+                    .is_some_and(|clip| project::unavailable(s, clip).is_none());
+            let target = if eligible {
+                "grain-selected-clip"
+            } else {
+                "grain-import"
+            };
+            tx.scroll_into_view_in("bottom-slot", target);
+            tx.focus(target, true);
+            tx.instant();
+            true
+        }
+    }
 }
 
 struct Capture {

@@ -85,6 +85,10 @@ impl State {
         self.job.is_some()
     }
 
+    pub(super) fn prepared(&self, s: &Studio) -> bool {
+        self.ready.as_ref().is_some_and(|ready| ready.current(s))
+    }
+
     pub(super) fn printing(&self) -> bool {
         self.job
             .as_ref()

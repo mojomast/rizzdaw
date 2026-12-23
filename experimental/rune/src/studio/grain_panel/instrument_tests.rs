@@ -1747,3 +1747,142 @@ fn preparation_is_silent_and_a_tap_expires_without_key_up() -> Result<()> {
     assert!(rt.state.grain_panel.instrument.gate.is_none());
     Ok(())
 }
+
+#[test]
+fn open_grains_entry_hints_and_keyboard_focus_across_empty_ineligible_and_prepared_selections()
+-> Result<()> {
+    use crate::workspace::{Panel, mounted};
+    use rizzdaw_rune::controller::MidiNote;
+    use rune::{Env, Key, KeyEvent, Runtime};
+
+    // 1. Empty project: OPEN_GRAINS gives compact next-action hint, focuses tab,
+    // Tab moves to grain-import, and creates no track/print/playback.
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&folder.path().join("EmptyGrainsEntry.rizz"))?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    s.switch(crate::Page::Arrange);
+    s.layout = Default::default();
+    let tracks_before = s.song.doc().tracks().len();
+    let mut rt = Runtime::new(s, crate::view, (1280., 720.), Env::default());
+    rt.frame(0.016);
+    rt.update(crate::commands::open_grains);
+    rt.frame(0.016);
+    assert!(mounted(&rt.state, Panel::Grains));
+    assert_eq!(rt.state.song.doc().tracks().len(), tracks_before);
+    assert!(!rt.state.grain_panel.instrument.printing());
+    assert!(!rt.state.playing);
+    assert!(rt.state.notice.contains("No audio clips yet"));
+    assert!(rt.state.notice.contains("Import audio"));
+    rt.update(|s, tx| {
+        assert_eq!(tx.focused(), Some("wui-tab-grains"));
+        assert!(crate::grain_panel::enter_instrument(s, tx));
+    });
+    rt.frame(0.016);
+    rt.update(|_, tx| assert_eq!(tx.focused(), Some("grain-import")));
+
+    // 2. Ineligible selection (MIDI/pattern clip): OPEN_GRAINS hints to pick an
+    // audio clip or Import audio, Tab moves to grain-import, no implicit side effects.
+    let folder2 = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s2 = fixture_with(folder2.path(), |i| {
+        ((std::f32::consts::TAU * 220.0 * (i as f32 / 48_000.0)).sin() * 12000.0) as i16
+    })?;
+    s2.grain_panel.capture = None;
+    let midi_track = s2.song.ctl.add_track("MIDI Ineligible")?;
+    let notes = vec![MidiNote {
+        key: 60,
+        velocity: 100,
+        start: 0,
+        duration: 480,
+    }];
+    s2.song.ctl.record_midi(midi_track, 0, notes)?;
+    s2.song.reindex();
+    let midi_idx = s2
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == midi_track)
+        .unwrap();
+    s2.select_clip(midi_idx, 0);
+    s2.switch(crate::Page::Arrange);
+    s2.layout = Default::default();
+    let tracks_before2 = s2.song.doc().tracks().len();
+    let mut rt2 = Runtime::new(s2, crate::view, (1280., 720.), Env::default());
+    rt2.frame(0.016);
+    rt2.update(crate::commands::open_grains);
+    rt2.frame(0.016);
+    assert_eq!(rt2.state.song.doc().tracks().len(), tracks_before2);
+    assert!(!rt2.state.grain_panel.instrument.printing());
+    assert!(!rt2.state.playing);
+    assert!(rt2.state.notice.contains("Select an audio clip"));
+    assert!(rt2.state.notice.contains("Import audio"));
+    rt2.update(|s, tx| {
+        assert_eq!(tx.focused(), Some("wui-tab-grains"));
+        assert!(crate::grain_panel::enter_instrument(s, tx));
+    });
+    rt2.frame(0.016);
+    rt2.update(|_, tx| assert_eq!(tx.focused(), Some("grain-import")));
+
+    // 3. Eligible audio clip selected (not yet loaded): OPEN_GRAINS hints Load
+    // selected, Tab moves to grain-selected-clip, no implicit load/print/playback.
+    rt2.update(|s, tx| {
+        s.select_clip(0, 0);
+        crate::commands::open_grains(s, tx);
+    });
+    rt2.frame(0.016);
+    assert!(rt2.state.grain_panel.capture.is_none());
+    assert!(!rt2.state.grain_panel.instrument.printing());
+    assert!(!rt2.state.playing);
+    assert!(rt2.state.notice.contains("Load selected audio clip"));
+    rt2.update(|s, tx| {
+        assert_eq!(tx.focused(), Some("wui-tab-grains"));
+        assert!(crate::grain_panel::enter_instrument(s, tx));
+    });
+    rt2.frame(0.016);
+    rt2.update(|_, tx| assert_eq!(tx.focused(), Some("grain-selected-clip")));
+
+    // 4. Loaded & prepared selection: OPEN_GRAINS distinguishes editor-only
+    // ready state, Tab moves to grain-phrase (or grain-prepare before prepare),
+    // and creates no track/print/playback.
+    rt2.update(|s, _| project::request(s));
+    let until = Instant::now() + Duration::from_secs(15);
+    while rt2.state.grain_panel.loader.waiting() {
+        assert!(Instant::now() < until);
+        rt2.update(|s, _| {
+            project::poll(s);
+        });
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt2.frame(0.016);
+    rt2.update(crate::commands::open_grains);
+    rt2.frame(0.016);
+    assert!(rt2.state.notice.contains("Prepare dry audition"));
+    assert!(rt2.state.notice.contains("no live track"));
+    rt2.key(KeyEvent::from(Key::Tab));
+    rt2.frame(0.016);
+    rt2.update(|_, tx| assert_eq!(tx.focused(), Some("grain-prepare")));
+
+    // Prepare dry monitor and re-check OPEN_GRAINS + Tab -> grain-phrase.
+    rt2.click("grain-prepare");
+    let until = Instant::now() + Duration::from_secs(15);
+    while rt2.state.grain_panel.instrument.busy() {
+        assert!(Instant::now() < until);
+        rt2.update(|s, tx| {
+            poll(s, tx);
+        });
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(ready(&rt2.state));
+    let tracks_before_ready = rt2.state.song.doc().tracks().len();
+    rt2.update(crate::commands::open_grains);
+    rt2.frame(0.016);
+    assert_eq!(rt2.state.song.doc().tracks().len(), tracks_before_ready);
+    assert!(!rt2.state.grain_panel.instrument.printing());
+    assert!(!rt2.state.playing);
+    assert!(rt2.state.notice.contains("Grains editor ready"));
+    assert!(rt2.state.notice.contains("no live track"));
+    rt2.key(KeyEvent::from(Key::Tab));
+    rt2.frame(0.016);
+    rt2.update(|_, tx| assert_eq!(tx.focused(), Some("grain-prepare")));
+    Ok(())
+}
