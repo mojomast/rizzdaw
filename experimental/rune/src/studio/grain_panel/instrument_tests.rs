@@ -920,10 +920,14 @@ fn verify_moved_take(legacy: Option<&Path>) -> Result<()> {
     );
     assert_eq!(*texture, Texture::default());
     let saved_tempo = fresh.song.doc().tempo().get();
-    fresh
-        .song
-        .ctl
-        .set_tempo(if saved_tempo == 96. { 120. } else { 96. })?;
+    // A slower tempo overextends this full-length fixed clip. Exercise
+    // that refusal, then make a legal tempo edit before recalling the take.
+    let unchanged = fresh.song.doc().clone();
+    let err = fresh.song.ctl.set_tempo(saved_tempo * 0.8).unwrap_err();
+    assert!(err.to_string().contains("Fixed audio"), "{err}");
+    assert!(std::sync::Arc::ptr_eq(&unchanged, fresh.song.doc()));
+    fresh.song.ctl.set_tempo(saved_tempo * 1.25)?;
+    assert_ne!(fresh.song.doc().tempo().get(), saved_tempo);
     let before = fresh.song.doc().clone();
     recall_take(&mut fresh, done.clip)?;
     let c = fresh
