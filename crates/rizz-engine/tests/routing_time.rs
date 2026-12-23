@@ -129,11 +129,6 @@ fn dry_and_return_impulses_align_through_loop_swap_seek_and_blocks() {
         assert_no_alloc(|| swapped.render_into(&mut swapped_l[83..], &mut swapped_r[83..]));
 
         let (reference_l, reference_r) = render(p.compile_with(&factory, block), block, frames);
-        eprintln!(
-            "diag initial block={block} swapped={:?} reference={:?}",
-            nonzero(&swapped_l),
-            nonzero(&reference_l)
-        );
         same_bits(&swapped_l, &reference_l);
         same_bits(&swapped_r, &reference_r);
         let positions = nonzero(&swapped_l);
@@ -155,11 +150,6 @@ fn dry_and_return_impulses_align_through_loop_swap_seek_and_blocks() {
         fresh.start_at(17);
         let (mut fresh_l, mut fresh_r) = (vec![0.; frames], vec![0.; frames]);
         assert_no_alloc(|| fresh.render_into(&mut fresh_l, &mut fresh_r));
-        eprintln!(
-            "diag seek block={block} sought={:?} fresh={:?}",
-            nonzero(&sought_l),
-            nonzero(&fresh_l)
-        );
         same_bits(&sought_l, &fresh_l);
         same_bits(&sought_r, &fresh_r);
         let (seek_first, seek_spacing) = impulse_offsets(&sought_l);

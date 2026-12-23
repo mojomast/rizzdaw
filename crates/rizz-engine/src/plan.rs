@@ -204,7 +204,7 @@ pub(crate) enum DeviceProc {
 }
 
 impl DeviceProc {
-    pub(crate) fn reset_detector(&mut self) {
+    pub(crate) fn reset(&mut self) {
         match self {
             Self::Builtin(p) => p.reset(),
             Self::Clocked(p) => p.processor().reset(),

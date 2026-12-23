@@ -693,7 +693,7 @@ pub(crate) fn carry_devices(
                 && reset_detector
                 && let Some(p) = &mut nd.proc
             {
-                p.reset_detector();
+                p.reset();
             }
         }
     }

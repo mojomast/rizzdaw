@@ -972,15 +972,17 @@ impl Engine {
                         for binding in &descriptor.modulation {
                             binding.reset_observation();
                         }
+                        if (descriptor.latency != 0 || device.key.is_some())
+                            && let Some(p) = &mut device.proc
+                        {
+                            p.reset();
+                        }
                         if let Some(key) = &mut device.key {
                             if let Some(meter) = &descriptor.key_peak {
                                 meter.reset();
                             }
                             key.main_delay.reset();
                             key.input.delay.reset();
-                            if let Some(p) = &mut device.proc {
-                                p.reset_detector();
-                            }
                         }
                     }
                     for input in t.inputs.iter_mut().chain(&mut t.side) {
