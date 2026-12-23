@@ -154,7 +154,7 @@ impl Snapshot<'_> {
         let action = if pinned { "Unpin" } else { "Pin first" };
         let hint = format!("{action} · {name}");
         p.control(&pin_key(target, generation, id), "Pin", 28., pinned, |_| {})
-            .on_press(move |s: &mut Studio, tx| {
+            .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
                 if !current(s, target) {
                     return;
                 }
