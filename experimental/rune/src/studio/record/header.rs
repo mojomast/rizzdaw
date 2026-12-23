@@ -263,9 +263,10 @@ pub(super) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         }
     });
     // Keep Stop above the scroll viewport. Allow room for the MIDI controls
-    // after the audio section, including when its two columns stack.
+    // and read-only timing review after the audio section, including when
+    // its two columns stack.
     let width = w.max(456. * p.scale);
-    let height = if width < 860. * p.scale { 828. } else { 528. } * p.scale;
+    let height = if width < 860. * p.scale { 1072. } else { 772. } * p.scale;
     let panel = controls(s, p, width, height)
         .key(format!("{}-controls-{}", model.key, model.revision))
         .min_w(width)

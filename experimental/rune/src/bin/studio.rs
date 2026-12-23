@@ -969,6 +969,10 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
     finished |= link::poll(s, tx);
     finished |= plugins::poll(s, tx);
     finished |= record::poll(s, tx);
+    #[cfg(feature = "workspace-experimental")]
+    {
+        finished |= record::timing_poll(s, tx);
+    }
     finished |= forge::poll(s, tx);
     #[cfg(feature = "workspace-experimental")]
     {
