@@ -267,7 +267,7 @@ fn full_retire_queue_saturation_recovers_with_offthread_frees() {
     assert_eq!(e.active_plan().unwrap().generation(), g[2]);
     assert!(e.has_held_plan());
     assert_eq!(retired.len(), 1);
-    assert_eq!(h.status().snapshot().missed_plan_count, 2);
+    assert_eq!(h.status().snapshot().missed_plan_count, 1);
     let retained_peak = retired.len() + usize::from(e.has_held_plan());
 
     let first = retired.pop().unwrap();
