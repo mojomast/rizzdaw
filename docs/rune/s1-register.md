@@ -1,5 +1,9 @@
 # S1 integration and conflict register
 
+## Cycle 27 · Gate 4j replay
+
+Verified `f0e3dd740` triple and both lock hashes against RE2 receipt. Trial merge with `a8a192fef` produced tree `8ed5cd776bffb5a53cc61e0a67961b87803f64ce`, differing from 4j only in dashboard and register. RE2 passed 87/87 selected tests; separate legacy reader probe exited 101 without the required witness. V9–16 assigned using isolated witness source `75152e38e` and preserved 4j executables. Integration pending.
+
 ## Cycle 26 · duplication review
 
 P6 `7a93f6ab8` remains held. An isolated Rust probe compared the extracted collision loop with and without selected-ID exclusion against a discrete tick oracle. All 131,072 copied intervals agreed on first collision or no collision. One unused argument warning in the probe. Await [producer correction](https://github.com/mojomast/rizzdaw/issues/148#issuecomment-8007639224) and controller replay.

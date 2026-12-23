@@ -1,5 +1,9 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 27 · Gate 4j
+
+[RE2 passed 87 selected automated tests](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8007941638). Legacy recipe compatibility remains blocked on the witness executable. [Follow-up assigned](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8008088031). Ordinary application qualification pending.
+
 ### Cycle 26 · musician evaluation underway
 
 [Baba confirmed CP4d identity and unaided pickup](https://github.com/mojomast/rizzdaw/issues/37#issuecomment-8007698904). Access resolved; findings pending, listening unassessed. [RE2 confirmed Gate 4j pickup](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8007401519). P6 held for selection scaling correction.
