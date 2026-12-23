@@ -21,9 +21,15 @@ fn badge(t: Tokens, label: &str, key: String) -> El {
         .child(text(label).font(CAPTION).color(t.secondary))
 }
 
-fn tab_face<S: Host + 'static>(state: &State, t: Tokens, index: usize, tab: &Tab) -> El {
+fn tab_face<S: Host + 'static>(
+    state: &State,
+    t: Tokens,
+    index: usize,
+    tab: &Tab,
+    focus: usize,
+) -> El {
     let active = state.active.as_deref() == Some(tab.key.as_str());
-    let focused = state.focus == index;
+    let focused = focus == index;
     let disabled = tab.disabled.is_some();
     let key = format!("wui-tab-{}", tab.key);
     let mut title_row = row().center_y().gap(S1);
@@ -120,7 +126,11 @@ fn tab_face<S: Host + 'static>(state: &State, t: Tokens, index: usize, tab: &Tab
         dispatch(s, Action::ClickTab(tab_key.clone()));
         // Pointer entry selects the clicked face as the roving stop too, so
         // the next Tab/arrow key continues from what the pointer chose.
-        tx.focus_when_shown(focus_key.clone(), false);
+        // Keyboard activation (Space) already sits on the face with keyboard
+        // modality; keep that focus and its visible ring untouched.
+        if tx.focused() != Some(focus_key.as_str()) {
+            tx.focus_when_shown(focus_key.clone(), tx.focus_visible());
+        }
     })
     .on_key_preview(move |s: &mut S, ev, tx| {
         if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo {
@@ -272,10 +282,14 @@ pub(crate) fn faces<S: Host + 'static>(
         .center_y()
         .gap(S2)
         .padding(S2);
+    // Passive hosts may rewrite tabs without dispatching a reducer action;
+    // clamp focus once for rendering so a stale index never leaves the
+    // mounted strip with zero Tab stops.
+    let focus = state.focus.min(state.tabs.len().saturating_sub(1));
     // Bounded: only the window mounts inline — keys stable per tab
     // regardless of window position.
     for (index, tab) in state.tabs.iter().enumerate().take(win_end).skip(win_start) {
-        strip = strip.child(tab_face::<S>(state, t, index, tab));
+        strip = strip.child(tab_face::<S>(state, t, index, tab, focus));
     }
     strip
 }

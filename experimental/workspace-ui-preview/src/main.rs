@@ -1168,6 +1168,7 @@ impl Default for Preview {
                 key: "strings".to_owned(),
                 // Velvet-Bow-ish supplied values — real preset domain.
                 values: [9.0, 0.52, 0.42, 0.18, 0.52, 0.48, 0.72],
+                saved: [9.0, 0.52, 0.42, 0.18, 0.52, 0.48, 0.72],
                 preset: Some("Velvet Bow".to_owned()),
                 revision: 1,
             }],
