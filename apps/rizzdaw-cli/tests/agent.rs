@@ -1272,6 +1272,64 @@ fn stale_bounded_and_malformed_requests_fail_closed() {
 }
 
 #[test]
+fn plan_and_apply_refuse_stale_revision_and_read_only_without_writing() {
+    let s = Session::new();
+    let source = s.0.join("in.rizz.json");
+    let original = fs::read(&source).unwrap();
+    let revision = blake3::hash(&original).to_string();
+    let request = |pin: &str| {
+        json!({"version":1,"revision":pin,"actions":[{"op":"master","volume_db":-1}]}).to_string()
+    };
+    // A matching pin still plans; the same edit is refused when the pin is stale.
+    let control = s.call(&["plan", "in.rizz.json", "-"], &request(&revision), true);
+    assert_eq!(control["dry_run"], true);
+    assert_eq!(control["source_revision"], revision);
+    assert_eq!(fs::read_dir(&s.0).unwrap().count(), 1);
+    let stale = "0".repeat(64);
+    let stale_body = request(&stale);
+    for args in [
+        &["plan", "in.rizz.json", "-"][..],
+        &["apply", "in.rizz.json", "-", "out.rizz"][..],
+    ] {
+        let error = s.call(args, &stale_body, false);
+        assert_eq!(error["error"]["code"], "stale_revision");
+    }
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert_eq!(fs::read_dir(&s.0).unwrap().count(), 1);
+
+    // A newer schema is read-only even when the pin matches the inspected bytes.
+    let mut newer = s.data("in.rizz.json");
+    newer["schema_version"] = json!(999);
+    let bytes = serde_json::to_vec(&newer).unwrap();
+    let newer_path = s.0.join("newer.rizz.json");
+    fs::write(&newer_path, &bytes).unwrap();
+    let pinned = blake3::hash(&bytes).to_string();
+    let view = s.call(&["inspect", "newer.rizz.json"], "", true);
+    assert_eq!(view["read_only"], true);
+    assert_eq!(view["revision"], pinned);
+    let body = request(&pinned);
+    let entries = fs::read_dir(&s.0).unwrap().count();
+    for (args, output) in [
+        (&["plan", "newer.rizz.json", "-"][..], "bad-plan.rizz"),
+        (
+            &["apply", "newer.rizz.json", "-", "bad-apply.rizz"][..],
+            "bad-apply.rizz",
+        ),
+    ] {
+        let error = s.call(args, &body, false);
+        assert_eq!(error["error"]["code"], "invalid_project");
+        assert_eq!(
+            error["error"]["message"].as_str(),
+            Some(rizz_persist::READ_ONLY_BANNER)
+        );
+        assert!(!s.0.join(output).exists());
+    }
+    assert_eq!(fs::read(&newer_path).unwrap(), bytes);
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert_eq!(fs::read_dir(&s.0).unwrap().count(), entries);
+}
+
+#[test]
 fn never_replaces_a_file_or_relocates_media() {
     let s = Session::new();
     fs::write(s.0.join("out.rizz"), b"mine").unwrap();

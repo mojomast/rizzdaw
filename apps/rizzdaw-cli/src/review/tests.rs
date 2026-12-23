@@ -379,3 +379,27 @@ fn preflight_rejects_duration_pass_memory_and_header_overruns() {
         Err(Error("limit", _))
     ));
 }
+
+#[test]
+fn newer_schema_is_refused_read_only_before_selection_or_media() {
+    let f = Fixture::new();
+    let mut data =
+        rizz_persist::project::to_json_value(&f.doc, &Extensions::default(), &BuiltinParamCodec)
+            .unwrap();
+    data["schema_version"] = json!(999);
+    let bytes = serde_json::to_vec(&data).unwrap();
+    let path = f.dir.join("newer.rizz.json");
+    fs::write(&path, &bytes).unwrap();
+    let entries = fs::read_dir(&f.dir).unwrap().count();
+    let request = Request {
+        project: &path,
+        revision: blake3::hash(&bytes),
+        ticks: Ticks(961)..Ticks(1920),
+        tracks: vec![SYNTH],
+        sentinel: None,
+    };
+    let error = request.execute(&mut || false).unwrap_err();
+    assert_eq!(error.0, "unsupported_project");
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert_eq!(fs::read_dir(&f.dir).unwrap().count(), entries);
+}
