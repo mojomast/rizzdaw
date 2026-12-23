@@ -1,14 +1,18 @@
-# S1 integration dashboard · 2026-12-23 16:26 UTC
+# S1 integration dashboard · 2026-12-23 16:40 UTC
+
+**Current engineering baseline:** `47771bbfee17269755bda5ad1b73ae1d9b8c1d85` contains [Gate 3](s1-gate3.md) `6960cca52` with only dashboard and register differences. Kyle approved controlled Granular intake. New async and redock candidate `519eb8f40` under test. Historical decisions below are scoped to their original cuts.
 
 [Operational board](https://github.com/users/mojomast/projects/1/views/2) · [assignments and exact base keys](s1-packets.md) · [ownership and conflict register](s1-register.md). All four hosts started per Kyle. Confirm a checkout only from a worker receipt or a published topic. Counts refer to accepted queue rows; reconcile overlapping previous evidence before running more tests. At three actionable rows left replenish from existing cards.
 
 |Host · issue|Assigned base / last direct evidence|Done / left|First receipt due → next|
 |---|---|---|---|
 |RE1 · [#35](https://github.com/mojomast/rizzdaw/issues/35#issuecomment-7999239313)|C confirmed [ordinary](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7997878252) and [21/21](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7997891774). [Follow-up](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7999935454): tested media identity, Stop, both drum tests and exact repeat floor passed.|2/8 Q2, Q6; 6 open or partial|[Q1 visible-state ownership, Q3–Q5 gaps](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7999961969). No AT-SPI nodes on Linux. Keep moved media excluded. Astra owns admission.|
-|RE2 · [#186](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-7999240001)|[C baseline confirmed](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8000075469); release libtest build started. [S for implementation](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8000114228).|0/8|E1 256-frame wall/CPU and misses vs controls → E2 retirement pressure. No telemetry interface approval.|
+|RE2 · [#186](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8000265887)|C baseline; confirmed S. `devin/1798041197-e1-rt-measurement` `aa49dddb768e09df6fe74bc7ca585602ab3a2cf5` compiling per host, remote receipt pending.|E1 underway + 7|E1 256-frame wall/CPU and misses vs controls → E2 retirement pressure. Detector work test-only.|
 |PRODUCER · [#140](https://github.com/mojomast/rizzdaw/issues/140#issuecomment-7999205705)|C audit acknowledged; [redirect to S](https://github.com/mojomast/rizzdaw/issues/140#issuecomment-7999247240), topic `task/s1-producer-p1` pending confirmation.|0/8|P1 drums-only Copy/Variation, undo, reopen and PCM → P2 velocity.|
-|INSTRUMENTS · [#40](https://github.com/mojomast/rizzdaw/issues/40#issuecomment-7999788865)|G confirmed. [Isolated correction](https://github.com/mojomast/rizzdaw/issues/40#issuecomment-8000048987) `task/grain-v1d-qual-fixes` at `e6b4cd835`; [Astra replay](s1-grain-replay.md) 80/80 plus 4/4.|I1 in review, I2 underway, six S rows queued|Interrupted publication and native evidence outstanding. Then [#21/#30 replay](https://github.com/mojomast/rizzdaw/issues/89#issuecomment-7999306218) and I3.|
-|Lucas · [#14](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-7997390984)|Upstream only; first pickup pending|0/11|#48 playable instrument → #49 effect. AWK retains plugin #16.|
+|INSTRUMENTS · [#40](https://github.com/mojomast/rizzdaw/issues/40#issuecomment-7999788865)|G confirmed; `e6b4cd835` integrated. [Astra replay](s1-grain-replay.md) 80/80 plus 4/4. S child `task/strings-tempo-restore-fix` `b767f078a` staged.|I1 evidence received; I2 open, I3 in review + 5|[Combined checkpoint](https://github.com/mojomast/rizzdaw/issues/89#issuecomment-7999306218) and interrupted-save receipt pending. Next I4.|
+|Lucas · [#14](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8000427405)|`feat/rizzdaw-48-native-instrument` from Manifold `197ee80a7c7c433e5da86822d9f3618bad0128ad`|#48 active + 10|Polyphonic plucked/modal example → #49 effect. AWK retains plugin #16.|
+
+[RE1 confirmed Q1 and Q3–Q5 underway](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8000622682). [PRODUCER status requested](https://github.com/mojomast/rizzdaw/issues/140#issuecomment-8000420159); no verified S checkpoint yet.
 
 ## Astra delivery review
 
