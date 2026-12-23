@@ -1380,6 +1380,88 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn fourth_row_velocity_stroke_survives_editor_scrolling() -> anyhow::Result<()> {
+        let (rt, copy) = studio_runtime()?;
+        let mut s = rt.state;
+        let (track, clip, id) = drum_clip(&s).expect("drum clip");
+        s.select_clip(track, clip);
+        s.layout.bottom_tab = crate::layout::BottomTab::Editor;
+        let mut rt = Runtime::new(
+            s,
+            |s, cx| {
+                let (w, h) = cx.window_size();
+                let p = Palette::new(s.style, 1920., 1200., 1.);
+                crate::bottom::view(s, cx, &p, w, h)
+            },
+            (1100., 256.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        rt.settle_all();
+        rt.click("drum-paint");
+        rt.click("drum-velocity-40");
+        rt.frame(0.016);
+        let values = |s: &Studio, pad| {
+            (0..16)
+                .map(|step| step_value(s, id, pad, step))
+                .collect::<Vec<_>>()
+        };
+        let pad2_before = values(&rt.state, 2);
+        let pad3_before = values(&rt.state, 3);
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let before = rt.find("drum-step-3-0").expect("mounted fourth row").1;
+        for _ in 0..6 {
+            rt.wheel_event(rune::WheelEvent::new(0., -40.).at(550., 200.));
+            rt.frame(0.016);
+        }
+        rt.settle_all();
+        rt.frame(0.016);
+        let start = rt.find("drum-step-3-0").expect("visible fourth row");
+        assert!(start.1 < before - 20., "before={before} after={}", start.1);
+        let end = rt.find("drum-step-3-3").expect("fourth row end");
+
+        rt.pointer_down(start.0, start.1);
+        rt.pointer_move(end.0, end.1);
+        rt.frame(0.016);
+        rt.key(rune::KeyEvent::from(rune::Key::Escape));
+        rt.pointer_up(end.0, end.1);
+        rt.frame(0.016);
+        assert_eq!(values(&rt.state, 3), pad3_before, "cancelled stroke");
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+
+        rt.pointer_down(start.0, start.1);
+        rt.pointer_move((start.0 + end.0) / 2., start.1);
+        rt.frame(0.016);
+        rt.pointer_move(end.0, end.1);
+        rt.frame(0.016);
+        rt.pointer_up(end.0, end.1);
+        rt.frame(0.016);
+        for step in 0..4 {
+            assert_eq!(step_value(&rt.state, id, 3, step), 40, "step {step}");
+        }
+        assert_eq!(step_value(&rt.state, id, 3, 4), pad3_before[4]);
+        assert_eq!(values(&rt.state, 2), pad2_before, "neighbor row");
+        assert_eq!(rt.state.selected().unwrap().id(), id);
+        assert_eq!((rt.state.drums.row, rt.state.drums.step), (3, 3));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+
+        let saved = copy.0.join("Scrolled Fourth Row.rizz");
+        rt.state.song.ctl.save_as_verified(&saved)?;
+        let reopened = Studio::new(Score::load(&saved, true)?);
+        for step in 0..4 {
+            assert_eq!(step_value(&reopened, id, 3, step), 40, "reopened {step}");
+        }
+
+        rt.state.undo();
+        assert_eq!(values(&rt.state, 3), pad3_before, "one undo");
+        rt.state.redo();
+        for step in 0..4 {
+            assert_eq!(step_value(&rt.state, id, 3, step), 40, "redo {step}");
+        }
+        Ok(())
+    }
+
     fn step_value(s: &Studio, id: ClipId, pad: usize, step: usize) -> u8 {
         let rack = s.song.ctl.drum_rack(id).expect("drum clip");
         let voice = &rack.pads[pad];
