@@ -367,6 +367,59 @@ mod tests {
     }
 
     #[test]
+    fn over_budget_smf_preserves_generated_media_and_history() -> Result<()> {
+        let temp = Staging::new(&std::env::temp_dir())?;
+        let mut ctl = blank(temp.path())?;
+        let track = ctl.project().tracks()[0].id();
+        ctl.append_midi(track)?;
+        ctl.set_track_locked(track, true)?;
+        let locked = ctl.project().clone();
+        assert!(ctl.undo()?);
+        let before = ctl.project().clone();
+        let revision = ctl.document_revision();
+        let depth = ctl.undo_stack().undo_len();
+        let remaining = ctl.import_remaining;
+        let dir = temp.path().join(folder_name(before.meta().id));
+        let snapshot = || -> Result<std::collections::BTreeMap<_, _>> {
+            fs::read_dir(&dir)?
+                .map(|entry| {
+                    let entry = entry?;
+                    Ok((entry.file_name(), rizz_media::hash_file(&entry.path())?))
+                })
+                .collect()
+        };
+        let original = snapshot()?;
+
+        // Type 0, 480 PPQ. Hold 33 distinct keys for 122880 pulses (64 bars).
+        let mut events = Vec::new();
+        for key in 48..=80 {
+            events.extend_from_slice(&[0, 0x90, key, 96]);
+        }
+        events.extend_from_slice(&[0x87, 0xc0, 0, 0x80, 48, 0]);
+        for key in 49..=80 {
+            events.extend_from_slice(&[0, 0x80, key, 0]);
+        }
+        events.extend_from_slice(&[0, 0xff, 0x2f, 0]);
+        let mut raw = b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk".to_vec();
+        raw.extend_from_slice(&(events.len() as u32).to_be_bytes());
+        raw.extend(events);
+        let input = temp.path().join("held.mid");
+        fs::write(&input, &raw)?;
+
+        let err = ctl.import_midi(track, &input).unwrap_err();
+        assert!(err.to_string().contains("Synth voice limit"), "{err}");
+        assert_eq!(snapshot()?, original);
+        assert_eq!(fs::read(input)?, raw);
+        assert!(Arc::ptr_eq(ctl.project(), &before));
+        assert_eq!(ctl.document_revision(), revision);
+        assert_eq!(ctl.undo_stack().undo_len(), depth);
+        assert_eq!(ctl.import_remaining, remaining);
+        assert!(ctl.redo()?);
+        assert!(Arc::ptr_eq(ctl.project(), &locked));
+        Ok(())
+    }
+
+    #[test]
     fn patterns_and_deferred_drums_survive_undo_save_as_and_folder_move() -> Result<()> {
         let temp = Staging::new(&std::env::temp_dir())?;
         let root = temp.path().join("Session");

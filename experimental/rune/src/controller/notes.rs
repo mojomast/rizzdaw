@@ -761,12 +761,12 @@ impl DocumentController {
 
     // An over-budget synth silently falls back to its original WAV. Preflight
     // before submitting so an accepted edit always plays the new notes.
-    fn publish_midi(&mut self, next: Arc<Document>, label: &str) -> Result<()> {
+    fn preflight_midi(&self, next: &Document) -> Result<()> {
         let codec = project::Builtins;
         let processors = DspProcessorFactory::new();
         let forge = rizzdaw_cli::forge::ProjectForge::new(self.source(), &codec, &processors);
         let plan = compile(
-            &next,
+            next,
             &MediaCacheProvider::new(self.audio.cache.clone()),
             &forge,
             &NoPlugins,
@@ -781,8 +781,15 @@ impl DocumentController {
                 .any(|w| w.kind == CompileIssueKind::SynthBudgetExceeded),
             "Synth voice limit reached · reduce overlapping notes"
         );
-        drop(plan);
-        drop(forge);
+        Ok(())
+    }
+
+    fn publish_midi(&mut self, next: Arc<Document>, label: &str) -> Result<()> {
+        self.preflight_midi(&next)?;
+        self.commit_midi(next, label)
+    }
+
+    fn commit_midi(&mut self, next: Arc<Document>, label: &str) -> Result<()> {
         self.audio.rebuild(&next)?;
         self.history.push(label, next);
         Ok(())
@@ -1771,7 +1778,10 @@ impl DocumentController {
                 cache: Some(self.audio.cache.clone()),
                 ..options
             })?;
-            pending.publish(&media, || self.publish_midi(next, label))?;
+            // Compile against the verified provisional cache entry while the
+            // WAV is still private. A public hard link is never ours to undo.
+            self.preflight_midi(&next)?;
+            pending.publish(&media, || self.commit_midi(next, label))?;
             self.import_remaining -= cost;
             Ok(cid)
         }
