@@ -1575,8 +1575,8 @@ pub(crate) fn studio_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) ->
         rune::Key::Text(k) if event.mods.alt && k == "2" => commands::show(s, tx, Page::Drums),
         rune::Key::Command('e') => s.edit_selected(),
         rune::Key::Command('8') => s.switch(Page::Output),
-        rune::Key::Command('z') if !event.mods.shift => s.run(|c| c.undo().map(|_| ())),
-        rune::Key::Command('z' | 'y') => s.run(|c| c.redo().map(|_| ())),
+        rune::Key::Command('z') if !event.mods.shift => s.history(Controller::undo),
+        rune::Key::Command('z' | 'y') => s.history(Controller::redo),
         _ => return edit::shortcut(s, event),
     }
     true

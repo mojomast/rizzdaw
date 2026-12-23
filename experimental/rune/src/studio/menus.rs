@@ -830,8 +830,8 @@ fn execute(s: &mut Studio, tx: &mut Tx, key: &str) {
             }
         }
         "menu-quit" => s.request(session::Transition::Quit, tx),
-        "edit-undo" => s.run(|c| c.undo().map(drop)),
-        "edit-redo" => s.run(|c| c.redo().map(drop)),
+        "edit-undo" => s.history(crate::Controller::undo),
+        "edit-redo" => s.history(crate::Controller::redo),
         "menu-cut" => edit_action(s, "cut"),
         "menu-copy" => edit_action(s, "copy"),
         "menu-paste" => edit_action(s, "paste"),
@@ -1438,13 +1438,10 @@ pub fn bar(s: &Studio, p: &Palette, w: f32) -> El {
         right -= 64. * u;
         let button = if enabled {
             p.control(name, name, 58., false, move |s| {
-                s.run(|c| {
-                    if undo {
-                        c.undo()?;
-                    } else {
-                        c.redo()?;
-                    }
-                    Ok(())
+                s.history(if undo {
+                    crate::Controller::undo
+                } else {
+                    crate::Controller::redo
                 })
             })
         } else {

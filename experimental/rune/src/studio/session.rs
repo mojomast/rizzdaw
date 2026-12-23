@@ -191,6 +191,18 @@ impl Studio {
     fn dirty(&self) -> bool {
         self.song.ctl.undo_stack().is_dirty() || self.song.ctl.plugin_changes_pending()
     }
+
+    // Document history can remove the only owner of an unapplied draft.
+    // Leave both stacks intact until the user decides in the Strings editor.
+    pub(super) fn history(&mut self, step: fn(&mut Controller) -> anyhow::Result<bool>) {
+        #[cfg(feature = "manifold-experimental")]
+        if crate::native_part::draft_pending(self) {
+            self.notice = "Strings: Apply or Cancel the draft before Undo or Redo".into();
+            return;
+        }
+        self.run(|ctl| step(ctl).map(drop));
+    }
+
     pub fn request(&mut self, action: Transition, tx: &mut Tx) {
         if self.project_path.active() {
             return;
