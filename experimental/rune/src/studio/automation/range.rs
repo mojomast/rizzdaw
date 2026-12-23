@@ -144,7 +144,7 @@ struct SegmentCopy {
     count: usize,
 }
 
-pub(super) fn escape(s: &mut Studio, tx: &mut rune::Tx) -> bool {
+pub(crate) fn escape(s: &mut Studio, tx: &mut rune::Tx) -> bool {
     if s.automation.range.take().is_none() {
         return false;
     }
@@ -1205,6 +1205,74 @@ mod tests {
         let reopened = Score::load(&copy, true)?;
         assert_eq!(reopened.ctl.rack_macro_lane(id, 1)?.points, mapped);
         drop(reopened);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn root_escape_closes_range_without_page_or_history_change() -> Result<()> {
+        use crate::Page;
+        use rizz_core::{BuiltinKind, ProjectId, edit::DeviceTarget};
+        use rune::{Env, Key, KeyEvent, Runtime};
+
+        let dir = std::env::temp_dir().join(format!("fx-range-escape-{}", ProjectId::new()));
+        std::fs::create_dir(&dir)?;
+        let file = Controller::create(&dir.join("song.rizz"))?;
+        let mut studio = Studio::new(Score::load(&file, true)?);
+        studio.switch(Page::Automation);
+        let mut rt = Runtime::new(studio, crate::view, (1280., 720.), Env::new(true, 1.));
+        rt.frame(0.);
+        let track = rt.state.song.doc().tracks()[0].id();
+        let target = DeviceTarget::Track(track);
+        let filter = rt
+            .state
+            .song
+            .ctl
+            .insert_builtin(target, 0, BuiltinKind::Filter)?;
+        rt.state.song.ctl.edit_automation(
+            target,
+            filter,
+            "freq_hz",
+            None,
+            Some(Point {
+                tick: 120,
+                value: 400.0,
+                shape: Shape::Linear,
+            }),
+        )?;
+        rt.settle_all();
+        rt.frame(0.016);
+        rt.click("auto-cutoff");
+        rt.settle_all();
+        rt.frame(0.016);
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+
+        rt.click("auto-range");
+        rt.settle_all();
+        rt.frame(0.016);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.key.as_deref() == Some("range-editor"))
+        );
+        let esc = KeyEvent::from(Key::Escape);
+        rt.key(esc.clone());
+        rt.key_up(esc);
+        rt.settle_all();
+        rt.frame(0.016);
+
+        assert!(
+            !rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.key.as_deref() == Some("range-editor"))
+        );
+        assert!(rt.state.page == Page::Automation);
+        assert_eq!(rt.presented_focus_key(), Some("auto-range"));
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+
+        drop(rt);
         std::fs::remove_dir_all(dir)?;
         Ok(())
     }

@@ -23,7 +23,7 @@ mod mix;
 mod navigator;
 #[cfg(feature = "workspace-experimental")]
 pub(crate) fn navigator_escape(s: &mut Studio, tx: &mut Tx) -> bool {
-    range::escape(s, tx) || navigator::escape(s, tx) || compose::escape_drag(s, tx)
+    navigator::escape(s, tx) || compose::escape_drag(s, tx)
 }
 #[path = "automation/projection.rs"]
 pub(crate) mod projection;

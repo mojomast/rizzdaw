@@ -1289,6 +1289,11 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                 if notes::dismiss_entry(s, tx) {
                     return true;
                 }
+                // Keep the range ahead of the workspace navigator and drag in
+                // every feature set.
+                if automation::range::escape(s, tx) {
+                    return true;
+                }
                 #[cfg(feature = "workspace-experimental")]
                 if automation::navigator_escape(s, tx) {
                     return true;
