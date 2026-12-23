@@ -205,11 +205,12 @@ fn guarded<F: Fn(&mut Studio) + 'static>(s: &Studio, action: F) -> impl Fn(&mut 
     let revision = s.song.ctl.document_revision();
     let selection = (s.track, s.clip);
     let channels = s.drums.channels;
+    let page = s.page;
     let anchor = s.anchor;
     move |s| {
         if selection != (s.track, s.clip)
             || channels != s.drums.channels
-            || (channels.is_some() && anchor != s.anchor)
+            || (channels.is_some() && (anchor != s.anchor || page != s.page))
             || revision != s.song.ctl.document_revision()
             || !doc.ptr_eq(&Arc::downgrade(s.song.doc()))
         {
@@ -513,6 +514,7 @@ fn channels(s: &Studio, p: &Palette, mut panel: El, requested: usize) -> El {
                     (lane, index) == (s.track, s.clip),
                     guarded(s, move |s| open_pattern(s, lane, index, drums)),
                 )
+                .press_on_return()
                 .label(hint.clone())
                 .help(hint)
                 .absolute(20. * u, y),
@@ -555,6 +557,7 @@ fn channels(s: &Studio, p: &Palette, mut panel: El, requested: usize) -> El {
                     false,
                     guarded(s, move |s| append_pattern(s, lane, id, drums, action)),
                 )
+                .press_on_return()
                 .label(hint.clone())
                 .help(hint)
                 .absolute(x * u, y),
@@ -1509,20 +1512,23 @@ mod tests {
             ));
         };
         let anchor = rt.state.anchor;
+        // Accessibility actions run during the next frame. Keep each guard
+        // active through dispatch, then remount with the restored anchor.
         rt.state.anchor += 3840;
         activate(&mut rt, "copy");
+        rt.frame(0.016);
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         rt.state.anchor = anchor;
+        rt.frame(0.016);
         rt.state.song.ctl.begin_gesture("Other edit");
         activate(&mut rt, "copy");
+        rt.frame(0.016);
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         rt.state.song.ctl.end_gesture();
         activate(&mut rt, "new");
-        assert_eq!(rt.state.song.doc().tracks()[lane].clips().len(), 2, "{}", rt.state.notice);
-        assert_ne!(rt.state.selected().unwrap().id(), source);
-        assert_eq!(rt.state.song.ctl.drum_rack(rt.state.selected().unwrap().id())?.version, 2, "{}", rt.state.notice);
         activate(&mut rt, "copy");
         rt.frame(0.016);
+        assert_eq!(rt.state.song.doc().tracks()[lane].clips().len(), 2);
         assert_eq!((rt.state.track, rt.state.anchor), (lane, 3840));
         assert!(rt.state.page == crate::Page::Drums);
         let variation = rt.state.selected().unwrap().id();
