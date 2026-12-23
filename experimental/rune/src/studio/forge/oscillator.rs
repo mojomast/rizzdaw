@@ -346,13 +346,11 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{path::Path, sync::Arc};
+    use std::sync::Arc;
     use ui::{OscillatorAction, dispatch_oscillator};
 
-    fn fixture() -> anyhow::Result<Studio> {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/afterglow/Afterglow.rizz.json");
-        let mut song = crate::score::Score::load(&path, true)?;
+    fn fixture() -> anyhow::Result<(rizzdaw_cli::Staging, Studio)> {
+        let (dir, mut song) = crate::forge::staged_afterglow()?;
         let track = song.ctl.add_forge_track("Lip Slide")?;
         song.reindex();
         let mut s = Studio::new(song);
@@ -372,7 +370,7 @@ mod tests {
         draft.set_plain("osc1.pos", 0.6875).unwrap();
         draft.set_plain("osc2.pos", 0.5).unwrap();
         prepare_capture(&mut s);
-        Ok(s)
+        Ok((dir, s))
     }
 
     fn action(s: &Studio, position: f32) -> OscillatorAction {
@@ -387,7 +385,7 @@ mod tests {
     #[test]
     fn both_sources_match_fw2_cycles_and_scrub_only_the_selected_draft_value() -> anyhow::Result<()>
     {
-        let mut s = fixture()?;
+        let (_dir, mut s) = fixture()?;
         let doc = s.song.doc().clone();
         let history = s.song.ctl.undo_stack().undo_len();
         let stale = action(&s, 0.25);
@@ -441,7 +439,7 @@ mod tests {
     #[test]
     fn external_edit_compare_selection_and_hide_reject_stale_input_before_poll()
     -> anyhow::Result<()> {
-        let mut s = fixture()?;
+        let (_dir, mut s) = fixture()?;
         let stale = action(&s, 0.25);
         let editor = s.forge.editor.as_mut().unwrap();
         editor

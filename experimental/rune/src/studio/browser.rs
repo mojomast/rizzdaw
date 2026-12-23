@@ -3216,7 +3216,7 @@ mod tests {
     fn isolated_at(size: (f32, f32)) -> anyhow::Result<(Runtime<Studio>, PathBuf)> {
         let song_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/afterglow/Afterglow.rizz.json");
-        let mut studio = Studio::new(crate::Score::load(&song_path, true)?);
+        let song = crate::Score::load(&song_path, true)?;
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
@@ -3226,12 +3226,14 @@ mod tests {
             std::process::id()
         ));
         std::fs::create_dir_all(&config)?;
-        studio.browser = State::new(&config);
+        Ok((browser_runtime(song, &config, size), config))
+    }
+
+    fn browser_runtime(song: crate::Score, config: &Path, size: (f32, f32)) -> Runtime<Studio> {
+        let mut studio = Studio::new(song);
+        studio.browser = State::new(config);
         studio.browser.mode = Mode::Project;
-        Ok((
-            Runtime::new(studio, crate::view, size, Env::new(true, 1.)),
-            config,
-        ))
+        Runtime::new(studio, crate::view, size, Env::new(true, 1.))
     }
 
     fn right_click(rt: &mut Runtime<Studio>, key: &str) {
@@ -3530,7 +3532,8 @@ mod tests {
 
     #[test]
     fn dock_forge_actions_are_above_the_editor_and_hit_the_selected_track() -> anyhow::Result<()> {
-        let (mut rt, _config) = isolated_at((1920., 1080.))?;
+        let (dir, song) = crate::forge::staged_afterglow()?;
+        let mut rt = browser_runtime(song, dir.path(), (1920., 1080.));
         let track = rt.state.song.ctl.add_forge_track("Gold Finch")?;
         rt.state.song.reindex();
         let lane = rt
@@ -3708,7 +3711,8 @@ mod tests {
 
     #[test]
     fn forge_filter_keeps_selection_and_control_enter_preserves_live_midi() -> anyhow::Result<()> {
-        let (mut rt, _config) = isolated_runtime()?;
+        let (dir, song) = crate::forge::staged_afterglow()?;
+        let mut rt = browser_runtime(song, dir.path(), (1280., 720.));
         let s = &mut rt.state;
         let track = s.song.ctl.add_forge_track("Gold Finch")?;
         s.song.reindex();

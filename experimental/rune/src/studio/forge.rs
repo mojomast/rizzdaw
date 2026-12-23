@@ -10,6 +10,19 @@ mod cohesive;
 #[path = "forge/controls.rs"]
 mod controls;
 
+// Adding a Forge track writes Pattern WAVs beside the project.
+#[cfg(test)]
+pub(crate) fn staged_afterglow() -> anyhow::Result<(rizzdaw_cli::Staging, crate::Score)> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow");
+    let project = "Afterglow.rizz.json";
+    for file in [project, "break.wav", "sub.wav", "chords.wav", "glass.wav"] {
+        std::fs::copy(source.join(file), dir.path().join(file))?;
+    }
+    let song = crate::Score::load(&dir.path().join(project), true)?;
+    Ok((dir, song))
+}
+
 pub(crate) fn cancel_entry(s: &mut Studio, tx: &mut rune::Tx) -> bool {
     let key = s.forge.controls.entry.as_ref().map(|(key, _)| *key);
     if let Some(key) = key
