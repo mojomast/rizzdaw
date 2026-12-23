@@ -277,9 +277,10 @@ pub(super) fn view(draft: &Draft, t: Tokens, width: f32, enabled: bool, dock: &D
             .help(entry.accessibility_text.clone());
             let jump = if enabled {
                 let target_key = entry.jump_target_key.clone();
+                let scroll_key = target_key.clone();
                 dock.button(jump_face, jump_key, move |s: &mut Studio, tx: &mut Tx| {
                     dock::focus(s, tx, target_key.clone());
-                    tx.scroll_into_view(target_key);
+                    tx.scroll_into_view(scroll_key.clone());
                 })
             } else {
                 jump_face
@@ -459,29 +460,37 @@ mod tests {
             let draft = &mut s.forge.editor.as_mut().unwrap().draft;
             for slot in 1..=16 {
                 if draft.routes().iter().any(|row| row["slot"] == slot) {
-                    draft.set_route_present(slot, false)?;
+                    draft
+                        .set_route_present(slot, false)
+                        .map_err(anyhow::Error::msg)?;
                 }
             }
-            draft.route(
-                2,
-                Some(json!({
-                    "slot": 2,
-                    "source": "env1",
-                    "dest": "filter1.cutoff",
-                    "depth": 0.5
-                })),
-            )?;
-            draft.set_plain("matrix.2.depth", -0.125)?;
-            draft.route(
-                4,
-                Some(json!({
-                    "slot": 4,
-                    "source": "macro2",
-                    "via": "wheel",
-                    "dest": "osc1.level",
-                    "depth": 0.25
-                })),
-            )?;
+            draft
+                .route(
+                    2,
+                    Some(json!({
+                        "slot": 2,
+                        "source": "env1",
+                        "dest": "filter1.cutoff",
+                        "depth": 0.5
+                    })),
+                )
+                .map_err(anyhow::Error::msg)?;
+            draft
+                .set_plain("matrix.2.depth", -0.125)
+                .map_err(anyhow::Error::msg)?;
+            draft
+                .route(
+                    4,
+                    Some(json!({
+                        "slot": 4,
+                        "source": "macro2",
+                        "via": "wheel",
+                        "dest": "osc1.level",
+                        "depth": 0.25
+                    })),
+                )
+                .map_err(anyhow::Error::msg)?;
         }
         let before = s.forge.editor.as_ref().unwrap().draft.patch().clone();
         let mut rt = Runtime::new(
