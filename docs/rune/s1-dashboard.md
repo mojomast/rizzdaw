@@ -1,5 +1,9 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 37 · Gate 4k assigned for replay
+
+[Gate 4j](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8009681875): 332 additional passes, 606/607 unique overall. V13 Shift-resize still blocks promotion. [Gate 4k](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8009743783) is an isolated successor for startup, workspace, instrument and editing checks. Awaiting build and execution.
+
 ### Cycle 32 · Gate 4j on hold
 
 [RE2 replay](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8008742575): 274 of 275 unique tests passed, including the legacy reader. One repeatable Notes group Shift-resize failure after undo/redo. [PRODUCER investigating](https://github.com/mojomast/rizzdaw/issues/145#issuecomment-8008836736); root cause open.

@@ -1,5 +1,9 @@
 # S1 integration and conflict register
 
+## Cycle 37 · isolated replay candidate
+
+`task/astra093-s1-gate4k` head `6a646b506cc5f4bb395883ad6033211c3bbe4a48`, tree `d36860e0f5fba6132d093356f47e8246ea850afc`. Verified remote identity, Gate 4j ancestry, 74 changed paths in scope, diff and lock checks. Includes in-memory Welcome fallback, P6 correction and combined UI trials through U15–17 and U19; U18 probe stays separate. V25–32 assigned to RE2. V13 remains an unchanged regression check.
+
 ## Cycle 32 · replay hold and local UI staging
 
 Gate 4j V13 failed three times at `full_width_group_drag_and_shift_resize_each_undo_once`: expected lengths 840/674, observed 360/194. Retain the original oracle pending input and viewport diagnosis. V10 passed with the CP4c witness. Local trial `2efe6caf1b90f4c5f1d7c464f0862ed2fd05f61d` adds U08/U09 corrections, U10 and U22 to `550379316`. Textual merges and diff checks only. U20/U21 remain separate characterization work.
