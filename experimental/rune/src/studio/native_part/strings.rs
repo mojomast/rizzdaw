@@ -58,12 +58,13 @@ fn project(s: &mut Studio, same_gesture: bool) -> bool {
     let state = &s.native.strings;
     let values = e.draft;
     let handle = e.instance;
+    let saved = panel.instance(handle).map(|i| i.applied).unwrap_or(values);
     if !same_gesture
         && state.handle == Some(handle)
         && state
             .model
             .as_ref()
-            .is_some_and(|m| m.values == values && m.revision == state.epoch)
+            .is_some_and(|m| m.values == values && m.saved == saved && m.revision == state.epoch)
     {
         return false;
     }
@@ -81,6 +82,7 @@ fn project(s: &mut Studio, same_gesture: bool) -> bool {
     state.model = Some(StringsModel {
         key: format!("part-{}", handle.0),
         values,
+        saved,
         preset,
         revision: state.epoch,
     });
@@ -278,17 +280,30 @@ fn pressure(t: Tokens, m: &StringsModel, width: f32, hint: Option<&hints::Hint>)
     let keyboard = strings.clone();
     let revision = m.revision;
     let value = m.values[4];
+    let saved = m.saved[4];
+    let changed = (saved - value).abs() > 1e-4;
     let (_, _, min, max, _, step) = strip::STRING_PARAMS[4];
     let label = hint.map_or("Bow pressure", |h| h.label.as_str());
+    let value_text = if changed {
+        format!("{label}   {value:.3} (saved {saved:.3})")
+    } else {
+        format!("{label}   {value:.3}")
+    };
+    let a11y = if changed {
+        format!("{value:.3} (saved {saved:.3})")
+    } else {
+        format!("{value:.3}")
+    };
     // The factory's zero-pressure description assumes a pluck. Preserve the
     // host-specific silence warning even when presentation data is available.
     let help = "Drag or use arrows. Shift for fine steps, Delete to reset. At zero, notes with a Bow attack are silent.";
-    el().key("strings-pressure")
+    let mut slider = el()
+        .key("strings-pressure")
         .role("slider")
         .label(label.to_owned())
         .range_value(value as f64, min as f64, max as f64)
         .range_step(step as f64)
-        .a11y_value(format!("{value:.3}"))
+        .a11y_value(a11y)
         .focusable(true)
         .focus_ring(2., 1., t.accent)
         .size(width, 28.)
@@ -301,13 +316,17 @@ fn pressure(t: Tokens, m: &StringsModel, width: f32, hint: Option<&hints::Hint>)
                 .fill(t.accent.alpha(0.22))
                 .absolute(0., 0.)
                 .a11y_hidden(),
-        )
-        .child(
-            text(format!("{label}   {value:.3}"))
-                .font(LABEL)
-                .color(t.text)
-                .absolute(8., 6.),
-        )
+        );
+    if changed {
+        slider = slider.child(
+            el().size(2., 28.)
+                .fill(t.secondary)
+                .absolute((width * saved).clamp(0., (width - 2.).max(0.)), 0.)
+                .a11y_hidden(),
+        );
+    }
+    slider
+        .child(text(value_text).font(LABEL).color(t.text).absolute(8., 6.))
         .on_key_preview(move |s: &mut Studio, ev, _tx| {
             use rune::Key;
             if ev.mods.ctrl || ev.mods.cmd || ev.mods.alt || ev.mods.logo {
@@ -552,11 +571,23 @@ pub(crate) fn workspace_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) ->
         }
     } else {
         let silent = proposed == Attack::Bow && model.values[4] == 0.;
-        let pick = match hints {
-            Some(h) => text(format!("{} · drag the strip", h.params[2].label))
-                .help(h.params[2].help.clone()),
-            None => text("Drag the strip to move the pick."),
+        let saved_silent = attack == Attack::Bow && instance.applied[4] == 0.;
+        let excitation_line = if silent {
+            format!("{} · silent Bow", model.excitation_summary())
+        } else if saved_silent {
+            format!("{} · saved silent Bow", model.excitation_summary())
+        } else {
+            model.excitation_summary()
         };
+        let mut pick = text(excitation_line.clone())
+            .key("strings-excitation-readout")
+            .role("note")
+            .label(excitation_line)
+            .w(width)
+            .truncate_fade();
+        if let Some(h) = hints {
+            pick = pick.help(h.params[2].help.clone());
+        }
         side = side
             .child(
                 text(if dirty {
