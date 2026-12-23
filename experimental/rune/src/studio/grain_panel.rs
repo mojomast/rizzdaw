@@ -271,14 +271,16 @@ fn reference(s: &mut Studio) {
 /// Call on hide/focus loss. An in-flight read may finish; its result cannot land.
 pub(crate) fn interrupt(s: &mut Studio) {
     #[cfg(feature = "manifold-experimental")]
-    instrument::interrupt(s);
+    {
+        presets::interrupt(s);
+        instrument::interrupt(s);
+    }
     let state = &mut s.grain_panel;
     state.ui.drag = None;
     state.entry = None;
     #[cfg(feature = "manifold-experimental")]
     {
         state.texture_edit = None;
-        state.presets = None;
     }
     state.revision = state.revision.wrapping_add(1);
     state.loader.cancel();

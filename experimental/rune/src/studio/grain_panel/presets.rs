@@ -1,7 +1,8 @@
 //! A sound is portable between verified crops. Source identity, crop history,
 //! notes and monitor state belong to the session, never the preset file.
-use super::{Origin, Studio, Tokens, button, editor, interrupt, texture::Texture};
+use super::{Origin, Studio, Tokens, button, editor, texture::Texture};
 use crate::design::{CAPTION, LABEL};
+use rizz_core::{ClipId, MediaId, ProjectId};
 use rune::{El, Key, ScrollSpec, TextEdit, col, row, text, text_input};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -102,7 +103,7 @@ impl Sound {
         }
         // Retire even an identical recall. A pending worker can finish, but
         // cannot install its voice or start an import against the new draft.
-        interrupt(s);
+        super::interrupt(s);
         if let Some(capture) = &mut s.grain_panel.capture
             && let Origin::Clip { texture, .. } = &mut capture.origin
         {
@@ -132,12 +133,49 @@ fn factory_entries() -> [(&'static str, Sound); 3] {
 pub(super) struct Picker {
     revision: u64,
     token: Uuid,
+    session: ProjectId,
+    media: MediaId,
+    selected: Option<ClipId>,
     initial: Sound,
     comparing: Option<(String, Sound)>,
     bank: Bank,
     name: TextEdit,
     confirm: Option<usize>,
     message: String,
+}
+
+/// Workspace hide / focus loss during Compare is cancellation, never implicit Keep.
+/// Restores `initial` only into the exact capture owned when the picker opened.
+pub(super) fn interrupt(s: &mut Studio) {
+    let Some(picker) = s.grain_panel.presets.take() else {
+        return;
+    };
+    if picker.comparing.is_none() || s.grain_panel.revision != picker.revision {
+        return;
+    }
+    let selected = s.selected().map(|c| c.id());
+    if selected != picker.selected {
+        return;
+    }
+    let is_current = s
+        .grain_panel
+        .capture
+        .as_ref()
+        .is_some_and(|c| c.current(s) && c.preview.data_revision == picker.revision);
+    if !is_current {
+        return;
+    }
+    if let Some(capture) = s.grain_panel.capture.as_mut()
+        && let Origin::Clip {
+            selection, texture, ..
+        } = &mut capture.origin
+        && selection.session == picker.session
+        && selection.media == picker.media
+    {
+        *texture = picker.initial.texture;
+        capture.preview.position = picker.initial.position;
+        capture.preview.spray = picker.initial.spray;
+    }
 }
 
 fn open(s: &mut Studio, revision: u64) {
@@ -147,11 +185,26 @@ fn open(s: &mut Studio, revision: u64) {
     if s.grain_panel.presets.is_some() {
         return;
     }
+    let Some((session, media)) = s
+        .grain_panel
+        .capture
+        .as_ref()
+        .and_then(|c| match &c.origin {
+            Origin::Clip { selection, .. } => Some((selection.session, selection.media)),
+            Origin::Reference { .. } => None,
+        })
+    else {
+        return;
+    };
+    let selected = s.selected().map(|c| c.id());
     match Bank::load(&s.paths.local) {
         Ok(bank) => {
             s.grain_panel.presets = Some(Picker {
                 revision,
                 token: Uuid::new_v4(),
+                session,
+                media,
+                selected,
                 initial,
                 comparing: None,
                 bank,
@@ -252,10 +305,10 @@ fn act(s: &mut Studio, token: Uuid, action: Action) {
     }
     let result = match action {
         Action::Close => {
+            // Explicit Keep/Back: clear picker before interrupt so compared controls stay kept.
+            s.grain_panel.presets = None;
             if comparing {
-                interrupt(s);
-            } else {
-                s.grain_panel.presets = None;
+                super::interrupt(s);
             }
             return;
         }
@@ -770,6 +823,265 @@ mod tests {
         );
         act(&mut s2, tok2, Action::Load(0));
         assert_eq!(current_five(&s2), saved_five);
+        Ok(())
+    }
+
+    #[test]
+    fn compare_interruption_cancels_on_focus_loss_or_hide_restores_only_owned_capture_and_covers_keep_escape_delete_and_stale()
+    -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let local = dir.path().join("local");
+        std::fs::create_dir_all(&local)?;
+        let path = crate::Controller::create(&dir.path().join("PresetsInterrupt.rizz"))?;
+        let mut song = crate::Score::load(&path, true)?;
+        let audio =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow/break.wav");
+        let track = song.ctl.add_track("Grain Source")?;
+        let clip_a = song.ctl.import_audio(&audio, track, 0)?;
+        let clip_b = song.ctl.duplicate_clip(clip_a)?;
+        song.ctl.move_clip(clip_b, 3840)?;
+        song.reindex();
+
+        let ti = song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == track)
+            .unwrap();
+        let before = song.doc().clone();
+
+        let mut s = Studio::new(song);
+        s.paths.local = local.clone();
+        s.switch(crate::Page::Arrange);
+        s.layout = Default::default();
+        s.select_clip(ti, 0);
+        workspace::open(&mut s);
+        workspace::activate_editor(&mut s, Panel::Grains);
+        super::super::request_clip(&mut s);
+        let until = Instant::now() + Duration::from_secs(15);
+        while s.grain_panel.loader.waiting() {
+            super::super::project::poll(&mut s);
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        // Playable numeric MIDI phrase, custom crop, and custom saved preset.
+        let phrase = "60:96 64:84 67:96";
+        s.grain_panel.instrument.test_phrase_mut().text = phrase.into();
+        if let Some(c) = &mut s.grain_panel.capture
+            && let Origin::Clip { crop, .. } = &mut c.origin
+        {
+            let next = super::super::frames::Span {
+                start: crop.bounds.start + 64,
+                end: crop.bounds.end - 64,
+            };
+            assert!(crop.set(next));
+            (c.preview.crop_start, c.preview.crop_end) = crop.current.normalized(crop.bounds);
+        }
+        let saved_crop = current_crop(&s);
+        let saved_preset = Sound {
+            texture: Texture {
+                size_ms: 88.,
+                density: 16.,
+                pitch: 5.0,
+            },
+            position: 0.27,
+            spray: 0.09,
+        };
+        let saved_five = [88., 16., 5.0, 0.27, 0.09];
+        let rev0 = s.grain_panel.revision;
+        saved_preset.recall(&mut s, rev0, "Saved");
+
+        let mut rt = Runtime::new(
+            s,
+            |s, cx: &mut Cx<Studio>| super::super::view(s, cx, 760., 460.),
+            (760., 460.),
+            Env::new(true, 1.),
+        );
+        rt.poll = Some(crate::poll);
+        rt.frame(0.);
+
+        // Save "Amber" into local bank.
+        rt.click("grain-presets");
+        rt.frame(0.016);
+        rt.update(|s, tx| {
+            s.grain_panel.presets.as_mut().unwrap().name.text = "Amber".into();
+            tx.instant();
+        });
+        rt.frame(0.016);
+        rt.click("grain-preset-save");
+        rt.frame(0.016);
+        rt.click("grain-presets-back");
+        rt.frame(0.016);
+
+        let starting = Sound {
+            texture: Texture {
+                size_ms: 54.,
+                density: 22.,
+                pitch: -3.0,
+            },
+            position: 0.61,
+            spray: 0.19,
+        };
+        let starting_five = [54., 22., -3.0, 0.61, 0.19];
+        let rev1 = rt.state.grain_panel.revision;
+        starting.recall(&mut rt.state, rev1, "Starting");
+        rt.frame(0.016);
+        assert_eq!(current_five(&rt.state), starting_five);
+
+        // 1. Compare -> workspace interrupt (focus loss / hide) is cancellation, NOT implicit Keep.
+        rt.click("grain-presets");
+        rt.frame(0.016);
+        rt.click("grain-preset-compare-factory-0"); // Vocal
+        rt.frame(0.016);
+        assert_eq!(current_five(&rt.state), [110., 18., 0., 0.45, 0.12]);
+        rt.update(|s, tx| {
+            workspace::interrupt(s);
+            tx.instant();
+        });
+        rt.frame(0.016);
+        assert!(rt.state.grain_panel.presets.is_none());
+        assert_eq!(
+            current_five(&rt.state),
+            starting_five,
+            "workspace interrupt during Compare must restore starting sound, not implicitly Keep"
+        );
+        assert_eq!(current_crop(&rt.state), saved_crop);
+        assert_eq!(rt.state.grain_panel.instrument.test_phrase(), phrase);
+        assert_eq!(Bank::load(&local)?.entries().len(), 1);
+
+        // Also test hide/tab switch while comparing saved "Amber".
+        rt.click("grain-presets");
+        rt.frame(0.016);
+        rt.click("grain-preset-compare-0");
+        rt.frame(0.016);
+        assert_eq!(current_five(&rt.state), saved_five);
+        rt.update(|s, tx| {
+            workspace::activate_editor(s, Panel::Notes);
+            workspace::activate_editor(s, Panel::Grains);
+            tx.instant();
+        });
+        rt.frame(0.016);
+        assert!(rt.state.grain_panel.presets.is_none());
+        assert_eq!(current_five(&rt.state), starting_five);
+        assert_eq!(current_crop(&rt.state), saved_crop);
+        assert_eq!(rt.state.grain_panel.instrument.test_phrase(), phrase);
+
+        // 2. Explicit Keep (`grain-presets-back` while comparing) keeps compared sound.
+        rt.click("grain-presets");
+        rt.frame(0.016);
+        rt.click("grain-preset-compare-0");
+        rt.frame(0.016);
+        assert_eq!(current_five(&rt.state), saved_five);
+        rt.click("grain-presets-back"); // Keep
+        rt.frame(0.016);
+        assert!(rt.state.grain_panel.presets.is_none());
+        assert_eq!(current_five(&rt.state), saved_five);
+        assert_eq!(current_crop(&rt.state), saved_crop);
+        assert_eq!(rt.state.grain_panel.instrument.test_phrase(), phrase);
+
+        // Restore starting sound for remaining checks.
+        let rev2 = rt.state.grain_panel.revision;
+        starting.recall(&mut rt.state, rev2, "Starting");
+        rt.frame(0.016);
+
+        // 3. Escape while comparing restores starting sound.
+        rt.click("grain-presets");
+        rt.frame(0.016);
+        rt.click("grain-preset-compare-factory-1"); // Scatter
+        rt.frame(0.016);
+        assert_eq!(current_five(&rt.state), [28., 32., 0., 0.02, 0.18]);
+        let esc = KeyEvent::from(Key::Escape);
+        rt.key(esc.clone());
+        rt.key_up(esc.clone());
+        rt.frame(0.016);
+        assert!(rt.state.grain_panel.presets.is_none());
+        assert_eq!(current_five(&rt.state), starting_five);
+
+        // 4. Delete-confirm cancellation (both Escape and Cancel button) preserves bank.
+        rt.click("grain-presets");
+        rt.frame(0.016);
+        rt.click("grain-preset-compare-0");
+        rt.frame(0.016);
+        rt.click("grain-preset-delete-0");
+        rt.frame(0.016);
+        assert!(rt.find("grain-presets-confirm").is_some());
+        rt.key(esc.clone());
+        rt.key_up(esc.clone());
+        rt.frame(0.016);
+        assert!(rt.state.grain_panel.presets.is_some());
+        assert!(rt.find("grain-presets-confirm").is_none());
+        assert_eq!(Bank::load(&local)?.entries().len(), 1);
+        rt.click("grain-preset-delete-0");
+        rt.frame(0.016);
+        rt.click("grain-presets-cancel");
+        rt.frame(0.016);
+        assert!(rt.find("grain-presets-confirm").is_none());
+        assert_eq!(Bank::load(&local)?.entries().len(), 1);
+        rt.key(esc.clone());
+        rt.key_up(esc);
+        rt.frame(0.016);
+        assert!(rt.state.grain_panel.presets.is_none());
+        assert_eq!(current_five(&rt.state), starting_five);
+
+        // 5. Stale selection & replacement capture: interrupt restores ONLY the owned capture,
+        //    never a replacement capture (even when sharing the same MediaId!).
+        rt.click("grain-presets");
+        rt.frame(0.016);
+        rt.click("grain-preset-compare-factory-0"); // Vocal on clip_a
+        rt.frame(0.016);
+        let stale_token = rt.state.grain_panel.presets.as_ref().unwrap().token;
+        // Load clip_b in a helper Studio to obtain a genuine replacement Capture with distinct controls.
+        let mut s_b = Studio::new(crate::Score::load(&path, true)?);
+        let track_b = s_b.song.ctl.add_track("Replacement")?;
+        s_b.song.ctl.import_audio(&audio, track_b, 0)?;
+        s_b.song.reindex();
+        let ti_b = s_b
+            .song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == track_b)
+            .unwrap();
+        s_b.select_clip(ti_b, 0);
+        workspace::open(&mut s_b);
+        workspace::activate_editor(&mut s_b, Panel::Grains);
+        super::super::request_clip(&mut s_b);
+        let until = Instant::now() + Duration::from_secs(15);
+        while s_b.grain_panel.loader.waiting() {
+            super::super::project::poll(&mut s_b);
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let replacement_sound = Sound {
+            texture: Texture {
+                size_ms: 145.,
+                density: 9.,
+                pitch: 7.0,
+            },
+            position: 0.81,
+            spray: 0.04,
+        };
+        let replacement_five = [145., 9., 7.0, 0.81, 0.04];
+        let rev_b = s_b.grain_panel.revision;
+        replacement_sound.recall(&mut s_b, rev_b, "Replacement");
+        let replacement_capture = s_b.grain_panel.capture.take().unwrap();
+
+        // Swap selection to clip_b (stale selection) and install the replacement capture while
+        // clip_a's Picker is still open; stale act must no-op and interrupt must NOT overwrite it.
+        rt.state.select_clip(ti, 1);
+        act(&mut rt.state, stale_token, Action::CompareSaved(0));
+        rt.state.grain_panel.capture = Some(replacement_capture);
+        workspace::interrupt(&mut rt.state);
+        assert!(rt.state.grain_panel.presets.is_none());
+        assert_eq!(
+            current_five(&rt.state),
+            replacement_five,
+            "interrupt must never restore clip_a's initial sound into a replacement capture"
+        );
+        assert_eq!(rt.state.grain_panel.instrument.test_phrase(), phrase);
+        assert_eq!(Bank::load(&local)?.entries().len(), 1);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         Ok(())
     }
 }
