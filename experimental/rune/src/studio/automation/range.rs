@@ -125,6 +125,7 @@ pub(super) struct Editor {
 #[derive(Clone, Copy)]
 enum Action {
     Copy,
+    CopyTo,
     Paste,
     Duplicate,
     ToLoop,
@@ -133,6 +134,23 @@ enum Action {
     Delete,
     Value,
     Curve(Shape),
+}
+
+struct SegmentCopy {
+    bounds: Range<i64>,
+    destination: i64,
+    first: i64,
+    last: i64,
+    count: usize,
+}
+
+pub(super) fn escape(s: &mut Studio, tx: &mut rune::Tx) -> bool {
+    if s.automation.range.take().is_none() {
+        return false;
+    }
+    tx.focus("auto-range", true);
+    tx.instant();
+    true
 }
 
 struct LoopCopy {
@@ -373,6 +391,83 @@ impl Editor {
         })
     }
 
+    fn segment_copy(&self) -> Result<SegmentCopy> {
+        let bounds = self.bounds()?;
+        let destination = tick(&self.fields[2])?;
+        let len = bounds
+            .end
+            .checked_sub(bounds.start)
+            .context("Invalid automation range")?;
+        let dest_end = destination
+            .checked_add(len)
+            .context("Point exceeds timeline")?;
+        ensure!(
+            bounds.end <= destination || dest_end <= bounds.start,
+            "Destination overlaps the source range"
+        );
+        let lower = |t| self.source.partition_point(|p| p.tick < t);
+        let from = lower(bounds.start);
+        let to = lower(bounds.end);
+        ensure!(from < to, "No points in this range");
+        let count = to - from;
+        let limit = if matches!(self.owner, Owner::Mix(_)) {
+            1024
+        } else {
+            MAX_POINTS
+        };
+        ensure!(
+            self.source.len() + count <= limit,
+            "Lane point limit reached"
+        );
+        let mut first = i64::MAX;
+        let mut last = i64::MIN;
+        for pt in &self.source[from..to] {
+            let target = destination
+                .checked_add(pt.tick - bounds.start)
+                .context("Point exceeds timeline")?;
+            ensure!(
+                self.source
+                    .binary_search_by_key(&target, |p| p.tick)
+                    .is_err(),
+                "Destination tick occupied · choose a clear position"
+            );
+            first = first.min(target);
+            last = last.max(target);
+        }
+        Ok(SegmentCopy {
+            bounds,
+            destination,
+            first,
+            last,
+            count,
+        })
+    }
+
+    fn owner_current(&self, s: &Studio) -> bool {
+        if s.lost
+            || s.automation.active()
+            || s.automation.drag.is_some()
+            || self.revision != s.song.ctl.document_revision()
+            || !Arc::ptr_eq(&self.snapshot, s.song.doc())
+        {
+            return false;
+        }
+        let selected = s.song.doc().tracks().get(s.track).map(|t| t.id());
+        match self.owner {
+            Owner::Fx(c) => {
+                let track_ok = match c.target {
+                    rizz_core::edit::DeviceTarget::Track(id) => {
+                        !s.automation.master && selected == Some(id)
+                    }
+                    rizz_core::edit::DeviceTarget::Master => s.automation.master,
+                };
+                track_ok && s.automation.mixer.is_none() && !s.automation.rack
+            }
+            Owner::Macro(id, _) => s.automation.rack && selected == Some(id),
+            Owner::Mix(c) => c.matches_lane(s) && selected == Some(c.track),
+        }
+    }
+
     fn changed(&self, action: Action, copy: Option<&Phrase>) -> Result<Vec<Point>> {
         let mut output = self.source.clone();
         if matches!(action, Action::MoveToLoop) {
@@ -431,7 +526,9 @@ impl Editor {
                     }
                     bounds.start
                 }
-                Action::Copy | Action::Paste | Action::MoveToLoop => anyhow::bail!("Invalid edit"),
+                Action::Copy | Action::CopyTo | Action::Paste | Action::MoveToLoop => {
+                    anyhow::bail!("Invalid edit")
+                }
             };
         }
         let limit = if matches!(self.owner, Owner::Mix(_)) {
@@ -492,6 +589,32 @@ impl Editor {
             s.automation_copy = Some(phrase);
             return Ok(());
         }
+        if matches!(action, Action::CopyTo) {
+            let Owner::Fx(c) = self.owner else {
+                anyhow::bail!("Select an effect automation lane");
+            };
+            ensure!(
+                self.owner_current(s),
+                "Project changed · return to graph and select again"
+            );
+            let plan = self.segment_copy()?;
+            s.run(|ctl| {
+                ctl.copy_automation_segment(
+                    &self.snapshot,
+                    self.revision,
+                    c.target,
+                    c.device,
+                    c.desc.key,
+                    plan.bounds.clone(),
+                    plan.destination,
+                )
+                .map(|_| ())
+            });
+            ensure!(s.notice.is_empty(), "{}", s.notice);
+            s.automation.selected = Some(c);
+            s.automation.tick = Some(plan.first);
+            return Ok(());
+        }
         let points = self.changed(action, s.automation_copy.as_ref())?;
         s.run(|ctl| match self.owner {
             Owner::Mix(c) => ctl.replace_mix_points(
@@ -531,7 +654,10 @@ impl Editor {
             .bounds()
             .map(|r| self.source.iter().filter(|pt| r.contains(&pt.tick)).count())
             .unwrap_or(0);
-        let mut panel=el().key("range-editor").size(w,h).fill(p.bg)
+        let mut panel=el().key("range-editor").role("group").label("Edit automation range").size(w,h).fill(p.bg)
+            .on_key_preview(|s: &mut Studio, event, tx| {
+                event.key == rune::Key::Escape && escape(s, tx)
+            })
             .child(p.label(format!("Edit points  ·  {}",self.owner.label()),17.,700.,p.accent).absolute(24.*u,24.*u))
             .child(p.control("range-back","Back to graph",132.,false,|s|s.automation.range=None).absolute(622.*u,18.*u))
             .child(p.label(format!("{count} selected  ·  end excluded  ·  {PPQ} ticks per beat  ·  playhead {}",s.position.max(0)),14.,550.,p.dim).absolute(24.*u,56.*u));
@@ -585,6 +711,32 @@ impl Editor {
         }
         let mut can_copy_loop = false;
         let mut can_move_loop = false;
+        let mut can_copy_to = false;
+        if matches!(self.owner, Owner::Fx(_)) {
+            let description = if !self.owner_current(s) {
+                "Project changed · return to graph and select again".to_owned()
+            } else {
+                match self.segment_copy() {
+                    Ok(plan) => {
+                        can_copy_to = true;
+                        format!(
+                            "Copy {} points · ticks {} → {} · {} → {}",
+                            plan.count,
+                            plan.first,
+                            plan.last,
+                            super::grid::position(plan.first),
+                            super::grid::position(plan.last),
+                        )
+                    }
+                    Err(e) => e.to_string(),
+                }
+            };
+            panel = panel.child(
+                p.label(description, 13., 550., p.dim)
+                    .key("range-copy-preview")
+                    .absolute(24. * u, 315. * u),
+            );
+        }
         if let Owner::Mix(control) = self.owner {
             let current = control.matches_lane(s)
                 && s.automation.drag.is_none()
@@ -643,12 +795,14 @@ impl Editor {
             ("range-linear", "Linear", Action::Curve(Shape::Linear)),
             ("range-curve", "Curved", Action::Curve(Shape::Curved)),
             ("range-delete", "Delete points", Action::Delete),
+            ("range-copy-to", "Copy to tick", Action::CopyTo),
             ("range-to-loop", "Copy to loop", Action::ToLoop),
             ("range-move-loop", "Move to loop", Action::MoveToLoop),
         ]
         .into_iter()
         .filter(|(_, _, action)| match action {
             Action::Curve(_) => !matches!(self.owner, Owner::Mix(_)),
+            Action::CopyTo => matches!(self.owner, Owner::Fx(_)),
             Action::ToLoop | Action::MoveToLoop => matches!(self.owner, Owner::Mix(_)),
             _ => true,
         })
@@ -668,6 +822,7 @@ impl Editor {
                 })
                 .disabled(
                     s.lost
+                        || (matches!(action, Action::CopyTo) && !can_copy_to)
                         || (matches!(action, Action::Paste) && s.automation_copy.is_none())
                         || (matches!(action, Action::ToLoop) && !can_copy_loop)
                         || (matches!(action, Action::MoveToLoop) && !can_move_loop),
@@ -687,6 +842,7 @@ impl Editor {
         }
         panel.child(
             p.label(&self.status, 14., 600., p.accent)
+                .key("range-status")
                 .absolute(24. * u, 285. * u),
         )
     }
@@ -1027,6 +1183,433 @@ mod tests {
         let reopened = Score::load(&copy, true)?;
         assert_eq!(reopened.ctl.rack_macro_lane(id, 1)?.points, mapped);
         drop(reopened);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn mounted_fx_range_copy_to_disjoint_interval_preview_escape_typing_undo_and_reopen()
+    -> Result<()> {
+        use crate::Page;
+        use rizz_core::{BuiltinKind, ProjectId, edit::DeviceTarget};
+        use rune::{Env, Key, KeyEvent, Runtime};
+
+        let dir = std::env::temp_dir().join(format!("fx-range-copy-{}", ProjectId::new()));
+        std::fs::create_dir(&dir)?;
+        let file = Controller::create(&dir.join("song.rizz"))?;
+        let mut studio = Studio::new(Score::load(&file, true)?);
+        studio.switch(Page::Automation);
+        let mut rt = Runtime::new(studio, crate::view, (1280., 720.), Env::new(true, 1.));
+        rt.frame(0.);
+        rt.state.notice.clear();
+
+        // Insert GainPan (unrelated lane + manual base) and Filter (target lane + manual base).
+        let t0_id = rt.state.song.doc().tracks()[0].id();
+        let t0 = DeviceTarget::Track(t0_id);
+        let (gain, filter) = {
+            let ctl = &mut rt.state.song.ctl;
+            let gain = ctl.insert_builtin(t0, 0, BuiltinKind::GainPan)?;
+            let filter = ctl.insert_builtin(t0, 1, BuiltinKind::Filter)?;
+            ctl.set_builtin_param(t0, gain, "gain_db", -7.5)?;
+            ctl.set_builtin_param(t0, filter, "freq_hz", 1200.0)?;
+            ctl.edit_automation(
+                t0,
+                gain,
+                "pan",
+                None,
+                Some(Point {
+                    tick: 0,
+                    value: -0.4,
+                    shape: Shape::Linear,
+                }),
+            )?;
+            for pt in [
+                Point {
+                    tick: 120,
+                    value: 400.0,
+                    shape: Shape::Curved,
+                },
+                Point {
+                    tick: 480,
+                    value: 1600.0,
+                    shape: Shape::Linear,
+                },
+                Point {
+                    tick: 960,
+                    value: 800.0,
+                    shape: Shape::Step,
+                },
+            ] {
+                ctl.edit_automation(t0, filter, "freq_hz", None, Some(pt))?;
+            }
+            (gain, filter)
+        };
+        rt.settle_all();
+        rt.frame(0.016);
+        rt.click("auto-cutoff");
+        rt.settle_all();
+        rt.frame(0.016);
+
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+
+        let set_field = |rt: &mut Runtime<Studio>, key: &str, text: &str| {
+            rt.click(key);
+            rt.settle_all();
+            rt.frame(0.016);
+            let select_all = KeyEvent::from(Key::Command('a'));
+            rt.key(select_all.clone());
+            rt.key_up(select_all);
+            rt.paste(text);
+            rt.settle_all();
+            rt.frame(0.016);
+        };
+        let find_el = |rt: &Runtime<Studio>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+        };
+
+        rt.click("auto-range");
+        rt.settle_all();
+        rt.frame(0.016);
+
+        // Accessible group and initial overlap refusal at destination 0.
+        let root = find_el(&rt, "range-editor").context("missing range-editor")?;
+        assert_eq!(root.role, "group");
+        assert_eq!(root.label.as_deref(), Some("Edit automation range"));
+        assert!(find_el(&rt, "range-copy-to").unwrap().disabled);
+        assert!(
+            find_el(&rt, "range-copy-preview")
+                .unwrap()
+                .text
+                .as_deref()
+                .is_some_and(|t| t.contains("overlaps"))
+        );
+
+        // Typing into End tick takes input precedence over Studio shortcuts.
+        set_field(&mut rt, "range-field-1", "960");
+        rt.update(|s, tx| {
+            assert!(tx.text_focused());
+            assert!(!crate::studio_key(
+                s,
+                &KeyEvent::from(Key::Text("s".into())),
+                tx
+            ));
+            assert!(!crate::studio_key(s, &KeyEvent::from(Key::Delete), tx));
+        });
+
+        // Overlapping destination 480 stays refused; disjoint 1920 enables live preview.
+        set_field(&mut rt, "range-field-2", "480");
+        assert!(find_el(&rt, "range-copy-to").unwrap().disabled);
+        assert!(
+            find_el(&rt, "range-copy-preview")
+                .unwrap()
+                .text
+                .as_deref()
+                .is_some_and(|t| t.contains("overlaps"))
+        );
+
+        set_field(&mut rt, "range-field-2", "1920");
+        assert!(!find_el(&rt, "range-copy-to").unwrap().disabled);
+        assert_eq!(
+            find_el(&rt, "range-copy-preview").unwrap().text.as_deref(),
+            Some("Copy 2 points · ticks 2040 → 2400 · 1.3+120 → 1.3+480")
+        );
+
+        // Escape cancels range editor cleanly without mutating the project or leaving Automation.
+        let esc = KeyEvent::from(Key::Escape);
+        rt.key(esc.clone());
+        rt.key_up(esc);
+        rt.settle_all();
+        rt.frame(0.016);
+        assert!(find_el(&rt, "range-editor").is_none());
+        assert!(rt.state.page == Page::Automation);
+        assert_eq!(rt.presented_focus_key(), Some("auto-range"));
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+
+        // Reopen, enter disjoint interval, and commit Copy to tick.
+        rt.click("auto-range");
+        rt.settle_all();
+        rt.frame(0.016);
+        set_field(&mut rt, "range-field-1", "960");
+        set_field(&mut rt, "range-field-2", "1920");
+        rt.click("range-copy-to");
+        rt.settle_all();
+        rt.frame(0.016);
+
+        assert!(find_el(&rt, "range-editor").is_none());
+        assert_eq!(rt.state.automation.tick, Some(2040));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        let expected = vec![
+            Point {
+                tick: 120,
+                value: 400.0,
+                shape: Shape::Curved,
+            },
+            Point {
+                tick: 480,
+                value: 1600.0,
+                shape: Shape::Linear,
+            },
+            Point {
+                tick: 960,
+                value: 800.0,
+                shape: Shape::Step,
+            },
+            Point {
+                tick: 2040,
+                value: 400.0,
+                shape: Shape::Curved,
+            },
+            Point {
+                tick: 2400,
+                value: 1600.0,
+                shape: Shape::Linear,
+            },
+        ];
+        assert_eq!(
+            rt.state
+                .song
+                .ctl
+                .automation_lane(t0, filter, "freq_hz")?
+                .points,
+            expected
+        );
+        // Manual base and unrelated lane preserved.
+        let t0_doc = rt.state.song.doc().track(t0_id).unwrap();
+        assert_eq!(
+            t0_doc
+                .devices()
+                .iter()
+                .find(|d| d.id() == filter)
+                .unwrap()
+                .params()
+                .get("freq_hz"),
+            Some(1200.0)
+        );
+        assert_eq!(
+            t0_doc
+                .devices()
+                .iter()
+                .find(|d| d.id() == gain)
+                .unwrap()
+                .params()
+                .get("gain_db"),
+            Some(-7.5)
+        );
+        assert_eq!(
+            rt.state.song.ctl.automation_lane(t0, gain, "pan")?.points,
+            [Point {
+                tick: 0,
+                value: -0.4,
+                shape: Shape::Linear,
+            }]
+        );
+
+        // Undo / Redo via production controls and cold reopen via save_copy.
+        rt.click("Undo");
+        rt.settle_all();
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.click("Redo");
+        rt.settle_all();
+        rt.frame(0.016);
+        assert_eq!(
+            rt.state
+                .song
+                .ctl
+                .automation_lane(t0, filter, "freq_hz")?
+                .points,
+            expected
+        );
+        let saved = rt.state.song.ctl.save_copy()?;
+        drop(rt);
+        let reopened = Score::load(&saved, true)?;
+        assert_eq!(
+            reopened.ctl.automation_lane(t0, filter, "freq_hz")?.points,
+            expected
+        );
+        drop(reopened);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn mounted_fx_range_compact_layout_stale_revision_and_duplicate_tick_refusal() -> Result<()> {
+        use crate::Page;
+        use rizz_core::{BuiltinKind, ProjectId, edit::DeviceTarget};
+        use rune::{Env, Key, KeyEvent, Runtime};
+
+        let dir = std::env::temp_dir().join(format!("fx-range-compact-{}", ProjectId::new()));
+        std::fs::create_dir(&dir)?;
+        let file = Controller::create(&dir.join("song.rizz"))?;
+        let mut studio = Studio::new(Score::load(&file, true)?);
+        studio.switch(Page::Automation);
+        let mut rt = Runtime::new(
+            studio,
+            |s: &Studio, _: &mut rune::Cx<Studio>| {
+                crate::automation::view(s, &Palette::new(s.style, 760., 360., 1.), 760., 360.)
+            },
+            (760., 360.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+
+        let t0_id = rt.state.song.doc().tracks()[0].id();
+        let t0 = DeviceTarget::Track(t0_id);
+        let filter = {
+            let ctl = &mut rt.state.song.ctl;
+            let filter = ctl.insert_builtin(t0, 0, BuiltinKind::Filter)?;
+            for pt in [
+                Point {
+                    tick: 120,
+                    value: 400.0,
+                    shape: Shape::Curved,
+                },
+                Point {
+                    tick: 480,
+                    value: 1600.0,
+                    shape: Shape::Linear,
+                },
+                Point {
+                    tick: 960,
+                    value: 800.0,
+                    shape: Shape::Step,
+                },
+                Point {
+                    tick: 2040,
+                    value: 1000.0,
+                    shape: Shape::Linear,
+                },
+            ] {
+                ctl.edit_automation(t0, filter, "freq_hz", None, Some(pt))?;
+            }
+            filter
+        };
+        rt.settle_all();
+        rt.frame(0.016);
+        rt.click("auto-cutoff");
+        rt.settle_all();
+        rt.frame(0.016);
+        rt.click("auto-range");
+        rt.settle_all();
+        rt.frame(0.016);
+
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+
+        let set_field = |rt: &mut Runtime<Studio>, key: &str, text: &str| {
+            rt.click(key);
+            rt.settle_all();
+            rt.frame(0.016);
+            let select_all = KeyEvent::from(Key::Command('a'));
+            rt.key(select_all.clone());
+            rt.key_up(select_all);
+            rt.paste(text);
+            rt.settle_all();
+            rt.frame(0.016);
+        };
+        let find_el = |rt: &Runtime<Studio>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+        };
+
+        // Compact 760x360 layout: every range control fits inside bounds without overlap.
+        let elements = rt.elements();
+        let mut rects: Vec<[f32; 4]> = Vec::new();
+        for key in [
+            "range-back",
+            "range-field-0",
+            "range-field-1",
+            "range-field-2",
+            "range-field-3",
+            "range-copy",
+            "range-duplicate",
+            "range-paste",
+            "range-move",
+            "range-value",
+            "range-step",
+            "range-linear",
+            "range-curve",
+            "range-delete",
+            "range-copy-to",
+        ] {
+            let [x, y, w, h] = elements
+                .iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .with_context(|| format!("missing {key}"))?
+                .rect;
+            assert!(
+                x >= 0. && y >= 0. && x + w <= 760. && y + h <= 360.,
+                "{key} out of compact bounds: [{x}, {y}, {w}, {h}]"
+            );
+            for &[a, b, c, d] in &rects {
+                assert!(
+                    x + w <= a || y + h <= b || a + c <= x || b + d <= y,
+                    "{key} overlaps another control"
+                );
+            }
+            rects.push([x, y, w, h]);
+        }
+
+        // Duplicate destination tick (120 + 1920 == 2040) refuses cleanly in preview AND Paste.
+        set_field(&mut rt, "range-field-1", "960");
+        set_field(&mut rt, "range-field-2", "1920");
+        assert!(find_el(&rt, "range-copy-to").unwrap().disabled);
+        assert!(
+            find_el(&rt, "range-copy-preview")
+                .unwrap()
+                .text
+                .as_deref()
+                .is_some_and(|t| t.contains("occupied"))
+        );
+        rt.click("range-copy");
+        rt.settle_all();
+        rt.frame(0.016);
+        rt.click("range-paste");
+        rt.settle_all();
+        rt.frame(0.016);
+        assert!(find_el(&rt, "range-editor").is_some());
+        assert!(
+            find_el(&rt, "range-status")
+                .unwrap()
+                .text
+                .as_deref()
+                .is_some_and(|t| t.contains("occupied"))
+        );
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+
+        // Clear destination 3000 enables Copy to tick, until a stale revision occurs.
+        set_field(&mut rt, "range-field-2", "3000");
+        assert!(!find_el(&rt, "range-copy-to").unwrap().disabled);
+        rt.update(|s, _| {
+            s.song.ctl.set_pan(t0_id, 0.2).unwrap();
+            assert!(s.song.ctl.undo().unwrap());
+        });
+        rt.settle_all();
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert!(find_el(&rt, "range-copy-to").unwrap().disabled);
+        assert_eq!(
+            find_el(&rt, "range-copy-preview").unwrap().text.as_deref(),
+            Some("Project changed · return to graph and select again")
+        );
+        assert_eq!(
+            rt.state
+                .song
+                .ctl
+                .automation_lane(t0, filter, "freq_hz")?
+                .points
+                .len(),
+            4
+        );
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+
+        drop(rt);
         std::fs::remove_dir_all(dir)?;
         Ok(())
     }
