@@ -29,6 +29,43 @@ impl State {
     }
 }
 
+fn candidates<'a>(
+    s: &'a Studio,
+    selected_id: Option<rizz_core::ClipId>,
+) -> impl Iterator<Item = (usize, usize, &'a rizz_core::Track, &'a rizz_core::Clip)> {
+    s.song
+        .doc()
+        .tracks()
+        .iter()
+        .enumerate()
+        .flat_map(|(ti, track)| {
+            track
+                .clips()
+                .iter()
+                .enumerate()
+                .map(move |(ci, c)| (ti, ci, track.as_ref(), c.as_ref()))
+        })
+        .filter(move |(_, _, _, clip)| {
+            Some(clip.id()) != selected_id
+                && s.song.peaks.contains_key(&clip.media())
+                && project::unavailable(s, clip).is_none()
+        })
+}
+
+pub(super) fn clamp(s: &mut Studio) {
+    let session = s.session_id;
+    let cur = s.grain_panel.sources.page_for(session);
+    if cur == 0 {
+        return;
+    }
+    let selected_id = s.selected().map(|c| c.id());
+    let total = candidates(s, selected_id).count();
+    let last = total.div_ceil(PAGE_SIZE).saturating_sub(1);
+    if cur > last {
+        s.grain_panel.sources.set_page(session, last);
+    }
+}
+
 // A live Strings part needs a clear lane to print. Preserve opaque instrument
 // slots too, including when this build cannot open their editor.
 fn instrument_lane(track: &rizz_core::Track) -> bool {
@@ -185,12 +222,13 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
     let new_track = target.is_none_or(|track| instrument_lane(track));
     let selection = match s.selected() {
         Some(clip) => format!(
-            "Selected clip · {} · {} · #{} · {}",
+            "Selected clip · {} · T{} · {} · #{} · {}",
             if project::generated(clip) {
                 "Pattern"
             } else {
                 "Audio"
             },
+            s.track + 1,
             s.song.doc().tracks()[s.track].name(),
             s.clip + 1,
             clip.name()
@@ -302,25 +340,7 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
     }
     // Every verified project audio clip is reachable via bounded paging;
     // offline and generated clips are excluded and refused at click time too.
-    let all_candidates: Vec<_> = s
-        .song
-        .doc()
-        .tracks()
-        .iter()
-        .enumerate()
-        .flat_map(|(ti, track)| {
-            track
-                .clips()
-                .iter()
-                .enumerate()
-                .map(move |(ci, c)| (ti, ci, track, c))
-        })
-        .filter(|(_, _, _, clip)| {
-            Some(clip.id()) != selected_id
-                && s.song.peaks.contains_key(&clip.media())
-                && project::unavailable(s, clip).is_none()
-        })
-        .collect();
+    let all_candidates: Vec<_> = candidates(s, selected_id).collect();
     let total = all_candidates.len();
     let pages = total.div_ceil(PAGE_SIZE).max(1);
     let page = s.grain_panel.sources.page_for(session).min(pages - 1);
@@ -335,7 +355,7 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
             64.,
             move |s| {
                 if s.session_id == session && s.song.ctl.document_revision() == revision {
-                    let cur = s.grain_panel.sources.page_for(session);
+                    let cur = s.grain_panel.sources.page_for(session).min(pages - 1);
                     s.grain_panel
                         .sources
                         .set_page(session, cur.saturating_sub(1));
@@ -352,7 +372,7 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
             64.,
             move |s| {
                 if s.session_id == session && s.song.ctl.document_revision() == revision {
-                    let cur = s.grain_panel.sources.page_for(session);
+                    let cur = s.grain_panel.sources.page_for(session).min(pages - 1);
                     s.grain_panel
                         .sources
                         .set_page(session, (cur + 1).min(pages - 1));
@@ -379,7 +399,8 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
     for &(ti, ci, track, clip) in &all_candidates[start..end] {
         let id = clip.id();
         let face = format!(
-            "Load project audio · {} · clip {} · {}",
+            "Load project audio · T{} · {} · clip {} · {}",
+            ti + 1,
             track.name(),
             ci + 1,
             clip.name()
@@ -681,6 +702,450 @@ mod tests {
         );
         assert!(rt.find(&clip_32_key).is_none());
         assert!(rt.find("grain-sources-page").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn grain_sources_last_page_delete_clamps_page_and_prev_moves_immediately() -> anyhow::Result<()>
+    {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("DeleteLastPage.rizz"))?;
+        let mut song = crate::Score::load(&path, true)?;
+        let audio =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow/break.wav");
+        let audio_track = song.ctl.add_track("Audio Pool")?;
+        let first_clip = song.ctl.import_audio(&audio, audio_track, 0)?;
+        let mut clip_ids = vec![first_clip];
+        for i in 1..10 {
+            let dup = song.ctl.duplicate_clip(first_clip)?;
+            song.ctl.move_clip(dup, i * 480)?;
+            clip_ids.push(dup);
+            if i % 4 == 0 {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+        song.reindex();
+        let audio_ti = song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == audio_track)
+            .unwrap();
+
+        let mut s = Studio::new(song);
+        s.switch(crate::Page::Arrange);
+        s.layout = Default::default();
+        s.select_track(0);
+        workspace::open(&mut s);
+        workspace::activate_editor(&mut s, Panel::Grains);
+
+        let mut rt = Runtime::new(
+            s,
+            |s, cx: &mut Cx<Studio>| super::super::view(s, cx, 760., 360.),
+            (760., 360.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+
+        let page_text = |rt: &Runtime<Studio>| -> String {
+            rt.elements()
+                .iter()
+                .find(|e| e.key.as_deref() == Some("grain-sources-page"))
+                .and_then(|e| e.text.clone())
+                .unwrap_or_default()
+        };
+        let is_disabled = |rt: &Runtime<Studio>, key: &str| -> bool {
+            rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.key.as_deref() == Some(key) && e.disabled)
+        };
+
+        // 10 candidates -> 4 pages (3 + 3 + 3 + 1). Navigate to page 4/4.
+        assert!(
+            page_text(&rt).contains("Clips 1–3 of 10 · page 1/4"),
+            "{}",
+            page_text(&rt)
+        );
+        for _ in 0..3 {
+            rt.click("grain-sources-next");
+            rt.frame(0.016);
+        }
+        assert!(
+            page_text(&rt).contains("Clips 10–10 of 10 · page 4/4"),
+            "{}",
+            page_text(&rt)
+        );
+        assert!(is_disabled(&rt, "grain-sources-next"));
+        assert!(rt.find(&format!("grain-project-{audio_ti}-9")).is_some());
+
+        // Delete the last 4 clips (two pages worth: clips 6..10) so 6 candidates remain (2 pages).
+        // Do NOT run poll before clicking Prev so we verify Prev clamps stale page immediately.
+        rt.update(|s, tx| {
+            for &id in &clip_ids[6..10] {
+                s.song.ctl.delete_clip(id).unwrap();
+            }
+            s.song.reindex();
+            tx.instant();
+        });
+        rt.frame(0.016);
+        assert!(
+            page_text(&rt).contains("Clips 4–6 of 6 · page 2/2"),
+            "{}",
+            page_text(&rt)
+        );
+        assert!(is_disabled(&rt, "grain-sources-next"));
+        assert!(!is_disabled(&rt, "grain-sources-prev"));
+        assert!(rt.find(&format!("grain-project-{audio_ti}-6")).is_none());
+        assert!(rt.find(&format!("grain-project-{audio_ti}-5")).is_some());
+
+        // A single Prev click must immediately move from clamped page 2/2 to page 1/2.
+        rt.click("grain-sources-prev");
+        rt.frame(0.016);
+        assert!(
+            page_text(&rt).contains("Clips 1–3 of 6 · page 1/2"),
+            "{}",
+            page_text(&rt)
+        );
+        assert!(is_disabled(&rt, "grain-sources-prev"));
+        assert!(!is_disabled(&rt, "grain-sources-next"));
+
+        // Page back to 2/2, then delete clips 3..6 so only 3 remain (1 page), run poll to clamp,
+        // then undo the 3 deletions and verify page stays at 1/2 (does not jump to stale page).
+        rt.click("grain-sources-next");
+        rt.frame(0.016);
+        assert!(
+            page_text(&rt).contains("Clips 4–6 of 6 · page 2/2"),
+            "{}",
+            page_text(&rt)
+        );
+        rt.update(|s, tx| {
+            for &id in &clip_ids[3..6] {
+                s.song.ctl.delete_clip(id).unwrap();
+            }
+            s.song.reindex();
+            super::super::project::poll(s);
+            tx.instant();
+        });
+        rt.frame(0.016);
+        assert!(rt.find("grain-sources-page").is_none());
+        assert_eq!(
+            rt.state.grain_panel.sources.page_for(rt.state.session_id),
+            0
+        );
+        rt.update(|s, tx| {
+            for _ in 0..3 {
+                assert!(s.song.ctl.undo().unwrap());
+            }
+            s.song.reindex();
+            tx.instant();
+        });
+        rt.frame(0.016);
+        assert!(
+            page_text(&rt).contains("Clips 1–3 of 6 · page 1/2"),
+            "{}",
+            page_text(&rt)
+        );
+
+        // Select the last remaining clip from page 2/2, verify load, then delete the selected clip.
+        rt.click("grain-sources-next");
+        rt.frame(0.016);
+        rt.poll = Some(crate::poll);
+        rt.click(&format!("grain-project-{audio_ti}-5"));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while rt.state.grain_panel.capture.is_none() {
+            assert!(Instant::now() < deadline, "{}", rt.state.notice);
+            rt.frame(0.016);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!((rt.state.track, rt.state.clip), (audio_ti, 5));
+        assert_eq!(rt.state.selected().unwrap().id(), clip_ids[5]);
+
+        // Delete the currently selected last clip; selection becomes None safely and page clamps.
+        rt.update(|s, tx| {
+            s.song.ctl.delete_clip(clip_ids[5]).unwrap();
+            s.song.reindex();
+            tx.instant();
+        });
+        rt.frame(0.016);
+        assert!(rt.state.selected().is_none());
+        assert!(rt.state.grain_panel.capture.is_none());
+        assert!(is_disabled(&rt, "grain-selected-clip"));
+        assert!(
+            page_text(&rt).contains("Clips 4–5 of 5 · page 2/2"),
+            "{}",
+            page_text(&rt)
+        );
+        assert!(rt.find(&format!("grain-project-{audio_ti}-4")).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn grain_sources_duplicate_names_disambiguate_and_offline_relink_restores_deterministic_order()
+    -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("DupAndRelink.rizz"))?;
+        let mut song = crate::Score::load(&path, true)?;
+        let audio =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow/break.wav");
+
+        // Create a distinct WAV for the middle track that will go offline and be relinked.
+        let donor_wav = dir.path().join("OfflineDonor.wav");
+        let mut wav = hound::WavWriter::create(
+            &donor_wav,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 48_000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )?;
+        for i in 0..4800 {
+            let sample = if i % 2 == 0 { 4096i16 } else { -4096i16 };
+            wav.write_sample(sample)?;
+        }
+        wav.finalize()?;
+
+        // Track 1 and Track 3 share the exact track name "Strings" and clip name "Take".
+        let t_dup_a = song.ctl.add_track("Strings")?;
+        let c_a0 = song.ctl.import_audio(&audio, t_dup_a, 0)?;
+        song.ctl.rename_clip(c_a0, "Take")?;
+        let c_a1 = song.ctl.duplicate_clip(c_a0)?;
+        song.ctl.move_clip(c_a1, 480)?;
+        song.ctl.rename_clip(c_a1, "Take")?;
+
+        let t_offline = song.ctl.add_track("Offline Donor")?;
+        let c_off = song.ctl.import_audio(&donor_wav, t_offline, 0)?;
+        song.ctl.rename_clip(c_off, "Take")?;
+
+        let t_dup_b = song.ctl.add_track("Strings")?;
+        let c_b0 = song.ctl.import_audio(&audio, t_dup_b, 0)?;
+        song.ctl.rename_clip(c_b0, "Take")?;
+        let c_b1 = song.ctl.duplicate_clip(c_b0)?;
+        song.ctl.move_clip(c_b1, 480)?;
+        song.ctl.rename_clip(c_b1, "Take")?;
+
+        song.reindex();
+        let saved_path = dir.path().join("DupAndRelinkSaved.rizz");
+        song.ctl.save_as_verified(&saved_path)?;
+
+        let ti_a = song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == t_dup_a)
+            .unwrap();
+        let ti_off = song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == t_offline)
+            .unwrap();
+        let ti_b = song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == t_dup_b)
+            .unwrap();
+        let off_media = song.doc().tracks()[ti_off].clips()[0].media();
+
+        let mut s = Studio::new(song);
+        s.switch(crate::Page::Arrange);
+        s.layout = Default::default();
+        s.select_track(0);
+        workspace::open(&mut s);
+        workspace::activate_editor(&mut s, Panel::Grains);
+
+        let mut rt = Runtime::new(
+            s,
+            |s, cx: &mut Cx<Studio>| super::super::view(s, cx, 760., 360.),
+            (760., 360.),
+            Env::new(true, 1.),
+        );
+        rt.poll = Some(crate::poll);
+        rt.frame(0.);
+
+        let candidate_rows = |rt: &Runtime<Studio>| -> Vec<(String, String)> {
+            rt.elements()
+                .iter()
+                .filter(|e| {
+                    !e.exiting
+                        && e.key
+                            .as_deref()
+                            .is_some_and(|k| k.starts_with("grain-project-"))
+                })
+                .map(|e| {
+                    (
+                        e.key.clone().unwrap_or_default(),
+                        e.label.clone().unwrap_or_default(),
+                    )
+                })
+                .collect()
+        };
+
+        // Page 1 shows T2 Strings (clips 1, 2) and T3 Offline Donor (clip 1) in exact order.
+        let p1 = candidate_rows(&rt);
+        assert_eq!(
+            p1,
+            vec![
+                (
+                    format!("grain-project-{ti_a}-0"),
+                    format!(
+                        "Load project audio · T{} · Strings · clip 1 · Take",
+                        ti_a + 1
+                    ),
+                ),
+                (
+                    format!("grain-project-{ti_a}-1"),
+                    format!(
+                        "Load project audio · T{} · Strings · clip 2 · Take",
+                        ti_a + 1
+                    ),
+                ),
+                (
+                    format!("grain-project-{ti_off}-0"),
+                    format!(
+                        "Load project audio · T{} · Offline Donor · clip 1 · Take",
+                        ti_off + 1
+                    ),
+                ),
+            ]
+        );
+
+        // Page 2 shows T4 Strings (clips 1, 2) with distinct T4 labels despite duplicate names.
+        rt.click("grain-sources-next");
+        rt.frame(0.016);
+        let p2 = candidate_rows(&rt);
+        assert_eq!(
+            p2,
+            vec![
+                (
+                    format!("grain-project-{ti_b}-0"),
+                    format!(
+                        "Load project audio · T{} · Strings · clip 1 · Take",
+                        ti_b + 1
+                    ),
+                ),
+                (
+                    format!("grain-project-{ti_b}-1"),
+                    format!(
+                        "Load project audio · T{} · Strings · clip 2 · Take",
+                        ti_b + 1
+                    ),
+                ),
+            ]
+        );
+        // Every displayed label across both pages is unique.
+        let unique_labels: std::collections::BTreeSet<_> =
+            p1.iter().chain(p2.iter()).map(|(_, l)| l.clone()).collect();
+        assert_eq!(unique_labels.len(), 5);
+
+        // Selecting T4 Strings clip 1 loads that exact ClipId (c_b0), not T2 Strings clip 1 (c_a0).
+        rt.click(&format!("grain-project-{ti_b}-0"));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while rt.state.grain_panel.capture.is_none() {
+            assert!(Instant::now() < deadline, "{}", rt.state.notice);
+            rt.frame(0.016);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!((rt.state.track, rt.state.clip), (ti_b, 0));
+        assert_eq!(rt.state.selected().unwrap().id(), c_b0);
+
+        // Return to Sources: selection banner disambiguates T4, and T2 Strings clip 1 remains listed.
+        rt.click("grain-sources");
+        rt.frame(0.016);
+        let sel_text = rt
+            .elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some("grain-selection"))
+            .and_then(|e| e.text.clone())
+            .unwrap_or_default();
+        assert_eq!(
+            sel_text,
+            format!(
+                "Selected clip · Audio · T{} · Strings · #1 · Take",
+                ti_b + 1
+            )
+        );
+
+        // Simulate offline exclusion in-session: removing offline peaks hides T3 without corrupting selection.
+        rt.update(|s, tx| {
+            s.song.peaks.remove(&off_media);
+            tx.instant();
+        });
+        rt.frame(0.016);
+        assert_eq!(rt.state.selected().unwrap().id(), c_b0);
+        assert!(rt.find(&format!("grain-project-{ti_off}-0")).is_none());
+        let offline_rows = candidate_rows(&rt);
+        assert_eq!(
+            offline_rows
+                .iter()
+                .map(|(k, _)| k.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                format!("grain-project-{ti_a}-0"),
+                format!("grain-project-{ti_a}-1"),
+                format!("grain-project-{ti_b}-1"),
+            ]
+        );
+
+        // Real filesystem move + Repair relink + cold reopen.
+        let relocated_dir = dir.path().join("relocated");
+        std::fs::create_dir_all(&relocated_dir)?;
+        let relocated_wav = relocated_dir.join("OfflineDonor.wav");
+        std::fs::rename(&donor_wav, &relocated_wav)?;
+        assert!(crate::Score::load(&saved_path, true).is_err());
+
+        let mut repair = rizzdaw_rune::controller::relink::Repair::inspect(&saved_path)?
+            .expect("expected missing media repair");
+        assert_eq!(repair.issues().len(), 1);
+        assert_eq!(repair.issues()[0].media.id(), off_media);
+        assert!(
+            repair.locate(0, &audio).is_err(),
+            "wrong bytes must be rejected by relink"
+        );
+        repair.locate(0, &relocated_wav)?;
+        let relinked_path = repair.publish(48_000)?;
+
+        // Open the relinked project, keep selection on T4 Strings clip 1, and verify T3 reappears in exact order.
+        let relinked_song = crate::Score::load(&relinked_path, true)?;
+        let mut s2 = Studio::new(relinked_song);
+        s2.switch(crate::Page::Arrange);
+        s2.layout = Default::default();
+        s2.select_clip(ti_b, 0);
+        workspace::open(&mut s2);
+        workspace::activate_editor(&mut s2, Panel::Grains);
+
+        let mut rt2 = Runtime::new(
+            s2,
+            |s, cx: &mut Cx<Studio>| super::super::view(s, cx, 760., 360.),
+            (760., 360.),
+            Env::new(true, 1.),
+        );
+        rt2.poll = Some(crate::poll);
+        rt2.frame(0.);
+        assert_eq!(rt2.state.selected().unwrap().id(), c_b0);
+        let relinked_p1 = candidate_rows(&rt2);
+        assert_eq!(
+            relinked_p1
+                .iter()
+                .map(|(k, _)| k.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                format!("grain-project-{ti_a}-0"),
+                format!("grain-project-{ti_a}-1"),
+                format!("grain-project-{ti_off}-0"),
+            ]
+        );
+        // Clicking the relinked donor loads its verified PCM cleanly.
+        rt2.click(&format!("grain-project-{ti_off}-0"));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while rt2.state.grain_panel.capture.is_none() {
+            assert!(Instant::now() < deadline, "{}", rt2.state.notice);
+            rt2.frame(0.016);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!((rt2.state.track, rt2.state.clip), (ti_off, 0));
+        assert_eq!(rt2.state.selected().unwrap().id(), c_off);
         Ok(())
     }
 }

@@ -538,3 +538,101 @@ fn trimmed_midi_donor_verifies_two_tempo_onsets_overlaps_rests_and_rejects_stale
     );
     Ok(())
 }
+
+#[cfg(test)]
+#[test]
+fn midi_donor_duplicate_names_deterministic_order_and_last_donor_deletion() -> anyhow::Result<()> {
+    use super::project;
+    use crate::workspace_ui::{Host, Intent};
+    use rizzdaw_rune::controller::MidiNote;
+    use std::time::{Duration, Instant};
+
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&dir.path().join("DupMidiDonor.rizz"))?;
+    let mut song = crate::Score::load(&path, true)?;
+    let audio = dir.path().join("Source.wav");
+    let mut wav = hound::WavWriter::create(
+        &audio,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )?;
+    for _ in 0..4800 {
+        wav.write_sample(2048i16)?;
+    }
+    wav.finalize()?;
+    let source = song.doc().tracks()[0].id();
+    song.ctl.import_audio(&audio, source, 0)?;
+
+    let note = |key| {
+        vec![MidiNote {
+            start: 0,
+            duration: 480,
+            key,
+            velocity: 100,
+        }]
+    };
+    let track_a = song.ctl.add_track("MIDI")?;
+    let clip_a = song.ctl.record_midi(track_a, 0, note(60))?;
+    song.ctl.rename_clip(clip_a, "Clip")?;
+
+    let track_b = song.ctl.add_track("MIDI")?;
+    let clip_b = song.ctl.record_midi(track_b, 0, note(67))?;
+    song.ctl.rename_clip(clip_b, "Clip")?;
+    song.reindex();
+
+    let mut s = Studio::new(song);
+    s.switch(crate::Page::Arrange);
+    s.layout = Default::default();
+    s.select_clip(0, 0);
+    workspace::open(&mut s);
+    s.emit(Intent::ActivateTab {
+        tab: workspace::Panel::Grains.key().into(),
+    });
+    project::request(&mut s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(&mut s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let revision = s.grain_panel.revision;
+
+    // First choose picks track_a's clip with T2 label; second picks track_b's clip with T3 label.
+    choose(&mut s, revision);
+    let first = selected(&s).unwrap();
+    assert_eq!((first.owner, first.clip), (track_a, clip_a));
+    let label_a = first.label.clone();
+    assert!(label_a.starts_with("T2 · clip 1 ·"), "{label_a}");
+
+    choose(&mut s, revision);
+    let second = selected(&s).unwrap();
+    assert_eq!((second.owner, second.clip), (track_b, clip_b));
+    let label_b = second.label.clone();
+    assert!(label_b.starts_with("T3 · clip 1 ·"), "{label_b}");
+    assert_ne!(label_a, label_b);
+
+    // Delete the currently selected last MIDI donor (clip_b): selection invalidates immediately.
+    s.song.ctl.delete_clip(clip_b)?;
+    s.song.reindex();
+    assert!(selected(&s).is_none());
+    submit(&mut s, revision, Some(clip_b));
+    assert!(!s.grain_panel.instrument.busy());
+
+    // Reload capture for the new document revision and verify choose lands cleanly on clip_a.
+    project::request(&mut s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(&mut s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let rev2 = s.grain_panel.revision;
+    choose(&mut s, rev2);
+    let remaining = selected(&s).unwrap();
+    assert_eq!((remaining.owner, remaining.clip), (track_a, clip_a));
+    Ok(())
+}
