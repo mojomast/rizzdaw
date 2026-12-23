@@ -94,7 +94,7 @@ fn impulse_uses_its_own_gain_after_device_latency() {
 
 #[test]
 fn dry_and_return_impulses_align_through_loop_swap_seek_and_blocks() {
-    let frames = 250;
+    let frames = 600;
     let mut first_offsets = vec![];
     for block in [1, 64, 97, 512] {
         let mut p = Proj::new();
@@ -109,7 +109,9 @@ fn dry_and_return_impulses_align_through_loop_swap_seek_and_blocks() {
             ..Default::default()
         };
         let return_track = p.add_track(return_patch.apply(&bus).unwrap());
-        let input = source(&mut p, impulse(24000)).with_devices(vec![Arc::new(source_delay)]);
+        let mut impulse_media = impulse(24000);
+        impulse_media[0] = 0.25;
+        let input = source(&mut p, impulse_media).with_devices(vec![Arc::new(source_delay)]);
         let patch = PatchV2 {
             sends: vec![Send {
                 target: return_track,
@@ -124,9 +126,9 @@ fn dry_and_return_impulses_align_through_loop_swap_seek_and_blocks() {
 
         let mut swapped = OfflineRenderer::new(plan(), block).unwrap();
         let (mut swapped_l, mut swapped_r) = (vec![0.; frames], vec![0.; frames]);
-        assert_no_alloc(|| swapped.render_into(&mut swapped_l[..83], &mut swapped_r[..83]));
+        assert_no_alloc(|| swapped.render_into(&mut swapped_l[..283], &mut swapped_r[..283]));
         swapped.handle_mut().submit_plan(plan()).unwrap();
-        assert_no_alloc(|| swapped.render_into(&mut swapped_l[83..], &mut swapped_r[83..]));
+        assert_no_alloc(|| swapped.render_into(&mut swapped_l[283..], &mut swapped_r[283..]));
 
         let (reference_l, reference_r) = render(p.compile_with(&factory, block), block, frames);
         same_bits(&swapped_l, &reference_l);
@@ -140,6 +142,11 @@ fn dry_and_return_impulses_align_through_loop_swap_seek_and_blocks() {
         assert!(
             spacing.iter().all(|&x| x == 25),
             "loop impulse spacing at block {block}: {positions:?}"
+        );
+        assert!(
+            approx(swapped_l[first], 0.5, 1e-6),
+            "dry+return amplitude at block {block} frame {first}: {}",
+            swapped_l[first]
         );
         first_offsets.push(first);
 
@@ -164,8 +171,42 @@ fn dry_and_return_impulses_align_through_loop_swap_seek_and_blocks() {
 }
 
 #[test]
+fn seek_drops_host_compensation_after_device_latency_has_drained() {
+    for block in [1, 64, 97, 512] {
+        let mut p = Proj::new();
+        let source_delay = builtin(BuiltinKind::GainPan);
+        let dummy_delay = builtin(BuiltinKind::GainPan);
+        let factory = TestFactory::default()
+            .with(source_delay.id(), || Box::new(LatencyProc::new(1)))
+            .with(dummy_delay.id(), || Box::new(LatencyProc::new(100)));
+        let dummy = hard_left(track(vec![])).with_devices(vec![Arc::new(dummy_delay)]);
+        p.add_track(dummy);
+        let input = source(&mut p, impulse(24000)).with_devices(vec![Arc::new(source_delay)]);
+        p.add_track(input);
+        let plan = || Arc::new(p.compile_with(&factory, block));
+        let mut r = OfflineRenderer::new(plan(), block).unwrap();
+        let (mut l, mut right) = ([0.; 150], [0.; 150]);
+        assert_no_alloc(|| r.render_into(&mut l[..10], &mut right[..10]));
+        r.start_at(500);
+        assert_no_alloc(|| r.render_into(&mut l, &mut right));
+        assert!(
+            nonzero(&l).is_empty() && nonzero(&right).is_empty(),
+            "stale host compensation at block {block}: {:?}",
+            nonzero(&l)
+        );
+        r.start_at(0);
+        let (mut l, mut right) = ([0.; 120], [0.; 120]);
+        assert_no_alloc(|| r.render_into(&mut l, &mut right));
+        assert_eq!(nonzero(&l), [100], "block {block}");
+        eprintln!(
+            "routing_time_host_compensation block={block} offset=100 seek_tail=0 restart_equal=1"
+        );
+    }
+}
+
+#[test]
 fn detector_impulse_aligns_through_loop_swap_seek_and_blocks() {
-    let frames = 250;
+    let frames = 600;
     let mut first_offsets = vec![];
     for block in [1, 64, 97, 512] {
         let mut p = Proj::new();
@@ -195,9 +236,9 @@ fn detector_impulse_aligns_through_loop_swap_seek_and_blocks() {
 
         let mut swapped = OfflineRenderer::new(plan(), block).unwrap();
         let (mut swapped_l, mut swapped_r) = (vec![0.; frames], vec![0.; frames]);
-        assert_no_alloc(|| swapped.render_into(&mut swapped_l[..83], &mut swapped_r[..83]));
+        assert_no_alloc(|| swapped.render_into(&mut swapped_l[..283], &mut swapped_r[..283]));
         swapped.handle_mut().submit_plan(plan()).unwrap();
-        assert_no_alloc(|| swapped.render_into(&mut swapped_l[83..], &mut swapped_r[83..]));
+        assert_no_alloc(|| swapped.render_into(&mut swapped_l[283..], &mut swapped_r[283..]));
 
         let (reference_l, reference_r) = render(p.compile_with(&factory, block), block, frames);
         same_bits(&swapped_l, &reference_l);
