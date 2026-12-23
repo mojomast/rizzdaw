@@ -2311,18 +2311,33 @@ fn uiw18_disabled_tab_focusable_but_never_activates() {
     // stay focusable for discoverability — their reason is the help — but
     // activation through any path emits nothing. This test pins that
     // contract so a future regression in either direction is caught.
+    use crate::workspace_ui::{Action as CA, reduce as chrome_reduce2};
     let mut rt = tall_runtime(1.0);
+    rt.frame(0.016);
+    // UI01-U12: the strip is one roving tab stop. A disabled tab stays
+    // reachable by moving the roving focus onto it, but is not an independent
+    // Tab stop while another face owns the stop.
+    let idx = rt.state.chrome.tabs.iter().position(|t| t.key == "devices").expect("devices tab");
+    assert!(
+        rt.elements().iter().any(|e| e.key.as_deref() == Some("wui-tab-devices")),
+        "disabled tab remains discoverable"
+    );
+    assert!(
+        !rt.elements().iter().any(|e| e.focusable && e.key.as_deref() == Some("wui-tab-devices")),
+        "off-stop disabled tab is not a separate Tab stop"
+    );
+    for _ in 0..idx {
+        crate::workspace_ui::dispatch(&mut rt.state, CA::MoveFocus(1));
+    }
     rt.frame(0.016);
     let focusable: Vec<String> = rt.elements().iter()
         .filter(|e| e.focusable && e.key.as_deref() == Some("wui-tab-devices"))
         .filter_map(|e| e.key.clone())
         .collect();
-    assert_eq!(focusable.len(), 1, "disabled tab remains focusable for discoverability");
+    assert_eq!(focusable.len(), 1, "disabled tab remains focusable for discoverability when roving reaches it");
     // Keyboard activation of the disabled tab emits no activation intent.
-    use crate::workspace_ui::{Action as CA, reduce as chrome_reduce2};
     let before = rt.state.log.len();
-    // Move roving focus onto devices (index 2 in fixture order) and activate.
-    let idx = rt.state.chrome.tabs.iter().position(|t| t.key == "devices").expect("devices tab");
+    // The roving focus now sits on devices (index 3 in fixture order); activate.
     rt.state.chrome.focus = idx;
     let intents = chrome_reduce2(&mut rt.state.chrome, CA::ActivateFocused);
     assert!(intents.is_empty(), "disabled tab never activates through keyboard");

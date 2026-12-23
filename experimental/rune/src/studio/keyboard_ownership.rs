@@ -375,3 +375,763 @@ fn escape_owns_native_midi_request_then_fallback_press_over_the_roll() -> anyhow
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history + 1);
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// UI01-U12: keyboard traversal measurements on the real Studio runtime.
+// These tests mount production views and drive real Rune focus/Tab input.
+// They intentionally avoid relying on the preview navigation-stop adapter.
+
+fn mount_studio(
+    page: Page,
+    size: (f32, f32),
+    setup: impl FnOnce(&mut Studio),
+) -> anyhow::Result<(Staging, Runtime<Studio>)> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let source = Controller::create(&dir.path().join("Draft.rizz"))?;
+    let mut s = Studio::new(Score::load(&source, true)?);
+    s.paths.local = dir.path().join("profile");
+    s.ui_zoom = 1.;
+    let track = s.song.doc().tracks()[0].id();
+    s.song.ctl.append_midi(track)?;
+    s.song.reindex();
+    s.select_clip(0, 0);
+    s.switch(page);
+    setup(&mut s);
+    let mut rt = studio_input(AppSpec::without_init("Studio", size, view), s)
+        .headless_runtime(size, Env::new(true, 1.));
+    rt.window_focus(true);
+    rt.frame(0.);
+    rt.settle_all();
+    rt.frame(0.016);
+    Ok((dir, rt))
+}
+
+fn press_settle(rt: &mut Runtime<Studio>, key: Key) {
+    let event = KeyEvent::from(key);
+    rt.key(event.clone());
+    rt.key_up(event);
+    rt.settle_all();
+    rt.frame(0.016);
+    rt.frame(0.016);
+}
+
+fn press_shift_tab(rt: &mut Runtime<Studio>) {
+    let mut event = KeyEvent::from(Key::Tab);
+    event.mods.shift = true;
+    rt.key(event.clone());
+    rt.key_up(event);
+    rt.settle_all();
+    rt.frame(0.016);
+    rt.frame(0.016);
+}
+
+fn focus_key(rt: &mut Runtime<Studio>, key: &str) {
+    let key = key.to_owned();
+    rt.update(move |_, tx| tx.focus(key.clone(), true));
+    rt.settle_all();
+    rt.frame(0.016);
+    rt.frame(0.016);
+}
+
+// Reverse traversal starts at the arrangement, whose forward Tab toggles the
+// bottom slot by design; Shift+Tab still walks the whole window without that
+// command. This measures every real focus stop and catches lost/repeated focus.
+fn shift_tab_cycle(rt: &mut Runtime<Studio>, start: &str, limit: usize) -> Vec<String> {
+    focus_key(rt, start);
+    assert_eq!(rt.presented_focus_key(), Some(start));
+    let mut visited = vec![start.to_owned()];
+    for _ in 0..limit {
+        press_shift_tab(rt);
+        let key = rt
+            .presented_focus_key()
+            .unwrap_or_else(|| panic!("focus lost during Shift+Tab traversal from {start}"))
+            .to_owned();
+        if key == start {
+            return visited;
+        }
+        assert!(
+            !visited.contains(&key),
+            "Shift+Tab repeats {key} before returning to {start}: {visited:?}"
+        );
+        visited.push(key);
+    }
+    panic!("Shift+Tab traversal from {start} did not return within {limit} presses: {visited:?}");
+}
+
+fn active_descendant(rt: &Runtime<Studio>, root_key: &str) -> Option<String> {
+    fn find(value: &serde_json::Value, root: &str) -> Option<String> {
+        if value.get("key").and_then(|v| v.as_str()) == Some(root) {
+            return value
+                .get("activeDescendant")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned);
+        }
+        value
+            .get("children")?
+            .as_array()?
+            .iter()
+            .find_map(|child| find(child, root))
+    }
+    find(&rt.accessibility_json(), root_key)
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn compose_strip_stops(rt: &Runtime<Studio>) -> Vec<String> {
+    let elements = rt.elements();
+    let Some(strip) = elements
+        .iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("wui-strip"))
+    else {
+        return Vec::new();
+    };
+    let prefix = format!("{}/", strip.path);
+    elements
+        .iter()
+        .filter(|e| !e.exiting && !e.inert && e.focusable && e.path.starts_with(&prefix))
+        .map(|e| e.key.clone().unwrap_or_default())
+        .collect()
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn mount_workspace(size: (f32, f32)) -> anyhow::Result<(Staging, Runtime<Studio>)> {
+    mount_studio(Page::Arrange, size, |s| {
+        s.layout = Default::default();
+        s.layout.bottom_open = true;
+        s.layout.bottom_tab = crate::layout::BottomTab::Editor;
+        crate::workspace::open(s);
+    })
+}
+
+#[test]
+fn forge_dock_is_one_roving_stop_and_tab_leaves_to_neighbour() -> anyhow::Result<()> {
+    let (_dir, mut rt) = mount_studio(Page::Arrange, (1280., 720.), |s| {
+        crate::tracks::create(s, crate::tracks::Create::Forge);
+        crate::forge::open_first_editor(s);
+        s.switch(Page::Arrange);
+        s.layout = Default::default();
+        s.layout.bottom_open = true;
+        s.layout.bottom_tab = crate::layout::BottomTab::Devices;
+        s.layout
+            .set_bottom_tab_height(crate::layout::BottomTab::Devices, 360.);
+    })?;
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let (forge_stops, total, named) = {
+        let elements = rt.elements();
+        let live: Vec<_> = elements.iter().filter(|e| !e.exiting).collect();
+        let root = live
+            .iter()
+            .find(|e| e.key.as_deref() == Some("forge-editor"))
+            .expect("docked Forge editor mounted");
+        assert_eq!(root.role, "toolbar");
+        assert!(
+            root.focusable && !root.inert,
+            "Forge dock root is the one stop"
+        );
+        let stops: Vec<String> = live
+            .iter()
+            .filter(|e| !e.inert && e.focusable)
+            .filter_map(|e| e.key.clone())
+            .filter(|k| k.starts_with("forge-"))
+            .collect();
+        let total = live.iter().filter(|e| !e.inert && e.focusable).count();
+        let named: Vec<String> = live
+            .iter()
+            .filter_map(|e| e.key.clone())
+            .filter(|k| {
+                matches!(
+                    k.as_str(),
+                    "forge-tab-Sound" | "forge-tab-Matrix" | "forge-tab-Perform"
+                )
+            })
+            .collect();
+        (stops, total, named)
+    };
+    assert_eq!(
+        forge_stops,
+        vec!["forge-editor".to_owned()],
+        "Forge dock contributes exactly one keyboard stop"
+    );
+    assert_eq!(
+        named.len(),
+        3,
+        "all Forge page controls stay present by name"
+    );
+    eprintln!("U12 forge dock 1280x720: forge_stops=1 window_focus_stops={total}");
+    assert!(
+        total <= 24,
+        "window focus budget exceeded: {total} stops (limit 24)"
+    );
+    let initial_active = active_descendant(&rt, "forge-editor").expect("active descendant");
+    focus_key(&mut rt, "forge-editor");
+    assert_eq!(rt.presented_focus_key(), Some("forge-editor"));
+    press_settle(&mut rt, Key::Right);
+    assert_eq!(rt.presented_focus_key(), Some("forge-editor"));
+    let moved = active_descendant(&rt, "forge-editor").expect("active descendant after Right");
+    assert_ne!(
+        moved, initial_active,
+        "Right roves the dock's active control"
+    );
+    press_settle(&mut rt, Key::Left);
+    assert_eq!(
+        active_descendant(&rt, "forge-editor").as_deref(),
+        Some(initial_active.as_str()),
+        "Left returns to the original control"
+    );
+    press_settle(&mut rt, Key::Tab);
+    let forward = rt.presented_focus_key().map(str::to_owned);
+    assert!(
+        forward.is_some()
+            && forward.as_deref() != Some("forge-editor")
+            && !forward.as_deref().unwrap_or_default().starts_with("forge-"),
+        "Tab must leave the dock composite to a neighbour: {forward:?}"
+    );
+    press_shift_tab(&mut rt);
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some("forge-editor"),
+        "Shift+Tab returns to the same dock stop"
+    );
+    assert_eq!(
+        active_descendant(&rt, "forge-editor").as_deref(),
+        Some(initial_active.as_str())
+    );
+    let cycle = shift_tab_cycle(&mut rt, "arrangement", 80);
+    eprintln!(
+        "U12 forge dock 1280x720 Shift+Tab cycle ({}): {:?}",
+        cycle.len(),
+        cycle
+    );
+    assert!(
+        cycle.iter().any(|k| k == "forge-editor"),
+        "Forge dock stays reachable: {cycle:?}"
+    );
+    assert!(cycle.iter().any(|k| k == "bottom-tabs"));
+    assert!(cycle.iter().any(|k| k == "arrangement"));
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    Ok(())
+}
+
+#[test]
+fn bottom_tabs_and_actions_are_composite_stops_with_tab_handoff() -> anyhow::Result<()> {
+    let (_dir, mut rt) = mount_studio(Page::Arrange, (1280., 720.), |s| {
+        s.layout = Default::default();
+        s.layout.bottom_open = true;
+        s.layout.bottom_tab = crate::layout::BottomTab::Mixer;
+        s.layout
+            .set_bottom_tab_height(crate::layout::BottomTab::Mixer, 300.);
+    })?;
+    {
+        let elements = rt.elements();
+        let live: Vec<_> = elements.iter().filter(|e| !e.exiting).collect();
+        let strip = live
+            .iter()
+            .find(|e| e.key.as_deref() == Some("bottom-tabs"))
+            .expect("bottom-tabs mounted");
+        assert_eq!(strip.role, "toolbar");
+        assert!(strip.focusable && !strip.inert);
+        let strip_prefix = format!("{}/", strip.path);
+        assert_eq!(
+            live.iter()
+                .filter(|e| e.path.starts_with(&strip_prefix) && e.focusable && !e.inert)
+                .count(),
+            0,
+            "tab faces are members, never separate keyboard stops"
+        );
+        for key in [
+            "bottom-tab-editor",
+            "bottom-tab-mixer",
+            "bottom-tab-devices",
+        ] {
+            let face = live
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key}"));
+            assert!(!face.focusable, "{key} must not be a separate stop");
+        }
+        let actions = live
+            .iter()
+            .find(|e| e.key.as_deref() == Some("bottom-actions"))
+            .expect("bottom-actions mounted on the Mixer tab");
+        assert_eq!(actions.role, "toolbar");
+        assert!(actions.focusable && !actions.inert);
+        let actions_prefix = format!("{}/", actions.path);
+        assert_eq!(
+            live.iter()
+                .filter(|e| e.path.starts_with(&actions_prefix) && e.focusable && !e.inert)
+                .count(),
+            0,
+            "Zoom and Float share the one actions stop"
+        );
+        for key in ["bottom-zoom", "bottom-float"] {
+            let face = live
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key}"));
+            assert!(!face.focusable, "{key} is not a separate stop");
+        }
+        let total = live.iter().filter(|e| !e.inert && e.focusable).count();
+        eprintln!("U12 bottom tabs Mixer 1280x720: window_focus_stops={total}");
+    }
+    focus_key(&mut rt, "bottom-tabs");
+    assert_eq!(rt.presented_focus_key(), Some("bottom-tabs"));
+    press_settle(&mut rt, Key::Right);
+    assert_eq!(
+        rt.state.bottom_tab_cursor,
+        Some(crate::layout::BottomTab::Devices)
+    );
+    assert_eq!(
+        rt.state.layout.bottom_tab,
+        crate::layout::BottomTab::Mixer,
+        "roving never activates the tab"
+    );
+    assert_eq!(rt.presented_focus_key(), Some("bottom-tabs"));
+    press_settle(&mut rt, Key::Left);
+    press_settle(&mut rt, Key::Enter);
+    assert_eq!(rt.state.layout.bottom_tab, crate::layout::BottomTab::Mixer);
+    press_settle(&mut rt, Key::Tab);
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some("bottom-actions"),
+        "Tab from bottom-tabs reaches the single actions stop"
+    );
+    press_settle(&mut rt, Key::Right);
+    assert_eq!(rt.presented_focus_key(), Some("bottom-actions"));
+    let action = active_descendant(&rt, "bottom-actions").expect("actions active descendant");
+    assert!(
+        action == "bottom-zoom" || action == "bottom-float",
+        "unexpected actions active descendant {action}"
+    );
+    press_settle(&mut rt, Key::Tab);
+    assert_eq!(rt.presented_focus_key(), Some("bottom-close"));
+    press_shift_tab(&mut rt);
+    assert_eq!(rt.presented_focus_key(), Some("bottom-actions"));
+    press_shift_tab(&mut rt);
+    assert_eq!(rt.presented_focus_key(), Some("bottom-tabs"));
+    // Switch the dock to Editor from the keyboard and measure the full window.
+    press_settle(&mut rt, Key::Left);
+    press_settle(&mut rt, Key::Enter);
+    assert_eq!(rt.state.layout.bottom_tab, crate::layout::BottomTab::Editor);
+    let cycle = shift_tab_cycle(&mut rt, "arrangement", 80);
+    eprintln!(
+        "U12 bottom Editor 1280x720 Shift+Tab cycle ({}): {:?}",
+        cycle.len(),
+        cycle
+    );
+    for key in [
+        "arrangement",
+        "bottom-tabs",
+        "bottom-close",
+        "resize-bottom",
+    ] {
+        assert!(
+            cycle.iter().any(|k| k == key),
+            "Shift+Tab cycle missing {key}: {cycle:?}"
+        );
+    }
+    assert!(
+        !cycle.iter().any(|k| k.starts_with("bottom-tab-")),
+        "tab faces never become independent stops: {cycle:?}"
+    );
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn compose_strip_is_one_roving_stop_and_every_tab_stays_reachable() -> anyhow::Result<()> {
+    use crate::workspace_ui::Host;
+    let (_dir, mut rt) = mount_workspace((1920., 1080.))?;
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let tabs: Vec<(String, String)> = rt
+        .state
+        .workspace_ui()
+        .tabs
+        .iter()
+        .map(|t| (t.key.clone(), t.title.clone()))
+        .collect();
+    let count = tabs.len();
+    assert!(count >= 10, "expected editor tabs, got {count}");
+    let active_before = rt.state.workspace_ui().active.clone();
+    let focus_start = rt.state.workspace_ui().focus;
+    assert!(
+        focus_start < count,
+        "focus {focus_start} within {count} tabs"
+    );
+    let expected = |index: usize| format!("wui-tab-{}", tabs[index].0);
+    let (visible, hidden) = {
+        let elements = rt.elements();
+        let live: Vec<_> = elements.iter().filter(|e| !e.exiting).collect();
+        let list = live
+            .iter()
+            .find(|e| e.key.as_deref() == Some("wui-strip"))
+            .expect("workspace tablist mounted");
+        assert_eq!(list.role, "tablist");
+        assert_eq!(list.label.as_deref(), Some("Workspace tabs"));
+        let prefix = format!("{}/", list.path);
+        let faces: Vec<_> = live
+            .iter()
+            .filter(|e| e.path.starts_with(&prefix) && e.role == "tab")
+            .collect();
+        assert!(
+            faces.len() >= 2 && faces.len() <= count,
+            "mounted faces: {}",
+            faces.len()
+        );
+        for face in &faces {
+            assert!(
+                face.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("wui-tab-")),
+                "tab face key {:?}",
+                face.key
+            );
+            assert!(
+                face.label.as_deref().is_some_and(|l| !l.is_empty()),
+                "tab face label {:?}",
+                face.key
+            );
+        }
+        (faces.len(), count - faces.len())
+    };
+    assert!(
+        hidden > 0,
+        "fixture must exercise overflow: {visible} visible of {count}"
+    );
+    {
+        let trigger = rt
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some("wui-overflow"))
+            .expect("overflow trigger mounted");
+        assert_eq!(trigger.role, "button");
+        assert!(trigger.focusable && !trigger.inert);
+        let label = trigger.label.clone().unwrap_or_default();
+        assert!(
+            label.contains(&hidden.to_string()),
+            "overflow label {label:?}"
+        );
+    }
+    let stops = compose_strip_stops(&rt);
+    eprintln!(
+        "U12 compose strip 1920x1080: tabs={count} visible={visible} hidden={hidden} inline_strip_focusables={} {:?}",
+        stops.len(),
+        stops
+    );
+    assert_eq!(
+        stops,
+        vec![expected(focus_start)],
+        "the tab strip is one roving keyboard stop, not one per mounted face"
+    );
+    // Roving focus reaches every tab (including currently overflowed ones)
+    // without activating; the focused face is always mounted inline.
+    focus_key(&mut rt, &expected(focus_start));
+    let mut index = focus_start;
+    for _ in 0..count {
+        press_settle(&mut rt, Key::Right);
+        index = (index + 1) % count;
+        assert_eq!(rt.state.workspace_ui().focus, index);
+        assert_eq!(
+            rt.state.workspace_ui().active.as_deref(),
+            active_before.as_deref(),
+            "arrows never activate a tab"
+        );
+        let key = expected(index);
+        assert_eq!(
+            rt.presented_focus_key(),
+            Some(key.as_str()),
+            "focus follows roving tab {key}"
+        );
+        assert_eq!(compose_strip_stops(&rt), vec![key.clone()]);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.key.as_deref() == Some(key.as_str()) && e.focusable),
+            "roving tab {key} is mounted and focusable"
+        );
+    }
+    let first_key = expected(0);
+    press_settle(&mut rt, Key::End);
+    let last_key = expected(count - 1);
+    assert_eq!(rt.state.workspace_ui().focus, count - 1);
+    assert_eq!(rt.presented_focus_key(), Some(last_key.as_str()));
+    assert!(
+        rt.find(&last_key).is_some(),
+        "End reveals the last overflowed tab"
+    );
+    press_settle(&mut rt, Key::Home);
+    assert_eq!(rt.state.workspace_ui().focus, 0);
+    assert_eq!(rt.presented_focus_key(), Some(first_key.as_str()));
+    press_settle(&mut rt, Key::Right);
+    let automation_key = expected(1);
+    assert_eq!(rt.presented_focus_key(), Some(automation_key.as_str()));
+    press_settle(&mut rt, Key::Enter);
+    assert_eq!(
+        rt.state.workspace_ui().active.as_deref(),
+        Some(tabs[1].0.as_str())
+    );
+    assert!(crate::workspace::mounted(
+        &rt.state,
+        crate::workspace::Panel::Automation
+    ));
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some(automation_key.as_str()),
+        "Enter activates without dropping the roving tab focus"
+    );
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    // One Tab leaves the single strip stop for the overflow action; Shift+Tab
+    // returns to exactly the same roving face.
+    press_settle(&mut rt, Key::Home);
+    assert_eq!(rt.presented_focus_key(), Some(first_key.as_str()));
+    press_settle(&mut rt, Key::Tab);
+    let next = rt.presented_focus_key().map(str::to_owned);
+    eprintln!("U12 compose strip 1920x1080: Tab from {first_key} -> {next:?}");
+    assert_eq!(
+        next.as_deref(),
+        Some("wui-overflow"),
+        "Tab leaves the single tab stop for the overflow action, not the next face"
+    );
+    press_shift_tab(&mut rt);
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some(first_key.as_str()),
+        "Shift+Tab returns to the single roving tab stop"
+    );
+    // Pointer entry selects and focuses the clicked face; arrows continue from it.
+    assert!(
+        rt.find(&automation_key).is_some(),
+        "automation face visible for pointer entry"
+    );
+    rt.click(&automation_key);
+    rt.settle_all();
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert_eq!(
+        rt.state.workspace_ui().active.as_deref(),
+        Some(tabs[1].0.as_str())
+    );
+    assert_eq!(rt.state.workspace_ui().focus, 1);
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some(automation_key.as_str()),
+        "pointer click makes the clicked tab the focused roving stop"
+    );
+    press_settle(&mut rt, Key::Right);
+    assert_eq!(rt.state.workspace_ui().focus, 2);
+    let third_key = expected(2);
+    assert_eq!(rt.presented_focus_key(), Some(third_key.as_str()));
+    // Overflow popup: modal list of exactly the hidden tabs, Escape restores
+    // the trigger, and choosing a hidden tab focuses the revealed inline face.
+    let inline: Vec<String> = tabs
+        .iter()
+        .filter(|(k, _)| rt.find(&format!("wui-tab-{k}")).is_some())
+        .map(|(k, _)| k.clone())
+        .collect();
+    let hidden_keys: Vec<String> = tabs
+        .iter()
+        .filter(|(k, _)| !inline.contains(k))
+        .map(|(k, _)| k.clone())
+        .collect();
+    assert!(!hidden_keys.is_empty());
+    rt.click("wui-overflow");
+    rt.settle_all();
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert!(rt.state.workspace_ui().overflow_open);
+    let first_hidden_row = format!("wui-of-{}", hidden_keys[0]);
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some(first_hidden_row.as_str()),
+        "overflow opens onto its first hidden row"
+    );
+    let rows = {
+        let elements = rt.elements();
+        let live: Vec<_> = elements.iter().filter(|e| !e.exiting).collect();
+        let list = live
+            .iter()
+            .find(|e| e.key.as_deref() == Some("wui-overflow-list"))
+            .expect("overflow list mounted");
+        assert_eq!(list.role, "menu");
+        let prefix = format!("{}/", list.path);
+        let rows: Vec<String> = live
+            .iter()
+            .filter(|e| e.path.starts_with(&prefix) && e.role == "menuitem")
+            .filter_map(|e| e.key.clone())
+            .filter(|k| k.starts_with("wui-of-"))
+            .collect();
+        rows
+    };
+    let expected_rows: Vec<String> = hidden_keys.iter().map(|k| format!("wui-of-{k}")).collect();
+    assert_eq!(
+        rows, expected_rows,
+        "overflow lists exactly the hidden tabs"
+    );
+    for k in &inline {
+        assert!(
+            rt.find(&format!("wui-of-{k}")).is_none(),
+            "visible tab {k} is not duplicated in overflow"
+        );
+    }
+    let mut covered = inline.clone();
+    covered.extend(hidden_keys.clone());
+    covered.sort();
+    let mut wanted: Vec<String> = tabs.iter().map(|(k, _)| k.clone()).collect();
+    wanted.sort();
+    assert_eq!(
+        covered, wanted,
+        "inline faces plus overflow cover every tab exactly once"
+    );
+    press_settle(&mut rt, Key::Escape);
+    assert!(!rt.state.workspace_ui().overflow_open);
+    assert!(rt.find("wui-overflow-list").is_none());
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some("wui-overflow"),
+        "Escape closes overflow and restores the trigger"
+    );
+    assert_eq!(
+        rt.state.workspace_ui().active.as_deref(),
+        Some(tabs[1].0.as_str()),
+        "Escape changes no active editor"
+    );
+    rt.click("wui-overflow");
+    rt.settle_all();
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert!(rt.state.workspace_ui().overflow_open);
+    press_settle(&mut rt, Key::End);
+    let last_hidden = hidden_keys.last().cloned().unwrap();
+    let last_hidden_row = format!("wui-of-{last_hidden}");
+    assert_eq!(rt.presented_focus_key(), Some(last_hidden_row.as_str()));
+    press_settle(&mut rt, Key::Enter);
+    assert!(!rt.state.workspace_ui().overflow_open);
+    assert!(rt.find("wui-overflow-list").is_none());
+    assert_eq!(
+        rt.state.workspace_ui().active.as_deref(),
+        Some(last_hidden.as_str())
+    );
+    let panel = crate::workspace::Panel::from_key(&last_hidden).expect("hidden tab panel");
+    assert!(crate::workspace::mounted(&rt.state, panel));
+    let chosen_key = format!("wui-tab-{last_hidden}");
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some(chosen_key.as_str()),
+        "choosing from overflow focuses the revealed inline tab"
+    );
+    assert!(rt.find(&chosen_key).is_some());
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    // Disabled tabs remain discoverable when the roving stop reaches them
+    // and never activate.
+    rt.update(|s, _| {
+        s.workspace_ui_mut().tabs[0].disabled = Some("Unavailable for this test".into());
+    });
+    rt.settle_all();
+    rt.frame(0.016);
+    rt.frame(0.016);
+    focus_key(&mut rt, &chosen_key);
+    press_settle(&mut rt, Key::Home);
+    assert_eq!(rt.state.workspace_ui().focus, 0);
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some(first_key.as_str()),
+        "roving focus reaches a disabled tab to expose its reason"
+    );
+    let disabled_face = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(first_key.as_str()))
+        .expect("disabled tab face mounted");
+    assert!(
+        disabled_face.focusable,
+        "the roving disabled tab stays focusable while selected"
+    );
+    let active_for_disabled = rt.state.workspace_ui().active.clone();
+    press_settle(&mut rt, Key::Enter);
+    assert_eq!(
+        rt.state.workspace_ui().active,
+        active_for_disabled,
+        "disabled tab never activates"
+    );
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    // Global transport Space still works from a focused tab, and Space never
+    // activates the tab. Existing entry/IME protections are unchanged.
+    let active_before_space = rt.state.workspace_ui().active.clone();
+    rt.state.pending = 0;
+    let space = KeyEvent::from(Key::Text(" ".into()));
+    rt.key(space.clone());
+    rt.key_up(space);
+    rt.frame(0.016);
+    assert!(
+        rt.state.pending > 0,
+        "Space still reaches global transport from a focused tab"
+    );
+    assert_eq!(
+        rt.state.workspace_ui().active,
+        active_before_space,
+        "Space never activates the tab"
+    );
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn compose_strip_compact_layout_keeps_one_stop_and_reveals_roving_focus() -> anyhow::Result<()> {
+    use crate::workspace_ui::Host;
+    let (_dir, mut rt) = mount_workspace((720., 840.))?;
+    let tabs: Vec<String> = rt
+        .state
+        .workspace_ui()
+        .tabs
+        .iter()
+        .map(|t| t.key.clone())
+        .collect();
+    let count = tabs.len();
+    assert!(compose_strip_stops(&rt).len() <= 1);
+    let start = rt.state.workspace_ui().focus;
+    let start_key = format!("wui-tab-{}", tabs[start]);
+    assert!(
+        rt.find(&start_key).is_some(),
+        "active tab mounted at 720x840"
+    );
+    assert_eq!(
+        compose_strip_stops(&rt),
+        vec![start_key.clone()],
+        "one roving tab stop at compact width"
+    );
+    focus_key(&mut rt, &start_key);
+    assert_eq!(rt.presented_focus_key(), Some(start_key.as_str()));
+    let mut index = start;
+    for _ in 0..count {
+        press_settle(&mut rt, Key::Right);
+        index = (index + 1) % count;
+        let key = format!("wui-tab-{}", tabs[index]);
+        assert_eq!(rt.state.workspace_ui().focus, index);
+        assert_eq!(
+            rt.presented_focus_key(),
+            Some(key.as_str()),
+            "compact roving focus reaches {key}"
+        );
+        let element = rt
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key.as_str()))
+            .unwrap_or_else(|| panic!("focused tab {key} must be mounted"));
+        let [x, y, w, h] = element.rect;
+        assert!(
+            w > 0. && h > 0. && x >= -0.5 && x + w <= 720.5 && y >= -0.5 && y + h <= 840.5,
+            "focused tab {key} clipped at 720x840: {x},{y},{w},{h}"
+        );
+        assert_eq!(
+            compose_strip_stops(&rt),
+            vec![key.clone()],
+            "one roving tab stop at {key}"
+        );
+    }
+    Ok(())
+}
