@@ -26,11 +26,20 @@ fn invalid() -> io::Error {
 }
 
 impl Entries {
+    // Producer was a valid personal name before the factory recipe shipped.
+    // Keep that layout addressable until its owner renames or deletes it.
+    fn factories(&self) -> impl Iterator<Item = presets::Recipe> + '_ {
+        let personal = self.custom.iter().any(|(n, _)| n == presets::PRODUCER);
+        FACTORY
+            .into_iter()
+            .filter(move |r| !personal || r.name != presets::PRODUCER)
+    }
+
     fn check(&self) -> io::Result<()> {
         if self.version != 1 || self.custom.len() > MAX_CUSTOM {
             return Err(invalid());
         }
-        let mut names = presets::registry().ok_or_else(invalid)?;
+        let mut names = presets::registry(self.factories()).ok_or_else(invalid)?;
         for (name, saved) in &self.custom {
             if saved.version != 2 || saved.mixer_devices_ratio.is_some() {
                 return Err(invalid());
@@ -83,6 +92,10 @@ impl Library {
         self.entries.custom.iter().map(|(name, _)| name.as_str())
     }
 
+    pub(super) fn factory_names(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.entries.factories().map(|r| r.name)
+    }
+
     fn change(
         &mut self,
         dir: &Path,
@@ -90,6 +103,13 @@ impl Library {
     ) -> io::Result<()> {
         let mut candidate = self.entries.clone();
         edit(&mut candidate.custom)?;
+        if candidate
+            .custom
+            .iter()
+            .any(|(name, _)| self.factory_names().any(|n| n == name))
+        {
+            return Err(invalid());
+        }
         candidate.check()?;
         let bytes = serde_json::to_vec(&candidate)?;
         let pending = Pending::stage(dir, FILE, &bytes, LIMIT)?;
@@ -140,7 +160,7 @@ impl Library {
     }
 
     pub(super) fn resolve(&self, name: &str) -> Option<(Saved, bool)> {
-        if let Some(recipe) = FACTORY.iter().find(|r| r.name == name) {
+        if let Some(recipe) = self.entries.factories().find(|r| r.name == name) {
             let host = recipe.build()?;
             return Some((
                 Saved {
@@ -168,6 +188,39 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn producer_is_opt_in_and_preserves_an_older_personal_namesake() -> anyhow::Result<()> {
+        let tmp = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let dir = tmp.path();
+        let mut lib = Library::load(dir)?;
+        let (compose, mixer) = lib.resolve("Compose").unwrap();
+        assert!(!compose.browser && !mixer);
+        assert!(lib.create(dir, "Producer".into(), compose.clone()).is_err());
+        let legacy = Entries {
+            version: 1,
+            custom: vec![("Producer".into(), compose)],
+        };
+        let bytes = serde_json::to_vec(&legacy)?;
+        fs::write(dir.join(FILE), &bytes)?;
+        let mut lib = Library::load(dir)?;
+        assert!(!lib.factory_names().any(|n| n == "Producer"));
+        let (personal, mixer) = lib.resolve("Producer").unwrap();
+        assert!(!personal.browser && !mixer);
+        assert_eq!(fs::read(dir.join(FILE))?, bytes);
+        lib.rename(dir, "Producer", "Keys".into())?;
+        assert!(lib.factory_names().any(|n| n == "Producer"));
+        let (producer, mixer) = lib.resolve("Producer").unwrap();
+        assert!(producer.browser && mixer);
+        assert!(
+            producer
+                .staged()
+                .unwrap()
+                .mounted(crate::workspace::Panel::Drums)
+        );
+        assert!(!lib.resolve("Keys").unwrap().1);
+        Ok(())
+    }
 
     #[test]
     fn interrupted_and_short_stages_never_replace_the_last_accepted_library() -> anyhow::Result<()>

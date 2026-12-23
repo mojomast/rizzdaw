@@ -48,7 +48,9 @@ impl Recipe {
     }
 }
 
-pub const FACTORY: [Recipe; 7] = [
+pub const PRODUCER: &str = "Producer";
+
+pub const FACTORY: [Recipe; 8] = [
     Recipe::new("Compose", Panel::Notes, 0.5, 420.),
     Recipe {
         alongside: Some(Panel::Precision),
@@ -71,11 +73,16 @@ pub const FACTORY: [Recipe; 7] = [
         mixer_window: true,
         ..Recipe::new("Dual Monitor", Panel::Notes, 0.61, 470.)
     },
+    Recipe {
+        browser: true,
+        mixer_window: true,
+        ..Recipe::new(PRODUCER, Panel::Drums, 0.68, 460.)
+    },
 ];
 
-pub fn registry() -> Option<WorkspacePresetLibrary> {
+pub fn registry(recipes: impl IntoIterator<Item = Recipe>) -> Option<WorkspacePresetLibrary> {
     let mut library = WorkspacePresetLibrary::new();
-    for recipe in FACTORY {
+    for recipe in recipes {
         let host = recipe.build()?;
         library
             .install_factory(recipe.name, &host.model, &host.catalog)
@@ -100,7 +107,7 @@ mod tests {
 
     #[test]
     fn every_factory_restores_all_owners_and_the_same_active_editors() {
-        let mut library = registry().unwrap();
+        let mut library = registry(FACTORY).unwrap();
         assert_eq!(library.factory_len(), FACTORY.len());
         for recipe in FACTORY {
             let host = recipe.build().unwrap();

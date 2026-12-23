@@ -1,5 +1,5 @@
 use super::{Saved, Studio, library::Library};
-use crate::workspace::{active, can_leave, compose::presets::FACTORY};
+use crate::workspace::{active, can_leave};
 use crate::workspace_ui::preset_switcher::{
     self as ui, PresetEntry, PresetIntent, PresetKind, PresetSwitcherHost, PresetSwitcherModel,
     PresetSwitcherUi,
@@ -31,9 +31,9 @@ impl State {
     }
     fn install(&mut self, library: Library, session: rizz_core::ProjectId) {
         self.generation = self.generation.wrapping_add(1);
-        let entries = FACTORY
-            .iter()
-            .map(|r| (r.name, PresetKind::Factory))
+        let entries = library
+            .factory_names()
+            .map(|n| (n, PresetKind::Factory))
             .chain(library.names().map(|n| (n, PresetKind::Custom)))
             .map(|(n, kind)| PresetEntry {
                 preset_id: n.into(),
