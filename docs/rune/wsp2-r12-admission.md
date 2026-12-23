@@ -1,5 +1,22 @@
 # CP4 independent qualification and admission
 
+## Compilation stop and successor tracking
+
+**Do not launch the Windows instructions below.** The pinned intake failed coordinator compilation. The independent builds are [RE1 on CP4](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7994341353) and [RE2 on CP3c](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7994243451). Keep both original runs and report their own results. The [CP2 chronology](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7994309548) confirms printed audio and the edited clip survived reopening. In-panel chooser failure, late syntax guidance and lack of persistent phrase state were observed. No monitored listening result.
+
+Coordinator: separate clean checkout and persistent target, single-job locked offline Rust 1.100.1, no incremental compilation, paired features, 8 GiB minimum reserve during execution and 40-minute stage limit. Before and after each stage check the exact head/tree/parent, clean checkout and lock digests below. Preserve numbered runs and transcripts outside the build target.
+
+`cargo +1.100.1 check --tests --manifest-path experimental/rune/Cargo.toml --locked --offline -j1 --features workspace-experimental,manifold-experimental --message-format=json --lib --bin studio`
+
+|Revision|Result and disposition|
+|---|---|
+|`70ed83ca6`|Exit 101. E0277 at `studio/plugins.rs:265,364`: Rune Rescan and Retry handlers omitted explicit `&mut Tx`. Cargo JSON SHA-256 `198ec679f83e604266501e30b36e97fc7e7c65177c8edb49295060896a70f2dd`.|
+|`76062647a`|Annotated both handlers. Exit 101. Studio test E0308: `welcome/review/tests.rs:143` supplied the rendered time string to `set_modified`. Cargo JSON SHA-256 `02050a4eb4e809f2c273bddefa0a8cfd3f79ea46208ca9dc30d141c0b4e3dd80`.|
+|`a43595fb5`|Preserve the fixture's original `SystemTime` separately from the label, keeping the same-length, same-mtime substitution check. Successor under verification.|
+|`3e6de2c45`|Isolated scan cancellation correction. Admit new session roots only after completion; fence delayed completion after cancellation. Requires its own tests before intake.|
+
+The corrected pins are not aliases of CP4. If a successor is admitted, repeat source guards, application checks, all critical Forge cases and the applicable ownership and integrity journeys on its exact bytes. Keep the failed original in the record.
+
 **Hold.** [CP4 source and inventory](wsp2-r12-cp4.md) · [20 divergent heads](wsp2-r12-divergence.md) · [custody](wsp2-retention.md). Only `70ed83ca63a7d985d11ce74ab5ed76e74a93a583`, tree `b6c80c89fdf97be847e56b506855115365cfeec2`, parent `441087ff79b7a9c8dad3784df4ef1e36a0c92557` is under review. No CP3c or R11 executable result transfers.
 
 ## Admission evidence required by #35
