@@ -2960,3 +2960,72 @@ fn late_chord_selection_stays_visible_across_zoom_and_grid_change() -> anyhow::R
     assert_eq!(published(&rt.state), transposed, "redo");
     Ok(())
 }
+
+#[test]
+fn zoom_falls_back_to_primary_when_no_aligned_window_fits_the_group() -> anyhow::Result<()> {
+    let folder = std::env::temp_dir().join(format!(
+        "rune-unfittable-group-{}",
+        rizz_core::ProjectId::new()
+    ));
+    std::fs::create_dir(&folder)?;
+    let path = folder.join("Unfittable Group.rizz");
+    crate::Controller::create(&path)?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    let track = s.song.doc().tracks()[0].id();
+    let id = s.song.ctl.append_midi_bars(track, 8)?;
+    let clip = s.song.doc().tracks()[0].clip(id).unwrap().clone();
+    s.song.ctl.insert_note(&clip, 239, 60, 240, 90)?;
+    let clip = s.song.doc().tracks()[0].clip(id).unwrap().clone();
+    s.song.ctl.insert_note(&clip, 4078, 64, 240, 96)?;
+    let index = s.song.doc().tracks()[0]
+        .clips()
+        .iter()
+        .position(|clip| clip.id() == id)
+        .expect("inserted clip");
+    s.select_clip(0, index);
+    s.switch(crate::Page::Notes);
+    let mut rt = Runtime::new(s, crate::view, (1100., 620.), rune::Env::new(true, 1.));
+    rt.frame(0.);
+
+    let attack_visible = |rt: &Runtime<Studio>, key, cell_tick, attack| {
+        let cell = cell_key(&rt.state, key, cell_tick);
+        let action = format!("Attack tick {attack}");
+        rt.elements().into_iter().any(|e| {
+            !e.exiting
+                && e.key.as_deref() == Some(cell.as_str())
+                && e.label
+                    .as_deref()
+                    .is_some_and(|label| label.contains(&action))
+        })
+    };
+    assert!(attack_visible(&rt, 60, 0, 239));
+    assert!(attack_visible(&rt, 64, 3840, 4078));
+
+    // Select the later note first, then Shift-click the earlier one. Toggle
+    // order makes the earlier note primary while keeping both in the group.
+    rt.click(&cell_key(&rt.state, 64, 3840));
+    rt.frame(0.016);
+    rt.physical_input(PhysicalInput::Modifiers(Mods {
+        shift: true,
+        ..Default::default()
+    }));
+    rt.frame(0.016);
+    rt.click(&cell_key(&rt.state, 60, 0));
+    rt.physical_input(PhysicalInput::Modifiers(Mods::default()));
+    rt.frame(0.016);
+    assert_eq!(rt.state.notes.batch.count(), 2);
+    let clip = current(&rt.state).expect("selected clip");
+    assert_eq!(selected_note_index(&rt.state, clip), Some(0));
+
+    rt.click("notes-zoom-in");
+    rt.settle_all();
+    assert!(attack_visible(&rt, 60, 0, 239), "two-bar zoom");
+    assert!(attack_visible(&rt, 64, 3840, 4078), "two-bar zoom");
+    rt.click("notes-zoom-in");
+    rt.settle_all();
+    assert!(
+        attack_visible(&rt, 60, 0, 239),
+        "one-bar zoom must keep the primary visible when both cannot fit"
+    );
+    Ok(())
+}

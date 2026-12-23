@@ -278,16 +278,19 @@ fn reveal_group(
     let max_start = notes.iter().map(|n| n.start).max().unwrap();
     let min_key = notes.iter().map(|n| n.key).min().unwrap();
     let max_key = notes.iter().map(|n| n.key).max().unwrap();
-    let time_fits = max_start - min_start < vp.span();
+    let step = grid.step.max(1);
+    // Viewport origins stay grid-aligned, so a raw attack span smaller than
+    // the window still may not fit between two aligned grid lines.
+    let lower = (max_start - vp.span() + 1).max(0);
+    let first = lower + (step - lower.rem_euclid(step)) % step;
+    let time_fits = first <= min_start;
     let pitch_fits = max_key - min_key < rows;
     if time_fits {
-        let step = grid.step.max(1);
         let mut origin = vp.start();
         if min_start < origin {
             origin = min_start.div_euclid(step) * step;
         } else if max_start >= origin + vp.span() {
-            let first = max_start - vp.span() + 1;
-            origin = (first + step - 1).div_euclid(step) * step;
+            origin = first;
         }
         vp.bar = origin.div_euclid(BAR);
         vp.inset = origin.rem_euclid(BAR);
