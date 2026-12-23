@@ -6497,6 +6497,16 @@ mod tests {
                 "tall {key} {control:?} escapes content x {content_left}..{content_right} y {content_top}..{content_bottom}"
             );
         }
+        for key in [&switch_key, &label_key, &axes_key] {
+            let item = rect(&rt, key).unwrap_or_else(|| panic!("missing tall transfer {key}"));
+            assert!(
+                item[0] >= content_left - tolerance
+                    && item[0] + item[2] <= content_right + tolerance
+                    && item[1] >= content_top - tolerance
+                    && item[1] + item[3] <= content_bottom + tolerance,
+                "tall transfer {key} {item:?} escapes content x {content_left}..{content_right} y {content_top}..{content_bottom}"
+            );
+        }
         // Removing the device removes the derived model (no stale alias).
         rt.click("fx-remove");
         rt.frame(0.016);
