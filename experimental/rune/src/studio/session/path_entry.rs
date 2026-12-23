@@ -20,6 +20,12 @@ impl PathState {
         self.draft.is_some()
     }
 
+    // A native request can be superseded by a manual path. It still owns
+    // keyboard input until its reply, cancellation or replacement.
+    pub(crate) fn owns_keyboard(&self) -> bool {
+        self.chooser.is_some() || self.active()
+    }
+
     pub(super) fn invalidate(&mut self) {
         self.chooser = None;
     }
@@ -118,6 +124,40 @@ impl Draft {
 }
 
 const FIELD: &str = "project-path";
+const DIALOG: &str = "project-path-dialog";
+
+impl Studio {
+    /// Called before the focused control (possibly still the piano roll).
+    /// Rune skips capture during IME preedit. Leave ordinary field edits,
+    /// Tab traversal and button activation to the mounted dialog itself.
+    pub(crate) fn capture_path_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.project_path.chooser.is_some() {
+            if event.key == Key::Escape {
+                // A portal can outlive its parent-window Escape. Retire the
+                // continuation, not a prompt or path underneath the chooser.
+                self.project_path.invalidate();
+                tx.cancel_pointer();
+                tx.instant();
+            }
+            return true;
+        }
+        let Some(draft) = &self.project_path.draft else {
+            return false;
+        };
+        let id = draft.ticket.id;
+        if event.key == Key::Escape {
+            cancel(self, tx, id);
+            return true;
+        }
+        if !tx.focus_within(FIELD) && event.edit_command_on(tx.key_platform()) == Some('a') {
+            // The dialog has one field. Select it even from an action button
+            // or before the first commit has moved focus from the opener.
+            select_path(self, tx, id, false);
+            return true;
+        }
+        !tx.focus_within(DIALOG)
+    }
+}
 
 pub(super) fn fallback(s: &mut Studio, tx: &mut Tx, ticket: Ticket, action: Action, error: String) {
     if !ticket.current_for(s, &action) {
@@ -183,6 +223,8 @@ pub(super) fn fallback(s: &mut Studio, tx: &mut Tx, ticket: Ticket, action: Acti
         edit,
         message,
     });
+    // An asynchronous error can arrive after a different press began.
+    tx.cancel_pointer();
     tx.focus(FIELD, false);
     tx.instant();
 }
@@ -274,6 +316,7 @@ impl Studio {
         if self.prompt.is_some() || self.project_path.active() || !request.ready(self) {
             return;
         }
+        tx.cancel_pointer();
         crate::link::before_chooser(self);
         let ticket = Ticket::begin(self);
         let save = request.exporting();
@@ -344,6 +387,9 @@ impl Studio {
 fn cancel(s: &mut Studio, tx: &mut Tx, id: ProjectId) {
     if let Some(draft) = s.project_path.draft.take_if(|d| d.ticket.id == id) {
         s.project_path.invalidate();
+        // Escape can dismiss the modal with a button still held above
+        // the roll. Retire the press before the grid becomes interactive.
+        tx.cancel_pointer();
         if s.prompt.is_some() {
             tx.focus("save-and-continue", true);
         } else if matches!(draft.action, Action::Recovery) {
@@ -694,7 +740,7 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
         ""
     };
     let dialog = el()
-        .key("project-path-dialog")
+        .key(DIALOG)
         .role("dialog")
         .label(title)
         .modal_tx(false, move |s: &mut Studio, tx| cancel(s, tx, id))

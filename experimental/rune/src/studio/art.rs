@@ -800,7 +800,20 @@ impl Palette {
                         self.accent,
                     )
                     .key("tempo-readout")
-                    .on_press(super::edit::begin_tempo)
+                    // The entry replaces the +/- buttons, not this label. A
+                    // second down here must not blur (and discard) the draft.
+                    .preserve_focus_on_press(s.edit.tempo_entry.is_some())
+                    .on_press(|s: &mut Studio, tx: &mut rune::Tx| {
+                        if let Some(entry) = &mut s.edit.tempo_entry {
+                            if entry.preedit().is_none() {
+                                entry.set_selection(0, entry.text.len());
+                            }
+                        } else {
+                            super::edit::begin_tempo(s, tx);
+                        }
+                        // An already mounted input won't run on_mount again.
+                        tx.focus("tempo-entry", false);
+                    })
                     .absolute(390. * u, 50. * u),
                 );
             if show_title {

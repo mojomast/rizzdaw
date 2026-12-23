@@ -25,6 +25,9 @@ mod grain_panel;
 #[cfg(test)]
 #[path = "../studio/journey.rs"]
 mod journey;
+#[cfg(test)]
+#[path = "../studio/keyboard_ownership.rs"]
+mod keyboard_ownership;
 #[path = "../studio/layout.rs"]
 mod layout;
 #[path = "../studio/link.rs"]
@@ -1234,7 +1237,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
         })
         .on_key_preview(|s: &mut Studio, ev, tx| {
             s.link.local();
-            if !tx.text_focused() && ev.key == rune::Key::Command('d') && ev.mods.alt {
+            if !local_keyboard(s, tx) && ev.key == rune::Key::Command('d') && ev.mods.alt {
                 link::disconnect(s);
                 return true;
             }
@@ -1503,22 +1506,35 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     session::project_overlay(s, &palette, w, h, tree)
 }
 
+// Rune calls capture before the focused control and on_key either with no
+// focus or after the control declined a key. Both routes must respect the
+// same owner, including the gap between opening a field and mounting it.
+fn local_keyboard(s: &Studio, tx: &Tx) -> bool {
+    tx.text_focused()
+        || (s.edit.tempo_entry.is_some()
+            && float::Panel::from_window_key(tx.window_key()).is_none())
+        || s.project_path.owns_keyboard()
+        || s.prompt.is_some()
+        || s.forge.replace.is_some()
+        || s.commands.is_open()
+        || s.dock.modal()
+        || tx.key_modifier_state().hyper()
+        || tx.key_modifier_state().xkb_meta()
+}
+
 pub(crate) fn studio_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
-    if s.project_path.active() {
+    if local_keyboard(s, tx) || s.link.open {
         return false;
     }
     #[cfg(feature = "workspace-experimental")]
     if workspace::menu_open(s) {
         return false;
     }
-    // Rune can offer a key to the window before the editor. Decline here
-    // as well as in capture so the field can handle text and clipboard keys.
-    if tx.text_focused() || s.commands.is_open() || s.prompt.is_some() || s.forge.replace.is_some()
-    {
-        return false;
-    }
     if menus::keyboard(s, event, tx) {
         return true;
+    }
+    if s.menus.is_open() {
+        return false;
     }
     // Shifted digit chords (Ctrl+Shift+2…) cannot match Key::Command('2'):
     // Shift remaps the digit's character, so they arrive as Command('@') on a
@@ -1538,7 +1554,13 @@ pub(crate) fn studio_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) ->
             return true;
         }
     }
-    if s.link.open || s.dock.modal() || s.menus.is_open() {
+    // A chord the OS/text editor deliberately distinguishes from a standard
+    // edit (e.g. AltGr+A or Super+Ctrl+A) isn't a clip edit either.
+    if matches!(
+        event.key,
+        rune::Key::Command('a' | 'c' | 'x' | 'v' | 'd' | 'z' | 'y')
+    ) && event.edit_command_on(tx.key_platform()).is_none()
+    {
         return false;
     }
     #[cfg(feature = "workspace-experimental")]
@@ -1585,25 +1607,26 @@ pub(crate) fn studio_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) ->
         rune::Key::Command('8') => s.switch(Page::Output),
         rune::Key::Command('z') if !event.mods.shift => s.undo(),
         rune::Key::Command('z' | 'y') => s.redo(),
+        rune::Key::Text(_) | rune::Key::Delete if !event.mods.is_empty() => return false,
         _ => return edit::shortcut(s, event),
     }
     true
 }
 
 pub(crate) fn studio_key_capture(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
-    if s.project_path.active() {
-        return false;
+    // A held Escape must not cancel a second layer after the first closes.
+    if event.key == rune::Key::Escape && tx.key_repeat() {
+        return true;
+    }
+    if s.project_path.owns_keyboard() {
+        return s.capture_path_key(event, tx);
     }
     #[cfg(feature = "workspace-experimental")]
     if workspace::menu_open(s) {
         return false;
     }
-    if tx.text_focused()
-        || s.prompt.is_some()
-        || s.forge.replace.is_some()
-        || s.commands.is_open()
+    if local_keyboard(s, tx)
         || s.link.open
-        || s.dock.modal()
         || s.menus.is_open()
         || s.menus.access_keys_active()
         // The Welcome screen is not a transport surface at all: while it is
@@ -1623,8 +1646,8 @@ pub(crate) fn studio_key_capture(s: &mut Studio, event: &rune::KeyEvent, tx: &mu
         rune::Key::Command('q') if !event.mods.alt && !event.mods.shift => {
             s.request(Transition::Quit, tx);
         }
-        rune::Key::Text(k) if k == " " && !event.mods.cmd && event.mods.shift => s.toggle(),
-        rune::Key::Text(k) if k == " " && !event.mods.cmd => s.play_stop(),
+        rune::Key::Text(k) if k == " " && event.mods == rune::Mods::SHIFT => s.toggle(),
+        rune::Key::Text(k) if k == " " && event.mods.is_empty() => s.play_stop(),
         _ => return false,
     }
     true
@@ -1751,10 +1774,9 @@ fn main() -> anyhow::Result<()> {
     // Restore the main window's desktop placement from the last session. Tests
     // never load real layout state, so this is a no-op there.
     let main_placement = state.layout.placement_main.map(float::decode_placement_pub);
-    let app = AppSpec {
+    let spec = AppSpec {
         min_size: Some((640., 400.)),
         poll: Some(poll),
-        on_key: Some(studio_key),
         scenes: &[
             ("precision", |s: &mut Studio| s.set_style(Style::Precision)),
             ("instrument", |s| s.set_style(Style::Instrument)),
@@ -2002,24 +2024,14 @@ fn main() -> anyhow::Result<()> {
             }),
         ],
         ..AppSpec::without_init("RizzDAW  /  Rune", (1440., 900.), view)
-    }
-    .with_state(state);
-    // Space is a transport shortcut everywhere outside text entry. A capture hook is
-    // necessary because focused controls otherwise consume Space before AppSpec::on_key.
-    let mut app = app
-        .window_key("studio-main")
-        .on_key_capture(studio_key_capture)
-        .on_key_up_capture(|s, event, tx| {
-            forge::keybed::physical_up(s, event, tx) || typing::up(s, event, tx)
-        })
-        .on_focus(|s, focused, _| typing::focus(s, focused))
+    };
+    let mut app = studio_input(spec, state)
         .settle_ready(std::time::Duration::from_secs(10), |s: &Studio| {
             !s.browser.work_active()
                 && !s.song.ctl.browser_import_active()
                 && !s.song.ctl.forge_edit_active()
                 && s.welcome.as_ref().is_none_or(|w| w.idle())
         })
-        .modifier_keys()
         .on_placement(float::record_placement)
         .on_close_request(session::close_request)
         .on_quit_request(session::quit_request);
@@ -2028,6 +2040,19 @@ fn main() -> anyhow::Result<()> {
     }
     app.run();
     Ok(())
+}
+
+fn studio_input(mut spec: AppSpec<Studio>, state: Studio) -> rune::App<Studio> {
+    spec.on_key = Some(studio_key);
+    spec.with_state(state)
+        .window_key("studio-main")
+        // Focused controls otherwise consume Space before AppSpec::on_key.
+        .on_key_capture(studio_key_capture)
+        .on_key_up_capture(|s, event, tx| {
+            forge::keybed::physical_up(s, event, tx) || typing::up(s, event, tx)
+        })
+        .on_focus(|s, focused, _| typing::focus(s, focused))
+        .modifier_keys()
 }
 
 #[cfg(test)]
