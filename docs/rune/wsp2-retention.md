@@ -1,5 +1,14 @@
 # Qualification evidence custody
 
+## Recovery after workspace or dependency loss
+
+On December 23 the prior integration worktree, its Git worktree registration and cached dependency outputs were unavailable. The common Git objects, branch history, remote revision and a protected preview receipt survived. The missing locations were outside temporary storage. No matching removal event was found in the accessible journal or interactive history. Neither a storage change nor an absent path identifies the actor or cause. This is separate from the historical C exception below.
+
+1. Stop using the affected target. Inventory surviving registrations, refs, source triples, locks, storage classes, owners, free space and independent evidence. Record missing items before creating anything. Preserve leftovers; do not prune stale registrations or recreate missing originals.
+2. Compare the recorded head against the remote ref. Use a **new** dedicated checkout at that exact commit; require the original tree, parent, tracked cleanliness, toolchain and lock digests. Inventory sparse inputs before invoking a compiler. Preserve divergent refs for review.
+3. Treat a dependency cache as replaceable acceleration only. A missing or mismatched fingerprint invalidates that check. Rebuild only as a new authorized run on a qualified host with locked dependencies and fresh private target. Never present the new executable as recovered historical bytes.
+4. Store the checkout registry and manifests outside target and temp roots. At each handoff, reopen each protected object and compare manifest size and digest. Require an independent reviewer and record whether the copy shares a volume. Keep private session material under its original custody. A missing receipt or interrupted copy prevents reclamation.
+
 Applies to every candidate, including failures, partial runs and superseded builds. This procedure does not authorize cleanup, transfer or disclosure.
 
 ## Preflight: before the first compiler invocation
