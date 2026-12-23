@@ -1173,6 +1173,11 @@ impl Palette {
                 true
             })
             .on_key(move |s: &mut Studio, ev, tx| {
+                // Escape returns focus to the nested Add Track button. Leave
+                // Tab to Rune and never interpret its keys as timeline edits.
+                if tx.focused() == Some(super::menus::ADD_TRACK_TRIGGER) {
+                    return false;
+                }
                 if ev.key == rune::Key::Tab
                     && !ev.mods.shift
                     && !ev.mods.cmd

@@ -440,10 +440,27 @@ fn focus_instrument(s: &Studio, tx: &mut Tx, page: Page) {
     tx.focus(grid, tx.focus_visible());
 }
 
+// Selecting a new track invalidates the source of a pending print. Keep the
+// guard at execution time so a menu opened before a print can't bypass it.
+fn print_blocks_add(s: &mut Studio) -> bool {
+    #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+    if crate::grain_panel::print_pending(s) {
+        s.notice = "Wait for the Grains print and import before adding a track".into();
+        return true;
+    }
+    #[cfg(feature = "manifold-experimental")]
+    if crate::native_part::print_pending(s) {
+        s.notice = "Wait for the Strings print before adding a track".into();
+        return true;
+    }
+    let _ = s;
+    false
+}
+
 /// Use the Mixer's real bus transaction. A return has no send until one is
 /// assigned, and must not be synthesized by renaming an ordinary audio lane.
 pub(super) fn add_return(s: &mut Studio, _tx: &mut Tx) {
-    if !tracks::can_create(s) {
+    if print_blocks_add(s) || !tracks::can_create(s) {
         return;
     }
     let mut added = None;
@@ -462,6 +479,9 @@ pub(super) fn add_return(s: &mut Studio, _tx: &mut Tx) {
 }
 
 pub(super) fn add_track(s: &mut Studio, tx: &mut Tx, kind: Create) {
+    if print_blocks_add(s) {
+        return;
+    }
     let count = s.song.doc().tracks().len();
     tracks::create(s, kind);
     // A draft or automation guard may have refused creation. In particular

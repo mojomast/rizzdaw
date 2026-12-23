@@ -80,9 +80,11 @@ fn menu_name(menu: Menu) -> &'static str {
         .unwrap_or("Add Track")
 }
 
+pub(super) const ADD_TRACK_TRIGGER: &str = "arrange-add-track";
+
 fn trigger_key(menu: Menu) -> String {
     if menu == Menu::AddTrack {
-        return "arrange-add-track".into();
+        return ADD_TRACK_TRIGGER.into();
     }
     format!("menu-{}", menu_name(menu).to_ascii_lowercase())
 }
@@ -1928,6 +1930,68 @@ mod tests {
         key(&mut rt, Key::Escape);
         rt.frame(0.016);
         assert!(!rt.state.menus.is_open());
+        Ok(())
+    }
+
+    #[test]
+    fn add_track_escape_tab_leaves_the_button_without_toggling_the_editor() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("Tab.rizz"))?;
+        for page in [Page::Arrange, Page::Edit] {
+            let mut rt = runtime_for(&path)?;
+            rt.state.switch(page);
+            rt.state.layout.bottom_open = false;
+            rt.frame(0.);
+            rt.click("arrange-add-track");
+            key(&mut rt, Key::Escape);
+            assert_eq!(rt.presented_focus_key(), Some("arrange-add-track"));
+            key(&mut rt, Key::Tab);
+            assert!(rt.state.page == page);
+            assert!(!rt.state.layout.bottom_open);
+            assert!(!rt.state.menus.is_open());
+            assert!(
+                rt.presented_focus_key()
+                    .is_some_and(|id| id != "arrange-add-track")
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn add_track_escape_arrows_never_navigate_or_edit_the_timeline() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("Arrows.rizz"))?;
+        for page in [Page::Arrange, Page::Edit] {
+            let mut rt = runtime_for(&path)?;
+            // Up and Right have real destinations, including room for a nudge.
+            rt.state.run(|ctl| {
+                let track = ctl.add_track("Keys")?;
+                ctl.append_midi(track)?;
+                ctl.append_midi(track)?;
+                Ok(())
+            });
+            rt.state.switch(page);
+            let lane = rt.state.song.doc().tracks().len() - 1;
+            rt.state.select_clip(lane, 0);
+            rt.frame(0.);
+            let doc = rt.state.song.doc().clone();
+            let clip = rt.state.selected().unwrap().id();
+            let depth = rt.state.song.ctl.undo_stack().undo_len();
+            let position = rt.state.position;
+            for arrow in [Key::Right, Key::Left, Key::Up, Key::Down] {
+                rt.click("arrange-add-track");
+                key(&mut rt, Key::Escape);
+                assert_eq!(rt.presented_focus_key(), Some("arrange-add-track"));
+                let opens = arrow == Key::Down;
+                key(&mut rt, arrow);
+                assert_eq!(rt.state.menus.is_open(), opens);
+                assert_eq!((rt.state.track, rt.state.clip), (lane, 0));
+                assert_eq!(rt.state.selected().unwrap().id(), clip);
+                assert_eq!(rt.state.position, position);
+                assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+                assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+            }
+        }
         Ok(())
     }
 
