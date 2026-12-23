@@ -1,5 +1,9 @@
 # S1 integration and conflict register
 
+## Cycle 26 · duplication review
+
+P6 `7a93f6ab8` remains held. An isolated Rust probe compared the extracted collision loop with and without selected-ID exclusion against a discrete tick oracle. All 131,072 copied intervals agreed on first collision or no collision. One unused argument warning in the probe. Await [producer correction](https://github.com/mojomast/rizzdaw/issues/148#issuecomment-8007639224) and controller replay.
+
 ## Cycle 22 · UI target discovery
 
 Local `3055b4e0625e69adfc8511a4cdcde99543c8847b` extends `62d579e09` with U03/06/12. Twelve Rust files passed formatting using Rune 2024 and preview 2021. Locked offline metadata discovered Studio, Rune library, workspace preview and consumer contract targets. Clean checkout; compilation and execution pending. RE2 replay targets the earlier 4j only.

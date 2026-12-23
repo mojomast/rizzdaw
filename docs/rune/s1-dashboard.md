@@ -1,5 +1,9 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 26 · musician evaluation underway
+
+[Baba confirmed CP4d identity and unaided pickup](https://github.com/mojomast/rizzdaw/issues/37#issuecomment-8007698904). Access resolved; findings pending, listening unassessed. [RE2 confirmed Gate 4j pickup](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8007401519). P6 held for selection scaling correction.
+
 ### Cycle 22 · replay assignments
 
 * [Gate 4j automated replay](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8007198324) assigned to RE2 on its existing host. Awaiting pickup. RE1 remains reserved for Baba; access still blocked.
