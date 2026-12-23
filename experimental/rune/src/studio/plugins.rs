@@ -72,10 +72,7 @@ fn merge_retry(current: &ScanCache, key: &FileKey, result: ScanCache) -> Option<
     if !current.failed().any(|e| &e.key == key) {
         return None;
     }
-    let entry = result
-        .entries
-        .into_iter()
-        .find(|e| e.key.path == key.path)?;
+    let entry = result.entries.into_iter().find(|e| &e.key == key)?;
     if matches!(
         entry.status,
         rizz_plugin::EntryStatus::Failed { retry: true, .. }
@@ -93,6 +90,18 @@ fn start(s: &mut Studio, request: Request) -> anyhow::Result<()> {
         "Scanner unavailable"
     );
     let (paths, snapshot) = prepare(&s.plugins.roots, s.song.ctl.plugin_cache(), &request)?;
+    if let Request::Retry(key) = &request {
+        // A stale module path must never turn a single retry into a directory scan.
+        let resolved = key.path.canonicalize()?;
+        anyhow::ensure!(
+            std::fs::symlink_metadata(&key.path)?.is_file()
+                && FileKey::from_file(&key.path)? == *key
+                && s.plugins.roots.iter().any(|root| root
+                    .canonicalize()
+                    .is_ok_and(|dir| resolved.starts_with(dir))),
+            "Module changed; review the trusted location before rescanning"
+        );
+    }
     let mut scanner = ScanService::for_hosted_plugins(ChildScanner::new(std::env::current_exe()?));
     scanner.start(&paths, snapshot)?;
     if let Request::Retry(key) = request {
@@ -156,6 +165,7 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
                 } => {
                     s.plugins.offset = 0;
                     let result = match &s.plugins.retry {
+                        Some(_) if canceled => None,
                         Some(key) => merge_retry(s.song.ctl.plugin_cache(), key, cache),
                         None => Some(cache),
                     };

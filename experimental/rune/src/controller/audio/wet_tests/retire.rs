@@ -150,8 +150,9 @@ fn controlled_retirement_timing() -> Result<()> {
                 }
                 let spawn_to_observed_ns = start.elapsed().as_nanos();
                 assert_eq!(collector.collected(), depth as u64);
-                assert!(retired.iter().all(|plan| plan.strong_count() == 0));
                 assert!(collector.stop().expect("collector join").is_empty());
+                // The progress counter is relaxed. Inspect ownership after join.
+                assert!(retired.iter().all(|plan| plan.strong_count() == 0));
                 eprintln!(
                     "normal_retirement repeat={repeat} depth={depth} spawn_to_observed_ns={spawn_to_observed_ns}"
                 );

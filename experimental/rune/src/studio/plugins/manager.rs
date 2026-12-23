@@ -179,6 +179,9 @@ mod tests {
         ));
         assert!(merge_retry(&cache, &key, snapshot.clone()).is_none());
         snapshot.entries[0].status = EntryStatus::Ok { plugins: vec![] };
+        let mut changed = snapshot.clone();
+        changed.entries[0].key.mtime_ns += 1;
+        assert!(merge_retry(&cache, &key, changed).is_none());
         let merged = merge_retry(&cache, &key, snapshot).expect("completed retry");
         assert_eq!(merged.plugins().count(), cache.plugins().count());
         assert_eq!(merged.failed().count(), 1);
