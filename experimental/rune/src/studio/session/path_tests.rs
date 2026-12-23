@@ -199,6 +199,7 @@ fn collect_names_the_actual_copy_and_save_still_updates_the_original() -> anyhow
     assert_eq!(fs::read(&source)?, original);
     rename(&mut rt.state, "Later edit")?;
     rt.update(Studio::save_current);
+    crate::session::settle_save(&mut rt);
     assert!(!rt.state.dirty(), "{}", rt.state.notice);
     assert_eq!(fs::read(&copy)?, snapshot);
     assert_eq!(

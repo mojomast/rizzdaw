@@ -3,6 +3,21 @@ use rizzdaw_rune::design::{Accent, Direction, tooltip, tooltip_keys};
 use rune::{CloseResponse, El, FileDialogOptions, QuitResponse, Tx, el};
 use std::path::{Path, PathBuf};
 
+const WAIT_FOR_SAVE: &str = "Save in progress · retry your request after saving finishes";
+
+#[cfg(test)]
+pub(crate) fn settle_save(rt: &mut rune::Runtime<Studio>) {
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while rt.state.saving.is_some() {
+        assert!(Instant::now() < deadline, "save worker timed out");
+        rt.update(|s, _| {
+            s.poll_save();
+        });
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 #[path = "session/path_entry.rs"]
 mod path_entry;
 #[cfg(test)]
@@ -99,11 +114,56 @@ impl Studio {
             return;
         }
         self.project_path.invalidate();
-        if self.target.is_none() {
+        if let Some(flight) = &mut self.saving {
+            flight.queue(&mut self.song.ctl);
+        } else if self.target.is_none() {
             save_dialog(self, tx, false);
         } else {
-            self.save_in_place();
+            use rizzdaw_rune::controller::save::SaveFlight;
+            match SaveFlight::start(&mut self.target, &mut self.song.ctl) {
+                Ok(flight) => {
+                    self.notice.clear();
+                    self.saving = Some(flight);
+                }
+                Err(e) => self.notice = format!("Save failed: {e:#} · use Save As"),
+            }
         }
+    }
+
+    pub(super) fn poll_save(&mut self) -> bool {
+        let Some(result) = self
+            .saving
+            .as_mut()
+            .and_then(|job| job.poll(&mut self.song.ctl))
+        else {
+            return false;
+        };
+        self.saving = None;
+        match result {
+            Ok(target) => {
+                self.target = Some(target);
+                if self.notice == WAIT_FOR_SAVE {
+                    self.notice = "Snapshot saved · retry your request".into();
+                } else if self.notice.is_empty() {
+                    self.notice = if self.dirty() {
+                        "Snapshot saved · newer changes unsaved"
+                    } else {
+                        "Saved project"
+                    }
+                    .into();
+                }
+            }
+            Err(e) => self.notice = format!("Save failed: {e:#} · use Save As"),
+        }
+        true
+    }
+
+    fn wait_for_save(&mut self) -> bool {
+        if self.saving.is_none() {
+            return false;
+        }
+        self.notice = WAIT_FOR_SAVE.into();
+        true
     }
 
     fn save_in_place(&mut self) -> bool {
@@ -231,7 +291,7 @@ impl Studio {
     }
 
     pub fn request(&mut self, action: Transition, tx: &mut Tx) {
-        if self.project_path.active() {
+        if self.wait_for_save() || self.project_path.active() {
             return;
         }
         self.project_path.invalidate();
@@ -316,7 +376,7 @@ impl Studio {
         true
     }
     fn proceed(&mut self, action: Transition, tx: &mut Tx) {
-        if self.take_pending() {
+        if self.wait_for_save() || self.take_pending() {
             return;
         }
         let mut reviewed = None;
@@ -452,7 +512,7 @@ impl Studio {
 }
 
 pub fn close_request(s: &mut Studio, _: &mut Tx) -> CloseResponse {
-    if s.project_path.active() {
+    if s.wait_for_save() || s.project_path.active() {
         return CloseResponse::Defer;
     }
     s.project_path.invalidate();
@@ -472,7 +532,7 @@ pub fn close_request(s: &mut Studio, _: &mut Tx) -> CloseResponse {
     }
 }
 pub fn quit_request(s: &mut Studio, _: &mut Tx) -> QuitResponse {
-    if s.project_path.active() {
+    if s.wait_for_save() || s.project_path.active() {
         return QuitResponse::Defer;
     }
     s.project_path.invalidate();
@@ -498,7 +558,7 @@ pub fn locate(s: &mut Studio, tx: &mut Tx, missing: PathBuf) {
 }
 
 fn choose_open(s: &mut Studio, tx: &mut Tx, missing: Option<PathBuf>) {
-    if s.prompt.is_some() || s.project_path.active() {
+    if s.wait_for_save() || s.prompt.is_some() || s.project_path.active() {
         return;
     }
     super::link::before_chooser(s);
@@ -664,6 +724,9 @@ fn choose_project(s: &mut Studio, tx: &mut Tx, intent: SaveIntent) {
     } else {
         None
     };
+    if s.wait_for_save() {
+        return;
+    }
     super::link::before_chooser(s);
     let mut options = save_options(s.song.ctl.source(), intent);
     // Keep the leaf until the chooser answers: a failed chooser hands the
@@ -810,6 +873,9 @@ fn check_destination(source: &Path, path: &Path) -> anyhow::Result<()> {
 }
 
 fn publish_as(s: &mut Studio, tx: &mut Tx, path: &Path, continuing: bool) -> bool {
+    if s.wait_for_save() {
+        return false;
+    }
     // A draft can have started in another window while the picker was open.
     #[cfg(feature = "manifold-experimental")]
     if continuing && s.instrument_pending() {
@@ -882,7 +948,7 @@ pub fn page(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
 /// without a save target yet — never-saved or interchange format — need the
 /// save-then-continue dialog, whose callback expects this pending prompt.
 pub(crate) fn save_and_continue(s: &mut Studio, tx: &mut Tx) {
-    if s.prompt.is_none() || s.project_path.active() {
+    if s.wait_for_save() || s.prompt.is_none() || s.project_path.active() {
         return;
     }
     #[cfg(feature = "manifold-experimental")]

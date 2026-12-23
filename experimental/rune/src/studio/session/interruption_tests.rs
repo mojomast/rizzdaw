@@ -51,6 +51,94 @@ fn answer(rt: &mut Runtime<Studio>, path: &Path) {
     rt.frame(0.016);
 }
 
+#[cfg(any(unix, windows))]
+#[test]
+fn ctrl_s_coalesces_explicit_snapshots_and_blocks_replacement_until_polled() -> anyhow::Result<()> {
+    let dir = Scratch::new()?;
+    let source = Controller::create(&dir.0.join("Project.rizz"))?;
+    let other = dir.0.join("Other.rizz");
+    let mut rt = runtime(&source)?;
+    rename(&mut rt.state, "First")?;
+    rt.update(|s, tx| {
+        assert!(crate::studio_key(
+            s,
+            &rune::KeyEvent::from(rune::Key::Command('s')),
+            tx
+        ));
+    });
+    assert!(rt.state.saving.is_some() && rt.state.target.is_none() && rt.state.dirty());
+    rt.update(|s, tx| {
+        assert!(matches!(
+            super::close_request(s, tx),
+            rune::CloseResponse::Defer
+        ));
+        assert!(matches!(
+            super::quit_request(s, tx),
+            rune::QuitResponse::Defer
+        ));
+        s.request(Transition::New(other.clone(), None), tx);
+        save_dialog(s, tx, false);
+    });
+    assert!(rt.state.prompt.is_none() && !rt.state.allow_close);
+    assert!(rt.resolve_file_dialog(Some(other.clone())).is_err());
+    assert!(!other.exists());
+    for name in ["Superseded", "Last request"] {
+        rename(&mut rt.state, name)?;
+        rt.update(Studio::save_current);
+    }
+    rename(&mut rt.state, "Still editing")?;
+    super::settle_save(&mut rt);
+    assert!(
+        rt.state.target.is_some() && rt.state.dirty(),
+        "{}",
+        rt.state.notice
+    );
+    assert_eq!(rt.state.song.doc().tracks()[0].name(), "Still editing");
+    assert_eq!(
+        Controller::open_preserving(&source, true)?
+            .project()
+            .tracks()[0]
+            .name(),
+        "Last request"
+    );
+    let backups = fs::read_dir(&dir.0)?
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("Rune Backup "))
+        .count();
+    assert_eq!(backups, 2);
+    assert!(rt.state.song.ctl.undo()? && !rt.state.dirty());
+    assert!(rt.state.song.ctl.redo()? && rt.state.dirty());
+    rt.update(|s, tx| s.request(Transition::Close, tx));
+    assert!(matches!(rt.state.prompt, Some(Transition::Close)));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn worker_refuses_replaced_generation_and_drops_queued_request() -> anyhow::Result<()> {
+    let dir = Scratch::new()?;
+    let source = Controller::create(&dir.0.join("Changed.rizz"))?;
+    let mut rt = runtime(&source)?;
+    rename(&mut rt.state, "Unsaved")?;
+    fs::rename(&source, dir.0.join("Old.rizz"))?;
+    Controller::create(&source)?;
+    let replacement = fs::read(&source)?;
+    rt.update(Studio::save_current);
+    rt.update(Studio::save_current);
+    assert!(rt.state.saving.is_some());
+    super::settle_save(&mut rt);
+    assert!(rt.state.notice.contains("Save failed") && rt.state.target.is_none());
+    assert!(rt.state.dirty());
+    assert_eq!(fs::read(&source)?, replacement);
+    rt.update(Studio::save_current);
+    let sibling = dir.0.join("Rescue.rizz");
+    answer(&mut rt, &sibling);
+    assert_eq!(rt.state.song.ctl.source(), sibling);
+    assert!(rt.state.target.is_some() && !rt.state.dirty());
+    Ok(())
+}
+
 #[test]
 fn recovery_discovery_keeps_the_foreground_error_and_a_usable_offer() -> anyhow::Result<()> {
     use std::time::{Duration, Instant};

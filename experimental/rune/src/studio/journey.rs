@@ -826,6 +826,7 @@ fn open_recent_edit_ctrls_reopen_roundtrip() -> anyhow::Result<()> {
     // owner exercised it on rc2); what this journey proves is the round-trip
     // semantics: in-place save, backup sibling, reopen persistence.
     file_menu(&mut rt, "menu-save");
+    crate::session::settle_save(&mut rt);
     rt.frame(0.1);
     assert!(
         !rt.state.song.ctl.undo_stack().is_dirty(),
