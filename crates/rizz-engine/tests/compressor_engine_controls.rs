@@ -132,6 +132,13 @@ fn render_key_case(
     let mut r = vec![0.0; frames];
     assert_no_alloc(|| renderer.render_into(&mut l, &mut r));
     let peak = plan.device_key_peak(device_id);
+    if tap.is_some() {
+        assert_eq!(
+            peak.map(|(source, _)| source),
+            Some(key_track),
+            "device key meter source does not match the assigned key track"
+        );
+    }
     (l, r, peak)
 }
 
