@@ -9,6 +9,7 @@ use rizz_engine::OfflineRenderer;
 use rizz_engine::automation::{Lane, Lanes, Parameter, Point, Shape};
 use rizz_engine::mix::v2::{DeviceKey, Patch, Tap};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 const BLOCKS: [usize; 5] = [64, 256, 480, 512, 4096];
 
@@ -40,6 +41,180 @@ impl Processor for Probe {
         for (sample, (a, b)) in l.iter_mut().take(n).zip(kl.iter().zip(kr)) {
             *sample *= (a - b) * scale;
         }
+    }
+}
+
+#[derive(Default)]
+struct KeyProbeStats {
+    frames: AtomicUsize,
+    nonzero: AtomicUsize,
+    missing: AtomicUsize,
+    peak_bits: AtomicU32,
+}
+
+impl KeyProbeStats {
+    fn clear(&self) {
+        self.frames.store(0, Ordering::Relaxed);
+        self.nonzero.store(0, Ordering::Relaxed);
+        self.missing.store(0, Ordering::Relaxed);
+        self.peak_bits.store(0, Ordering::Relaxed);
+    }
+
+    fn peak(&self) -> f32 {
+        f32::from_bits(self.peak_bits.load(Ordering::Relaxed))
+    }
+}
+
+// Test-only detector-input tap. It observes the exact key buffers delivered
+// to this insert with atomics and leaves the program audio untouched.
+struct KeyProbe {
+    stats: Arc<KeyProbeStats>,
+}
+
+impl Processor for KeyProbe {
+    fn params(&self) -> &'static [rizz_core::params::ParamDesc] {
+        &[]
+    }
+    fn reset(&mut self) {}
+    fn set_sample_rate(&mut self, _: u32, _: usize) {}
+    fn process(&mut self, _: &mut [f32], _: &mut [f32], _: usize, _: &ParamBlock) {}
+    fn process_with_key(
+        &mut self,
+        _: &mut [f32],
+        _: &mut [f32],
+        n: usize,
+        _: &ParamBlock,
+        key: Option<(&[f32], &[f32])>,
+    ) {
+        self.stats.frames.fetch_add(n, Ordering::Relaxed);
+        let Some((kl, kr)) = key else {
+            self.stats.missing.fetch_add(n, Ordering::Relaxed);
+            return;
+        };
+        let mut nonzero = 0;
+        let mut peak = 0f32;
+        for i in 0..n {
+            let level = kl
+                .get(i)
+                .copied()
+                .unwrap_or_default()
+                .abs()
+                .max(kr.get(i).copied().unwrap_or_default().abs());
+            nonzero += usize::from(level != 0.);
+            peak = peak.max(level);
+        }
+        self.stats.nonzero.fetch_add(nonzero, Ordering::Relaxed);
+        self.stats
+            .peak_bits
+            .fetch_max(peak.to_bits(), Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn detector_seek_drops_stale_input_and_gain_release() {
+    let block = 97;
+    let onset = 6000;
+    let key_end = 12000;
+    let mut trigger = dc(0., 24000);
+    trigger[onset..key_end].fill(1.);
+    let mut p = Proj::new();
+    let key = audio(&mut p, dc(0., 24000), trigger);
+    let source = p.add_track(key.with_mute(true));
+    let probe = Arc::new(builtin(BuiltinKind::GainPan));
+    let gate = Arc::new(builtin(BuiltinKind::Gate).with_params(ParamValues::new().with("key", 1.)));
+    let main = hard_left(audio(&mut p, dc(0.25, 24000), dc(0., 24000)))
+        .with_devices(vec![probe.clone(), gate.clone()]);
+    let patch = Patch {
+        device_keys: vec![
+            DeviceKey {
+                device: probe.id(),
+                source,
+                tap: Tap::PreFader,
+            },
+            DeviceKey {
+                device: gate.id(),
+                source,
+                tap: Tap::PreFader,
+            },
+        ],
+        ..Default::default()
+    };
+    p.add_track(patch.apply(&main).unwrap());
+
+    let subject_stats = Arc::new(KeyProbeStats::default());
+    let reference_stats = Arc::new(KeyProbeStats::default());
+    let make_factory = |stats: &Arc<KeyProbeStats>| {
+        let probe_stats = Arc::clone(stats);
+        TestFactory::default()
+            .with(probe.id(), move || {
+                Box::new(KeyProbe {
+                    stats: Arc::clone(&probe_stats),
+                })
+            })
+            .with(gate.id(), rizz_dsp::gate::create)
+    };
+    let subject_factory = make_factory(&subject_stats);
+    let reference_factory = make_factory(&reference_stats);
+    let plan = |factory: &TestFactory| Arc::new(p.compile_with(factory, block));
+
+    let mut subject = OfflineRenderer::new(plan(&subject_factory), block).unwrap();
+    let mut l = vec![0.; 12500];
+    let mut r = l.clone();
+    assert_no_alloc(|| subject.render_into(&mut l, &mut r));
+    assert_eq!(
+        subject_stats.nonzero.load(Ordering::Relaxed),
+        key_end - onset
+    );
+    assert_eq!(subject_stats.missing.load(Ordering::Relaxed), 0);
+    assert_eq!(subject_stats.peak(), 1.);
+
+    for (target, frames, expect_nonzero) in [(13000, 1000, 0), (5000, 2000, 1000)] {
+        subject_stats.clear();
+        reference_stats.clear();
+        subject.start_at(target);
+        let mut sought_l = vec![0.; frames];
+        let mut sought_r = sought_l.clone();
+        assert_no_alloc(|| subject.render_into(&mut sought_l, &mut sought_r));
+
+        let mut reference = OfflineRenderer::new(plan(&reference_factory), block).unwrap();
+        reference.start_at(target);
+        let mut reference_l = vec![0.; frames];
+        let mut reference_r = reference_l.clone();
+        assert_no_alloc(|| reference.render_into(&mut reference_l, &mut reference_r));
+
+        same(&sought_l, &reference_l);
+        same(&sought_r, &reference_r);
+        assert_eq!(subject_stats.frames.load(Ordering::Relaxed), frames);
+        assert_eq!(
+            subject_stats.nonzero.load(Ordering::Relaxed),
+            expect_nonzero
+        );
+        assert_eq!(subject_stats.missing.load(Ordering::Relaxed), 0);
+        assert_eq!(
+            reference_stats.nonzero.load(Ordering::Relaxed),
+            expect_nonzero
+        );
+        assert_eq!(
+            subject_stats.peak(),
+            if expect_nonzero == 0 { 0. } else { 1. }
+        );
+        let silent_prefix = if target < onset {
+            (onset - target).min(frames)
+        } else {
+            frames
+        };
+        let prefix_peak = sought_l[..silent_prefix]
+            .iter()
+            .fold(0f32, |a, x| a.max(x.abs()));
+        assert!(
+            prefix_peak < 0.0001,
+            "stale gain release at target {target}: {prefix_peak}"
+        );
+        eprintln!(
+            "detector_seek target={target} frames={frames} nonzero_key_frames={} peak={} prefix_peak={prefix_peak} reference_equal=1",
+            subject_stats.nonzero.load(Ordering::Relaxed),
+            subject_stats.peak(),
+        );
     }
 }
 
