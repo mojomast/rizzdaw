@@ -1138,7 +1138,9 @@ pub(super) fn notes_view(
         .active_descendant(format!("part-{r}-{c}"))
         .focusable(true)
         .gap(8. * u)
-        .on_key_preview(move |s: &mut Studio, event, tx| {
+        // The grid owns keyboard focus even when clicking a nonfocusable
+        // cell replaces its revision-scoped row.
+        .on_key(move |s: &mut Studio, event, tx| {
             use rune::Key;
             if tx.text_focused()
                 || event.mods.ctrl

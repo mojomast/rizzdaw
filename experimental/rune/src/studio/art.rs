@@ -1101,7 +1101,13 @@ impl Palette {
             .role("listbox")
             .label("Arrangement: arrows select clips and tracks; Enter seeks to selection; Ctrl+Left and Ctrl+Right seek between clip edges")
             .focusable(true)
-            .on_mount(|_: &mut Studio, tx| tx.focus("arrangement", false))
+            .on_mount(|_: &mut Studio, tx| {
+                // Opening a Compose tool from a standalone page mounts Arrange
+                // in the same commit that already focused the requested tab.
+                if !tx.focus_within("compose-tabs") {
+                    tx.focus("arrangement", false);
+                }
+            })
             .focus_ring(2., -2., self.accent)
             .pointer_buttons([rune::PointerButton::Secondary])
             .on_drag(|_: &mut Studio, _: &mut rune::Drag, _: &mut rune::Tx| {
