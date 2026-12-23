@@ -16,7 +16,6 @@ pub enum TargetRefusal {
     StringsTrack,
     ForgePrint,
     DrumRackPrint,
-    GranularPrint,
 }
 
 impl TargetRefusal {
@@ -28,7 +27,6 @@ impl TargetRefusal {
             Self::StringsTrack => "Strings print",
             Self::ForgePrint => "Forge print",
             Self::DrumRackPrint => "Drum Rack print",
-            Self::GranularPrint => "Granular print",
         }
     }
 
@@ -50,9 +48,6 @@ impl TargetRefusal {
             Self::DrumRackPrint => {
                 "Drum Rack uses printed PCM clips · Edit in Drums (+ Variation) or use New variation track for independent MIDI."
             }
-            Self::GranularPrint => {
-                "Granular print is fixed audio · Reprint in Grains or use New variation track for independent MIDI."
-            }
         }
     }
 
@@ -61,28 +56,10 @@ impl TargetRefusal {
     }
 }
 
-fn clip_has_rack(clip: &Clip) -> bool {
+pub fn clip_has_rack(clip: &Clip) -> bool {
     clip.passthrough().as_json().is_some_and(|raw| {
         serde_json::from_str::<serde_json::Value>(raw)
             .is_ok_and(|fields| fields.get("org.rizzdaw.rack").is_some())
-    })
-}
-
-fn clip_is_granular_print(doc: &Document, clip: &Clip) -> bool {
-    if rizz_engine::freeze::has_pattern(clip) || clip_has_rack(clip) {
-        return false;
-    }
-    if clip.name().starts_with("Grain ") {
-        return true;
-    }
-    doc.media().get(&clip.media()).is_some_and(|media| {
-        let check = |p: &str| {
-            std::path::Path::new(p)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|name| name.starts_with("Grain "))
-        };
-        media.path_relative().is_some_and(check) || check(media.path_absolute())
     })
 }
 
@@ -108,15 +85,6 @@ pub fn target_refusal(ctl: &DocumentController, target: TrackId) -> Option<Targe
     }
     if track.clips().iter().any(|c| clip_has_rack(c)) {
         return Some(TargetRefusal::DrumRackPrint);
-    }
-    if !crate::controller::forge::live_midi(track)
-        && !track
-            .clips()
-            .iter()
-            .any(|c| rizz_engine::freeze::has_pattern(c))
-        && track.clips().iter().any(|c| clip_is_granular_print(doc, c))
-    {
-        return Some(TargetRefusal::GranularPrint);
     }
     None
 }
@@ -149,11 +117,6 @@ pub fn append_midi_variation(
         !clip_has_rack(clip),
         "{}",
         TargetRefusal::DrumRackPrint.detail()
-    );
-    ensure!(
-        !clip_is_granular_print(ctl.project(), clip),
-        "{}",
-        TargetRefusal::GranularPrint.detail()
     );
     DocumentController::editable_midi_grid(track, clip)?;
     let end = track
@@ -676,6 +639,25 @@ mod tests {
             .unwrap();
         assert!(err.to_string().contains("Stale pattern clip"));
         assert_unchanged(&ctl);
+
+        // Ordinary audio clip named "Grain Texture.wav" must not be falsely refused
+        let audio_track = ctl.add_track("Audio")?;
+        let wav_path = folder.path().join("Grain Texture.wav");
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&wav_path, spec)?;
+        for _ in 0..4800 {
+            writer.write_sample(0_i16)?;
+            writer.write_sample(0_i16)?;
+        }
+        writer.finalize()?;
+        ctl.import_audio(&wav_path, audio_track, 0)?;
+        assert_eq!(target_refusal(&ctl, audio_track), None);
+        assert!(BEAT.preview_append(&ctl, audio_track, &mask, &[]).is_ok());
 
         Ok(())
     }
