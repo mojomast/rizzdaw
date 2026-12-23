@@ -39,6 +39,7 @@ pub mod routing;
 mod sampler;
 pub mod save;
 mod stretch;
+pub mod takes;
 #[cfg(test)]
 mod tests;
 mod tracks;
