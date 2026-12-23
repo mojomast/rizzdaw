@@ -217,6 +217,8 @@ pub struct Studio {
     /// Roving cursor of the bottom-tab group; `None` follows the active tab.
     /// Runtime-only — never persisted.
     bottom_tab_cursor: Option<layout::BottomTab>,
+    /// Runtime-only cursor for the bottom panel's Zoom / Float toolbar.
+    bottom_float_cursor: bool,
     #[cfg(feature = "workspace-experimental")]
     workspace: workspace::State,
     #[cfg(feature = "workspace-experimental")]
@@ -535,6 +537,7 @@ impl Studio {
             zoom: 1,
             layout,
             bottom_tab_cursor: None,
+            bottom_float_cursor: false,
             #[cfg(feature = "workspace-experimental")]
             workspace: Default::default(),
             #[cfg(feature = "workspace-experimental")]
