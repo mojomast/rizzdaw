@@ -12,6 +12,13 @@ The take binds schema and renderer revisions, clip ID, media ID, WAV content has
 
 ## Review boundaries
 
+### Revision record
+
+- `0d86eefd2`: 1/5 selected cases passed. Mounted editing succeeded; three Save As cases and one collection failed strict document verification.
+- `53e9061e9`: 50/55 regular Studio cases passed. The five failures covered collection, orphan source, donor deletion, legacy/future/corrupt data and the existing example phrase. Four publication comparisons failed and one collected copy was refused. The legacy witness was not attempted on this revision. Receipt `9537cf38b2a46bb5a6b4375bafd99fd2990290a92dc5b481362e6901db382e84`.
+- `3232ee2f5`: normalize nested recipe fields through the same JSON value representation used by passthrough reconstruction. Preserve strict document and collected-copy checks. Exercise rejection of incorrect bytes and explicit sibling repair.
+- `d436e925b`: a recipe-only dependency can be offline during ordinary Open. A repair requires all selected replacements to remain available on verified decode. Exercise removal after Locate, followed by restoration and a fresh publication attempt.
+
 Legacy audio has no recipe to restore. Unknown versions and invalid payloads should survive resaving as opaque metadata with ordinary WAV playback. Missing or replaced recipe-only source audio must prevent recall while leaving the print playable. An offline source still used by an arrangement clip retains the existing project admission rules. Restoring original bytes at the expected location and explicitly relinking to a different location are distinct recovery cases.
 
 Cross-reader check: move a collected project, quarantine original generated files, run a [pre-schema controller](https://github.com/mojomast/rizzdaw/commit/75152e38e) in another process to mute a track and save a sibling, compare opaque clip fields and audio, then reopen under the new reader. Verify edited controls, crop bounds, exact all-channel PCM, independent take identity and one undo/redo. This exercises one preceding reader version; compatibility with earlier releases requires separate evidence.
