@@ -340,6 +340,74 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     body
 }
 
+fn open_pattern(s: &mut Studio, lane: usize, index: usize, drums: bool) {
+    s.drums.channels = None;
+    if drums {
+        select_beat(s, lane, index);
+        s.switch(crate::Page::Drums);
+    } else {
+        s.select_clip(lane, index);
+        s.reveal_track();
+        s.switch(crate::Page::Notes);
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Pattern {
+    EmptyBar,
+    DrumVariation,
+    Copy,
+}
+
+fn append_pattern(s: &mut Studio, lane: usize, source: ClipId, drums: bool, action: Pattern) {
+    if s.lost || s.song.ctl.extensions().newer_schema.is_some() {
+        s.notice = "Restore audio and use a writable project to append patterns".into();
+        return;
+    }
+    if !crate::tracks::can_create(s) {
+        return;
+    }
+    let track = s.song.doc().tracks()[lane].id();
+    let mut created = None;
+    s.run(|ctl| {
+        created = Some(match action {
+            Pattern::EmptyBar => ctl.append_midi_bars(track, 1)?,
+            Pattern::DrumVariation => ctl.append_drum_variation(source)?,
+            Pattern::Copy => {
+                // Duplicate would place the copy immediately after the source,
+                // possibly on top of a later phrase. Use a private clipboard.
+                let bar = 4 * PPQ;
+                let end = ctl.project().tracks()[lane]
+                    .clips()
+                    .iter()
+                    .map(|c| c.end().get())
+                    .max()
+                    .unwrap_or(0);
+                let at = end
+                    .checked_add(bar - 1)
+                    .ok_or_else(|| anyhow::anyhow!("Track too long"))?
+                    / bar
+                    * bar;
+                let contents = ctl.copy_clip(source)?;
+                ctl.paste_clip(&contents, track, at)?
+            }
+        });
+        Ok(())
+    });
+    if let Some(id) = created
+        && let Some(index) = s.song.doc().tracks()[lane]
+            .clips()
+            .iter()
+            .position(|c| c.id() == id)
+    {
+        open_pattern(s, lane, index, drums);
+        s.notice = format!(
+            "Pattern appended at {} · Undo to remove",
+            clip_start(s.anchor)
+        );
+    }
+}
+
 // One destination per instrument track. Prefer the current clip, then the
 // closest editable span to the arrangement anchor, never the playhead.
 fn channels(s: &Studio, p: &Palette, mut panel: El, requested: usize) -> El {
@@ -441,17 +509,7 @@ fn channels(s: &Studio, p: &Palette, mut panel: El, requested: usize) -> El {
                     editor,
                     122.,
                     (lane, index) == (s.track, s.clip),
-                    guarded(s, move |s| {
-                        s.drums.channels = None;
-                        if drums {
-                            select_beat(s, lane, index);
-                            s.switch(crate::Page::Drums);
-                        } else {
-                            s.select_clip(lane, index);
-                            s.reveal_track();
-                            s.switch(crate::Page::Notes);
-                        }
-                    }),
+                    guarded(s, move |s| open_pattern(s, lane, index, drums)),
                 )
                 .label(hint.clone())
                 .help(hint)
@@ -459,11 +517,47 @@ fn channels(s: &Studio, p: &Palette, mut panel: El, requested: usize) -> El {
             )
             .child(
                 p.label(&title, 14., 650., p.ink)
-                    .max_w(860. * u)
+                    .max_w(610. * u)
                     .truncate()
-                    .help_when_truncated(title)
+                    .help_when_truncated(title.clone())
                     .absolute(160. * u, y + 5. * u),
             );
+        let new = if drums {
+            (
+                "+ Variation",
+                "Append a drum variation",
+                Pattern::DrumVariation,
+            )
+        } else {
+            (
+                "+ Empty bar",
+                "Append one empty MIDI bar",
+                Pattern::EmptyBar,
+            )
+        };
+        for (key, x, (face, description, action)) in [
+            ("new", 780., new),
+            (
+                "copy",
+                914.,
+                ("+ Copy", "Append an independent copy", Pattern::Copy),
+            ),
+        ] {
+            let hint =
+                format!("{description} at the end of the channel and open {editor}: {title}");
+            panel = panel.child(
+                p.control(
+                    &format!("drum-channel-{key}-{id}"),
+                    face,
+                    126.,
+                    false,
+                    guarded(s, move |s| append_pattern(s, lane, id, drums, action)),
+                )
+                .label(hint.clone())
+                .help(hint)
+                .absolute(x * u, y),
+            );
+        }
     }
     panel
 }
@@ -1344,6 +1438,89 @@ mod tests {
         assert_eq!(rt.state.position, position);
         assert_eq!(rt.state.song.ctl.document_revision(), revision);
         assert!(rt.find("drum-step-0-0").is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn channel_keyboard_appends_empty_bar_then_copies_earlier_midi_after_it() -> anyhow::Result<()>
+    {
+        let (mut rt, _dir) = blank_runtime()?;
+        let s = &mut rt.state;
+        s.run(|ctl| ctl.add_forge_track("Gold Finch").map(|_| ()));
+        let lane = s.song.doc().tracks().len() - 1;
+        let source = s.song.doc().tracks()[lane].clips()[0].clone();
+        assert!(insert_beat(s, None));
+        let before = s.song.doc().clone();
+        rt.frame(0.);
+        rt.click("drum-channels");
+        rt.frame(0.016);
+        let target = format!("drum-channel-new-{}", source.id());
+        rt.update(|_, tx| tx.focus(target, true));
+        rt.frame(0.016);
+        key(&mut rt, rune::Key::Enter);
+        assert!(rt.state.page == crate::Page::Notes);
+        assert_eq!(rt.state.track, lane);
+        let empty = rt.state.selected().unwrap();
+        assert_eq!(empty.start(), source.end());
+        assert_eq!(empty.length().get(), 3840);
+        assert!(
+            crate::Controller::midi_overview(empty)
+                .unwrap()
+                .1
+                .is_empty()
+        );
+        let end = empty.end();
+        rt.state.select_clip(lane, 0);
+        rt.frame(0.016);
+        rt.click("drum-channels");
+        rt.frame(0.016);
+        rt.click(&format!("drum-channel-copy-{}", source.id()));
+        rt.frame(0.016);
+        let copy = rt.state.selected().unwrap();
+        assert_ne!(copy.id(), source.id());
+        assert_eq!(copy.start(), end);
+        assert_eq!(copy.passthrough(), source.passthrough());
+        rt.state.undo();
+        assert_eq!(rt.state.song.doc().tracks()[lane].clips().len(), 2);
+        rt.state.undo();
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[test]
+    fn channel_variation_targets_other_rack_and_rejects_stale_copy() -> anyhow::Result<()> {
+        let (mut rt, _dir) = blank_runtime()?;
+        assert!(insert_beat(&mut rt.state, None));
+        let lane = rt.state.track;
+        let source = rt.state.selected().unwrap().id();
+        assert!(insert_beat(&mut rt.state, None));
+        let before = rt.state.song.doc().clone();
+        rt.frame(0.);
+        rt.click("drum-channels");
+        rt.frame(0.016);
+        let activate = |rt: &mut Runtime<Studio>, key: &str| {
+            assert!(rt.accessibility_action(
+                &format!("drum-channel-{key}-{source}"),
+                rune::accesskit::Action::Click,
+                None
+            ));
+        };
+        rt.state.song.ctl.begin_gesture("Other edit");
+        activate(&mut rt, "copy");
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.state.song.ctl.end_gesture();
+        activate(&mut rt, "new");
+        activate(&mut rt, "copy");
+        rt.frame(0.016);
+        assert_eq!((rt.state.track, rt.state.anchor), (lane, 3840));
+        assert!(rt.state.page == crate::Page::Drums);
+        let variation = rt.state.selected().unwrap().id();
+        assert_ne!(
+            rt.state.song.ctl.drum_rack(variation)?,
+            rt.state.song.ctl.drum_rack(source)?
+        );
+        rt.state.undo();
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         Ok(())
     }
 
