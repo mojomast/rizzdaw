@@ -35,6 +35,51 @@ fn finish(rt: &mut Runtime<Studio>) {
     }
 }
 
+#[test]
+fn delivery_previews_the_parent_and_pattern_then_reports_the_published_directory()
+-> anyhow::Result<()> {
+    let mut rt = runtime()?;
+    rt.poll = Some(crate::poll);
+    rt.state.song.ctl.set_loop(Some((240, 480)), true)?;
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let parent = folder.path();
+    let text = |rt: &Runtime<Studio>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+            .and_then(|e| e.label.as_deref().map(str::to_owned))
+            .unwrap()
+    };
+    rt.click("range-loop");
+    rt.click("deliver");
+    rt.resolve_file_dialog(Some(parent.to_owned())).unwrap();
+    rt.frame(0.016);
+    assert_eq!(text(&rt, "export-parent"), parent.display().to_string());
+    assert!(text(&rt, "export-stem-preview").contains("Afterglow Mix + Stems [unique ID]"));
+    assert!(!rt.state.output.busy());
+    assert_eq!(std::fs::read_dir(parent)?.count(), 0);
+    rt.click("confirm-export");
+    rt.frame(0.016);
+    finish(&mut rt);
+    rt.frame(0.016);
+    let published = rt.state.output.last.as_ref().unwrap();
+    assert_eq!(published.parent(), Some(parent));
+    assert!(published.join("Master.wav").is_file());
+    assert!(
+        published
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("Afterglow Mix + Stems ")
+    );
+    assert_eq!(
+        text(&rt, "export-location"),
+        format!("Last export    /    {}", published.display())
+    );
+    Ok(())
+}
+
 #[cfg(feature = "workspace-experimental")]
 #[test]
 fn stale_action_and_intent_cannot_cancel_an_identical_retry() -> anyhow::Result<()> {
@@ -262,6 +307,8 @@ fn silent_stem_report_tracks_the_delivered_job_and_retires_on_master_export() ->
     rt.resolve_file_dialog(Some(folder.path().to_owned()))
         .unwrap();
     rt.frame(0.016);
+    rt.click("confirm-export");
+    rt.frame(0.016);
     finish(&mut rt);
     rt.frame(0.016);
     let names = rt.state.output.progress.completed_silent_stems().unwrap();
@@ -315,6 +362,8 @@ fn published_delivery_navigates_only_while_the_render_snapshot_matches() -> anyh
     rt.click("deliver");
     rt.resolve_file_dialog(Some(folder.path().to_owned()))
         .unwrap();
+    rt.frame(0.016);
+    rt.click("confirm-export");
     rt.frame(0.016);
     finish(&mut rt);
     rt.frame(0.016);

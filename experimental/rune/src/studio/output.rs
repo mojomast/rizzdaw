@@ -1,6 +1,6 @@
 use super::{Page, Palette, Studio};
 use rizz_core::{ConstantTempoMap, TimeMap};
-use rizzdaw_rune::controller::export::{ExportProgress, WavDepth, WavRange};
+use rizzdaw_rune::controller::export::{ExportProgress, WavDepth, WavRange, stem_folder_label};
 use rune::{El, FileDialogOptions, TextEdit, TextStyle, Tx, el, text_input};
 use std::{
     path::{Path, PathBuf},
@@ -26,6 +26,9 @@ enum Product {
 
 struct Destination {
     path: TextEdit,
+    // A chosen folder remains native, including non-UTF-8 paths. Never
+    // reconstruct it from the preview string.
+    native_parent: Option<PathBuf>,
     source: PathBuf,
     doc: std::sync::Weak<rizz_core::Document>,
     revision: u64,
@@ -36,6 +39,12 @@ struct Destination {
 }
 
 impl Destination {
+    fn path(&self) -> &Path {
+        self.native_parent
+            .as_deref()
+            .unwrap_or_else(|| Path::new(&self.path.text))
+    }
+
     fn current(&self, s: &Studio) -> bool {
         // Save As can adopt another project path without replacing the document.
         self.source == s.song.ctl.source()
@@ -216,8 +225,8 @@ fn confirm_path(s: &mut Studio) {
         );
         return;
     }
-    let path = PathBuf::from(&entry.path.text);
-    if !path.is_absolute() || entry.path.text.contains(['\0', '\n', '\r']) {
+    let path = entry.path().to_owned();
+    if !path.is_absolute() || path.to_string_lossy().contains(['\0', '\n', '\r']) {
         report(
             s,
             "Enter a full local path, including the drive or leading /",
@@ -292,8 +301,9 @@ fn choose(s: &mut Studio, tx: &mut Tx, product: Product, manual: bool) {
         .unwrap_or_default();
     let mut path = TextEdit::new(&suggestion);
     path.set_selection(0, suggestion.len());
-    let entry = Destination {
+    let mut entry = Destination {
         path,
+        native_parent: None,
         source: s.song.ctl.source().to_owned(),
         doc,
         revision: s.song.ctl.document_revision(),
@@ -310,7 +320,7 @@ fn choose(s: &mut Studio, tx: &mut Tx, product: Product, manual: bool) {
         return;
     }
     s.output.choosing = true;
-    let reply = move |s: &mut Studio, answer: rune::FileDialogResult, _: &mut Tx| {
+    let reply = move |s: &mut Studio, answer: rune::FileDialogResult, tx: &mut Tx| {
         if session != s.session_id || !s.output.choosing || product != s.output.product {
             return;
         }
@@ -335,6 +345,11 @@ fn choose(s: &mut Studio, tx: &mut Tx, product: Product, manual: bool) {
             return;
         }
         match answer {
+            Ok(Some(path)) if stems => {
+                entry.native_parent = Some(path);
+                s.output.manual = Some(entry);
+                tx.instant();
+            }
             Ok(Some(path)) => start(s, &path, requested, depth),
             Ok(None) => (),
             Err(e) => {
@@ -350,9 +365,9 @@ fn choose(s: &mut Studio, tx: &mut Tx, product: Product, manual: bool) {
         tx.open_folder(
             FileDialogOptions {
                 title: if product == Product::Delivery {
-                    "Save mix and stems in a new subfolder here"
+                    "Choose parent folder for mix and stems"
                 } else {
-                    "Bounce stems into a new subfolder here"
+                    "Choose parent folder for stems"
                 }
                 .into(),
                 ..options
@@ -390,8 +405,13 @@ fn start(s: &mut Studio, path: &Path, range: WavRange, depth: WavDepth) {
     let progress = ExportProgress::default();
     let ctl = &s.song.ctl;
     let job = match s.output.product {
-        Product::Delivery => ctl.export_delivery_tracked_to(path, range, depth, progress.clone()),
-        Product::Stems => ctl.export_stems_tracked_to(path, range, depth, progress.clone()),
+        Product::Delivery | Product::Stems => ctl.export_project_stems_tracked_to(
+            path,
+            s.output.product == Product::Delivery,
+            range,
+            depth,
+            progress.clone(),
+        ),
         Product::Mix => ctl.export_wav_tracked_to(path, range, depth, progress.clone()),
     };
     match job {
@@ -668,16 +688,31 @@ fn contents(s: &Studio, p: &Palette, w: f32, h: f32, list: Option<El>, extra: f3
             )
             .child(p.label(info, 14., 600., p.dim).absolute(552. * u, 166. * u));
     }
-    let last = s.output.last.as_ref().map_or_else(
-        || "Existing files are never overwritten.".into(),
-        |path| format!("Last export    /    {}", path.display()),
-    );
+    let (key, location, detail) = if let Some(entry) = &s.output.manual
+        && s.output.product != Product::Mix
+    {
+        let label = stem_folder_label(&entry.source, s.output.product == Product::Delivery);
+        let pattern = format!("New folder · {label} [unique ID]");
+        let detail = format!(
+            "{pattern} · Parent folder: {} · ID added when the audio is saved",
+            entry.path().display()
+        );
+        ("export-stem-preview", pattern, detail)
+    } else {
+        let last = s.output.last.as_ref().map_or_else(
+            || "Existing files are never overwritten.".into(),
+            |path| format!("Last export    /    {}", path.display()),
+        );
+        ("export-location", last.clone(), last)
+    };
     panel = panel
         .child(
-            p.label(&last, 13., 500., p.dim)
+            p.label(&location, 13., 500., p.ink)
+                .key(key)
+                .label(detail.clone())
                 .w(available)
                 .truncate()
-                .help(last)
+                .help(detail)
                 .absolute(32. * u, 218. * u),
         )
         .child(
@@ -747,9 +782,9 @@ fn contents(s: &Studio, p: &Palette, w: f32, h: f32, list: Option<El>, extra: f3
     if let Some(entry) = &s.output.manual {
         let (hint, action) = match s.output.product {
             Product::Mix => ("New WAV file · full path", "Render WAV"),
-            Product::Stems => ("Existing folder · creates a new stem set", "Bounce stems"),
+            Product::Stems => ("Parent folder · aligned stems", "Bounce stems"),
             Product::Delivery => (
-                "Existing folder · creates Master.wav and aligned stems in a new subfolder",
+                "Parent folder · Master.wav and aligned stems",
                 "Mix + stems",
             ),
         };
@@ -776,15 +811,26 @@ fn contents(s: &Studio, p: &Palette, w: f32, h: f32, list: Option<El>, extra: f3
         } else {
             available
         };
-        return panel
-            .child(
-                p.label(hint, 14., 600., p.accent)
-                    .w(label_width)
+        panel = panel.child(
+            p.label(hint, 14., 600., p.accent)
+                .w(label_width)
+                .truncate()
+                .help(hint)
+                .absolute(32. * u, 258. * u),
+        );
+        if let Some(parent) = &entry.native_parent {
+            let text = parent.display().to_string();
+            panel = panel.child(
+                p.label(&text, 14., 500., p.ink)
+                    .key("export-parent")
+                    .label(text.clone())
+                    .w(width)
                     .truncate()
-                    .help(hint)
-                    .absolute(32. * u, 258. * u),
-            )
-            .child(
+                    .help(text)
+                    .absolute(32. * u, 296. * u),
+            );
+        } else {
+            panel = panel.child(
                 text_input(&entry.path, TextStyle::new(14. * u, 500.))
                     .key("export-path")
                     .label(hint)
@@ -798,10 +844,18 @@ fn contents(s: &Studio, p: &Palette, w: f32, h: f32, list: Option<El>, extra: f3
                     .on_edit_opt(|s: &mut Studio| s.output.manual.as_mut().map(|e| &mut e.path))
                     .on_submit(|s: &mut Studio, _| confirm_path(s))
                     .absolute(32. * u, 289. * u),
-            )
+            );
+        }
+        let native = entry.native_parent.is_some();
+        return panel
             .child(
                 p.control("confirm-export", action, 142., true, confirm_path)
                     .press_on_return()
+                    .on_mount(move |_: &mut Studio, tx| {
+                        if native {
+                            tx.focus("confirm-export", true);
+                        }
+                    })
                     .absolute(action_x, action_y),
             )
             .child(
@@ -1117,6 +1171,17 @@ mod tests {
                 path.to_str().unwrap().into(),
             )));
             rt.frame(0.016);
+            if key != "render-path" {
+                let preview = rt
+                    .elements()
+                    .into_iter()
+                    .find(|e| !e.exiting && e.key.as_deref() == Some("export-stem-preview"))
+                    .unwrap();
+                let label = preview.label.as_deref().unwrap();
+                assert!(label.contains(path.to_str().unwrap()));
+                assert!(label.contains("Afterglow") && label.contains("[unique ID]"));
+                assert!(!rt.state.output.busy());
+            }
             rt.click("confirm-export");
             rt.frame(0.016);
             assert!(rt.state.output.manual.is_none(), "{}", rt.state.notice);
@@ -1131,7 +1196,21 @@ mod tests {
         let mix = render("render-path", &folder.join("My mix.wav"))?;
         let stems = render("bounce-stems-path", &folder)?;
         let set = render("deliver-path", &folder)?;
-        assert_ne!(set, stems);
+        assert!(
+            stems
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("Afterglow Stems ")
+        );
+        assert!(
+            set.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("Afterglow Mix + Stems ")
+        );
         assert_eq!(std::fs::read(&mix)?, std::fs::read(set.join("Master.wav"))?);
         assert_eq!(std::fs::read_dir(&set)?.count(), 5);
         let audible = |path: &Path| -> anyhow::Result<bool> {
@@ -1310,6 +1389,29 @@ mod tests {
 
         rt.click("bounce-stems");
         rt.resolve_file_dialog(Some(parent.clone())).unwrap();
+        rt.frame(0.016);
+        assert!(!rt.state.output.busy());
+        assert_eq!(rt.state.output.manual.as_ref().unwrap().path(), parent);
+        rt.click("cancel-export");
+        rt.frame(0.016);
+        assert!(rt.state.output.manual.is_none());
+        assert_eq!(std::fs::read_dir(&parent)?.count(), 0);
+
+        rt.click("bounce-stems");
+        rt.resolve_file_dialog(Some(parent.clone())).unwrap();
+        rt.frame(0.016);
+        rt.click("depth-1");
+        rt.click("confirm-export");
+        rt.frame(0.016);
+        assert!(rt.state.output.message.contains("changed"));
+        assert!(!rt.state.output.busy());
+        assert_eq!(std::fs::read_dir(&parent)?.count(), 0);
+
+        rt.click("depth-2");
+        rt.click("bounce-stems");
+        rt.resolve_file_dialog(Some(parent.clone())).unwrap();
+        rt.frame(0.016);
+        rt.click("confirm-export");
         rt.frame(0.016);
         let job = rt.state.output.job.take().expect("stem worker");
         let set = job.join().expect("worker panicked")?;

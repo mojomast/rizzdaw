@@ -66,7 +66,7 @@ impl DocumentController {
         depth: WavDepth,
         progress: ExportProgress,
     ) -> Result<JoinHandle<Result<PathBuf>>> {
-        self.export_set(parent, range, depth, Product::Stems, progress)
+        self.export_set(parent, range, depth, Product::Stems, None, progress)
     }
 
     /// Publish the stereo master and aligned sources together, from one
@@ -82,6 +82,7 @@ impl DocumentController {
             range,
             depth,
             Product::Delivery,
+            None,
             ExportProgress::default(),
         )
     }
@@ -93,7 +94,33 @@ impl DocumentController {
         depth: WavDepth,
         progress: ExportProgress,
     ) -> Result<JoinHandle<Result<PathBuf>>> {
-        self.export_set(parent, range, depth, Product::TrackedDelivery, progress)
+        self.export_set(
+            parent,
+            range,
+            depth,
+            Product::TrackedDelivery,
+            None,
+            progress,
+        )
+    }
+
+    /// Studio labels the set from the current project. The caller chooses
+    /// only the parent; the final child is generated at publication time.
+    pub fn export_project_stems_tracked_to(
+        &self,
+        parent: &Path,
+        include_master: bool,
+        range: WavRange,
+        depth: WavDepth,
+        progress: ExportProgress,
+    ) -> Result<JoinHandle<Result<PathBuf>>> {
+        let product = if include_master {
+            Product::TrackedDelivery
+        } else {
+            Product::Stems
+        };
+        let label = stem_folder_label(self.source(), include_master);
+        self.export_set(parent, range, depth, product, Some(label), progress)
     }
 
     fn export_set(
@@ -102,6 +129,7 @@ impl DocumentController {
         range: WavRange,
         depth: WavDepth,
         product: Product,
+        label: Option<String>,
         progress: ExportProgress,
     ) -> Result<JoinHandle<Result<PathBuf>>> {
         #[cfg(feature = "manifold-experimental")]
@@ -128,7 +156,7 @@ impl DocumentController {
             .name("rune-stems".into())
             .spawn(move || {
                 progress.check()?;
-                let result = publish_set(&parent, &progress, |stage| {
+                let result = publish_set(&parent, label.as_deref(), &progress, |stage| {
                     snapshot.write_set(stage, frames, depth, tracks, &progress, product)
                 })?;
                 progress.complete();
@@ -291,9 +319,9 @@ impl Snapshot {
     }
 }
 
-fn file_name(number: usize, name: &str) -> String {
-    // A numeric prefix also disambiguates case folds and reserved device names.
-    // Limit by Unicode scalar count to bound both UTF-8 and UTF-16 components.
+// Limit by Unicode scalar count to bound both UTF-8 and UTF-16 components.
+// No dots, drive prefixes, path separators, controls or hidden stage names.
+fn portable_label(name: &str, fallback: &str) -> String {
     let label: String = name
         .chars()
         .take(48)
@@ -306,7 +334,28 @@ fn file_name(number: usize, name: &str) -> String {
         })
         .collect();
     let label = label.trim_matches([' ', '_', '-']);
-    let label = if label.is_empty() { "Track" } else { label };
+    if label.is_empty() {
+        fallback.to_owned()
+    } else {
+        label.to_owned()
+    }
+}
+
+/// The visible part of Studio's folder pattern. Even 48 four-byte scalars
+/// plus " Mix + Stems " and a full UUID fit in a 255-byte component.
+pub fn stem_folder_label(source: &Path, include_master: bool) -> String {
+    let title = portable_label(&rizz_persist::collect::project_name(source), "Untitled");
+    let kind = if include_master {
+        "Mix + Stems"
+    } else {
+        "Stems"
+    };
+    format!("{title} {kind}")
+}
+
+fn file_name(number: usize, name: &str) -> String {
+    // A numeric prefix also disambiguates case folds and reserved device names.
+    let label = portable_label(name, "Track");
     format!("{number:02} - {label}.wav")
 }
 
@@ -398,6 +447,7 @@ impl Drop for Stage {
 
 fn publish_set(
     parent: &Path,
+    label: Option<&str>,
     progress: &ExportProgress,
     write: impl FnOnce(&mut Stage) -> Result<()>,
 ) -> Result<PathBuf> {
@@ -430,9 +480,13 @@ fn publish_set(
     write(&mut stage)?;
     stage.verify(&stage.path)?;
     // Generate an independent destination only once every writer has synced.
-    // Never merge sets. A single same-parent directory rename publishes
-    // them together and cannot replace a file, symlink or populated directory.
-    let target = parent.join(format!("Rune Stems {}", rizz_core::ProjectId::new()));
+    // Do not accept or preview a caller-selected name here: the check below
+    // cannot prevent fs::rename from replacing a racing empty directory on
+    // Unix or modern Windows. Named sets require atomic no-replace directory
+    // rename; create_dir followed by hard links exposes an incomplete set.
+    // Existing machine callers retain their established `Rune Stems *` glob.
+    let label = label.unwrap_or("Rune Stems");
+    let target = parent.join(format!("{label} {}", rizz_core::ProjectId::new()));
     match fs::symlink_metadata(&target) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e).context("checking stem destination"),
@@ -468,6 +522,83 @@ mod tests {
 
     const STEM: &str = "01 - Audio 1.wav";
     const TRIM: WavRange = WavRange::Ticks(3840, 4080);
+
+    #[test]
+    fn studio_stem_labels_are_portable_even_for_hostile_or_long_project_names() {
+        assert_eq!(
+            stem_folder_label(Path::new("demo/Café 演奏.RIZZ.JSON"), true),
+            "Café 演奏 Mix + Stems"
+        );
+        assert_eq!(
+            stem_folder_label(Path::new("../CON.rizz"), false),
+            "CON Stems"
+        );
+        assert_eq!(
+            stem_folder_label(Path::new("???.rizz"), false),
+            "Untitled Stems"
+        );
+        let hostile = stem_folder_label(Path::new("../bad:mix?*\n\u{202e}name.rizz"), false);
+        assert_eq!(hostile, "bad_mix____name Stems");
+        let title = "𐐀".repeat(200);
+        let label = stem_folder_label(Path::new(&title), true);
+        let component = format!("{label} {}", rizz_core::ProjectId::new());
+        assert!(component.len() <= 255 && component.encode_utf16().count() <= 255);
+        assert_eq!(Path::new(&component).components().count(), 1);
+    }
+
+    #[test]
+    fn repeat_studio_exports_keep_full_unique_ids_and_machine_delivery_naming() -> Result<()> {
+        let folder = Folder::new()?;
+        let ctl = trim_session(&folder)?;
+        let parent = folder.0.join("Output");
+        let claimed = parent.join("Trim Stems");
+        fs::create_dir_all(&claimed)?;
+        fs::write(claimed.join(STEM), b"keep")?;
+        let render = || {
+            ctl.export_project_stems_tracked_to(
+                &parent,
+                false,
+                TRIM,
+                WavDepth::Float32,
+                ExportProgress::default(),
+            )
+        };
+        let first = render()?;
+        let second = render()?;
+        let a = first.join().expect("first worker")?;
+        let b = second.join().expect("second worker")?;
+        let machine = ctl
+            .export_delivery_tracked_to(
+                &parent,
+                TRIM,
+                WavDepth::Float32,
+                ExportProgress::default(),
+            )?
+            .join()
+            .expect("machine delivery")?;
+        assert_ne!(a, b);
+        for (set, prefix) in [
+            (&a, "Trim Stems "),
+            (&b, "Trim Stems "),
+            (&machine, "Rune Stems "),
+        ] {
+            assert_eq!(set.parent(), Some(parent.as_path()));
+            let suffix = set
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .strip_prefix(prefix)
+                .unwrap();
+            assert_eq!(suffix.len(), 36);
+            let id = suffix.parse::<rizz_core::ProjectId>()?;
+            assert_eq!(id.as_uuid().get_version_num(), 4);
+            assert!(set.join(STEM).is_file());
+        }
+        assert_eq!(fs::read(claimed.join(STEM))?, b"keep");
+        assert_eq!(fs::read_dir(&parent)?.count(), 4);
+        Ok(())
+    }
 
     fn trim_session(folder: &Folder) -> Result<DocumentController> {
         let path = DocumentController::create(&folder.0.join("Trim.rizz"))?;
@@ -584,7 +715,7 @@ mod tests {
         for cancel in [true, false] {
             let progress = ExportProgress::default();
             let observer = progress.clone();
-            let result = publish_set(&parent, &progress, |stage| {
+            let result = publish_set(&parent, Some("Trim Mix + Stems"), &progress, |stage| {
                 snapshot.write_set(
                     stage,
                     snapshot.frames(TRIM, depth)?,
@@ -768,7 +899,7 @@ mod tests {
             let mut path = PathBuf::new();
             let progress = ExportProgress::default();
             progress.begin()?;
-            let result = publish_set(&folder.0, &progress, |stage| {
+            let result = publish_set(&folder.0, None, &progress, |stage| {
                 path = stage.path.clone();
                 stage.create(STEM)?.write_all(b"audio")?;
                 fs::rename(&path, &moved)?;
@@ -798,7 +929,7 @@ mod tests {
             let mut path = PathBuf::new();
             let progress = ExportProgress::default();
             progress.begin()?;
-            let result = publish_set(&folder.0, &progress, |stage| {
+            let result = publish_set(&folder.0, None, &progress, |stage| {
                 path = stage.path.clone();
                 stage.create(STEM)?.write_all(b"audio")?;
                 stage.create("Master.wav")?.write_all(b"mix")?;
@@ -827,7 +958,7 @@ mod tests {
             let mut path = PathBuf::new();
             let progress = ExportProgress::default();
             progress.begin()?;
-            let result = publish_set(&folder.0, &progress, |stage| {
+            let result = publish_set(&folder.0, None, &progress, |stage| {
                 path = stage.path.clone();
                 stage.create(STEM)?.write_all(b"audio")?;
                 fs::create_dir(path.join("other"))?;
@@ -852,7 +983,7 @@ mod tests {
         assert_eq!(name, "01 - CON.wav");
         let original = parent.join(&name);
         fs::write(&original, b"keep")?;
-        let result = publish_set(&parent, &ExportProgress::default(), |stage| {
+        let result = publish_set(&parent, None, &ExportProgress::default(), |stage| {
             stage.create(&name)?.write_all(b"first completed")?;
             stage
                 .create(&file_name(2, "?"))?

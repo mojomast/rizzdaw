@@ -9,7 +9,7 @@ mod session_probe;
 mod stems;
 pub use levels::{StemLevels, StereoLevels};
 pub use progress::ExportProgress;
-pub use stems::delivery_sources;
+pub use stems::{delivery_sources, stem_folder_label};
 
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
