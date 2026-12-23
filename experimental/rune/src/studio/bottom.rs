@@ -204,6 +204,14 @@ pub fn view(s: &Studio, _cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32)
         .absolute(w - 82.0 * u, 5.0 * u),
     );
     if floated {
+        #[cfg(feature = "workspace-experimental")]
+        return tree.child(
+            el().size(w, content_h)
+                .absolute(0., strip_h)
+                .center()
+                .child(super::float::recovery(s, p, panel, "bottom-redock")),
+        );
+        #[cfg(not(feature = "workspace-experimental"))]
         return tree.child(
             el().size(w, content_h).absolute(0., strip_h).child(
                 p.label(

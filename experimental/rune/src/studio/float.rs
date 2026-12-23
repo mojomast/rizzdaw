@@ -24,7 +24,7 @@ mod placement;
 #[path = "float/transfer.rs"]
 mod transfer;
 #[cfg(feature = "workspace-experimental")]
-pub(crate) use group::{GroupState, SavedGroup, detached_page, project_replaced};
+pub(crate) use group::{GroupState, SavedGroup, detached_page, project_replaced, recovery};
 
 // Studio overrides Rune's default "main" key with App::window_key in bin/studio.rs.
 const PRIMARY_KEY: &str = "studio-main";
