@@ -1,6 +1,6 @@
 //! Passive cross-track reference. Only geometry crosses into the active
 //! editor. No foreign recipe indices are exposed to any note gesture.
-use super::{Clip, Controller, Palette, Studio, Viewport, length, visible_rows};
+use super::{Clip, Controller, Palette, Studio, Viewport, length};
 use rizz_core::{ClipId, ConstantTempoMap, ProjectId, TimeMap, Track, TrackId};
 use rizz_engine::forge_score::MidiPlacement;
 use rune::{El, Shape};
@@ -26,7 +26,7 @@ struct Query {
     revision: u64,
     rate: u32,
     ticks: Range<i64>,
-    keys: Range<u8>,
+    keys: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -165,7 +165,7 @@ fn project(s: &Studio, clip: &Clip, track: &Track, q: &Query) -> Layer {
                 return layer;
             }
             remaining -= 1;
-            if !q.keys.contains(&n.key) {
+            if q.keys.binary_search(&n.key).is_err() {
                 continue;
             }
             let Some(edge) = placement.scheduled_frames(n.start, n.duration) else {
@@ -189,6 +189,7 @@ fn overlay(
     span: i64,
     width: f32,
     row_h: f32,
+    pitches: &[u8],
 ) -> Option<(String, String, Option<El>)> {
     let state = &s.notes.comparison;
     let tracks = state.choice?;
@@ -201,14 +202,13 @@ fn overlay(
         .iter()
         .enumerate()
         .find(|(_, t)| t.id() == tracks.other)?;
-    let rows = visible_rows(s);
     let q = Query {
         tracks,
         active: clip.id(),
         revision: s.song.ctl.document_revision(),
         rate: s.song.ctl.render_rate(),
         ticks: vp.start()..vp.start() + span,
-        keys: vp.low..vp.low + rows,
+        keys: pitches.to_vec(),
     };
     let mut cache = state.cache.borrow_mut();
     if cache.as_ref().is_none_or(|(last, _)| last != &q) {
@@ -231,11 +231,14 @@ fn overlay(
     );
     let paint = (!layer.bars.is_empty()).then(|| {
         let mut shape = Shape::new();
-        let height = row_h * f32::from(rows);
+        let height = row_h * pitches.len() as f32;
         let line = (row_h * 0.42).clamp(1., 4.);
         let color = s.direction().tokens().warning.alpha(0.72);
         for &(key, a, b) in &layer.bars {
-            let y = f32::from(rows - (key - vp.low)) * row_h - line;
+            let Ok(row) = pitches.binary_search(&key) else {
+                continue;
+            };
+            let y = (pitches.len() - row) as f32 * row_h - line;
             shape = shape.rect([a * width, y, (b - a) * width, line], color);
         }
         rune::canvas(shape.view_box(width, height))
@@ -254,8 +257,9 @@ pub(super) fn view(
     span: i64,
     width: f32,
     row_h: f32,
+    pitches: &[u8],
 ) -> (El, Option<El>) {
-    let layer = overlay(s, clip, vp, span, width, row_h);
+    let layer = overlay(s, clip, vp, span, width, row_h, pitches);
     let active = layer.is_some();
     let (label, help, paint) = layer.unwrap_or_else(|| {
         (
