@@ -82,6 +82,45 @@ impl Instrument {
                 == Some(media.length_frames())
             && matches!(track.clips(), [only] if only.as_ref() == &expected)
     }
+
+    /// True when the printed dry clip is still intact (or only retimed by a
+    /// tempo/device-rate change) so `restore_manifold_part` can safely remove it.
+    pub fn backing_restorable(&self, doc: &Document) -> bool {
+        let Some(b) = self.backing.as_ref() else {
+            return false;
+        };
+        let Some(media) = doc.media().get(&b.media) else {
+            return false;
+        };
+        if media.content_hash() != &b.digest || media.native_rate() != b.rate {
+            return false;
+        }
+        let Some(track) = doc.track(self.owner) else {
+            return false;
+        };
+        let [only] = track.clips() else {
+            return false;
+        };
+        let Ok(mut expected) = b.clip() else {
+            return false;
+        };
+        if b.tempo_bits != doc.tempo().get().to_bits() {
+            let Ok(map) = ConstantTempoMap::new(doc.tempo(), b.rate) else {
+                return false;
+            };
+            let Ok(frames) = u64::try_from(map.ticks_to_samples(only.length()).get()) else {
+                return false;
+            };
+            if media.length_frames() != frames {
+                return false;
+            }
+            let Ok(retimed) = expected.with_length(only.length()) else {
+                return false;
+            };
+            expected = retimed;
+        }
+        only.as_ref() == &expected
+    }
 }
 
 /// Absolute edge frames. The renderer subtracts `start` for local offsets.
