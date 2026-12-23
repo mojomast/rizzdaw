@@ -54,6 +54,44 @@ This table supersedes the initial dispatch status above. All short IDs below ref
 |J1/F2 · UX|`bf006a1c4`, `bc107c22e`, `80fce53e3` staged|Contextual guidance and explicit navigation; independent review with G1. Compare private rendered views of Strings, Drums and Forge in normal, maximized and pending states.|
 |K1 · independent host|F request pending|Operator resumption prompt supplied. No release/executable qualification inferred from local developer checks.|
 
+## Execution receipts and current pins
+
+### 1a · development tests only, `079935498`
+
+Serial Rust 1.100.1 with existing dependency artifacts, scratch output, isolated profile and both features. Verified actual triple and tracked status before and after each stage. No release application built in this lane. Lists compared against ignored names, full-name `--exact --test-threads=1`, no nested successes counted.
+
+|Test executable|Discovery · execution|What it establishes|
+|---|---|---|
+|Studio `f36b221562e991234275b0f8a1d80e3dfca2900d626af4e3ccadee64f62a9070`, 138644432 bytes|1048 listed, six ignored; **17 passed**, 1031 filtered|Four keyboard owners, four MIDI paths, five modal controls, late bar and tick display, two Forge cutoff gestures.|
+|Library `8fa5835160f23706783c39058b87b5cb3c2d85b8808a213686f3057b1da9c207`, 49377648 bytes|489 listed, 18 ignored; **six passed**, 483 filtered|64-bar SMF round trip, reserved destination, contested link, moved backup, bounded names, exact independent backup.|
+
+First library build attempt inherited the isolated Studio test HOME. Rustup attempted to reinstall the pinned compiler there and failed on scratch capacity; no library tests ran on that attempt. Restored build environment and pinned direct local compiler for the library-only retry above. Retain failed attempt and evidence. No application or test outcomes carry across pins.
+
+### 1 · independent verification requested
+
+[Immutable checkpoint 1](https://github.com/mojomast/rizzdaw/tree/task/astra093-r12-cp1) `83a1d4bbddc8e6476b3f16f1ec75870f5a834852`, tree `6ee0593e294bd39cecbf88a3c61e7afc6c486395`, parent `5006ce1a11ffadc2c23f8bca7b3e345ac7522390`. Base and paired-feature metadata passed for ordinary library, controller tests and Studio tests. [Existing RE2 assignment](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-7987961124) updated with exact source and stage order. Expected new-test inventory 23 Studio + 10 controller, reconcile against actual discovery. Native verification and independent build outstanding.
+
+- B3 `383a10ead`: separates project tickets and MIDI ownership, includes AltGraph. C2 `5006ce1a1`: binds reset/readout and scalar cancellation to original ownership; retain narrow controls across navigation.
+- H2 `46ef1caf7`, H4 `90ab41c4c`, H3 `83a1d4bbd`: late clipboard, terminal chords, preflight before WAV publication, hit targets on exact notes and sustains.
+- E3 `8f1557706`, E2b `2d3842f93`: clearer project identity and project-labelled stems, preview of parent and pattern. Late unique suffix retained. No exact user-chosen folder guarantee.
+- I1/I2 `88979c02e`, `a7dbd3bdc`: isolate floating editor commands and suspend floating input during manual paths.
+
+### 2a · development
+
+`9946e4ca1c4bb128e393dfdd02f90a6b80c42d6e`, tree `e486c95d5517a4ffcbaa8a93216748e35e90ab88`, parent `62a99f8399686925403e0157e84a48a42a5f3723`. Paired metadata passed for ordinary library, controller tests and Studio tests. No external admission.
+
+|Owners|Integration / queue|Open acceptance|
+|---|---|---|
+|A1/A4 · panel, Astra · completion|`3286a1442`, `51e1c5b21`, `7d0974880`, `35913ff67`|Source to phrase and offline print; worker slot ownership and instrument guard. K2 challenges post-handoff source changes, inspector drafts and retained WAV identity.|
+|F1/F3 · track entry|`0fcd3eb2d`, `97b83bb2c`|Arrange trigger, audio and real instruments, return, explicit editor/tool choices. Verify Escape→Tab/arrows and active print.|
+|J1/J2 · UX|`47d7f1b9a` through `e47feaa6e`|Protected drum recipes, Strings and chooser focus. Await full rendered comparisons.|
+|G1–3 · Mixer|`3015328e5`, `62a99f839`, `9946e4ca1`|Incoming sends, guided picker, guard pending edits/newer schema and stale folded badges. Require routing render proof.|
+|A3/A5 · donor|`b01e98603`, `398455504` staged|MIDI region donor → verified print; include trim/velocity, narrow layout, stale selection and late draft cases.|
+|E4 · recovery|`443f6ed82` through `82fc03b7f` isolated, two independent reviews|No promotion without relocation, mixed-family, recovery, repaired media, publication and platform checks.|
+|D1/D2 · Studio host|`65974c732`, `a3f23f467` isolated. D2 real snapshot discoverability from that revision.|Test ABA and actual queue rejection; never treat a requested value as a processing receipt.|
+|C3 · Forge|From `58762adea`, selective comparison and navigation|Check original restore, Apply/Undo and actual publication in edited patches.|
+|K3 · retirement|From `83a1d4bbd`, ignored controlled drain and stop-to-join test|Measure single and saturated queues separately. No native deadline inference.|
+
 ## Replenishment and release boundaries
 
 1. **Checkpoint 1:** B/C/E/H. First linked gate on an immutable subset if publication work is still in review. Preserve failing fixtures and exact counts. C2: compare/restore, matrix and mappings with real consumers. E3: project identity, recent/recovery labels and preservation fault cases.
