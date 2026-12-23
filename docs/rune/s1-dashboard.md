@@ -1,6 +1,18 @@
-# S1 integration dashboard · 2026-12-23 17:05 UTC
+# S1 integration dashboard · 2026-12-23 17:28 UTC
 
-**Current engineering baseline:** `7d8a16d37446989a641edb018bbfb10b83adedd8` contains [Gate 3c](s1-gate3.md) `1027b3e47` (90/90 targeted) and a driver-only update (5/5). The latest ordinary GUI journey remains Gate 3b. Historical decisions below are scoped to their original cuts.
+**Current engineering baseline:** `e1005a13ad0236eafe323f1897553bc42f809de5` matches [Gate 4](s1-gate4.md) `12e98f99b` exactly: 130/130 targeted, three ordinary launches, relocated master and five stems. Gate 4b `f6a695d59` combines CP4d, crop and timing probes for verification. Latest coordination scan 17:25 UTC; next scheduled scan 17:30 UTC. Five-minute active clock, longer quiet/build intervals. Current owner action: independent CP4d admission review; no outstanding owner decision.
+
+|Host|Latest receipt / active revision|Queue and next action|
+|---|---|---|
+|RE1|[17:11 CP4c](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8001613614): focused Space and unverified print block admission. [CP4d](https://github.com/mojomast/rizzdaw/issues/35#issuecomment-8001956274) `task/astra093-r12-cp4d` `1951cd622` requested 17:21, acknowledgement pending.|Qualification only; Q2/Q3/Q6 evidence on C; focus, PCM, recovery and independent cold reopen on successor before transition.|
+|RE2|[E5](https://github.com/mojomast/rizzdaw/issues/33#issuecomment-8001994130) `devin/1798041197-e5-detector-dynamics` `cbed3ad2ae87c7ccaf9b01ca7373e51b5c135aed` 17:22. Author 8 routing + 240 DSP, five ignored. Native reliability and telemetry still open.|5 received, [10 remaining](https://github.com/mojomast/rizzdaw/issues/33#issuecomment-8002028262), E6 compensation first.|
+|PRODUCER|[17:17](https://github.com/mojomast/rizzdaw/pull/209#issuecomment-8001834391) `task/s1-producer-p1` `cfe289153` integrated. `task/s1-producer-p2` from S, implementing velocity after scroll.|1 integrated, [10 remaining](https://github.com/mojomast/rizzdaw/issues/141#issuecomment-8001928089); P3 Piano Roll next.|
+|INSTRUMENTS|[I6](https://github.com/mojomast/rizzdaw/issues/84#issuecomment-8001942656) `task/s1-instruments-i6-grain-editor` `161e5d8d1ccf5d0e86860f8c6c738443a8c59aa7` 17:21. In Gate 4b.|6 received, [8 remaining](https://github.com/mojomast/rizzdaw/issues/82#issuecomment-8001799457), I7 MIDI audition next.|
+|Lucas|[17:14 corrected #8–13](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8001711109), tip `4c0e339c9591d6656d10c226971b7a69cfc50722`. Requested corrective failure/pass evidence. #45 `feat/rizzdaw-45-device-lifecycle` active.|6 in review; 9 including reserves. #54/#55 now use `c970fb6447056a656eac04444057e0710ea6082f`.|
+|AWK01 / Baba / Windows|AWK #16 `a16145164` draft, no new handoff. Baba #37 waiting for qualification. Windows #36 reserved.|Preserve plugin ownership; neutral handoff on admission only.|
+|Astra / specialists|Focus, print, Macro 8 audit, I4/I5 integration, GUI and queue passes completed. Downstream proof `b2f09dc2c` self-tests 7/7. #204 `56a778734` isolated 7/7 standalone, cross-device refusal only.|Verify Gate 4b, protect recovery and historical backups. Macro 8 GUI ownership authoring and native monitor lifecycle remain open.|
+
+## Previous checkpoints (historical)
 
 [Operational board](https://github.com/users/mojomast/projects/1/views/2) · [assignments and exact base keys](s1-packets.md) · [ownership and conflict register](s1-register.md). All four hosts started per Kyle. Confirm a checkout only from a worker receipt or a published topic. Counts refer to accepted queue rows; reconcile overlapping previous evidence before running more tests. At three actionable rows left replenish from existing cards.
 
