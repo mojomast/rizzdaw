@@ -221,16 +221,9 @@ pub(super) fn configure(
     if panel == Panel::Mixer {
         spec = spec.min_size(MIXER_MIN);
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        // A queued close can race one last native pointer-up. Stop it before
-        // Rune dispatches the retired tree's retained drag or text handler.
-        spec = spec
-            .on_window_event(|s, event, tx| event.is_consumable() && !current(s, tx.window_key()));
-    }
     spec.on_key(|s, event, tx| current(s, tx.window_key()) && super::shared_key(s, event, tx))
         .on_key_capture(|s, event, tx| {
-            if !current(s, tx.window_key()) {
+            if !current(s, tx.window_key()) || s.project_path.active() {
                 return true;
             }
             if event.key == rune::Key::Escape
@@ -253,9 +246,7 @@ pub(super) fn configure(
             crate::studio_key_capture(s, event, tx)
         })
         .on_key_up_capture(|s, event, tx| {
-            !current(s, tx.window_key())
-                || crate::forge::keybed::physical_up(s, event, tx)
-                || crate::typing::up(s, event, tx)
+            !current(s, tx.window_key()) || super::shared_key_up(s, event, tx)
         })
         .on_visibility(|s, visible, tx| {
             if current(s, tx.window_key())
@@ -542,7 +533,8 @@ pub(super) fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
         canvas
     };
     // Transfers need the actual client size, not the larger scroll content.
-    grip::observe(root.key("float-mixer-window"), Panel::Mixer)
+    let root = grip::observe(root.key("float-mixer-window"), Panel::Mixer);
+    super::path_guard(s, root, host_w, host_h)
 }
 
 fn split_controls(mut bar: El, p: &Palette, g: Geometry, revision: u64) -> El {

@@ -326,6 +326,9 @@ fn cancel_inspector(s: &mut Studio, floating: bool) -> bool {
 
 fn shared_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     use rune::Key;
+    if s.project_path.active() {
+        return true;
+    }
     // The page belongs to the primary window. Don't let its edit::shortcut
     // fallback or Consolidate act on a whole clip when Delete, Cut, etc.
     // came from the floating Editor (including its chrome). Decline rather
@@ -341,6 +344,61 @@ fn shared_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         }
     }
     crate::studio_key(s, event, tx)
+}
+
+fn shared_key_up(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    // A preview note can predate the dialog. Always service its release,
+    // then keep any remaining key-up out of the panel's controls.
+    crate::forge::keybed::physical_up(s, event, tx)
+        || crate::typing::up(s, event, tx)
+        || s.project_path.active()
+}
+
+// The path field (including a MIDI chooser fallback initiated here) lives in
+// studio-main. Leave the actual panel mounted and its poll owner unchanged.
+// Rune's native event hook isn't used by headless or accessibility actions.
+fn path_guard(s: &Studio, root: El, w: f32, h: f32) -> El {
+    if !s.project_path.active() {
+        return root;
+    }
+    let p = Palette::new(s.style, w, h, 1.);
+    root.inert().child(
+        rune::el()
+            .key("float-project-path")
+            .absolute(0., 0.)
+            .size(w, h)
+            .fill(p.bg.alpha(0.8))
+            .center()
+            .on_mount(|_: &mut Studio, tx| tx.cancel_pointer())
+            .child(
+                p.label(
+                    "Finish entering the path in the main window",
+                    14.,
+                    600.,
+                    p.ink,
+                )
+                .w((w - 24.).clamp(1., 320.))
+                .wrap(),
+            ),
+    )
+}
+
+// Guard the interval before the shared window commits its inert tree too.
+// Lifecycle events, including native close/redock, must still reach Rune.
+#[cfg(not(target_arch = "wasm32"))]
+fn shared_event(s: &mut Studio, event: &rune::WindowEvent, tx: &mut Tx) -> bool {
+    if !event.is_consumable() {
+        return false;
+    }
+    #[cfg(feature = "workspace-experimental")]
+    if !group::current(s, tx.window_key()) {
+        return true;
+    }
+    if !s.project_path.active() || matches!(event, rune::WindowEvent::Key(key) if !key.pressed) {
+        return false;
+    }
+    tx.cancel_pointer();
+    true
 }
 
 fn browser_view(s: &Studio, cx: &mut Cx<Studio>) -> El {
@@ -399,7 +457,7 @@ fn frame(s: &Studio, w: f32, h: f32, panel: Panel, content: El) -> El {
         .child(content);
     #[cfg(feature = "workspace-experimental")]
     let root = group::grip::observe(root, panel);
-    root
+    path_guard(s, root, w, h)
 }
 
 fn mixer_poll(s: &mut Studio, _dt: f64, tx: &mut Tx) -> bool {
@@ -510,6 +568,10 @@ fn open_host(s: &mut Studio, panel: Panel, tx: &mut Tx, inactive: bool) {
     let mut spec = SharedWindowSpec::new(key, panel.title(), (920., 640.), view_for(panel))
         .poll(poll_for(panel))
         .on_placement(record_placement);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        spec = spec.on_window_event(shared_event);
+    }
     #[cfg(feature = "workspace-experimental")]
     {
         spec = group::configure(spec, panel).on_close(group::close);
@@ -519,10 +581,10 @@ fn open_host(s: &mut Studio, panel: Panel, tx: &mut Tx, inactive: bool) {
         spec = spec
             .on_close(close_for(panel))
             .on_key(shared_key)
-            .on_key_capture(crate::studio_key_capture)
-            .on_key_up_capture(|s, event, tx| {
-                crate::forge::keybed::physical_up(s, event, tx) || crate::typing::up(s, event, tx)
+            .on_key_capture(|s, event, tx| {
+                s.project_path.active() || crate::studio_key_capture(s, event, tx)
             })
+            .on_key_up_capture(shared_key_up)
             .on_focus(|s, focused, _| crate::typing::focus(s, focused));
     }
     if let Some(saved) = panel.placement(s).filter(usable_float_placement) {
@@ -586,6 +648,99 @@ mod tests {
         w.key(event.clone());
         w.key_up(event);
         w.frame(0.016);
+    }
+
+    #[test]
+    fn floating_roll_is_inert_during_path_entry_then_resumes_in_place() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("Lead.rizz"))?;
+        let mut s = Studio::new(crate::Score::load(&path, true)?);
+        let midi = dir.path().join("Lead.mid");
+        // One E4 at 480 PPQ. The initial octave begins at C4 (60).
+        std::fs::write(&midi, b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk\0\0\0\x0e\x81\x70\x92\x40\x60\x83\x60\x82\x40\0\0\xff\x2f\0")?;
+        let track = s.song.doc().tracks()[0].id();
+        s.song.ctl.import_midi(track, &midi)?;
+        s.song.reindex();
+        s.select_clip(0, 0);
+        let before = s.song.doc().clone();
+        let depth = s.song.ctl.undo_stack().undo_len();
+        let id = before.tracks()[0].clips()[0].id();
+        let below = format!("notes-cell-{id}-59-0");
+        let mut rt = editor(s);
+        let key = Panel::Editor.key();
+        let ((x, y), (gx, gy)) = rt
+            .with_window(key, |w| {
+                w.set_viewport((1440., 800.), 1.);
+                w.frame(0.016);
+                w.settle_all();
+                assert!(w.find(&format!("notes-cell-{id}-60-0")).is_some());
+                assert!(w.find(&below).is_none());
+                (
+                    w.find("notes-pattern-1").unwrap(),
+                    w.find("notes-grid").unwrap(),
+                )
+            })
+            .unwrap();
+        let exercise = |w: &mut Runtime<Studio>| {
+            w.pointer_down(x, y);
+            w.pointer_up(x, y);
+            w.frame(0.016);
+            w.wheel_event(rune::WheelEvent::new(0., -120.).at(gx, gy));
+            w.frame(0.016);
+        };
+        rt.window_focus(true);
+        rt.frame(0.016);
+        rt.click("project-open-path");
+        rt.frame(0.016);
+        rt.frame(0.016);
+        assert_eq!(rt.presented_focus_key(), Some("project-path"));
+        rt.with_window(key, |w| {
+            w.frame(0.016);
+            assert!(
+                w.elements()
+                    .iter()
+                    .any(|e| e.key.as_deref() == Some("notes-grid") && e.inert)
+            );
+            #[cfg(not(target_arch = "wasm32"))]
+            w.update(|s, tx| {
+                let ime = rune::WindowEvent::Ime(rune::Ime::Commit("曲".into()));
+                assert!(shared_event(s, &ime, tx));
+                assert!(!shared_event(s, &rune::WindowEvent::CloseRequested, tx));
+            });
+            exercise(w);
+            assert!(Arc::ptr_eq(&before, w.state.song.doc()));
+            press(w, Key::Command('z'));
+            assert!(w.find(&below).is_none());
+        })
+        .unwrap();
+        assert!(rt.state.project_path.active());
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        rt.click("project-path-cancel");
+        rt.frame(0.016);
+        assert!(!rt.state.project_path.active());
+        rt.with_window(key, |w| {
+            w.window_focus(true);
+            w.frame(0.016);
+            assert!(w.find(&below).is_none());
+            exercise(w);
+            assert!(w.find(&below).is_some());
+        })
+        .unwrap();
+        let clip = &rt.state.song.doc().tracks()[0].clips()[0];
+        assert_eq!(crate::Controller::midi_grid(clip)?.notes[0].key, 65);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+
+        rt.window_focus(true);
+        rt.frame(0.016);
+        rt.click("project-open-path");
+        rt.frame(0.016);
+        assert!(rt.request_close_window(key));
+        rt.frame(0.016);
+        assert!(rt.state.project_path.active());
+        assert!(!rt.state.layout.float_editor);
+        assert!(rt.find("project-path").is_some());
+        Ok(())
     }
 
     #[test]
