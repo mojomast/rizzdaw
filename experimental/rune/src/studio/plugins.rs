@@ -2,13 +2,15 @@
 use super::{Palette, Studio};
 use rizz_core::{DeviceKind, edit::DeviceTarget};
 use rizz_plugin::{ChildScanner, ScanService, ScanServiceEvent};
-use rune::{El, FileDialogOptions, Tx, el};
+use rune::{El, FileDialogOptions, TextEdit, TextStyle, Tx, el, text_input};
 use std::{path::PathBuf, time::Duration};
 
 #[path = "plugins/device_key.rs"]
 mod device_key;
 #[path = "plugins/inspector.rs"]
 mod inspector;
+#[path = "plugins/manager.rs"]
+pub(super) mod manager;
 
 #[derive(Default)]
 pub struct State {
@@ -16,6 +18,7 @@ pub struct State {
     roots: Vec<PathBuf>,
     status: String,
     offset: usize,
+    search: TextEdit,
     master: bool,
     index: usize,
     param: usize,
@@ -118,7 +121,7 @@ fn short(text: &str, n: usize) -> String {
 
 // A scanner completion can replace the catalog between paint and click. Bind
 // the action to the displayed class and module, never just a reusable ID.
-fn same_scan(
+pub(super) fn same_scan(
     cache: &rizz_plugin::ScanCache,
     key: Option<&rizz_plugin::FileKey>,
     id: &str,
@@ -137,7 +140,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let catalog = ctl.catalog();
     let rack = &s.plugins;
     let mut panel=el().key("plugin-library").size(w,h).fill(p.panel)
-        .child(p.label("Plugin library",22.,700.,p.accent).absolute(24.*u,18.*u))
+        .child(p.label("Plugin Manager",22.,700.,p.accent).absolute(24.*u,18.*u))
         .child(p.control("plugin-scan",if rack.scanner.is_some(){"Cancel scan"}else{"Scan folder…"},120.,true,|_|{}).on_press(scan).absolute(213.*u,18.*u))
         .child(p.label(&rack.status,13.,550.,p.dim).absolute(352.*u,24.*u))
         .child(p.label("Trust the project and folder first. Load, Insert and Activate run native code for this session.",13.,500.,p.dim).absolute(24.*u,59.*u));
@@ -153,17 +156,31 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         )
     };
     let left = (w / u * 0.48).min(680.);
-    let rows = ((h / u - 158.) / 42.).floor().max(1.) as usize;
-    let offset = rack.offset.min(catalog.len().saturating_sub(1));
+    let rows = ((h / u - 158.) / 60.).floor().max(1.) as usize;
+    let results = manager::results(ctl.plugin_cache(), &rack.search.text);
+    let count = results.len();
+    let offset = rack.offset.min(count.saturating_sub(1));
     panel = panel
         .child(
-            p.label(
-                format!("LOCAL   /   {} scanned", catalog.len()),
-                13.,
-                650.,
-                p.accent,
-            )
-            .absolute(24. * u, 105. * u),
+            text_input(&rack.search, TextStyle::new(13. * u, 500.))
+                .key("plugin-find")
+                .single_line()
+                .placeholder("Find plugins", p.dim)
+                .label("Search plugins by name, vendor, format, path, role or status")
+                .size((left - 280.).max(40.) * u, 28. * u)
+                .padding(5. * u)
+                .fill(p.bg)
+                .color(p.ink)
+                .focus_ring(2., 1., p.accent)
+                .on_edit_opt(|s: &mut Studio| Some(&mut s.plugins.search))
+                .on_input_change(|s: &mut Studio, _| s.plugins.offset = 0)
+                .absolute(24. * u, 97. * u),
+        )
+        .child(
+            p.label(format!("{count} found"), 13., 650., p.accent)
+                .w(70. * u)
+                .truncate()
+                .absolute((left - 250.) * u, 105. * u),
         )
         .child(
             p.control("plugin-prev", "Previous", 82., false, move |s| {
@@ -173,16 +190,20 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         )
         .child(
             p.control("plugin-next", "Next", 72., false, move |s| {
-                if offset + rows < s.song.ctl.catalog().len() {
+                if offset + rows < count {
                     s.plugins.offset = offset + rows
                 }
             })
             .absolute((left - 92.) * u, 97. * u),
         );
-    if catalog.is_empty() {
+    if results.is_empty() {
         panel = panel.child(
             p.label(
-                "Scan a folder for CLAP and VST3 instruments and effects.",
+                if rack.search.text.trim().is_empty() {
+                    "Scan a trusted CLAP or VST3 folder."
+                } else {
+                    "No matching plugins or failures."
+                },
                 15.,
                 550.,
                 p.dim,
@@ -191,30 +212,25 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         );
     }
     let eligible = ctl.instrument_target(target).is_ok();
-    for (i, d) in catalog.iter().skip(offset).take(rows).enumerate() {
-        let y = 141. + 42. * i as f32;
+    for (i, row) in results.into_iter().skip(offset).take(rows).enumerate() {
+        let y = 141. + 60. * i as f32;
+        for (line, value) in [row.title, row.detail, row.path].into_iter().enumerate() {
+            let label = if line == 0 {
+                p.label(&value, 14., 650., p.accent)
+            } else {
+                p.label(&value, 11., 500., p.dim)
+            };
+            panel = panel.child(
+                label
+                    .w((left - 134.).max(1.) * u)
+                    .truncate()
+                    .help(value)
+                    .absolute(24. * u, (y + 17. * line as f32) * u),
+            );
+        }
+        let Some(d) = row.plugin else { continue };
         let id = d.id.clone();
         let instrument = d.is_instrument;
-        let role = if instrument { "Instrument" } else { "Effect" };
-        let kind = if id.starts_with("vst3:") {
-            "VST3"
-        } else {
-            "CLAP"
-        };
-        panel = panel
-            .child(
-                p.label(short(&d.name, 35), 14., 650., p.accent)
-                    .absolute(24. * u, y * u),
-            )
-            .child(
-                p.label(
-                    format!("{kind}  /  {role}  /  {}", short(&d.vendor, 25)),
-                    11.,
-                    500.,
-                    p.dim,
-                )
-                .absolute(24. * u, (y + 17.) * u),
-            );
         if d.is_supported() && (!instrument || eligible) {
             let key = ctl
                 .plugin_cache()

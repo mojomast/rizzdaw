@@ -1,4 +1,4 @@
-//! Append one available built-in to the channel named in the picker. The
+//! Append one available effect to the channel named in the picker. The
 //! mixer cursor can differ from both Arrange selection and the Devices rack.
 use super::*;
 use precision::Binding;
@@ -51,7 +51,7 @@ pub(super) fn trigger(s: &Studio, track: &Track, t: Tokens) -> El {
         format!("Add insert to {}", track.name()),
         "+ Insert",
         [76., 24.],
-        format!("Choose a built-in effect to append to {}", track.name()),
+        format!("Choose a built-in or scanned effect for {}", track.name()),
         t,
     )
     .focusable(true)
@@ -66,7 +66,16 @@ pub(super) fn open(s: &mut Studio, binding: Binding, tx: &mut Tx) {
     }
 }
 
-fn append(s: &mut Studio, binding: Binding, kind: BuiltinKind, tx: &mut Tx) {
+enum Choice {
+    Builtin(BuiltinKind),
+    External {
+        plugin: String,
+        name: String,
+        key: rizz_plugin::FileKey,
+    },
+}
+
+fn append(s: &mut Studio, binding: Binding, choice: &Choice, tx: &mut Tx) {
     if s.mix.popup != Some(RoutingPopup::Insert(binding)) {
         return;
     }
@@ -84,12 +93,26 @@ fn append(s: &mut Studio, binding: Binding, kind: BuiltinKind, tx: &mut Tx) {
     let index = track.devices().len();
     let notice = format!(
         "{} added to {} · edit in Devices",
-        kind.label(),
+        match choice {
+            Choice::Builtin(kind) => kind.label(),
+            Choice::External { name, .. } => name.as_str(),
+        },
         track.name()
     );
-    s.run(|ctl| {
-        ctl.insert_builtin(DeviceTarget::Track(id), index, kind)
-            .map(drop)
+    s.run(|ctl| match choice {
+        Choice::Builtin(kind) => ctl
+            .insert_builtin(DeviceTarget::Track(id), index, *kind)
+            .map(drop),
+        Choice::External { plugin, key, .. } => {
+            let cache = ctl.plugin_cache();
+            crate::plugins::same_scan(cache, Some(key), plugin)?;
+            anyhow::ensure!(
+                crate::plugins::manager::effects(cache)
+                    .any(|d| d.id == *plugin && d.path == key.path),
+                "Effect changed · choose again"
+            );
+            ctl.add_effect(DeviceTarget::Track(id), plugin).map(drop)
+        }
     });
     if s.notice.is_empty() {
         s.notice = notice;
@@ -119,18 +142,65 @@ pub(super) fn popup(s: &Studio, binding: Binding, w: f32, h: f32, t: Tokens) -> 
                 format!("Append {} to {name}", kind.label()),
                 t,
             )
-            .on_press(move |s: &mut Studio, tx: &mut Tx| append(s, binding, kind, tx))
+            .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                append(s, binding, &Choice::Builtin(kind), tx)
+            })
+            .absolute(0., y),
+        );
+        y += 28.;
+    }
+    let cache = s.song.ctl.plugin_cache();
+    let keys: HashMap<_, _> = cache
+        .entries
+        .iter()
+        .map(|e| (&e.key.path, &e.key))
+        .collect();
+    let mut header = 32.;
+    for d in crate::plugins::manager::effects(cache) {
+        let Some(&key) = keys.get(&d.path) else {
+            continue;
+        };
+        header = 52.;
+        let choice = Choice::External {
+            plugin: d.id.clone(),
+            name: d.name.clone(),
+            key: key.clone(),
+        };
+        let format = if d.id.starts_with("vst3:") {
+            "VST3"
+        } else {
+            "CLAP"
+        };
+        let help = format!(
+            "Insert {} on {name} · {format} · {} · runs native code this session. Trust the project and module first.",
+            d.name,
+            d.path.display()
+        );
+        let caption = text(format!("Insert {format} · {}", d.name))
+            .font(LABEL)
+            .color(t.text)
+            .w(202.)
+            .truncate_fade();
+        rows = rows.child(
+            route_button(
+                format!("mix-external-{}-{key:?}", d.id),
+                help.clone(),
+                caption,
+                false,
+                [212., 26.],
+                help,
+                t,
+            )
+            .on_press(move |s: &mut Studio, tx: &mut Tx| append(s, binding, &choice, tx))
             .absolute(0., y),
         );
         y += 28.;
     }
     // The I shortcut also works when the title row gives way to meters.
-    let visible = y.min((h - 54.).clamp(28., 252.));
-    popup_frame(232., 42. + visible, title.clone(), t)
-        .absolute(
-            ((w - 232.) * 0.5).max(0.),
-            ((h - 42. - visible) * 0.5).max(0.),
-        )
+    let visible = y.min((h - header - 22.).clamp(28., 252.));
+    let height = header + 10. + visible;
+    let mut frame = popup_frame(232., height, title.clone(), t)
+        .absolute(((w - 232.) * 0.5).max(0.), ((h - height) * 0.5).max(0.))
         .child(
             text(title.clone())
                 .font(LABEL)
@@ -139,8 +209,16 @@ pub(super) fn popup(s: &Studio, binding: Binding, w: f32, h: f32, t: Tokens) -> 
                 .truncate_fade()
                 .help_when_truncated(title)
                 .absolute(10., 8.),
-        )
-        .child(
-            popup_row_scroll("mix-insert-scroll".into(), 212., visible, y, rows).absolute(10., 32.),
-        )
+        );
+    if header > 32. {
+        frame = frame.child(
+            text("External FX run native code")
+                .font(CAPTION)
+                .color(t.text)
+                .absolute(10., 29.),
+        );
+    }
+    frame.child(
+        popup_row_scroll("mix-insert-scroll".into(), 212., visible, y, rows).absolute(10., header),
+    )
 }
