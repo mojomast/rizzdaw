@@ -688,5 +688,246 @@ fn tempo_stale_strings_print_allows_compose_restore_and_reprint_while_trimmed_st
     });
     rt.frame(0.016);
     assert!(rt.find(&restore).is_none());
+    assert!(label(&rt, "strings-status-hint").contains("Backing changed"));
+    Ok(())
+}
+
+#[test]
+fn restore_blockers_explain_real_predicate_and_valid_restore_keeps_print_and_redo() -> Result<()> {
+    use crate::workspace::{self, Panel};
+    use crate::workspace_ui::native_part::{NativePartAction, NativePartHost};
+    use rizzdaw_rune::controller::manifold::{Attack, Values};
+
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut s = studio(&dir)?;
+    s.switch(crate::Page::Arrange);
+    s.layout.bottom_open = true;
+    s.layout.bottom_tab = crate::layout::BottomTab::Editor;
+    s.layout.float_editor = false;
+    workspace::open(&mut s);
+    native_part::open_editor(&mut s);
+    assert!(workspace::mounted(&s, Panel::Strings));
+    assert!(!workspace::mounted(&s, Panel::Notes));
+
+    let (track, part) = selected(&s).unwrap();
+    let instance = part.instance();
+    let doc = s.song.doc().clone();
+    let mut base = Values::default();
+    base.bow_pressure = 0.55;
+    s.song
+        .ctl
+        .apply_string_patch(&doc, track, instance, base, Attack::Bow)?;
+    let doc = s.song.doc().clone();
+    s.song.ctl.replace_manifold_notes(
+        &doc,
+        track,
+        instance,
+        vec![super::super::Note {
+            occurrence: 1,
+            channel: 0,
+            key: 64,
+            velocity: 100,
+            start: 0,
+            duration: 960,
+        }],
+    )?;
+    workspace_sync(&mut s);
+    let score = selected(&s).unwrap().1;
+    let key = format!("strings-{}-{track}-{instance}", s.session_id);
+    let restore = format!("wui-np-{key}-restore");
+
+    let mut rt = compose(s);
+    click(&mut rt, "strings-print");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while rt.state.native.job.is_some() {
+        assert!(std::time::Instant::now() < deadline, "{}", rt.state.notice);
+        rt.update(|s, tx| {
+            native_part::poll(s, tx);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(4));
+    }
+    rt.frame(0.016);
+    assert!(rt.find(&restore).is_some());
+    let printed_clip = rt.state.song.doc().track(track).unwrap().clips()[0].id();
+    let printed_media = rt.state.song.doc().track(track).unwrap().clips()[0].media();
+    let stale_revision = rt.state.song.ctl.document_revision();
+
+    // 1. Locked track blocks restore and explains the lock.
+    rt.state.song.ctl.set_track_locked(track, true)?;
+    rt.update(|s, tx| {
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(rt.find(&restore).is_none());
+    assert!(label(&rt, "strings-status-hint").contains("Track is locked"));
+    let locked_doc = rt.state.song.doc().clone();
+    let locked_rev = rt.state.song.ctl.document_revision();
+    rt.state.native_part_intent(NativePartAction::Restore {
+        key: key.clone(),
+        revision: locked_rev,
+    });
+    assert!(std::sync::Arc::ptr_eq(&locked_doc, rt.state.song.doc()));
+    rt.state.song.ctl.set_track_locked(track, false)?;
+    rt.update(|s, tx| {
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(rt.find(&restore).is_some());
+
+    // 2. Extra clip on the track blocks restore and explains extra clips.
+    rt.state.song.ctl.duplicate_clip(printed_clip)?;
+    rt.update(|s, tx| {
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(rt.find(&restore).is_none());
+    assert!(label(&rt, "strings-status-hint").contains("extra clips"));
+    let extra_doc = rt.state.song.doc().clone();
+    let extra_rev = rt.state.song.ctl.document_revision();
+    rt.state.native_part_intent(NativePartAction::Restore {
+        key: key.clone(),
+        revision: extra_rev,
+    });
+    assert!(std::sync::Arc::ptr_eq(&extra_doc, rt.state.song.doc()));
+    rt.update(|s, tx| {
+        s.run(|c| c.undo().map(drop));
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(rt.find(&restore).is_some());
+
+    // 3. Changed backing (trimmed clip) blocks restore and explains backing change.
+    rt.state
+        .song
+        .ctl
+        .trim_clip(printed_clip, rizz_core::edit::TrimEdge::End, -120)?;
+    rt.update(|s, tx| {
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(rt.find(&restore).is_none());
+    assert!(label(&rt, "strings-status-hint").contains("Backing changed"));
+    let trimmed_doc = rt.state.song.doc().clone();
+    let trimmed_rev = rt.state.song.ctl.document_revision();
+    rt.state.native_part_intent(NativePartAction::Restore {
+        key: key.clone(),
+        revision: trimmed_rev,
+    });
+    assert!(std::sync::Arc::ptr_eq(&trimmed_doc, rt.state.song.doc()));
+    rt.update(|s, tx| {
+        s.run(|c| c.undo().map(drop));
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(rt.find(&restore).is_some());
+
+    // 4. Pending Strings draft on another track blocks restore and explains the draft.
+    let doc_for_second = rt.state.song.doc().clone();
+    let second_track = rt.state.song.ctl.add_manifold_track(&doc_for_second)?;
+    let second_idx = rt
+        .state
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == second_track)
+        .unwrap();
+    let first_idx = rt
+        .state
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == track)
+        .unwrap();
+    rt.state.track = second_idx;
+    rt.update(|s, tx| {
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    draft(&mut rt.state, [0.4, 0.7, 0.25, 0.15, 0.2, 0.5, 0.75]);
+    assert!(super::super::draft_pending(&rt.state));
+    rt.state.track = first_idx;
+    rt.update(|s, tx| {
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(rt.find(&restore).is_none());
+    assert!(label(&rt, "strings-status-hint").contains("finish its draft"));
+    let draft_doc = rt.state.song.doc().clone();
+    let draft_rev = rt.state.song.ctl.document_revision();
+    rt.state.native_part_intent(NativePartAction::Restore {
+        key: key.clone(),
+        revision: draft_rev,
+    });
+    assert!(std::sync::Arc::ptr_eq(&draft_doc, rt.state.song.doc()));
+    rt.state.track = second_idx;
+    rt.update(|s, tx| {
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    click(&mut rt, "strings-cancel");
+    assert!(!super::super::draft_pending(&rt.state));
+    rt.state.track = first_idx;
+    rt.update(|s, tx| {
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(rt.find(&restore).is_some());
+
+    // 5. Stale revision is rejected without mutating document or redo stack.
+    // Undo the second track creation so can_redo() is true, then fire a stale revision.
+    rt.update(|s, tx| {
+        s.run(|c| c.undo().map(drop));
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(rt.state.song.ctl.undo_stack().can_redo());
+    let before_stale = rt.state.song.doc().clone();
+    rt.state.native_part_intent(NativePartAction::Restore {
+        key: key.clone(),
+        revision: stale_revision,
+    });
+    assert!(std::sync::Arc::ptr_eq(&before_stale, rt.state.song.doc()));
+    assert!(rt.state.song.ctl.undo_stack().can_redo());
+
+    // 6. Valid restore recovers exact score, preserves printed media, and supports undo/redo.
+    click(&mut rt, &restore);
+    let (_, restored) = selected(&rt.state).unwrap();
+    assert!(!restored.has_backing());
+    assert_eq!(restored, score);
+    assert!(
+        rt.state.song.doc().media().contains_key(&printed_media),
+        "printed WAV media remains in document media table for undo"
+    );
+
+    rt.update(|s, tx| {
+        s.run(|c| c.undo().map(drop));
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(selected(&rt.state).unwrap().1.has_backing());
+    assert!(rt.state.song.ctl.undo_stack().can_redo());
+
+    rt.update(|s, tx| {
+        s.run(|c| c.redo().map(drop));
+        workspace_sync(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert_eq!(selected(&rt.state).unwrap().1, score);
+    assert!(rt.state.song.doc().media().contains_key(&printed_media));
     Ok(())
 }
