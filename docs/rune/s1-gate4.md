@@ -36,4 +36,6 @@ Further CP4d exact replay: 33 Forge controller/transport/stem and six audition c
 
 ### Successor crossing candidate
 
+**119/119 targeted**: 3 PRINT, 6 focused UI, 64 Grains/relink, one preceding-reader crossover and 45 session/float lifecycle checks. Integrated as `3b4ee6c1e9bc9203c8e42ef89d4bc3ab9970477e`; differences from candidate limited to documentation.
+
 `task/astra093-s1-gate4b` `f6a695d59574a14348d6bf99f754f7182bd3ea61`, tree `ae2106d4b47913c6d282837f8e33ab1126c95f97`, parents `0c8680995e67ea81361126008ba89da244b778a4` and `96fbe82b5c85a8d301b872a92ee41f06b7deb856`. Includes CP4d, I6 and test-only #208 timing. Built ordinary Studio (284349496 bytes, `afa124d03303a3afcf731f4a8ec626e533261c8f87e7cd5d433fc38e1089e3b3`); Studio test 225143664 bytes `1074696526db222bac36e7836782be097b481b43ea3fe17ca5b90ef5b6cd85b1`, library test 74686200 bytes `971a58158a52e71adce6fce77b76a67a480ac5050524254e6bc20d18a32abe1b`. Separate ordinary journey required; Gate 4 delivery above belongs to its own SHA.
