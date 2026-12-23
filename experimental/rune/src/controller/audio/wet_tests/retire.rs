@@ -4,6 +4,8 @@ use super::*;
 use crate::controller::Controller;
 use rizz_audio_io::{StreamCallbacks, StreamFault, fake::FakeDevice};
 use rizz_engine::alloc_guard;
+use std::sync::Weak;
+use std::time::Instant;
 
 fn device() -> FakeBackend {
     let backend = FakeBackend::new();
@@ -82,6 +84,75 @@ fn full_retirement_queue_keeps_sounding_then_installs_latest_plan() -> Result<()
     assert!(held.upgrade().is_none() && skipped.upgrade().is_none());
     studio.replace(Some(track))?;
     assert!(audible(studio.block()));
+    Ok(())
+}
+
+#[test]
+#[ignore = "serialized release with external timeout: controlled drain and collector stop-to-join"]
+fn controlled_retirement_timing() -> Result<()> {
+    const CAPACITY: usize = 64;
+
+    // Keep the producer alive but idle through each measurement. Only the
+    // retire queue should own the old plans when stepping ends.
+    fn fill(depth: usize) -> Result<(Studio, Vec<Weak<RenderPlan>>)> {
+        let track = direct(TrackId::new(), DeviceId::new());
+        let mut studio = Studio::new(&track, true)?;
+        studio.block();
+        assert!(studio._retired.is_empty());
+        let mut retired = Vec::with_capacity(depth);
+        for n in 1..=depth {
+            retired.push(Arc::downgrade(&studio.plan));
+            studio.replace(None)?;
+            studio.block();
+            assert_eq!(studio._retired.len(), n);
+        }
+        let engine = studio.renderer.engine.as_ref().unwrap();
+        assert_eq!(engine.config().retire_queue_capacity, CAPACITY);
+        assert!(!engine.has_held_plan());
+        assert_eq!(studio.handle.status().snapshot().missed_plan_count, 0);
+        assert_eq!(
+            studio.handle.installed_generation(),
+            Some(studio.plan.generation())
+        );
+        assert_eq!(retired.len(), depth);
+        assert!(retired.iter().all(|plan| plan.strong_count() == 1));
+        Ok((studio, retired))
+    }
+
+    for repeat in 1..=3 {
+        for depth in [0, 1, CAPACITY] {
+            let (mut studio, retired) = fill(depth)?;
+            let drain_depth = studio._retired.len();
+            let start = Instant::now();
+            let drained = studio._retired.drain();
+            let drain_ns = start.elapsed().as_nanos();
+            assert_eq!(drained, depth);
+            // Short drains can fall below clock resolution.
+            if depth == CAPACITY {
+                assert!(drain_ns > 0);
+            }
+            assert!(studio._retired.is_empty());
+            assert!(retired.iter().all(|plan| plan.strong_count() == 0));
+            drop(studio);
+
+            // The worker can drain before stop. This measures the entire
+            // stop call through join, not queue residence or a worst case.
+            let (studio, retired) = fill(depth)?;
+            let pre_spawn_depth = studio._retired.len();
+            let collector = Collector::spawn(studio._retired)?;
+            let start = Instant::now();
+            let returned = collector.stop();
+            let stop_to_join_ns = start.elapsed().as_nanos();
+            let queue = returned.expect("collector must join and return its queue");
+            assert!(stop_to_join_ns > 0);
+            assert!(queue.is_empty());
+            assert!(retired.iter().all(|plan| plan.strong_count() == 0));
+            eprintln!(
+                "controlled_retirement repeat={repeat} capacity={CAPACITY} drain_depth={drain_depth} drained={drained} drain_ns={drain_ns} pre_spawn_depth={pre_spawn_depth} stop_to_join_ns={stop_to_join_ns} returned_depth={}",
+                queue.len()
+            );
+        }
+    }
     Ok(())
 }
 
