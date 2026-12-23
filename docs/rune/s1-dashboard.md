@@ -1,5 +1,10 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 10 · combined instrument candidate
+
+* [Gate 4g](s1-register.md) staged for duplicate Strings names and recovery of a cancelled Granular print. I17–20 and the I7 Stop correction remain. RE2 E14 `1bbe4ce8e` received; sparse synthetic impulses do not measure continuous tails. E13 receipt pending, E15–21 queued.
+* [Lucas batch 1](https://github.com/mojomast/rizzdaw/issues/14#issuecomment-8004635148): verified three upstream revisions and four fixture digests. #65/#68/#57 underway, three follow-ons. RE1 independent CP4d execution still gates Baba. PRODUCER P3 and Gate 4f replay pending.
+
 ### Cycle 8 · publication and UI ownership
 
 * RE1 CP4d independent execution pending. [UI01 acknowledged](https://github.com/mojomast/rizzdaw/issues/107#issuecomment-8004415032) U01–03 on `afa702af8`; coordinate U01 pitch input with PRODUCER P8. PRODUCER P3 and Gate 4f replay still pending.

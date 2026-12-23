@@ -1,5 +1,11 @@
 # S1 integration and conflict register
 
+## Gate 4g · isolated, awaiting execution
+
+* `task/astra093-s1-gate4g` `6b119fae284317192d580cae1cd258baaae76454`, tree `062e047e3f6d747e1807fed4eee45a52378b6b4a`. Base `c844c8a69` + I15 `3efdfc02f` via `653c9a334`, then I16 `6b12ed6a8`. Four changed files match their respective authors exactly. Both locks unchanged. Author results 31 native-part and 65 Grains passes; replay together including ignored legacy crossover. Separate from Gate 4f, which also appends instrument tests.
+* Upstream Manifold #27 `b9b84ce02`, #28 `0ceb52808`, #29 `9591cd1ac` all direct children of `bc5ab3b7f`. Missing-package companion proposal isolated; rollback and swap are test-only. No upstream execution credited.
+* #204 local `a7a3dba7b` standalone 9/9 includes refusal of identical-byte stage substitution after link failure. Protected test copy 7,462,560 bytes SHA-256 `74aa92424458787d510dc5172c2a3271fa531941eeef940ca36df9a1079cd298`.
+
 ## Cycle 8 · safety probes
 
 * #204 local test-only child `c8e651fbbe324cf8a867dbc3ef2741671323d682` of `56a778734`. Standalone Linux GNU 8/8 including simultaneous link/link, link/no-replace move and move/move. One winner, losing stage intact, both identities and bytes verified after retry. Forced hard-link unavailability; actual FAT remains open. Protected test copy 7,451,792 bytes SHA-256 `9d3a0d4e8c5aa08aeedea40aba254c1448c163d793f56958a498d6fc8a55761f`.
