@@ -1293,3 +1293,62 @@ fn shift_selected_drag_previews_cancels_and_moves_together() -> anyhow::Result<(
     assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
     Ok(())
 }
+
+#[test]
+fn duplicate_action_refuses_boundary_collision_then_copies_trimmed_fades() -> anyhow::Result<()> {
+    use rune::{Env, Runtime};
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/afterglow/Afterglow.rizz.json");
+    let mut studio = Studio::new(crate::Score::load(&path, true)?);
+    studio.switch(Page::Arrange);
+    let mut rt = Runtime::new(studio, crate::view, (1100., 620.), Env::new(true, 1.));
+    rt.frame(0.);
+    rt.settle_all();
+    rt.state.notice.clear();
+    let lane = rt.state.song.doc().tracks()[0].clone();
+    let source = lane.clips()[0].id();
+    rt.state.select_clip(0, 0);
+    rt.frame(0.016);
+
+    let untouched = rt.state.song.doc().clone();
+    let undo = rt.state.song.ctl.undo_stack().undo_len();
+    rt.state.apply_action("duplicate");
+    assert!(
+        rt.state.notice.contains("would overlap"),
+        "{}",
+        rt.state.notice
+    );
+    assert!(Arc::ptr_eq(&untouched, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+    assert_eq!(rt.state.selected().unwrap().id(), source);
+
+    rt.state.run(|ctl| {
+        ctl.trim_clip(source, TrimEdge::End, -3840)?;
+        ctl.set_fade(source, 120, 240, FadeShape::EqualPower)
+    });
+    assert!(rt.state.notice.is_empty(), "{}", rt.state.notice);
+    let ready = rt.state.song.doc().clone();
+    rt.state.apply_action("duplicate");
+    assert!(rt.state.notice.is_empty(), "{}", rt.state.notice);
+    let lane = rt.state.song.doc().tracks()[0].clone();
+    assert_eq!(lane.clips().len(), 3);
+    let duplicate = rt.state.selected().unwrap().id();
+    assert_ne!(duplicate, source);
+    let copy = lane.clip(duplicate).unwrap();
+    let original = lane.clip(source).unwrap();
+    assert_eq!((copy.start(), copy.end()), (Ticks(3840), Ticks(7680)));
+    assert_eq!(copy.source_offset(), original.source_offset());
+    assert_eq!(
+        (copy.fade_in(), copy.fade_out(), copy.fade_shape()),
+        (Ticks(120), Ticks(240), FadeShape::EqualPower)
+    );
+    rt.settle_all();
+
+    rt.state.undo();
+    assert!(Arc::ptr_eq(&ready, rt.state.song.doc()), "one Studio undo");
+    assert_eq!(rt.state.song.doc().tracks()[0].clips().len(), 2);
+    rt.state.redo();
+    assert_eq!(rt.state.song.doc().tracks()[0].clips().len(), 3);
+    assert!(rt.state.song.doc().tracks()[0].clip(duplicate).is_some());
+    Ok(())
+}
