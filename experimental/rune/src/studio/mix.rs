@@ -165,6 +165,8 @@ pub struct State {
     send_entry: send_entry::State,
     duck_trigger_drafts: HashMap<TrackId, bool>,
     popup: Option<RoutingPopup>,
+    #[cfg(feature = "workspace-experimental")]
+    route_generation: u64,
     cursor: Option<MixerStrip>,
     control_row: MixerControlRow,
     control_column: usize,
@@ -2353,6 +2355,7 @@ fn open_routing_popup(s: &mut Studio, popup: RoutingPopup, tx: &mut Tx) {
 fn close_routing_popup(s: &mut Studio, tx: &mut Tx, restore_focus: bool) {
     if let Some(RoutingPopup::Send { track, index }) = s.mix.popup.take()
         && restore_focus
+        && !s.mix.sends.from_return
         && let Some(strip) = routing_strip(s, track)
     {
         // The add button can turn into an expander and removal shifts the
@@ -2368,6 +2371,7 @@ fn close_routing_popup(s: &mut Studio, tx: &mut Tx, restore_focus: bool) {
         };
     }
     s.mix.sends.picker = None;
+    s.mix.sends.from_return = false;
     #[cfg(feature = "workspace-experimental")]
     s.mix.chooser.dismiss();
     if restore_focus {
@@ -3097,7 +3101,7 @@ fn send_popup(s: &Studio, strip: &RoutingStrip, index: usize, w: f32, h: f32, t:
             .absolute(10.0, list_y + list_h + 5.0),
         );
     }
-    if w >= 2. * width + 180. && h >= 430. {
+    if !s.mix.sends.from_return && w >= 2. * width + 180. && h >= 430. {
         popup
             .anchored(send_target_key(track, index), Side::Left, Align::Start, 3.)
             .anchored_margin(6.)
@@ -6725,6 +6729,130 @@ mod tests {
         rt.frame(0.016);
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         assert!(detail_text(&rt, "mix-route-summary").contains("Post"));
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn r12_return_rows_edit_the_source_slot_and_undo_in_place() -> anyhow::Result<()> {
+        let (mut rt, first, returns) = routing_runtime(2)?;
+        let bus = returns[1];
+        let second = rt.state.song.doc().tracks()[1].id();
+        rt.state.song.ctl.set_mix_send(second, Some(bus), -7.)?;
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        rt.set_viewport((680., 220.), 1.);
+        rt.frame(0.);
+        rt.update(move |s, tx| move_mixer_cursor(s, MixerStrip::Track(bus), tx));
+        rt.frame(0.016);
+        rt.click("mix-route-open");
+        rt.frame(0.016);
+        let first_row = detail_text(&rt, "mix-route-feed-0-label");
+        assert!(first_row.contains("Carbon break") && first_row.contains("Send 2"));
+        key(&mut rt, Key::Down);
+        assert_eq!(focused_key(&rt).as_deref(), Some("mix-route-feed-1"));
+        assert!(detail_text(&rt, "mix-route-feed-1-label").contains("Soft sub"));
+        rt.click("mix-route-feed-0");
+        rt.frame(0.016);
+        assert_eq!(
+            rt.state.mix.popup,
+            Some(RoutingPopup::Send {
+                track: first,
+                index: 1
+            })
+        );
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.click(&format!("mix-send-tap-pre-{first}"));
+        rt.frame(0.016);
+        key(&mut rt, Key::Escape);
+        key(&mut rt, Key::Escape);
+        assert_eq!(rt.state.mix.cursor, Some(MixerStrip::Track(bus)));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        let strip = routing_strip(&rt.state, first).unwrap();
+        assert!(!strip.sends[0].pre && strip.sends[1].pre);
+        assert!(!routing_strip(&rt.state, second).unwrap().sends[0].pre);
+        assert!(rt.state.song.ctl.undo()?);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn r12_send_here_requires_confirmation_and_respects_feedback() -> anyhow::Result<()> {
+        for blocked in [false, true] {
+            let (mut rt, source, returns) = routing_runtime(1)?;
+            let bus = returns[1];
+            if blocked {
+                rt.state.song.ctl.set_mix_duck(source, Some(bus), 6.)?;
+            }
+            let before = rt.state.song.doc().clone();
+            let depth = rt.state.song.ctl.undo_stack().undo_len();
+            rt.frame(0.);
+            rt.click(&format!("mix-select-{bus}"));
+            rt.frame(0.016);
+            key(&mut rt, Key::Text("r".into()));
+            assert_eq!(focused_key(&rt).as_deref(), Some("mix-route-here"));
+            key(&mut rt, Key::Enter);
+            assert_eq!(focused_key(&rt).as_deref(), Some("mix-route-source-0"));
+            key(&mut rt, Key::Enter);
+            assert_eq!(focused_key(&rt).as_deref(), Some("mix-send-search"));
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+            key(&mut rt, Key::Enter);
+            if blocked {
+                assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+                assert!(detail_text(&rt, "mix-send-count").contains("Feeds this track"));
+            } else {
+                let strip = routing_strip(&rt.state, source).unwrap();
+                assert_eq!(strip.sends[0].target, returns[0]);
+                assert_eq!(
+                    strip.sends[1],
+                    SendSlot {
+                        target: bus,
+                        db: -12.,
+                        pre: false
+                    }
+                );
+                assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+                assert!(rt.state.song.ctl.undo()?);
+                assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn r12_held_incoming_or_guided_row_cannot_follow_an_undo_aba() -> anyhow::Result<()> {
+        for guided in [false, true] {
+            let (mut rt, source, returns) = routing_runtime(1)?;
+            let bus = returns[0];
+            rt.frame(0.);
+            rt.click(&format!("mix-select-{bus}"));
+            rt.frame(0.016);
+            rt.click("mix-route-open");
+            rt.frame(0.016);
+            let row = if guided {
+                rt.click("mix-route-here");
+                rt.frame(0.016);
+                "mix-route-source-0"
+            } else {
+                "mix-route-feed-0"
+            };
+            let (x, y) = rt.find(row).unwrap();
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(0.016);
+            let before = rt.state.song.doc().clone();
+            rt.state.song.ctl.set_pan(source, 0.25)?;
+            assert!(rt.state.song.ctl.undo()?);
+            rt.frame(0.016);
+            rt.pointer_up(x, y);
+            rt.frame(0.016);
+            assert!(rt.state.mix.sends.picker.is_none());
+            assert!(rt.find("mix-send-search").is_none());
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+            assert!(rt.state.song.ctl.redo()?);
+        }
         Ok(())
     }
 

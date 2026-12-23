@@ -1,12 +1,17 @@
 //! Selected-strip routing stays reachable when vertical space belongs to the
 //! faders. This is an index into the same send picker, not another editor.
 use super::*;
+#[path = "routes/incoming.rs"]
+mod feeds;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Owner {
     session: rizz_core::ProjectId,
     revision: u64,
     track: TrackId,
+    generation: u64,
+    picking: bool,
+    start: usize,
 }
 
 impl Owner {
@@ -15,14 +20,22 @@ impl Owner {
             session: s.session_id,
             revision: strip.revision,
             track: strip.track,
+            generation: s.mix.route_generation,
+            picking: false,
+            start: 0,
         }
     }
 
     pub fn current(self, s: &Studio) -> bool {
         self.session == s.session_id
             && self.revision == s.song.ctl.document_revision()
+            && self.generation == s.mix.route_generation
             && resolve_mixer_cursor(s, &bank::Projection::for_view(s).order)
                 == Some(MixerStrip::Track(self.track))
+    }
+
+    fn active(self, s: &Studio) -> bool {
+        s.mix.popup == Some(RoutingPopup::Routes(self)) && self.current(s)
     }
 }
 
@@ -41,7 +54,7 @@ fn destination(strip: &RoutingStrip, slot: SendSlot) -> String {
 
 fn incoming(strip: &RoutingStrip, bank: &bank::Projection) -> Option<String> {
     let feeds = bank.incoming.get(&strip.track)?;
-    let &(source, slot) = feeds.first()?;
+    let &bank::Feed { source, slot, .. } = feeds.first()?;
     let name = track_label(&strip.sources, source).unwrap_or("Missing source");
     Some(format!("{} in · {} ← {name}", feeds.len(), tap(slot)))
 }
@@ -154,7 +167,7 @@ pub(super) fn trigger(
     } else if let Some(feed) = incoming(strip, bank) {
         feed
     } else if track_label(&strip.destinations, strip.track).is_some() {
-        "No sends in · select a source, then R → + Send".into()
+        "No sends in · Send here → choose a source".into()
     } else if strip.destinations.is_empty() {
         "+ Send · add a reverb or delay return".into()
     } else {
@@ -230,21 +243,32 @@ pub(super) fn open(s: &mut Studio, tx: &mut Tx) {
         s.notice = sends::STALE.into();
         return;
     };
-    let owner = Owner::new(s, strip);
-    open_routing_popup(s, RoutingPopup::Routes(owner), tx);
-    if !strip.sends.is_empty() {
-        let key = format!("mix-route-edit-{}", selected_send(s, strip));
-        tx.focus(key.clone(), false);
-        tx.scroll_into_view_in("mix-route-scroll", key);
+    let key = if !strip.sends.is_empty() {
+        format!("mix-route-edit-{}", selected_send(s, strip))
+    } else if bank.incoming.contains_key(&id) {
+        feeds::key(false, 0)
+    } else if track_label(&strip.destinations, id).is_some() {
+        feeds::GUIDE.into()
     } else if strip.destinations.is_empty() {
-        tx.focus("mix-route-reverb", false);
+        "mix-route-reverb".into()
     } else {
-        tx.focus("mix-route-add", false);
-    }
+        "mix-route-add".into()
+    };
+    let owner = Owner::new(s, strip);
+    present(s, owner, key, tx);
+}
+
+fn present(s: &mut Studio, mut owner: Owner, key: String, tx: &mut Tx) {
+    // Retire held presses even when revisiting the same page without an edit.
+    s.mix.route_generation = s.mix.route_generation.wrapping_add(1);
+    owner.generation = s.mix.route_generation;
+    open_routing_popup(s, RoutingPopup::Routes(owner), tx);
+    tx.focus(key.clone(), false);
+    tx.scroll_into_view_in("mix-route-scroll", key);
 }
 
 fn review(s: &mut Studio, owner: Owner, index: usize, wet: Option<ReturnKind>, tx: &mut Tx) {
-    if s.mix.popup != Some(RoutingPopup::Routes(owner)) || !owner.current(s) {
+    if !owner.active(s) || owner.picking {
         return;
     }
     let Some(mut strip) = routing_strip(s, owner.track) else {
@@ -301,117 +325,117 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
     let output = strip.output.map_or("Master", |id| {
         track_label(&strip.sources, id).unwrap_or("Missing bus")
     });
-    let title = format!("{name}   /   Out → {output}");
+    let title = if owner.picking {
+        format!("Send here → {name}")
+    } else {
+        format!("{name}   /   Out → {output}")
+    };
     let width = (w - 12.).clamp(216., 392.);
     let inner = width - 20.;
     let mut body = el().key(format!(
-        "mix-route-owner-{}-{}-{}",
-        owner.session, owner.revision, owner.track
+        "mix-route-owner-{}-{}-{}-{}",
+        owner.session, owner.revision, owner.track, owner.generation
     ));
     let mut y = 0.;
-    if let Some(feeds) = incoming(strip, &bank) {
-        body = body.child(
-            text(feeds.clone())
-                .font(CAPTION)
-                .color(t.text)
-                .key("mix-route-incoming")
-                .help_when_truncated(feeds)
-                .w(inner)
-                .truncate_fade()
-                .absolute(0., y),
-        );
-        y += 19.;
+    if track_label(&strip.destinations, owner.track).is_some()
+        || bank.incoming.contains_key(&owner.track)
+    {
+        let (rows, height) = feeds::view(s, owner, &bank, inner, t);
+        body = body.child(rows.absolute(0., y));
+        y += height;
     }
-    for (i, &slot) in strip.sends.iter().enumerate() {
-        let label = format!("{}. {}", i + 1, destination(strip, slot));
-        let face = el()
-            .key(format!("mix-route-edit-{i}"))
-            .role("button")
-            .label(format!("Edit send {label}"))
-            .help(format!(
-                "{} · Edit tap, gain or destination",
-                sends::gain_label(strip, slot)
-            ))
-            .size(inner, 24.)
-            .radius(3.)
-            .fill(t.raised)
-            .hover_fill(t.accent.alpha(0.15))
-            .focus_ring(1., 1., t.accent)
-            .child(
-                text(label)
-                    .key(format!("mix-route-slot-{i}"))
+    if !owner.picking {
+        for (i, &slot) in strip.sends.iter().enumerate() {
+            let label = format!("{}. {}", i + 1, destination(strip, slot));
+            let face = el()
+                .key(format!("mix-route-edit-{i}"))
+                .role("button")
+                .label(format!("Edit send {label}"))
+                .help(format!(
+                    "{} · Edit tap, gain or destination",
+                    sends::gain_label(strip, slot)
+                ))
+                .size(inner, 24.)
+                .radius(3.)
+                .fill(t.raised)
+                .hover_fill(t.accent.alpha(0.15))
+                .focus_ring(1., 1., t.accent)
+                .child(
+                    text(label)
+                        .key(format!("mix-route-slot-{i}"))
+                        .font(CAPTION)
+                        .color(t.text)
+                        .w(inner - 12.)
+                        .truncate_fade()
+                        .absolute(6., 4.),
+                );
+            body = body.child(
+                t.interactive(face)
+                    .press_on_return()
+                    .on_press(move |s: &mut Studio, tx: &mut Tx| review(s, owner, i, None, tx))
+                    .absolute(0., y),
+            );
+            y += 27.;
+        }
+        let index = strip.sends.len();
+        if index < v2::MAX_SENDS {
+            if !strip.destinations.is_empty() {
+                body = body.child(
+                    route_action(
+                        "mix-route-add".into(),
+                        format!("Choose a bus for {name}"),
+                        "+ Send · choose a bus",
+                        [inner, 24.],
+                        "Choose a tap, then confirm a destination.".into(),
+                        t,
+                    )
+                    .on_press(move |s: &mut Studio, tx: &mut Tx| review(s, owner, index, None, tx))
+                    .absolute(0., y),
+                );
+                y += 29.;
+            }
+            let hint = "Add a 100% wet return, then confirm the send";
+            body = body.child(
+                text(hint)
                     .font(CAPTION)
-                    .color(t.text)
-                    .w(inner - 12.)
+                    .color(t.secondary)
+                    .w(inner)
                     .truncate_fade()
-                    .absolute(6., 4.),
+                    .help_when_truncated(hint)
+                    .absolute(0., y + 3.),
             );
-        body = body.child(
-            t.interactive(face)
-                .press_on_return()
-                .on_press(move |s: &mut Studio, tx: &mut Tx| review(s, owner, i, None, tx))
-                .absolute(0., y),
-        );
-        y += 27.;
-    }
-    let index = strip.sends.len();
-    if index < v2::MAX_SENDS {
-        if !strip.destinations.is_empty() {
+            y += 19.;
+            let half = (inner - 6.) / 2.;
+            for (kind, key, label, x) in [
+                (ReturnKind::Reverb, "reverb", "+ Reverb", 0.),
+                (ReturnKind::Delay, "delay", "+ Delay", half + 6.),
+            ] {
+                let help = "Creates a return now. Review Post-fader at -12 dB next; cancel to leave the return unconnected.";
+                body = body.child(
+                    route_action(
+                        format!("mix-route-{key}"),
+                        format!("{label} · {hint}"),
+                        label,
+                        [half, 24.],
+                        help.into(),
+                        t,
+                    )
+                    .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                        review(s, owner, index, Some(kind), tx)
+                    })
+                    .absolute(x, y),
+                );
+            }
+            y += 27.;
+        } else {
             body = body.child(
-                route_action(
-                    "mix-route-add".into(),
-                    format!("Choose a bus for {name}"),
-                    "+ Send · choose a bus",
-                    [inner, 24.],
-                    "Choose a tap, then confirm a destination.".into(),
-                    t,
-                )
-                .on_press(move |s: &mut Studio, tx: &mut Tx| review(s, owner, index, None, tx))
-                .absolute(0., y),
+                text("All sends used · edit or remove one")
+                    .font(MICRO)
+                    .color(t.secondary)
+                    .absolute(0., y),
             );
-            y += 29.;
+            y += 16.;
         }
-        let hint = "Add a 100% wet return, then confirm the send";
-        body = body.child(
-            text(hint)
-                .font(CAPTION)
-                .color(t.secondary)
-                .w(inner)
-                .truncate_fade()
-                .help_when_truncated(hint)
-                .absolute(0., y + 3.),
-        );
-        y += 19.;
-        let half = (inner - 6.) / 2.;
-        for (kind, key, label, x) in [
-            (ReturnKind::Reverb, "reverb", "+ Reverb", 0.),
-            (ReturnKind::Delay, "delay", "+ Delay", half + 6.),
-        ] {
-            let help = "Creates a return now. Review Post-fader at -12 dB next; cancel to leave the return unconnected.";
-            body = body.child(
-                route_action(
-                    format!("mix-route-{key}"),
-                    format!("{label} · {hint}"),
-                    label,
-                    [half, 24.],
-                    help.into(),
-                    t,
-                )
-                .on_press(move |s: &mut Studio, tx: &mut Tx| {
-                    review(s, owner, index, Some(kind), tx)
-                })
-                .absolute(x, y),
-            );
-        }
-        y += 27.;
-    } else {
-        body = body.child(
-            text("All sends used · edit or remove one")
-                .font(MICRO)
-                .color(t.secondary)
-                .absolute(0., y),
-        );
-        y += 16.;
     }
     let height = (y + 40.).min((h - 12.).max(42.));
     popup_frame(width, height, format!("Routes · {title}"), t)

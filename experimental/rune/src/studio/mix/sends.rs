@@ -7,6 +7,9 @@ use std::sync::Weak;
 #[derive(Default)]
 pub(super) struct State {
     pub picker: Option<Binding>,
+    // A destination-side picker has no source anchor: the source may be
+    // folded or offscreen. Keep the bank cursor on the reviewing return.
+    pub from_return: bool,
     pub draft_pre: bool,
     pub gestures: HashMap<RoutingTarget, Binding>,
     #[cfg(feature = "workspace-experimental")]
@@ -133,6 +136,7 @@ pub(super) fn open(s: &mut Studio, strip: &RoutingStrip, index: usize, tx: &mut 
         return;
     }
     s.mix.sends.picker = Some(Binding::capture(s, strip, index));
+    s.mix.sends.from_return = false;
     s.mix.sends.draft_pre = false;
     open_routing_popup(
         s,

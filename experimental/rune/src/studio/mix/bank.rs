@@ -3,6 +3,14 @@
 use super::*;
 use std::sync::Weak;
 
+#[cfg(feature = "workspace-experimental")]
+#[derive(Clone, Copy)]
+pub(super) struct Feed {
+    pub source: TrackId,
+    pub index: usize,
+    pub slot: SendSlot,
+}
+
 pub(super) struct Projection {
     document: Weak<rizz_core::Document>,
     revision: u64,
@@ -13,7 +21,7 @@ pub(super) struct Projection {
     pub order: Vec<MixerStrip>,
     pub routes: Vec<RoutingStrip>,
     #[cfg(feature = "workspace-experimental")]
-    pub incoming: HashMap<TrackId, Vec<(TrackId, SendSlot)>>,
+    pub incoming: HashMap<TrackId, Vec<Feed>>,
     routes_by_id: HashMap<TrackId, usize>,
     rows: usize,
     routing_height: f32,
@@ -42,11 +50,12 @@ impl Projection {
         let incoming = {
             let mut feeds = HashMap::<_, Vec<_>>::new();
             for route in &routes {
-                for &slot in &route.sends {
-                    feeds
-                        .entry(slot.target)
-                        .or_default()
-                        .push((route.track, slot));
+                for (index, &slot) in route.sends.iter().enumerate() {
+                    feeds.entry(slot.target).or_default().push(Feed {
+                        source: route.track,
+                        index,
+                        slot,
+                    });
                 }
             }
             feeds

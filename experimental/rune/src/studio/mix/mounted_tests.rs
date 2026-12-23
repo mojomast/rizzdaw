@@ -96,6 +96,7 @@ fn r12_routes_in_default_and_compact_docks_connect_and_undo_without_resize() -> 
             }]
         );
         let summary = label(&rt, "mix-route-summary");
+        let connected = rt.state.song.doc().clone();
         assert!(
             summary.contains("Post")
                 && summary.contains("-12.00 dB")
@@ -118,7 +119,13 @@ fn r12_routes_in_default_and_compact_docks_connect_and_undo_without_resize() -> 
             assert_eq!(rt.state.mix.cursor, Some(MixerStrip::Track(id)));
             if id == bus.id() {
                 assert!(label(&rt, "mix-route-title").contains(bus.name()));
-                assert!(label(&rt, "mix-route-incoming").contains("Carbon break"));
+                assert!(label(&rt, "mix-route-feed-0-label").contains("Carbon break"));
+                assert!(element(&rt, "mix-route-feed-0").focused);
+                press(&mut rt, Key::Enter);
+                assert!(element(&rt, "mix-send-search").focused);
+                assert!(label(&rt, "mix-send-preview").contains("Carbon break"));
+                assert!(Arc::ptr_eq(&connected, rt.state.song.doc()));
+                press(&mut rt, Key::Escape);
             } else {
                 assert!(element(&rt, "mix-route-edit-0").focused);
             }
