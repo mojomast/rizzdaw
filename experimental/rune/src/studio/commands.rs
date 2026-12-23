@@ -65,13 +65,22 @@ impl State {
             .enumerate()
             .filter_map(|(i, &(name, keys, _))| {
                 let mut text = format!("{name} {keys}").to_ascii_lowercase();
-                if matches!(name, PLAY_STOP | PLAY_PAUSE) {
-                    text.push_str(" playback");
-                }
-                #[cfg(feature = "manifold-experimental")]
-                if matches!(COMMANDS[i].2, Add(Create::Strings)) {
-                    text.push_str(" plucked bowed instrument");
-                }
+                // Short menu labels should not cost the palette its synonyms.
+                text.push_str(match name {
+                    PLAY_STOP | PLAY_PAUSE => " playback",
+                    OPEN_NOTES => " piano roll",
+                    OPEN_SAMPLER => " an audio clip",
+                    #[cfg(feature = "workspace-experimental")]
+                    OPEN_GRAINS => " grains sample tool audio clip",
+                    #[cfg(all(
+                        feature = "workspace-experimental",
+                        feature = "manifold-experimental"
+                    ))]
+                    OPEN_STRINGS => " editor bowed presets",
+                    #[cfg(feature = "manifold-experimental")]
+                    ADD_STRINGS => " editable native part plucked bowed instrument",
+                    _ => "",
+                });
                 query
                     .split_whitespace()
                     .all(|word| text.contains(word))
@@ -89,6 +98,24 @@ impl State {
 // Keep both verbs searchable even when only one is the current action.
 pub(super) const PLAY_STOP: &str = "Play / stop";
 pub(super) const PLAY_PAUSE: &str = "Play / pause";
+
+// Shared with Arrange and the application menus. Only Add creates a new lane.
+pub(super) const ADD_AUDIO: &str = "Add audio track";
+pub(super) const ADD_FORGE: &str = "Add Forge instrument track";
+pub(super) const ADD_DRUMS: &str = "Add Drum Rack track";
+pub(super) const ADD_RETURN: &str = "Add empty Return bus";
+#[cfg(feature = "manifold-experimental")]
+pub(super) const ADD_STRINGS: &str = "Add Strings track · Pluck/Bow";
+pub(super) const OPEN_NOTES: &str = "Open MIDI notes";
+pub(super) const OPEN_SAMPLER: &str = "Open Sampler · slice";
+#[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+pub(super) const OPEN_STRINGS: &str = "Open Strings · Bow pressure";
+#[cfg(feature = "workspace-experimental")]
+pub(super) const OPEN_GRAINS: &str = if cfg!(feature = "manifold-experimental") {
+    "Open Granular · audio → print"
+} else {
+    "Open Granular · audio preview"
+};
 
 pub(super) fn playback_name(name: &'static str, playing: bool) -> &'static str {
     match (name, playing) {
@@ -141,11 +168,7 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     #[cfg(feature = "workspace-experimental")]
     ("Open Compose workspace", "", Run(|s, _| open_compose(s))),
     #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
-    (
-        "Open Strings editor · Bow pressure & bowed presets",
-        "",
-        Run(open_strings),
-    ),
+    (OPEN_STRINGS, "", Run(open_strings)),
     ("Mixer", "Ctrl+2", Show(Page::Mixer)),
     ("Devices / effects", "Ctrl+3", Show(Page::Devices)),
     ("Edit clips", "Ctrl+4", Show(Page::Edit)),
@@ -154,11 +177,7 @@ const COMMANDS: &[(&str, &str, Action)] = &[
         "Ctrl+E",
         Run(|s, _| s.edit_selected()),
     ),
-    (
-        "MIDI notes / piano roll",
-        "Ctrl+5 / Alt+1",
-        Show(Page::Notes),
-    ),
+    (OPEN_NOTES, "Ctrl+5 / Alt+1", Show(Page::Notes)),
     (
         "Drums / step sequencer",
         "Ctrl+6 / Alt+2",
@@ -179,17 +198,9 @@ const COMMANDS: &[(&str, &str, Action)] = &[
         }),
     ),
     ("Routing", "", Show(Page::Routing)),
-    (
-        "Sampler · slice an audio clip",
-        "Alt+3",
-        Show(Page::Sampler),
-    ),
+    (OPEN_SAMPLER, "Alt+3", Show(Page::Sampler)),
     #[cfg(feature = "workspace-experimental")]
-    (
-        "Open Grains · granular sample tool · needs an audio clip",
-        "",
-        Run(open_grains),
-    ),
+    (OPEN_GRAINS, "", Run(open_grains)),
     (
         "Crossfade selected overlap",
         "",
@@ -261,15 +272,12 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     ("Bounce / consolidate / print", "", Show(Page::Bounce)),
     ("Comp takes / crossfade", "", Show(Page::Comp)),
     ("Relink missing media", "", Show(Page::Relink)),
-    ("Add audio track", "", Add(Create::Audio)),
-    ("Add instrument track · Forge", "", Add(Create::Forge)),
-    ("Add Drum Rack track", "", Add(Create::Drums)),
+    (ADD_AUDIO, "", Add(Create::Audio)),
+    (ADD_FORGE, "", Add(Create::Forge)),
+    (ADD_DRUMS, "", Add(Create::Drums)),
     #[cfg(feature = "manifold-experimental")]
-    (
-        "Add Strings track · editable native part · Pluck / Bow",
-        "",
-        Add(Create::Strings),
-    ),
+    (ADD_STRINGS, "", Add(Create::Strings)),
+    (ADD_RETURN, "", Run(add_return)),
     ("Move track up", "", Edit("track-up")),
     ("Move track down", "", Edit("track-down")),
     ("Freeze track", "", Run(|s, _| s.freeze_track())),
@@ -430,6 +438,27 @@ fn focus_instrument(s: &Studio, tx: &mut Tx, page: Page) {
         _ => "notes-grid",
     };
     tx.focus(grid, tx.focus_visible());
+}
+
+/// Use the Mixer's real bus transaction. A return has no send until one is
+/// assigned, and must not be synthesized by renaming an ordinary audio lane.
+pub(super) fn add_return(s: &mut Studio, _tx: &mut Tx) {
+    if !tracks::can_create(s) {
+        return;
+    }
+    let mut added = None;
+    s.run(|ctl| {
+        added = Some(ctl.add_return(rizzdaw_rune::mixer::ReturnKind::Empty)?);
+        Ok(())
+    });
+    if let Some(index) =
+        added.and_then(|id| s.song.doc().tracks().iter().position(|t| t.id() == id))
+    {
+        super::forge::track_added(s);
+        s.select_track(index);
+        s.reveal_track();
+        s.notice = "Empty Return added · assign a send in Mixer".into();
+    }
 }
 
 pub(super) fn add_track(s: &mut Studio, tx: &mut Tx, kind: Create) {

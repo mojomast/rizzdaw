@@ -1324,20 +1324,24 @@ impl Palette {
                     tx.instant();
                 },
             )
-            .child(
-                self.label(
-                    format!(
-                        "TRACKS   {:02}–{:02} / {:02}",
-                        first + usize::from(!tracks.is_empty()),
-                        (first + count).min(tracks.len()),
-                        tracks.len()
-                    ),
-                    10.,
-                    700.,
-                    self.dim,
-                )
-                .absolute(16. * u, 9. * u),
-            );
+            .child(super::menus::add_track_button(s, self).absolute(5. * u, 3. * u));
+        // Share the existing ruler gutter; never move lanes or their drop targets.
+        let range = format!(
+            "{:02}–{:02} / {:02}",
+            first + usize::from(!tracks.is_empty()),
+            (first + count).min(tracks.len()),
+            tracks.len()
+        );
+        let room = ((x / u - 112.) / 7.) as usize;
+        let count_label = if range.chars().count() <= room {
+            range
+        } else {
+            short(&tracks.len().to_string(), room)
+        };
+        body = body.child(
+            self.label(count_label, 10., 700., self.dim)
+                .absolute(107. * u, 9. * u),
+        );
         body = body.child(
             el().key("ruler")
                 .size(width, ruler)

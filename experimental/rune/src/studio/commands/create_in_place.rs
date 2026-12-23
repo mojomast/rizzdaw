@@ -9,7 +9,10 @@ use std::sync::Arc;
 
 fn session(dir: &rizzdaw_cli::Staging) -> anyhow::Result<Runtime<Studio>> {
     let path = crate::Controller::create(&dir.path().join("Create.rizz"))?;
-    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    arrange(Studio::new(crate::Score::load(&path, true)?))
+}
+
+fn arrange(mut s: Studio) -> anyhow::Result<Runtime<Studio>> {
     s.switch(Page::Arrange);
     s.layout.bottom_open = false;
     s.layout.bottom_tab = BottomTab::Mixer;
@@ -55,6 +58,96 @@ fn choose(rt: &mut Runtime<Studio>, query: &str, row: usize, count: usize) {
 fn docked(s: &Studio, panel: Panel) {
     assert!(s.page == Page::Arrange, "{}", s.notice);
     assert!(workspace::mounted(s, panel), "{}", s.notice);
+}
+
+fn arrange_choice(rt: &mut Runtime<Studio>, row: &str) {
+    rt.click("arrange-add-track");
+    assert!(rt.find(row).is_some(), "missing {row}");
+    rt.click(row);
+    rt.frame(0.016);
+    assert!(!rt.state.menus.is_open());
+}
+
+#[test]
+fn arrange_granular_loads_selected_audio_without_creating_a_track() -> anyhow::Result<()> {
+    use std::time::{Duration, Instant};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/afterglow/Afterglow.rizz.json");
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    s.select_clip(0, 0);
+    let mut rt = arrange(s)?;
+    let before = rt.state.song.doc().clone();
+    let clip = rt.state.selected().unwrap().id();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    arrange_choice(&mut rt, "menu-grains");
+    docked(&rt.state, Panel::Grains);
+    assert_eq!(rt.presented_focus_key(), Some("wui-tab-grains"));
+    rt.click("grain-selected-clip");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while rt.find("grain-sources").is_none() {
+        rt.update(|s, tx| {
+            workspace::sync(s, tx);
+        });
+        rt.frame(0.016);
+        assert!(Instant::now() < deadline, "{}", rt.state.notice);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        rt.find("grain-print").is_some(),
+        cfg!(feature = "manifold-experimental")
+    );
+    assert_eq!(rt.state.selected().unwrap().id(), clip);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    Ok(())
+}
+
+#[test]
+fn arrange_adds_owned_instruments_and_opens_editors_without_edits() -> anyhow::Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut rt = session(&dir)?;
+    command(&mut rt, "compose");
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let blank = rt.state.song.doc().clone();
+    arrange_choice(&mut rt, "menu-add-drums");
+    docked(&rt.state, Panel::Drums);
+    let drum = &rt.state.song.doc().tracks()[rt.state.track];
+    assert!(blank.track(drum.id()).is_none());
+    assert!(
+        rt.state
+            .song
+            .ctl
+            .drum_rack(rt.state.selected().unwrap().id())
+            .is_ok()
+    );
+    arrange_choice(&mut rt, "menu-add-forge");
+    docked(&rt.state, Panel::Notes);
+    let forge = &rt.state.song.doc().tracks()[rt.state.track];
+    assert!(forge.native_instrument().is_some_and(|slot| slot.enabled));
+    assert_eq!(
+        crate::Controller::midi_grid(rt.state.selected().unwrap())?.bars,
+        4
+    );
+    #[cfg(feature = "manifold-experimental")]
+    {
+        arrange_choice(&mut rt, "menu-add-strings");
+        docked(&rt.state, Panel::Strings);
+        assert!(crate::typing::native_candidate(
+            &rt.state.song.doc().tracks()[rt.state.track]
+        ));
+    }
+    let created = rt.state.song.doc().clone();
+    let track = rt.state.track;
+    let adds = 2 + usize::from(cfg!(feature = "manifold-experimental"));
+    assert_eq!(created.tracks().len(), blank.tracks().len() + adds);
+    arrange_choice(&mut rt, "notes");
+    docked(&rt.state, Panel::Notes);
+    arrange_choice(&mut rt, "sampler");
+    assert!(rt.state.page == Page::Sampler);
+    assert_eq!(rt.state.track, track);
+    assert!(Arc::ptr_eq(&created, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + adds);
+    Ok(())
 }
 
 #[test]

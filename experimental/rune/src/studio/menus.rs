@@ -18,7 +18,7 @@
 //!   walk the menu bar itself.
 //! - Long menus (View carries every workspace and tool page) fit the window
 //!   and scroll, rather than growing columns or nested submenus.
-use super::{Page, Palette, Studio, session};
+use super::{Page, Palette, Studio, commands, session, tracks::Create};
 use rizzdaw_rune::design::{Accent, Direction, tooltip_keys};
 use rune::{Align, Color, El, HasPopup, Key, KeyEvent, Side, Transition, Tx, el};
 use std::cell::Cell;
@@ -37,6 +37,8 @@ pub enum Menu {
     View,
     Transport,
     Help,
+    /// Anchored to Arrange, not a sixth menu-bar trigger.
+    AddTrack,
 }
 
 const MENUS: [(Menu, &str); 5] = [
@@ -70,13 +72,19 @@ fn trigger_rects(u: f32, zoom: f32) -> [(Menu, [f32; 4]); 5] {
     out
 }
 
-fn trigger_key(menu: Menu) -> String {
-    let name = MENUS
+fn menu_name(menu: Menu) -> &'static str {
+    MENUS
         .into_iter()
         .find(|(m, _)| *m == menu)
         .map(|(_, n)| n)
-        .unwrap_or("Menu");
-    format!("menu-{}", name.to_ascii_lowercase())
+        .unwrap_or("Add Track")
+}
+
+fn trigger_key(menu: Menu) -> String {
+    if menu == Menu::AddTrack {
+        return "arrange-add-track".into();
+    }
+    format!("menu-{}", menu_name(menu).to_ascii_lowercase())
 }
 
 pub struct State {
@@ -198,9 +206,11 @@ fn menu_for_letter(letter: char) -> Option<Menu> {
 }
 
 fn bar_walk(s: &mut Studio, tx: &mut Tx, menu: Menu, dir: isize) {
-    let pos = MENUS.iter().position(|(m, _)| *m == menu).unwrap_or(0) as isize;
+    let Some(pos) = MENUS.iter().position(|(m, _)| *m == menu) else {
+        return;
+    };
     let n = MENUS.len() as isize;
-    let (next, _) = MENUS[(pos + dir).rem_euclid(n) as usize];
+    let (next, _) = MENUS[(pos as isize + dir).rem_euclid(n) as usize];
     open_keyboard(s, tx, next);
 }
 
@@ -372,6 +382,52 @@ fn toggle(s: &mut Studio, tx: &mut Tx, menu: Menu) {
     tx.instant();
 }
 
+pub(super) fn add_track_button(s: &Studio, p: &Palette) -> El {
+    let u = p.scale;
+    let shown = s.menus.open == Some(Menu::AddTrack);
+    let mut trigger = el()
+        .key(trigger_key(Menu::AddTrack))
+        .role("button")
+        .label("Add Track")
+        .focusable(true)
+        .expanded(shown)
+        .has_popup(HasPopup::Menu)
+        .size(96. * u, 24. * u)
+        .center()
+        .radius(4. * u)
+        .fill(if shown {
+            p.accent
+        } else {
+            p.accent.alpha(0.14)
+        })
+        .hover_fill(if shown {
+            p.accent
+        } else {
+            p.accent.alpha(0.25)
+        })
+        .focus_ring(2., 1., p.accent)
+        // Handle these before the containing arrangement can seek or change lanes.
+        .on_key(|s: &mut Studio, event, tx| {
+            if event.mods == rune::Mods::NONE && matches!(event.key, Key::Enter | Key::Down) {
+                open(s, Menu::AddTrack);
+                tx.instant();
+                return true;
+            }
+            false
+        })
+        .on_press(|s: &mut Studio, tx: &mut Tx| toggle(s, tx, Menu::AddTrack))
+        .child(p.label(
+            "+ Add Track ▾",
+            12.,
+            650.,
+            if shown { p.bg } else { p.accent },
+        ));
+    if shown {
+        trigger = trigger.controls("menu-popup");
+    }
+    trigger
+}
+
 enum Role {
     Action,
     Check(bool),
@@ -504,6 +560,17 @@ fn pages(s: &Studio) -> Vec<(&'static str, Page, &'static str, bool)> {
     .collect()
 }
 
+fn append_track_actions(list: &mut Vec<Entry>) {
+    list.extend([
+        Entry::item("menu-add-audio", commands::ADD_AUDIO, "", true),
+        Entry::item("menu-add-forge", commands::ADD_FORGE, "", true),
+        #[cfg(feature = "manifold-experimental")]
+        Entry::item("menu-add-strings", commands::ADD_STRINGS, "", true),
+        Entry::item("menu-add-drums", commands::ADD_DRUMS, "", true),
+        Entry::item("menu-add-return", commands::ADD_RETURN, "", true),
+    ]);
+}
+
 fn entries(s: &Studio, menu: Menu) -> Vec<Entry> {
     use super::commands::{PLAY_PAUSE, PLAY_STOP, playback_name};
     use Entry::Separator as Sep;
@@ -570,10 +637,22 @@ fn entries(s: &Studio, menu: Menu) -> Vec<Entry> {
             list.push(item("menu-quit", "Quit RizzDAW", "Ctrl+Q", true));
             list
         }
+        Menu::AddTrack => {
+            let mut list = Vec::new();
+            append_track_actions(&mut list);
+            list.push(Sep);
+            #[cfg(feature = "workspace-experimental")]
+            list.push(item("menu-grains", commands::OPEN_GRAINS, "", true));
+            list.push(item("notes", commands::OPEN_NOTES, "Ctrl+5", true));
+            list.push(item("sampler", commands::OPEN_SAMPLER, "Alt+3", true));
+            #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+            list.push(item("menu-strings", commands::OPEN_STRINGS, "", true));
+            list
+        }
         Menu::Edit => {
             let undo = s.song.ctl.undo_stack().can_undo();
             let redo = s.song.ctl.undo_stack().can_redo();
-            vec![
+            let mut list = vec![
                 item("edit-undo", "Undo", "Ctrl+Z", undo),
                 item("edit-redo", "Redo", "Ctrl+Y", redo),
                 Sep,
@@ -587,10 +666,9 @@ fn entries(s: &Studio, menu: Menu) -> Vec<Entry> {
                 item("menu-split", "Split at playhead", "S", true),
                 item("menu-consolidate", "Consolidate clips", "Ctrl+J", true),
                 Sep,
-                item("menu-add-forge", "Add Forge instrument track", "", true),
-                #[cfg(feature = "manifold-experimental")]
-                item("menu-add-strings", "Add Strings · Pluck / Bow", "", true),
-            ]
+            ];
+            append_track_actions(&mut list);
+            list
         }
         Menu::View => {
             let mut list: Vec<Entry> = pages(s)
@@ -636,18 +714,8 @@ fn entries(s: &Studio, menu: Menu) -> Vec<Entry> {
             {
                 list.push(Sep);
                 #[cfg(feature = "manifold-experimental")]
-                list.push(item(
-                    "menu-strings",
-                    "Strings editor · Bow pressure",
-                    "",
-                    true,
-                ));
-                list.push(item(
-                    "menu-grains",
-                    "Grains · needs an audio clip",
-                    "",
-                    true,
-                ));
+                list.push(item("menu-strings", commands::OPEN_STRINGS, "", true));
+                list.push(item("menu-grains", commands::OPEN_GRAINS, "", true));
             }
             list.push(Sep);
             list.extend([
@@ -793,10 +861,9 @@ fn execute(s: &mut Studio, tx: &mut Tx, key: &str) {
         open_appearance(s, tx, ring);
         return;
     }
-    // A transport action removes the focused menu row. Use the same
-    // low-priority hand-back as Escape, respecting pointer modality.
-    if s.menus.open == Some(Menu::Transport) {
-        tx.return_focus(trigger_key(Menu::Transport), tx.focus_visible());
+    // Return to the trigger unless the action explicitly focuses an editor.
+    if let Some(menu @ (Menu::Transport | Menu::AddTrack)) = s.menus.open {
+        tx.return_focus(trigger_key(menu), tx.focus_visible());
     }
     s.menus.close();
     tx.instant();
@@ -840,13 +907,16 @@ fn execute(s: &mut Studio, tx: &mut Tx, key: &str) {
         "menu-select-all" => edit_action(s, "select-all"),
         "menu-split" => edit_action(s, "split"),
         "menu-consolidate" => super::bounce::consolidate(s),
-        "menu-add-forge" => super::commands::add_track(s, tx, super::tracks::Create::Forge),
+        "menu-add-audio" => commands::add_track(s, tx, Create::Audio),
+        "menu-add-forge" => commands::add_track(s, tx, Create::Forge),
+        "menu-add-drums" => commands::add_track(s, tx, Create::Drums),
+        "menu-add-return" => commands::add_return(s, tx),
         #[cfg(feature = "manifold-experimental")]
-        "menu-add-strings" => super::commands::add_track(s, tx, super::tracks::Create::Strings),
+        "menu-add-strings" => commands::add_track(s, tx, Create::Strings),
         #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
-        "menu-strings" => super::commands::open_strings(s, tx),
+        "menu-strings" => commands::open_strings(s, tx),
         #[cfg(feature = "workspace-experimental")]
-        "menu-grains" => super::commands::open_grains(s, tx),
+        "menu-grains" => commands::open_grains(s, tx),
         "menu-zoom-in" => {
             s.switch(Page::Arrange);
             s.zoom_at(true, None);
@@ -1010,7 +1080,10 @@ fn item_mnemonic(item: &Item) -> Option<char> {
         "menu-select-all" => 'a',
         "menu-split" => 's',
         "menu-consolidate" => 'j',
+        "menu-add-audio" => 'i',
         "menu-add-forge" => 'f',
+        "menu-add-drums" => 'k',
+        "menu-add-return" => 'b',
         "menu-add-strings" => 'p',
         "menu-strings" => 'w',
         "menu-grains" => 'l',
@@ -1308,7 +1381,11 @@ fn item_row(
         row = row.checked(on);
     }
     if item.enabled {
-        row = row.on_press(move |s: &mut Studio, tx: &mut Tx| execute(s, tx, key));
+        row = row.on_press(move |s: &mut Studio, tx: &mut Tx| {
+            if s.menus.open == Some(menu) {
+                execute(s, tx, key);
+            }
+        });
     }
     let ink = if item.enabled { p.ink } else { p.dim };
     // Checkzone: checkboxes and radios draw a tick when on; the column stays
@@ -1361,7 +1438,7 @@ pub fn bar(s: &Studio, p: &Palette, w: f32) -> El {
     let triggers = trigger_rects(u, s.ui_zoom);
     for ((menu, name), (_, rect)) in MENUS.into_iter().zip(triggers) {
         let shown = s.menus.open == Some(menu);
-        let key = format!("menu-{}", name.to_ascii_lowercase());
+        let key = trigger_key(menu);
         let mut trigger = el()
             .key(key.clone())
             .role("menuitem")
@@ -1395,13 +1472,7 @@ pub fn bar(s: &Studio, p: &Palette, w: f32) -> El {
         if shown {
             trigger = trigger.controls("menu-popup");
         }
-        let access = match menu {
-            Menu::File => "F",
-            Menu::Edit => "E",
-            Menu::View => "V",
-            Menu::Transport => "T",
-            Menu::Help => "H",
-        };
+        let access = &name[..1];
         let trigger = tooltip_keys(trigger, format!("Open the {name} menu"), ["Alt", access]);
         row = row.child(trigger.absolute(rect[0], 4. * u));
     }
@@ -1480,12 +1551,7 @@ pub fn bar(s: &Studio, p: &Palette, w: f32) -> El {
 pub fn dismiss(s: &mut Studio, tx: &mut Tx, ring: bool) {
     if let Some(menu) = s.menus.open {
         s.menus.close();
-        let name = MENUS
-            .into_iter()
-            .find(|(m, _)| *m == menu)
-            .map(|(_, n)| n)
-            .unwrap_or("Menu");
-        tx.return_focus(format!("menu-{}", name.to_ascii_lowercase()), ring);
+        tx.return_focus(trigger_key(menu), ring);
         tx.instant();
     }
 }
@@ -1505,12 +1571,8 @@ pub fn overlay(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         return el();
     };
     let u = p.scale;
-    let name = MENUS
-        .into_iter()
-        .find(|(m, _)| *m == menu)
-        .map(|(_, n)| n)
-        .unwrap_or("Menu");
-    let trigger = format!("menu-{}", name.to_ascii_lowercase());
+    let name = menu_name(menu);
+    let trigger = trigger_key(menu);
     let list = entries(s, menu);
     let content = content_height(&list) * u;
     let avail = (h - (BAR_H + 16.) * u).max(120. * u);
@@ -1870,6 +1932,49 @@ mod tests {
     }
 
     #[test]
+    fn arrange_add_track_cancels_then_adds_audio_and_a_real_return() -> anyhow::Result<()> {
+        use rizz_engine::mix::v2;
+        use std::sync::Arc;
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("Add.rizz"))?;
+        let mut rt = runtime_for(&path)?;
+        rt.state.switch(Page::Arrange);
+        rt.frame(0.);
+        let blank = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        rt.click("arrange-add-track");
+        rt.frame(0.016);
+        let tree = rt.accessibility_tree();
+        let (_, trigger) = accessible(&tree, "arrange-add-track");
+        assert_eq!(trigger.role(), AkRole::Button);
+        assert_eq!(trigger.is_expanded(), Some(true));
+        assert_eq!(trigger.controls(), &[accessible(&tree, "menu-popup").0]);
+        key(&mut rt, Key::Escape);
+        assert_eq!(rt.presented_focus_key(), Some("arrange-add-track"));
+        assert!(Arc::ptr_eq(&blank, rt.state.song.doc()));
+
+        key(&mut rt, Key::Enter);
+        key(&mut rt, Key::Home);
+        key(&mut rt, Key::Enter);
+        let audio = rt.state.song.doc().clone();
+        let lane = &audio.tracks()[rt.state.track];
+        assert!(blank.track(lane.id()).is_none());
+        assert!(lane.clips().is_empty() && lane.native_instrument().is_none());
+        assert_eq!(audio.tracks().len(), blank.tracks().len() + 1);
+        rt.click("arrange-add-track");
+        rt.click("menu-add-return");
+        let bus = &rt.state.song.doc().tracks()[rt.state.track];
+        assert!(audio.track(bus.id()).is_none());
+        assert_eq!(v2::Patch::read(bus).unwrap().role, v2::Role::Return);
+        assert!(bus.devices().is_empty());
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 2);
+        rt.click("menu-edit");
+        rt.click("edit-undo");
+        assert!(Arc::ptr_eq(&audio, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[test]
     fn edit_menu_starts_an_editable_instrument_from_blank_in_one_step() -> anyhow::Result<()> {
         let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
         let path = crate::Controller::create(&dir.path().join("Blank.rizz"))?;
@@ -2223,7 +2328,7 @@ mod tests {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/afterglow/Afterglow-Mix.rizz.json");
         let s = Studio::new(crate::Score::load(&path, true).unwrap());
-        for (menu, _) in MENUS {
+        for (menu, _) in MENUS.into_iter().chain([(Menu::AddTrack, "Add Track")]) {
             for entry in entries(&s, menu) {
                 let Entry::Item(item) = entry else { continue };
                 let (_sc_x, max_chars) =
