@@ -259,6 +259,24 @@ fn context_text(ctx: &StemContext) -> &'static str {
     }
 }
 
+fn value_dbfs(value: f32) -> String {
+    if value == f32::NEG_INFINITY {
+        "zero pre-dither".to_owned()
+    } else if value.is_finite() {
+        format!("{value:+.1}")
+    } else {
+        "—".to_owned()
+    }
+}
+
+fn channel_dbfs(side: &str, value: f32) -> String {
+    if value == f32::NEG_INFINITY {
+        format!("{side} zero pre-dither")
+    } else {
+        format!("{side}{}", value_dbfs(value))
+    }
+}
+
 fn measurement_text(m: &StemMeasurement) -> String {
     match m {
         StemMeasurement::Missing => "no measurement".to_owned(),
@@ -268,8 +286,11 @@ fn measurement_text(m: &StemMeasurement) -> String {
         }
         StemMeasurement::Measured { peak_dbfs, rms_dbfs } => {
             format!(
-                "peak L{:+.1} R{:+.1} dBFS · RMS L{:+.1} R{:+.1} dBFS",
-                peak_dbfs[0], peak_dbfs[1], rms_dbfs[0], rms_dbfs[1]
+                "peak {} {} dBFS · RMS {} {} dBFS",
+                channel_dbfs("L", peak_dbfs[0]),
+                channel_dbfs("R", peak_dbfs[1]),
+                channel_dbfs("L", rms_dbfs[0]),
+                channel_dbfs("R", rms_dbfs[1]),
             )
         }
     }
@@ -330,20 +351,35 @@ pub fn report_view<S: ExportReportHost + 'static>(
 
     // 277: master summary distinct from stems.
     if let Some(peak) = model.master_peak_dbfs {
+        let clip = if model.master_clipped { " · CLIPPED" } else { "" };
+        let accessible_clip = if model.master_clipped { ", clipped" } else { "" };
+        let both_zero = peak == [f32::NEG_INFINITY; 2];
+        let shown = if both_zero {
+            format!("master — silent pre-dither · both channels exactly zero before dither{clip}")
+        } else {
+            format!(
+                "master — peak {} {} dBFS{clip}",
+                channel_dbfs("L", peak[0]),
+                channel_dbfs("R", peak[1]),
+            )
+        };
+        let accessible = if both_zero {
+            format!(
+                "master stereo silent pre-dither — both channels exactly zero before dither, not missing{accessible_clip}"
+            )
+        } else {
+            format!(
+                "master stereo peak left {} right {} dBFS{accessible_clip}",
+                value_dbfs(peak[0]),
+                value_dbfs(peak[1]),
+            )
+        };
         root = root.child(
-            text(format!(
-                "master — peak L{:+.1} R{:+.1} dBFS{}",
-                peak[0], peak[1],
-                if model.master_clipped { " · CLIPPED" } else { "" },
-            ))
-            .font(CAPTION)
-            .color(if model.master_clipped { t.danger } else { t.text })
-            .label(format!(
-                "master stereo peak left {:+.1} right {:+.1} dBFS{}",
-                peak[0], peak[1],
-                if model.master_clipped { ", clipped" } else { "" },
-            ))
-            .key(format!("{key}-master")),
+            text(shown)
+                .font(CAPTION)
+                .color(if model.master_clipped { t.danger } else { t.text })
+                .label(accessible)
+                .key(format!("{key}-master")),
         );
     }
 
@@ -435,3 +471,31 @@ pub fn report_view<S: ExportReportHost + 'static>(
 //       completion: result.completion(), output_path: result.path(),
 //       stale: result.superseded(), revision: result.revision,
 //   }, 480.0)
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn measured_zero_channel_is_named_and_finite_format_stays_exact() {
+        let finite = StemMeasurement::Measured {
+            peak_dbfs: [-6.2, -6.8],
+            rms_dbfs: [-18.1, -18.4],
+        };
+        assert_eq!(
+            measurement_text(&finite),
+            "peak L-6.2 R-6.8 dBFS · RMS L-18.1 R-18.4 dBFS"
+        );
+        let one = StemMeasurement::Measured {
+            peak_dbfs: [f32::NEG_INFINITY, -9.8],
+            rms_dbfs: [f32::NEG_INFINITY, -22.0],
+        };
+        let text = measurement_text(&one);
+        assert!(text.contains("peak L zero pre-dither R-9.8 dBFS"), "{text}");
+        assert!(text.contains("RMS L zero pre-dither R-22.0 dBFS"), "{text}");
+        assert_ne!(
+            measurement_text(&StemMeasurement::Missing),
+            measurement_text(&StemMeasurement::SilentPreDither)
+        );
+    }
+}

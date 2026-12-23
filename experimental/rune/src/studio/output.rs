@@ -60,6 +60,9 @@ impl Destination {
 // A completed measurement belongs to the render snapshot. The user can
 // adjust gain, change range, or undo while the worker drains its last block.
 struct RenderStamp {
+    // A replaced project may start again at revision zero; bind the report to
+    // the exact immutable document snapshot as well as its numeric revision.
+    doc: std::sync::Weak<rizz_core::Document>,
     revision: u64,
     gain: f32,
     rate: u32,
@@ -70,7 +73,8 @@ struct RenderStamp {
 
 impl RenderStamp {
     fn matches(&self, s: &Studio) -> bool {
-        self.revision == s.song.ctl.document_revision()
+        self.doc.ptr_eq(&Arc::downgrade(s.song.doc()))
+            && self.revision == s.song.ctl.document_revision()
             && self.rate == s.song.ctl.render_rate()
             && Some(self.range) == range(s)
             && (!matches!(self.range, WavRange::Ticks(..)) || self.selection == (s.track, s.clip))
@@ -417,6 +421,7 @@ fn start(s: &mut Studio, path: &Path, range: WavRange, depth: WavDepth) {
     match job {
         Ok(job) => {
             s.output.stamp = Some(RenderStamp {
+                doc: Arc::downgrade(s.song.doc()),
                 revision: ctl.document_revision(),
                 gain: ctl.project().master().volume_db().get(),
                 rate: ctl.render_rate(),
