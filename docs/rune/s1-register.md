@@ -21,6 +21,8 @@ Astra owns `task/astra093-s1-integration`. The commit introducing this register 
 
 ## Crossing rules
 
+**Isolated INSTRUMENTS #40/#92 update** `e6b4cd835e9b040c06c66e9b3ecfacf0a3d225cc` (tree `a8fd04f92be21cbb02d47464483ef3aac6068dca`, parent `1f3381e9e83cfad897537c1b3a5fb330f7f160b3`). Seven files, protected manifests, contracts and both locks unchanged. Review copy/split printed-media binding, optional-source admission and consecutive print ownership. `git merge-tree` reports no textual conflict with either `87dba14eb` or `94e621d21`; shared `studio/browser.rs` completion ordering, `controller/browser.rs` verification and `drums/prints.rs` save admission still require behavioral checks. Keep isolated for Kyle's decision.
+
 - RE2 owns engine internals, compensation, callback probes and retirement. No telemetry contract changes. Key peak is not detector engagement. Retain reference renderer and RT-safe processor ownership. Exercise exports and instrument monitoring after shared engine changes.
 - PRODUCER owns Studio drums, patterns, notes and local arrangement/automation edits. INSTRUMENTS owns grain panel and Strings local UI. Producer owns note selection; instruments consume immutable snapshots. Neither changes the other's backing, routing or shared command dispatch. Compare selected IDs, one undo, print and reopen after crossings.
 - Astra owns project identity, recovery, schema, file publication, shared document/engine/history boundaries, workspace, focus/router, presets of the workspace and all shared wiring. Keep `ParamBlock`, Forge DSP, mappings, automation, preferences, layouts, text/IME, modal, performance, floating precedence and Windows accessibility. No external plugins, capture, source or private artifact transfers.
