@@ -521,7 +521,12 @@ pub fn view_embedded<S: MultibandHost + 'static>(s: &S, t: Tokens, model: &Multi
     let entry_error = state.entry_error.clone();
     let mkey = model.key.clone();
     let mkey2 = model.key.clone();
-    let nyq = nyquist(model);
+    let (low_lo, low_hi) = model.bounds(Crossover::Low);
+    let stale_error = if entry.is_none() {
+        entry_error.clone()
+    } else {
+        None
+    };
     let shape = mb_shape(model, t);
 
     let surface = canvas(shape.view_box(MB_WIDTH, MB_HEIGHT))
@@ -535,7 +540,7 @@ pub fn view_embedded<S: MultibandHost + 'static>(s: &S, t: Tokens, model: &Multi
             "low {:.1} Hz, high {:.1} Hz",
             model.crossover_low, model.crossover_high
         ))
-        .range_value(model.crossover_low as f64, MB_MIN_HZ as f64, nyq as f64)
+        .range_value(model.crossover_low as f64, low_lo as f64, low_hi as f64)
         .help(
             "Drag either crossover line. Focused Left/Right move the low crossover; \
              [ and ] move the high crossover; hold Shift for semitone steps. \
@@ -783,6 +788,17 @@ pub fn view_embedded<S: MultibandHost + 'static>(s: &S, t: Tokens, model: &Multi
         .gap(S1)
         .child(surface)
         .child(freqs);
+    // A stale target closes the entry field; keep its exact explanation
+    // visible outside the field so the disappearance is never silent.
+    if let Some(error) = stale_error {
+        root = root.child(
+            text(error)
+                .font(CAPTION)
+                .color(t.danger)
+                .key(format!("{key}-error-stale"))
+                .role("alert"),
+        );
+    }
 
     // Reading row: exactly the three supplied signed readings, with the
     // honest no-data state where unsupplied.

@@ -4574,6 +4574,7 @@ impl Rack<'_> {
         params: &'static [ParamDesc],
         colors: PedalColors,
         compact: bool,
+        content_size: (f32, f32),
     ) -> El {
         match kind {
             BuiltinKind::GainPan => self.gain_pan_layout(s, slot, params, colors, compact),
@@ -4590,7 +4591,22 @@ impl Rack<'_> {
             BuiltinKind::Gate => self.gate_layout(s, slot, params, colors, compact),
             BuiltinKind::DeEsser => self.deesser_layout(s, slot, params, colors, compact),
             BuiltinKind::Equalizer => self.equalizer_layout(s, slot, params, colors, compact),
-            BuiltinKind::Multiband => self.multiband_layout(s, slot, params, colors, compact),
+            BuiltinKind::Multiband => {
+                let body = self.multiband_layout(s, slot, params, colors, compact);
+                if compact {
+                    body
+                } else {
+                    // The graph + band ranks exceed the available tall-pedal
+                    // height at common window sizes; keep the pedal enclosure
+                    // intact and scroll its content instead of overlapping
+                    // the header/footer chrome.
+                    col()
+                        .key("fx-multiband-scroll")
+                        .size(content_size.0, content_size.1)
+                        .scroll(ScrollSpec::default())
+                        .child(body)
+                }
+            }
             BuiltinKind::Limiter => self.limiter_layout(s, slot, params, colors, compact),
             BuiltinKind::Imager => self.imager_layout(s, slot, params, colors, compact),
             BuiltinKind::Squash => self.squash_layout(s, slot, params, colors, compact),
@@ -4780,8 +4796,14 @@ impl Rack<'_> {
         }
         let header = header.child(spacer()).child(operations);
 
+        let pad = if compact { 8.0 } else { 14.0 };
+        let gap = if compact { 3.0 } else { 8.0 };
+        let content_size = (
+            (pedal_w - 2.0 * pad).max(1.0),
+            (pedal_h - 2.0 * pad - header_h - footer_h - 2.0 * gap).max(1.0),
+        );
         let content = self
-            .pedal_content(s, slot, *kind, params, colors, compact)
+            .pedal_content(s, slot, *kind, params, colors, compact, content_size)
             .grow(1.0)
             .min_h(0.0);
         let footer = row()
@@ -4919,6 +4941,26 @@ fn rollback_multiband(s: &mut Studio, gesture: MultibandGesture) {
         s.notice = error.to_string();
     }
     s.song.ctl.end_gesture();
+}
+
+/// Root Escape owner for an open multiband exact-entry field: cancel only the
+/// entry, keep the Devices page and restore focus to the crossing readout.
+#[cfg(feature = "workspace-experimental")]
+pub(crate) fn multiband_escape(s: &mut Studio, tx: &mut rune::Tx) -> bool {
+    let Some(target) = s.fx.multiband.ui.entry.clone() else {
+        return false;
+    };
+    crate::workspace_ui::multiband::dispatch_multiband(
+        s,
+        crate::workspace_ui::multiband::MultibandAction::CancelEntry,
+    );
+    let name = match target.crossover {
+        crate::workspace_ui::multiband::Crossover::Low => "low",
+        crate::workspace_ui::multiband::Crossover::High => "high",
+    };
+    tx.focus(format!("wui-mb-{}-{name}", target.multiband), true);
+    tx.instant();
+    true
 }
 
 /// Cancel an in-flight crossover drag and close any open exact-entry field.
@@ -6504,7 +6546,22 @@ mod tests {
             );
         }
 
+        // The tall graph + ranks must scroll inside the pedal enclosure at
+        // common window sizes rather than overlap header/footer chrome.
+        let pedal = rect(&rt, "fx-pedal-builtin.multiband").expect("multiband pedal rect");
+        let scroll = rect(&rt, "fx-multiband-scroll").expect("multiband scroll viewport");
+        assert!(
+            scroll[1] >= pedal[1] && scroll[1] + scroll[3] <= pedal[1] + pedal[3],
+            "scroll viewport {scroll:?} must stay inside pedal {pedal:?}"
+        );
+        assert!(scroll[3] >= 200., "usable tall scroll height: {scroll:?}");
         let [left, top, width, height] = rect(&rt, &surface_key).expect("surface rect");
+        assert!(
+            left >= scroll[0] - 1.0
+                && top >= scroll[1] - 1.0
+                && top + height <= scroll[1] + scroll[3] + 1.0,
+            "graph {left},{top},{width},{height} starts inside scroll viewport {scroll:?}"
+        );
         let y = top + height / 2.0;
         let model =
             <Studio as MultibandHost>::multiband_model(&rt.state, &model_key).expect("model");
@@ -6715,6 +6772,64 @@ mod tests {
         assert!(rt.find(&low_entry).is_none());
         assert!(rt.find(&format!("wui-mb-{key}-error-low")).is_none());
         assert_eq!(value(&rt, "low_hz"), low_baseline);
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn multiband_escape_cancels_entry_without_leaving_devices() -> anyhow::Result<()> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut s = Studio::new(crate::score::Score::load(&path, true)?);
+        let track = s.song.doc().tracks()[1].id();
+        let mut device = None;
+        s.run(|c| {
+            device =
+                Some(c.insert_builtin(DeviceTarget::Track(track), 0, BuiltinKind::Multiband)?);
+            Ok(())
+        });
+        let device = device.expect("inserted multiband");
+        s.select_track(1);
+        s.switch(crate::Page::Devices);
+        s.fx.device = Some(device);
+        let mut rt = Runtime::new(s, crate::view, (1280., 720.), Env::new(true, 1.));
+        rt.frame(0.016);
+        rt.settle_all();
+        rt.frame(0.016);
+        let key = format!("mb-{device}");
+        let low = format!("wui-mb-{key}-low");
+        rt.update(|_, tx| tx.focus(low.clone(), true));
+        rt.frame(0.016);
+        key_press(&mut rt, Key::Enter, false);
+        let entry_key = format!("wui-mb-{key}-entry-low");
+        assert!(
+            rt.find(&entry_key).is_some(),
+            "exact entry opened: {}",
+            rt.state.notice
+        );
+        let before = rt.state.song.doc().clone();
+        let undo = rt.state.song.ctl.undo_stack().undo_len();
+        rt.update(|s, _| s.fx.multiband.ui.entry_edit_mut().replace_text("abc"));
+        rt.frame(0.016);
+        key_press(&mut rt, Key::Enter, false);
+        assert!(rt.find(&entry_key).is_some(), "invalid entry stays open");
+        let error_key = format!("wui-mb-{key}-error-low");
+        assert!(rt.find(&error_key).is_some(), "error visible before Escape");
+        key_press(&mut rt, Key::Escape, false);
+        rt.frame(0.016);
+        assert!(rt.find(&entry_key).is_none(), "Escape closes exact entry");
+        assert!(
+            rt.state.page == crate::Page::Devices,
+            "Escape must stay on Devices: {}",
+            rt.state.notice
+        );
+        assert_eq!(rt.presented_focus_key().as_deref(), Some(low.as_str()));
+        assert!(
+            rt.find(&error_key).is_none(),
+            "error clears with cancellation"
+        );
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
         Ok(())
     }
 

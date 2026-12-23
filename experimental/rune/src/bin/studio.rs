@@ -1265,6 +1265,10 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                     tx.instant();
                     return true;
                 }
+                #[cfg(feature = "workspace-experimental")]
+                if fx::multiband_escape(s, tx) {
+                    return true;
+                }
                 if s.link.open {
                     link::close(s);
                     return true;
