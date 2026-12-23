@@ -119,7 +119,7 @@ test-local and not a production API:
 
 - `planned_insert_is_one_undo_across_clips_automation_cues_sections_loop_and_reopen`
   builds one candidate from the existing fixture (boundary-spanning clip with
-  fades/recipe passthrough, track effect lanes, master effect lane, mix
+  opaque clip/fade passthrough, track effect lanes, master effect lane, mix
   volume/pan lanes, macro lane, forge lane, sections + point markers in
   `org.rizzdaw.sections`, loop, opaque root/project/extension/clip/track
   fields), commits through `audio.rebuild` + `history.push`, asserts every

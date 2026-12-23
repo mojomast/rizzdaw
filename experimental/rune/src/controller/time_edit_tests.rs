@@ -56,6 +56,7 @@ fn fixture() -> Result<Fixture> {
     let mut file: Value = serde_json::from_str(include_str!(
         "../../../../examples/afterglow/Afterglow.rizz.json"
     ))?;
+    file["future"] = json!({"keep": true});
     let project = &mut file["project"];
     project["media"] = json!([project["media"][0]]);
     project["tracks"] = json!([project["tracks"][0]]);
@@ -105,7 +106,6 @@ fn fixture() -> Result<Fixture> {
         "org.example.future": {"x": 1}
     });
     project["future"] = json!({"keep": [7, 8]});
-    file["future"] = json!({"keep": true});
     project["tracks"][0]["org.rizzdaw.music-rack"] = json!({
         "version": 1,
         "name": "Time audit",
@@ -482,16 +482,16 @@ fn insert_project_extensions(doc: &Arc<Document>, at: i64, len: i64) -> Result<A
             .and_then(Value::as_i64)
             .context("malformed sections cue start")?;
         let end = cue.get("end_ticks").and_then(Value::as_i64);
-        if let Some(end) = end {
-            if end > at {
-                if start >= at {
-                    cue["start_ticks"] = Value::from(plus(start, len)?);
-                    cue["end_ticks"] = Value::from(plus(end, len)?);
-                } else {
-                    cue["end_ticks"] = Value::from(plus(end, len)?);
-                }
-                changed = true;
+        if let Some(end) = end
+            && end > at
+        {
+            if start >= at {
+                cue["start_ticks"] = Value::from(plus(start, len)?);
+                cue["end_ticks"] = Value::from(plus(end, len)?);
+            } else {
+                cue["end_ticks"] = Value::from(plus(end, len)?);
             }
+            changed = true;
         } else if start >= at {
             cue["start_ticks"] = Value::from(plus(start, len)?);
             changed = true;
