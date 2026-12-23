@@ -108,6 +108,38 @@ pub(super) fn slots(doc: &Document) -> impl Iterator<Item = &DeviceSlot> {
 struct Activation {
     id: u64,
     next_write: u64,
+    reports: ParamReports,
+}
+
+/// Immutable snapshot for one inspector bank. Count every native report,
+/// including equal values: two reports can undo each other in one poll.
+#[derive(Clone, Default)]
+pub struct ParamReports(Arc<HashMap<u32, u64>>);
+
+impl ParamReports {
+    fn record(&mut self, param: u32) {
+        let generation = Arc::make_mut(&mut self.0).entry(param).or_default();
+        *generation = generation.wrapping_add(1);
+    }
+
+    pub fn same_bank(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    pub fn guard(&self, stamp: ParamStamp, param: u32) -> ParamGuard {
+        ParamGuard {
+            stamp,
+            param,
+            reported: self.0.get(&param).copied().unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParamGuard {
+    stamp: ParamStamp,
+    param: u32,
+    pub reported: u64,
 }
 
 /// Capture alongside the original row. An accepted write consumes the serial
@@ -127,7 +159,8 @@ pub struct ParamQueued {
     pub device: DeviceId,
     pub instance: Id,
     pub param: u32,
-    pub plain: f64,
+    /// Input to set_param, before format-private snapping (VST3 stepCount).
+    pub requested_plain: f64,
 }
 
 pub(super) struct Rack {
@@ -207,6 +240,7 @@ impl Rack {
             Activation {
                 id: NEXT.fetch_add(1, Ordering::Relaxed),
                 next_write: 0,
+                reports: ParamReports::default(),
             },
         );
     }
@@ -431,6 +465,9 @@ impl DocumentController {
             serial: self.audio.plugins.activations.get(&id)?.next_write,
         })
     }
+    pub fn plugin_param_reports(&self, id: Id) -> Option<&ParamReports> {
+        self.audio.plugins.activations.get(&id).map(|a| &a.reports)
+    }
     pub fn effect_key_width(&self, instance: Id) -> Option<usize> {
         let rack = &self.audio.plugins;
         if !self.plugin_live(instance) || rack.restart.contains(&instance) {
@@ -457,10 +494,15 @@ impl DocumentController {
         slots(self.project()).filter(|s|matches!(s.kind(),DeviceKind::Clap{instance,..} if !self.plugin_live(*instance))).count()
     }
     pub fn poll_plugins(&mut self) -> Option<String> {
+        let events = self.audio.plugins.host.poll();
+        self.receive_plugin_events(events)
+    }
+
+    fn receive_plugin_events(&mut self, events: Vec<PluginHostEvent>) -> Option<String> {
         let rack = &mut self.audio.plugins;
         let now = std::time::Instant::now();
         let mut closed = false;
-        for event in rack.host.poll() {
+        for event in events {
             match event {
                 PluginHostEvent::EditorClosed { instance }
                     if rack.loaded.contains_key(&instance) =>
@@ -479,10 +521,17 @@ impl DocumentController {
                         rack.renew_activation(instance);
                     }
                 }
-                PluginHostEvent::StateDirty { instance }
-                | PluginHostEvent::ParamValueChanged { instance, .. }
-                    if rack.loaded.contains_key(&instance) =>
-                {
+                PluginHostEvent::ParamValueChanged {
+                    instance, param, ..
+                } if rack.loaded.contains_key(&instance) => {
+                    // Invalidate only that row; the event's value is neither
+                    // authoritative readback nor acknowledgement of a send.
+                    if let Some(active) = rack.activations.get_mut(&instance) {
+                        active.reports.record(param);
+                    }
+                    rack.dirty.insert(instance, now);
+                }
+                PluginHostEvent::StateDirty { instance } if rack.loaded.contains_key(&instance) => {
                     rack.dirty.insert(instance, now);
                 }
                 _ => {}
@@ -865,13 +914,14 @@ impl DocumentController {
     /// Commit a generic inspector gesture against its original snapshot.
     /// Revalidate in the same UI-thread operation as the write: a native
     /// editor can change a parameter without changing the document revision.
-    /// Ok(None) means a canonical no-op; only Ok(Some(_)) queued a write.
+    /// Ok(None) means unchanged at generic resolution. A successful setter
+    /// can still quantize to the old value in the format adapter.
     pub fn commit_effect_param(
         &mut self,
         target: DeviceTarget,
         id: DeviceId,
         instance: Id,
-        stamp: ParamStamp,
+        guard: ParamGuard,
         before: &GenericParam,
         normalized: f64,
     ) -> Result<Option<ParamQueued>> {
@@ -880,7 +930,7 @@ impl DocumentController {
             id,
             before.info.id,
             normalized,
-            Some((instance, stamp, before)),
+            Some((instance, guard, before)),
         )
     }
 
@@ -890,7 +940,7 @@ impl DocumentController {
         id: DeviceId,
         param: u32,
         normalized: f64,
-        expected: Option<(Id, ParamStamp, &GenericParam)>,
+        expected: Option<(Id, ParamGuard, &GenericParam)>,
     ) -> Result<Option<ParamQueued>> {
         self.audio.ensure_ready()?;
         let device = self
@@ -911,7 +961,9 @@ impl DocumentController {
             .plugin_param_stamp(instance)
             .context("Wait for the plugin to become active")?;
         ensure!(
-            expected.is_none_or(|(_, original, _)| original == stamp),
+            expected.is_none_or(|(_, original, _)| self
+                .plugin_param_reports(instance)
+                .is_some_and(|reports| reports.guard(stamp, param) == original)),
             "Plugin gesture expired"
         );
         ensure!(
@@ -944,7 +996,7 @@ impl DocumentController {
             device: id,
             instance,
             param,
-            plain,
+            requested_plain: plain,
         }))
     }
 
@@ -1167,10 +1219,8 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    #[ignore = "requires RIZZ_TEST_PLUGIN pointing to the built project-owned CLAP fixture"]
-    fn same_id_restart_expires_gain_gesture_without_a_document_edit() -> Result<()> {
-        let path = PathBuf::from(std::env::var_os("RIZZ_TEST_PLUGIN").context("RIZZ_TEST_PLUGIN")?);
+    fn fixture_session(variable: &'static str) -> Result<Controller> {
+        let path = PathBuf::from(std::env::var_os(variable).context(variable)?);
         let key = FileKey::from_file(&path)?;
         let plugins = rizz_plugin_clap::scan_one(&path)?;
         ensure!(key == FileKey::from_file(&path)?, "Fixture changed");
@@ -1183,6 +1233,110 @@ mod tests {
             .join("../../examples/afterglow/Afterglow.rizz.json");
         let mut ctl = Controller::open_preserving(&source, true)?;
         ctl.adopt_scan(cache);
+        Ok(ctl)
+    }
+
+    #[test]
+    fn one_poll_round_trip_expires_only_the_reported_parameter() -> Result<()> {
+        let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut ctl = Controller::open_preserving(&source, true)?;
+        // Exercise the real poll reducer without loading a native module.
+        let instance = Id::new();
+        let rack = &mut ctl.audio.plugins;
+        rack.loaded.insert(
+            instance,
+            DeviceKind::Clap {
+                instance,
+                plugin_id: "org.rizzdaw.test-plugin".into(),
+                plugin_name: "Gain".into(),
+                state: None,
+            },
+        );
+        rack.renew_activation(instance);
+        let stamp = ctl.plugin_param_stamp(instance).unwrap();
+        let bank = ctl.plugin_param_reports(instance).unwrap().clone();
+        let batch = [0.25, 1.0]
+            .into_iter()
+            .map(|value| PluginHostEvent::ParamValueChanged {
+                instance,
+                param: 1,
+                value,
+            })
+            .collect();
+        assert!(ctl.receive_plugin_events(batch).is_none());
+        let current = ctl.plugin_param_reports(instance).unwrap();
+        assert!(ctl.plugin_changes_pending());
+        assert_eq!(ctl.plugin_param_stamp(instance), Some(stamp));
+        assert!(!bank.same_bank(current));
+        assert_eq!(bank.guard(stamp, 1).reported, 0);
+        assert_eq!(current.guard(stamp, 1).reported, 2);
+        assert_eq!(current.guard(stamp, 3), bank.guard(stamp, 3));
+        Ok(())
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    #[ignore = "requires RIZZ_TEST_VST3_FIXTURE pointing to the prebuilt project-owned Gain module"]
+    fn vst3_queue_rejection_preserves_the_same_guard_for_retry() -> Result<()> {
+        use rizz_audio_io::{
+            AudioSettings,
+            fake::{FakeBackend, FakeDevice},
+        };
+        let mut ctl = fixture_session("RIZZ_TEST_VST3_FIXTURE")?;
+        // Step only the output driver. The instance, bounded VST3 queue,
+        // render plan and processor are the production implementations.
+        let driver = FakeBackend::new();
+        driver.add_device(FakeDevice::new("step", "Gain queue"));
+        driver.set_default(Some("step"));
+        ctl.replace_output(Some(AudioSettings::default()), Box::new(driver.clone()))?;
+        let target = DeviceTarget::Track(ctl.project().tracks()[0].id());
+        let device = ctl.add_effect(target, "vst3:52495a5a465854524741494e00000001")?;
+        ctl.play()?;
+        driver.render(256).context("Missing output")?;
+        let before = ctl.project().clone();
+        let slot = slots(&before).find(|d| d.id() == device).unwrap();
+        let DeviceKind::Clap { instance, .. } = slot.kind() else {
+            unreachable!()
+        };
+        let instance = *instance;
+        for _ in 0..rizz_plugin_clap::PARAM_QUEUE_CAPACITY {
+            ctl.audio.plugins.host.set_param(instance, 1, 0.5)?;
+        }
+        let stamp = ctl.plugin_param_stamp(instance).unwrap();
+        let guard = ctl.plugin_param_reports(instance).unwrap().guard(stamp, 1);
+        let rows = ctl.effect_params(instance)?;
+        let gain = rows.iter().find(|row| row.info.id == 1).unwrap();
+        assert_eq!(gain.value, Some(0.5));
+        let send = |ctl: &mut Controller| {
+            ctl.commit_effect_param(target, device, instance, guard, gain, 0.75)
+        };
+        assert!(!ctl.plugin_changes_pending());
+        let err = send(&mut ctl).unwrap_err();
+        assert!(err.is::<rizz_plugin_clap::host_service::PluginHostError>());
+        assert!(err.to_string().contains("VST3 parameter queue full"));
+        assert_eq!(ctl.plugin_param_stamp(instance), Some(stamp));
+        assert!(!ctl.plugin_changes_pending());
+        assert!(Arc::ptr_eq(&before, ctl.project()));
+        driver.render(256).context("Missing drain callback")?;
+        let admitted = send(&mut ctl)?.context("Retry did not enqueue")?;
+        assert_eq!(admitted.stamp, stamp);
+        assert_eq!(admitted.requested_plain, 0.75);
+        assert_eq!(
+            ctl.plugin_param_stamp(instance).unwrap().serial,
+            stamp.serial + 1
+        );
+        assert!(ctl.plugin_changes_pending());
+        driver.render(256).context("Missing retry callback")?;
+        ctl.commit_plugin_changes()?;
+        ctl.stop()?;
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires RIZZ_TEST_PLUGIN pointing to the built project-owned CLAP fixture"]
+    fn same_id_restart_expires_gain_gesture_without_a_document_edit() -> Result<()> {
+        let mut ctl = fixture_session("RIZZ_TEST_PLUGIN")?;
         let target = DeviceTarget::Track(ctl.project().tracks()[0].id());
         let device = ctl.add_effect(target, "org.rizzdaw.test-plugin")?;
         let before = ctl.project().clone();
@@ -1192,13 +1346,21 @@ mod tests {
         };
         let instance = *instance;
         let stamp = ctl.plugin_param_stamp(instance).unwrap();
+        let reports = ctl.plugin_param_reports(instance).unwrap().clone();
         let rows = ctl.effect_params(instance)?;
         let gain = rows.iter().find(|row| row.info.id == 1).unwrap();
         let action = rows.iter().find(|row| row.info.id == 3).unwrap();
         // 0.01 * 7 rounds to zero: no queue admission or dirty debounce.
         assert!(
-            ctl.commit_effect_param(target, device, instance, stamp, action, 0.01)?
-                .is_none()
+            ctl.commit_effect_param(
+                target,
+                device,
+                instance,
+                reports.guard(stamp, 3),
+                action,
+                0.01
+            )?
+            .is_none()
         );
         assert_eq!(ctl.plugin_param_stamp(instance), Some(stamp));
         assert!(!ctl.plugin_changes_pending());
@@ -1225,10 +1387,18 @@ mod tests {
         assert_eq!(fresh.revision, stamp.revision);
         assert!(Arc::ptr_eq(&before, ctl.project()));
         let err = ctl
-            .commit_effect_param(target, device, instance, stamp, gain, 0.75)
+            .commit_effect_param(
+                target,
+                device,
+                instance,
+                reports.guard(stamp, 1),
+                gain,
+                0.75,
+            )
             .unwrap_err();
         assert!(err.to_string().contains("gesture expired"));
         assert!(!ctl.plugin_changes_pending());
+        let current = ctl.plugin_param_reports(instance).unwrap().clone();
 
         // A host-side gain change can also race dispatch *within* the new
         // activation. Wait for the fixture to expose a different readback,
@@ -1245,13 +1415,70 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         };
         let err = ctl
-            .commit_effect_param(target, device, instance, fresh, gain, 0.125)
+            .commit_effect_param(
+                target,
+                device,
+                instance,
+                current.guard(fresh, 1),
+                gain,
+                0.125,
+            )
             .unwrap_err();
         assert!(err.to_string().contains("changed elsewhere"));
         assert_eq!(ctl.plugin_param_stamp(instance), Some(fresh));
         assert!(!ctl.plugin_changes_pending());
+
+        // One native batch leaves the gain readback exactly where it began.
+        // No inspector refresh, timestamp change or history push between reports.
+        let batch = [0.25, 1.5]
+            .into_iter()
+            .map(|value| PluginHostEvent::ParamValueChanged {
+                instance,
+                param: 1,
+                value,
+            })
+            .collect();
+        assert!(ctl.receive_plugin_events(batch).is_none());
+        let after = ctl.plugin_param_reports(instance).unwrap().clone();
+        assert_eq!(
+            after.guard(fresh, 1).reported,
+            current.guard(fresh, 1).reported + 2
+        );
+        assert_eq!(after.guard(fresh, 3), current.guard(fresh, 3));
+        assert_eq!(ctl.plugin_param_stamp(instance), Some(fresh));
+        let dirty = ctl.audio.plugins.dirty.clone();
+        let err = ctl
+            .commit_effect_param(
+                target,
+                device,
+                instance,
+                current.guard(fresh, 1),
+                &changed,
+                0.125,
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("gesture expired"));
+        assert_eq!(ctl.audio.plugins.dirty, dirty);
+        assert!(
+            ctl.commit_effect_param(
+                target,
+                device,
+                instance,
+                current.guard(fresh, 3),
+                action,
+                0.01
+            )?
+            .is_none()
+        );
         let queued = ctl
-            .commit_effect_param(target, device, instance, fresh, &changed, 0.125)?
+            .commit_effect_param(
+                target,
+                device,
+                instance,
+                after.guard(fresh, 1),
+                &changed,
+                0.125,
+            )?
             .unwrap();
         assert_eq!(queued.stamp, fresh);
         settle(&mut ctl)?;

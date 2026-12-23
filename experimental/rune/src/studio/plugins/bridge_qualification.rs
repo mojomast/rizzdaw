@@ -14,6 +14,7 @@ pub(super) fn begin(state: &Inspector, id: u32) -> Gesture {
     let snap = Snapshot {
         rows: &state.rows,
         readbacks: &state.readbacks,
+        reports: &state.reports,
         generation: state.generation,
         target: state.target.unwrap(),
     };
@@ -248,7 +249,7 @@ fn late_release_cancel_noop_and_failed_commit_preserve_redo() -> Result<()> {
             held.target.owner,
             b,
             held.target.instance,
-            held.target.stamp,
+            held.guard,
             &held.before,
             0.125,
         )
@@ -318,7 +319,7 @@ fn queued_commit_is_not_history_and_undo_restores_both_readbacks() -> Result<()>
     assert_eq!(queued.device, a);
     assert_eq!(queued.instance, press.target.instance);
     assert_eq!(queued.param, 1);
-    assert_eq!(queued.plain, 0.25);
+    assert_eq!(queued.requested_plain, 0.25);
     // Before even polling the inspector or advancing history, the retained
     // callback and a direct retry at the controller must both be inert.
     assert!(snapshot(&s).is_err());
@@ -330,7 +331,7 @@ fn queued_commit_is_not_history_and_undo_restores_both_readbacks() -> Result<()>
             press.target.owner,
             a,
             queued.instance,
-            queued.stamp,
+            press.guard,
             &press.before,
             0.75,
         )

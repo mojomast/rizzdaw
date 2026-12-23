@@ -5,7 +5,7 @@ use super::Studio;
 use rizz_core::{DeviceId, DeviceKind, PluginInstanceId, ProjectId, edit::DeviceTarget};
 use rizz_engine::automation::{Lanes, Parameter, Point, Shape};
 use rizz_plugin_clap::param_ui::GenericParam;
-use rizzdaw_rune::controller::plugins::{ParamQueued, ParamStamp};
+use rizzdaw_rune::controller::plugins::{ParamGuard, ParamQueued, ParamReports, ParamStamp};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -88,6 +88,7 @@ pub(super) struct Inspector {
     // Only numeric changes invalidate a press. Meter churn elsewhere and
     // text-only changes must not cancel edits on a stable parameter.
     readbacks: HashMap<u32, u64>,
+    reports: ParamReports,
     track_locked: bool,
     automation: Vec<u32>,
     bank: Option<Lanes>,
@@ -101,6 +102,7 @@ impl Inspector {
         self.next = None;
         self.rows.clear();
         self.readbacks.clear();
+        self.reports = ParamReports::default();
         self.track_locked = false;
         self.automation.clear();
         self.bank = None;
@@ -222,6 +224,13 @@ pub(super) fn poll(s: &mut Studio) -> bool {
         .filter(|_| same_instance)
         .map(|p| p.info.id);
     let mut eligible = None;
+    let reports = target.and_then(|t| ctl.plugin_param_reports(t.instance));
+    let reported = reports.is_some_and(|bank| !bank.same_bank(&inspector.reports));
+    if reported {
+        // A burst of native edits can end at the displayed value before the
+        // next inspector read. Refresh the row guards even if the rows match.
+        inspector.next = None;
+    }
     let changed = inspector.refresh(target, Instant::now(), |instance| {
         let rows = ctl.effect_params(instance)?;
         if let Some(Target {
@@ -241,6 +250,9 @@ pub(super) fn poll(s: &mut Studio) -> bool {
         }
         Ok(rows)
     });
+    if let Some(bank) = reports {
+        inspector.reports = bank.clone();
+    }
     if old_generation != inspector.generation {
         #[cfg(feature = "workspace-experimental")]
         {
@@ -271,12 +283,13 @@ pub(super) fn poll(s: &mut Studio) -> bool {
         inspector.automation = ids;
         return true;
     }
-    changed
+    changed || reported
 }
 
 pub(super) struct Snapshot<'a> {
     pub rows: &'a [GenericParam],
     readbacks: &'a HashMap<u32, u64>,
+    reports: &'a ParamReports,
     pub generation: u64,
     pub target: Target,
 }
@@ -298,6 +311,7 @@ pub(super) fn snapshot(s: &Studio) -> Result<Snapshot<'_>, &str> {
     Ok(Snapshot {
         rows: &state.rows,
         readbacks: &state.readbacks,
+        reports: &state.reports,
         generation: state.generation,
         target,
     })
@@ -310,6 +324,7 @@ pub(super) struct Gesture {
     target: Target,
     generation: u64,
     readback: u64,
+    guard: ParamGuard,
     before: GenericParam,
 }
 
@@ -460,6 +475,7 @@ impl Snapshot<'_> {
         Gesture {
             target: self.target,
             generation: self.generation,
+            guard: self.reports.guard(self.target.stamp, row.info.id),
             readback: self
                 .readbacks
                 .get(&row.info.id)
@@ -477,6 +493,10 @@ impl Gesture {
         self.target.enabled
             && inspector.target == Some(self.target)
             && inspector.generation == self.generation
+            && inspector
+                .reports
+                .guard(self.target.stamp, self.before.info.id)
+                == self.guard
             && inspector
                 .readbacks
                 .get(&self.before.info.id)
@@ -534,10 +554,11 @@ impl Gesture {
     // under the pointer is rebuilt between press and release.
     pub fn key(&self) -> String {
         format!(
-            "{}-{}-{}-{}-{}",
+            "{}-{}-{}-{}-{}-{}",
             self.focus_key(),
             self.generation,
             self.readback,
+            self.guard.reported,
             self.before.value.map_or(0, f64::to_bits),
             self.before.normalized.map_or(0, f64::to_bits)
         )
@@ -556,7 +577,7 @@ impl Gesture {
                 self.target.owner,
                 self.target.device,
                 self.target.instance,
-                self.target.stamp,
+                self.guard,
                 &self.before,
                 normalized,
             )?;
@@ -695,6 +716,7 @@ mod tests {
                     let snapshot = Snapshot {
                         rows: &state.rows,
                         readbacks: &state.readbacks,
+                        reports: &state.reports,
                         target,
                         generation: state.generation,
                     };
