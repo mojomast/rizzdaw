@@ -1379,6 +1379,7 @@ pub fn bar(s: &Studio, p: &Palette, w: f32) -> El {
                 p.grid.mix(p.ink, 0.12)
             })
             .focus_ring(2., 1., p.accent)
+            .press_on_return()
             .on_press(move |s: &mut Studio, tx: &mut Tx| toggle(s, tx, menu))
             .on_hover_change(move |s: &mut Studio, hovering, tx| {
                 // Menubar light-switch: while a menu is open, hovering a
@@ -1423,7 +1424,8 @@ pub fn bar(s: &Studio, p: &Palette, w: f32) -> El {
                 commands_w,
                 false,
                 super::commands::open,
-            ),
+            )
+            .press_on_return(),
             "Open the command palette",
             [primary, "K"],
         )
