@@ -263,7 +263,7 @@ impl super::RizzUi {
                 .map(|v| v / ctx.zoom_factor())
         });
         let builder = panel.window_builder(&project, size);
-        let close = panel.show(ctx, builder, |ui, class, info| {
+        let (close, return_focus) = panel.show(ctx, builder, |ui, class, info| {
             let close = if class == ViewportClass::EmbeddedWindow {
                 ui.horizontal(|ui| {
                     ui.label(panel.title(&project));
@@ -283,13 +283,19 @@ impl super::RizzUi {
                 ui.disable();
             }
             mixer_panel(ui, &mut self.docks, model, intents);
-            close
+            (
+                close,
+                class != ViewportClass::EmbeddedWindow && info.focused == Some(true),
+            )
         });
         if close {
             intents
                 .commands
                 .retain(|c| *c != CommandId::ToggleMixerWindow);
             self.toggle_mixer_window();
+            if return_focus {
+                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, ViewportCommand::Focus);
+            }
         }
     }
 

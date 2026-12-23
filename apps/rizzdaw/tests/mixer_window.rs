@@ -525,6 +525,122 @@ fn cpu_ns() -> u64 {
 }
 
 #[test]
+fn missing_monitor_close_redocks_and_returns_focus_with_shared_history() {
+    use egui::{Key, Modifiers, ViewportCommand, pos2};
+    use rizz_ui::app_shell::detached::{Display, PanelPlacement};
+    use rizz_ui::app_shell::layout::DockTab;
+    use rizz_ui::model::ModelAction;
+
+    let profile = Profile::new();
+    let local = rizzdaw::AppPaths::under(&profile.0).local;
+    std::fs::create_dir_all(&local).unwrap();
+    let path = local.join("detached-windows.json");
+    let mut prefs = DetachedPreferences {
+        open_mixer_detached_on_launch: true,
+        ..Default::default()
+    };
+    prefs.set_placement(
+        Mixer,
+        PanelPlacement {
+            monitor_name: Some("Unplugged".into()),
+            monitor_bounds: Some([1920., 0., 1920., 1080.]),
+            origin: Some([80., 40.]),
+            inner_size: [1200., 400.],
+            ..Default::default()
+        },
+    );
+    std::fs::write(&path, serde_json::to_vec(&prefs).unwrap()).unwrap();
+
+    let ctx = Context::default();
+    ctx.set_embed_viewports(false);
+    let mut app = RizzApp::null_audio(&ctx, &profile.0).unwrap();
+    assert!(app.shell.mixer_window_detached());
+    app.shell.set_detached_displays(
+        vec![Display {
+            name: Some("Main".into()),
+            bounds: [0., 0., 1920., 1080.],
+            work: [0., 0., 1920., 1040.],
+            scale: 1.,
+        }],
+        Some(0),
+        true,
+    );
+    let original = app.session.doc().master_volume_db;
+    let depth = app.session.undo_len();
+    app.session
+        .apply(ModelAction::SetMasterVolume(-4.5))
+        .unwrap();
+
+    thread_local! {
+        static POSITION: Cell<egui::Pos2> = const { Cell::new(egui::Pos2::ZERO) };
+        static CLOSE: Cell<bool> = const { Cell::new(false) };
+    }
+    Context::set_immediate_viewport_renderer(|ctx, viewport| {
+        assert_eq!(viewport.ids.this, Mixer.id());
+        let mut raw = input(Mixer.id(), 400.);
+        let size = vec2(1200., 400.);
+        raw.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size));
+        let info = raw.viewports.get_mut(&Mixer.id()).unwrap();
+        info.focused = Some(true);
+        info.native_pixels_per_point = Some(1.);
+        info.outer_rect = Some(egui::Rect::from_min_size(POSITION.get(), size));
+        info.inner_rect = info.outer_rect;
+        if CLOSE.get() {
+            info.events.push(egui::ViewportEvent::Close);
+        }
+        let out = ctx.run_ui(raw, viewport.viewport_ui_cb);
+        for cmd in &out.viewport_output[&Mixer.id()].commands {
+            if let ViewportCommand::OuterPosition(pos) = cmd {
+                POSITION.set(*pos);
+            }
+        }
+    });
+    let root = |app: &mut RizzApp| {
+        let mut raw = input(ViewportId::ROOT, 900.);
+        raw.focused = false;
+        raw.viewports.entry(ViewportId::ROOT).or_default().focused = Some(false);
+        ctx.run_ui(raw, |ui| app.ui(ui))
+    };
+    let _ = root(&mut app);
+    assert_eq!(POSITION.get(), pos2(360., 320.));
+    let _ = root(&mut app); // acknowledge the move before closing
+    app.shell.layout.dock_tab = DockTab::Devices;
+    app.shell.layout.dock_open = false;
+    CLOSE.set(true);
+    let out = root(&mut app);
+    assert!(
+        out.viewport_output[&ViewportId::ROOT]
+            .commands
+            .iter()
+            .any(|cmd| matches!(cmd, ViewportCommand::Focus))
+    );
+    assert!(!app.shell.mixer_window_detached());
+    assert!(app.shell.layout.dock_open);
+    assert_eq!(app.shell.layout.dock_tab, DockTab::Mixer);
+    let saved: DetachedPreferences = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert!(saved.open_mixer_detached_on_launch);
+    assert_eq!(saved.placement(Mixer).monitor_name.as_deref(), Some("Main"));
+    assert_eq!(saved.placement(Mixer).origin, Some([360., 320.]));
+    assert_eq!(saved.placement(Mixer).inner_size, [1200., 400.]);
+
+    // Acknowledge root focus and undo the pre-close edit from the dock.
+    assert_eq!(app.session.undo_len(), depth + 1);
+    let mut raw = input(ViewportId::ROOT, 900.);
+    raw.focused = true;
+    raw.viewports.entry(ViewportId::ROOT).or_default().focused = Some(true);
+    raw.events.push(egui::Event::Key {
+        key: Key::Z,
+        physical_key: None,
+        modifiers: Modifiers::COMMAND,
+        pressed: true,
+        repeat: false,
+    });
+    let _ = ctx.run_ui(raw, |ui| app.ui(ui));
+    assert_eq!(app.session.undo_len(), depth);
+    assert_eq!(app.session.doc().master_volume_db, original);
+}
+
+#[test]
 fn native_child_keyboard_scope_and_text_entry() {
     thread_local! {
         static KEYS: RefCell<Vec<(egui::Key, egui::Modifiers)>> = const { RefCell::new(Vec::new()) };
