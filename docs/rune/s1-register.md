@@ -1,5 +1,9 @@
 # S1 integration and conflict register
 
+## Cycle 18 · local trials only
+
+Gate 4j plus P4 `c723c50fe` produced `8668baa573470e8e2f81530f2fd6297183447f3c`; separately plus P5 `345fb56b6` produced `6d8cf54ea4418e3bc90caba0421800e1bc1a2c9b`. Each preserves the existing group journey and appends the exact contributor suffix after verifying the S prefix. Journey rustfmt, unique top-level function names, diff and lock checks passed. Combining them still conflicts in controller group tests, Studio group journey and `notes/length.rs`. Resolve entry ownership before executable qualification.
+
 ## Cycle 16 · comparator held
 
 RE2 `7c378a2c4681d157b63658751717f9b9e9fc6dcc`: 15 tests discovered, 14 selected passed independently (live CLI excluded). `analyze_regression` marked a string-valued false interleaving flag and a separate trial missing all revision/probe identities as valid no-regression results. Require strict validation before gate use. Upstream Manifold #39–44 each change one test file on the requested parent; no downstream execution credited.

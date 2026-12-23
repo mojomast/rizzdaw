@@ -1,5 +1,9 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 18 · composition trials
+
+* [Pitch inversion](https://github.com/mojomast/rizzdaw/pull/213) and [retrograde](https://github.com/mojomast/rizzdaw/pull/212) staged separately on 4j. P6–11 remain. RE2 acknowledged E28–35 and comparator correction; resource confirmation requested before any uncertain child activity. Scan/index evidence supports retaining opt-in. #37 access still blocked.
+
 ### Cycle 16 · performance evidence review
 
 * [Comparator correction requested](https://github.com/mojomast/rizzdaw/issues/186#issuecomment-8006171501) after two independent false passes. Stress parity remains author evidence. Lucas #39–44 verified as test-only upstream changes; six follow-ups assigned. #37 remains blocked on private access.
