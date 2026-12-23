@@ -2938,6 +2938,10 @@ fn popup_frame(width: f32, height: f32, label: String, t: Tokens) -> El {
     el().key("mix-routing-popup")
         .role("dialog")
         .label(label)
+        // Rune previews keys outermost first. Bound that walk here while the
+        // popup owns focus so Studio's Escape-to-Arrange preview cannot run
+        // before the send search or this dialog. Leave outside keys alone.
+        .key_layer(|_: &mut Studio, _, _| false)
         .focusable(true)
         .focus_ring(2.0, 1.0, t.text)
         .on_press(|_: &mut Studio, _: &mut Tx| {})

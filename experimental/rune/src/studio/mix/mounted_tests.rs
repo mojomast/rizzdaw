@@ -125,12 +125,19 @@ fn r12_routes_in_default_and_compact_docks_connect_and_undo_without_resize() -> 
                 assert!(element(&rt, "mix-send-search").focused);
                 assert!(label(&rt, "mix-send-preview").contains("Carbon break"));
                 assert!(Arc::ptr_eq(&connected, rt.state.song.doc()));
+                // First Escape cancels the chooser's pending pair only.
+                assert!(rt.state.mix.chooser.ui.pending_source.is_some());
                 press(&mut rt, Key::Escape);
+                assert!(rt.state.mix.chooser.ui.pending_source.is_none());
+                assert!(element(&rt, "mix-send-search").focused);
             } else {
                 assert!(element(&rt, "mix-route-edit-0").focused);
             }
             press(&mut rt, Key::Escape);
+            assert!(rt.state.mix.popup.is_none());
             assert!(element(&rt, "mix-bank").focused);
+            assert_eq!(rt.state.mix.cursor, Some(MixerStrip::Track(id)));
+            assert!(Arc::ptr_eq(&connected, rt.state.song.doc()));
         }
         rt.click("mix-route-open");
         rt.frame(0.016);
