@@ -1,9 +1,11 @@
-//! Worker-only dry phrase printing. Render one continuous cloud, including
-//! leading rests and the final gate release. The caller owns the published path.
+//! Prepare region notes on the document thread; print only on the worker.
+//! Render one continuous cloud, including leading rests and the final gate
+//! release. The caller owns the published path.
 use super::GrainVoice;
+use crate::controller::DocumentController;
 use crate::controller::generated::{Destination, Scratch, regular};
 use anyhow::{Context, Result, bail, ensure};
-use rizz_core::{MediaId, ProjectId};
+use rizz_core::{ClipId, MediaId, ProjectId, TimeMap, TrackId};
 use std::{
     fs::{self, File},
     io::{BufWriter, ErrorKind, Read, Seek},
@@ -21,13 +23,53 @@ pub struct Note {
     pub velocity: f32,
 }
 
+/// Borrow one MIDI region's played gates, not its sound or its mixer state.
+/// Resolve by identity against the current document. The caller guards that
+/// revision and render rate through worker completion, just as for the crop.
+/// Keep source order for coincident attacks; `schedule` gives the last priority.
+pub fn region_notes(ctl: &DocumentController, owner: TrackId, id: ClipId) -> Result<Vec<Note>> {
+    let clip = ctl
+        .project()
+        .track(owner)
+        .and_then(|t| t.clip(id))
+        .context("MIDI region changed · choose it again")?;
+    let grid = DocumentController::midi_grid(clip)?;
+    let placement = ctl
+        .midi_placement(clip)
+        .context("Missing MIDI region clock")?;
+    // Subtract the placed start, not the first attack or a rounded slip tick.
+    // A held note cut by the left edge becomes a fresh gate at frame zero.
+    let origin = ctl.audio.map.ticks_to_samples(clip.start()).get();
+    let offset = |frame: i64| {
+        frame
+            .checked_sub(origin)
+            .and_then(|n| u64::try_from(n).ok())
+            .context("Invalid MIDI region timing")
+    };
+    let mut notes = Vec::new();
+    for note in grid.notes {
+        let Some(span) = placement.scheduled_frames(note.start, note.duration) else {
+            continue;
+        };
+        notes.push(Note {
+            start: offset(span.start)?,
+            end: offset(span.end)?,
+            pitch: note.key,
+            velocity: f32::from(note.velocity) / 127.,
+        });
+    }
+    ensure!(!notes.is_empty(), "No notes play inside this MIDI region");
+    validate(ctl.render_rate(), &notes)?;
+    Ok(notes)
+}
+
 struct Edge {
     frame: u64,
     pitch: u8,
     velocity: Option<f32>,
 }
 
-fn schedule(rate: u32, notes: &[Note]) -> Result<Vec<Edge>> {
+fn validate(rate: u32, notes: &[Note]) -> Result<()> {
     ensure!(
         (8_000..=192_000).contains(&rate),
         "Invalid grain print rate"
@@ -36,30 +78,31 @@ fn schedule(rate: u32, notes: &[Note]) -> Result<Vec<Edge>> {
         (1..=4096).contains(&notes.len()),
         "Expected 1–4096 grain notes"
     );
-    let mut edges = Vec::with_capacity(notes.len() * 2);
-    for &Note {
-        start,
-        end,
-        pitch,
-        velocity,
-    } in notes
-    {
+    for n in notes {
         ensure!(
-            start < end && end <= 30 * u64::from(rate),
+            n.start < n.end && n.end <= 30 * u64::from(rate),
             "Expected a positive grain note within 30 seconds"
         );
         ensure!(
-            pitch < 128 && velocity > 0. && velocity <= 1.,
+            n.pitch < 128 && n.velocity > 0. && n.velocity <= 1.,
             "Invalid grain pitch or velocity"
         );
+    }
+    Ok(())
+}
+
+fn schedule(rate: u32, notes: &[Note]) -> Result<Vec<Edge>> {
+    validate(rate, notes)?;
+    let mut edges = Vec::with_capacity(notes.len() * 2);
+    for n in notes {
         edges.push(Edge {
-            frame: start,
-            pitch,
-            velocity: Some(velocity),
+            frame: n.start,
+            pitch: n.pitch,
+            velocity: Some(n.velocity),
         });
         edges.push(Edge {
-            frame: end,
-            pitch,
+            frame: n.end,
+            pitch: n.pitch,
             velocity: None,
         });
     }

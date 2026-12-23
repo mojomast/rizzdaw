@@ -1,4 +1,6 @@
 use super::*;
+use crate::controller::MidiNote;
+use rizz_core::edit::TrimEdge;
 use std::{io::Write, path::PathBuf};
 
 struct Folder(PathBuf);
@@ -42,6 +44,146 @@ fn voice(level: f32) -> Result<GrainVoice> {
         assert!(v.set_parameter(id, value));
     }
     Ok(v)
+}
+
+fn donor(dir: &Folder) -> Result<(DocumentController, TrackId)> {
+    let path = DocumentController::create(&dir.0.join("Donor.rizz"))?;
+    let mut ctl = DocumentController::open(path, true)?;
+    ctl.set_tempo(120.)?;
+    assert_eq!(ctl.render_rate(), RATE);
+    let track = ctl.project().tracks()[0].id();
+    Ok((ctl, track))
+}
+
+fn midi(start: i64, duration: i64, key: u8, velocity: u8) -> MidiNote {
+    MidiNote {
+        start,
+        duration,
+        key,
+        velocity,
+    }
+}
+
+#[test]
+fn region_keeps_leading_rest_velocity_and_attack_priority_in_the_print() -> Result<()> {
+    let dir = Folder::new()?;
+    let (mut ctl, track) = donor(&dir)?;
+    // Deliberately away from zero. At 120 BPM / 48 kHz one tick is 25 frames.
+    let id = ctl.record_midi(
+        track,
+        4001,
+        vec![
+            midi(120, 240, 60, 1),
+            midi(360, 240, 67, 64),
+            midi(360, 120, 62, 127),
+        ],
+    )?;
+    let before = ctl.project().clone();
+    let depth = ctl.undo_stack().undo_len();
+    let notes = region_notes(&ctl, track, id)?;
+    assert_eq!(
+        notes
+            .iter()
+            .map(|n| (n.start, n.end, n.pitch, n.velocity))
+            .collect::<Vec<_>>(),
+        [
+            (3000, 9000, 60, 1.0 / 127.),
+            (9000, 15000, 67, 64.0 / 127.),
+            (9000, 12000, 62, 1.),
+        ]
+    );
+    let edges = schedule(RATE, &notes)?;
+    assert_eq!(
+        edges
+            .iter()
+            .filter(|e| e.frame == 9000)
+            .map(|e| (e.pitch, e.velocity))
+            .collect::<Vec<_>>(),
+        [(60, None), (67, Some(64.0 / 127.)), (62, Some(1.))]
+    );
+    let file = write(voice(0.5)?, RATE, &notes, ctl.source(), before.meta().id)?;
+    let mut wav = hound::WavReader::open(file.import_path()?)?;
+    assert_eq!(wav.duration(), 15000 + 3840);
+    let pcm = wav.samples::<f32>().collect::<hound::Result<Vec<_>>>()?;
+    assert!(pcm[..6000].iter().all(|v| *v == 0.));
+    assert!(pcm[6000..18000].iter().any(|v| *v != 0.));
+    assert!(Arc::ptr_eq(&before, ctl.project()));
+    assert_eq!(depth, ctl.undo_stack().undo_len());
+    Ok(())
+}
+
+#[test]
+fn region_uses_absolute_edges_at_fractional_frames_per_beat() -> Result<()> {
+    let dir = Folder::new()?;
+    let (mut ctl, track) = donor(&dir)?;
+    ctl.set_tempo(123.)?;
+    let id = ctl.record_midi(
+        track,
+        0,
+        vec![midi(960, 960, 60, 95), midi(1920, 960, 62, 95)],
+    )?;
+    let notes = region_notes(&ctl, track, id)?;
+    // 23,414.634... frames per beat: the second gate is one frame longer.
+    assert_eq!((notes[0].start, notes[0].end), (23_415, 46_829));
+    assert_eq!((notes[1].start, notes[1].end), (46_829, 70_244));
+    Ok(())
+}
+
+#[test]
+fn region_clips_sustains_at_both_edges_and_ignores_hidden_notes() -> Result<()> {
+    let dir = Folder::new()?;
+    let (mut ctl, track) = donor(&dir)?;
+    let id = ctl.record_midi(
+        track,
+        960,
+        vec![
+            midi(0, 100, 55, 90),
+            midi(40, 170, 60, 70),
+            midi(375, 180, 67, 92),
+            midi(500, 40, 72, 100),
+        ],
+    )?;
+    // The source window is [100, 500). Touching either edge is not enough.
+    ctl.trim_clip(id, TrimEdge::End, 400 - 3840)?;
+    ctl.slip_clip(id, 100)?;
+    let notes = region_notes(&ctl, track, id)?;
+    assert_eq!(
+        notes
+            .iter()
+            .map(|n| (n.start, n.end, n.pitch))
+            .collect::<Vec<_>>(),
+        [(0, 2750, 60), (6875, 10000, 67)]
+    );
+    ctl.slip_clip(id, 500)?;
+    assert!(region_notes(&ctl, track, id).is_err());
+    Ok(())
+}
+
+#[test]
+fn region_refuses_empty_missing_and_late_notes_without_truncating() -> Result<()> {
+    let dir = Folder::new()?;
+    let (mut ctl, track) = donor(&dir)?;
+    let empty = ctl.append_midi(track)?;
+    assert!(region_notes(&ctl, track, empty).is_err());
+    // One tick over the limit, then exactly 30 seconds at the final note-off.
+    let id = ctl.record_midi(
+        track,
+        15360,
+        vec![midi(0, 120, 60, 70), midi(57500, 101, 67, 92)],
+    )?;
+    assert!(region_notes(&ctl, TrackId::new(), id).is_err());
+    assert!(region_notes(&ctl, track, ClipId::new()).is_err());
+    let before = ctl.project().clone();
+    assert!(
+        region_notes(&ctl, track, id)
+            .unwrap_err()
+            .to_string()
+            .contains("30 seconds")
+    );
+    assert!(Arc::ptr_eq(&before, ctl.project()));
+    ctl.resize_note(before.track(track).unwrap().clip(id).unwrap(), 1, 100)?;
+    assert_eq!(region_notes(&ctl, track, id)?[1].end, 1_440_000);
+    Ok(())
 }
 
 #[test]
