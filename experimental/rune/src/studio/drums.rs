@@ -6,6 +6,7 @@ use rune::{El, Tx, el};
 use std::sync::Arc;
 
 pub struct State {
+    channels: Option<usize>,
     velocity: u8,
     paint: bool,
     bank: usize,
@@ -43,6 +44,7 @@ impl Stroke {
 impl Default for State {
     fn default() -> Self {
         Self {
+            channels: None,
             velocity: 100,
             paint: false,
             bank: 0,
@@ -202,8 +204,10 @@ fn guarded<F: Fn(&mut Studio) + 'static>(s: &Studio, action: F) -> impl Fn(&mut 
     let doc = Arc::downgrade(s.song.doc());
     let revision = s.song.ctl.document_revision();
     let selection = (s.track, s.clip);
+    let channels = s.drums.channels;
     move |s| {
         if selection != (s.track, s.clip)
+            || channels != s.drums.channels
             || revision != s.song.ctl.document_revision()
             || !doc.ptr_eq(&Arc::downgrade(s.song.doc()))
         {
@@ -211,6 +215,8 @@ fn guarded<F: Fn(&mut Studio) + 'static>(s: &Studio, action: F) -> impl Fn(&mut 
             return;
         }
         if s.prompt.is_some()
+            || s.project_path.active()
+            || s.song.ctl.plugin_changes_pending()
             || s.record.active()
             || s.midiin.active()
             || s.automation.active()
@@ -334,10 +340,150 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     body
 }
 
+// One destination per instrument track. Prefer the current clip, then the
+// closest editable span to the arrangement anchor, never the playhead.
+fn channels(s: &Studio, p: &Palette, mut panel: El, requested: usize) -> El {
+    const ROWS: usize = 10;
+    let u = p.scale;
+    let mut targets = Vec::new();
+    for (lane, track) in s.song.doc().tracks().iter().enumerate() {
+        let mut clips: Vec<_> = track.clips().iter().enumerate().collect();
+        clips.sort_by_key(|(index, c)| {
+            let start = c.start().get();
+            let end = c.end().get().saturating_sub(1).max(start);
+            (
+                (lane, *index) != (s.track, s.clip),
+                s.anchor.abs_diff(s.anchor.clamp(start, end)),
+                s.anchor.abs_diff(start),
+            )
+        });
+        for (index, clip) in clips {
+            let Some(json) = clip.passthrough().as_json() else {
+                continue;
+            };
+            let drums = json.contains("\"org.rizzdaw.rack\"");
+            let editable = if drums {
+                s.song.ctl.drum_rack(clip.id()).is_ok()
+            } else {
+                crate::Controller::editable_midi_grid(track, clip).is_ok()
+            };
+            if !editable {
+                continue;
+            }
+            targets.push((lane, index, drums));
+            break;
+        }
+    }
+    let pages = targets.len().div_ceil(ROWS).max(1);
+    let page = requested.min(pages - 1);
+    panel = panel
+        .child(
+            p.control("drum-channels-close", "Back to steps", 120., false, |s| {
+                s.drums.channels = None
+            })
+            .absolute(20. * u, 14. * u),
+        )
+        .child(
+            p.label(
+                format!("Editable channels · {} / {pages}", page + 1),
+                14.,
+                700.,
+                p.ink,
+            )
+            .absolute(160. * u, 20. * u),
+        );
+    if targets.is_empty() {
+        return panel.child(
+            p.label("No editable drums or MIDI patterns", 14., 600., p.dim)
+                .absolute(20. * u, 64. * u),
+        );
+    }
+    if pages > 1 {
+        for (key, name, x, to) in [
+            (
+                "prev",
+                "Previous channels",
+                410.,
+                (page + pages - 1) % pages,
+            ),
+            ("next", "Next channels", 570., (page + 1) % pages),
+        ] {
+            panel = panel.child(
+                p.control(
+                    &format!("drum-channels-{key}"),
+                    name,
+                    150.,
+                    false,
+                    guarded(s, move |s| s.drums.channels = Some(to)),
+                )
+                .absolute(x * u, 14. * u),
+            );
+        }
+    }
+    for (row, &(lane, index, drums)) in targets.iter().skip(page * ROWS).take(ROWS).enumerate() {
+        let track = &s.song.doc().tracks()[lane];
+        let clip = &track.clips()[index];
+        let id = clip.id();
+        let editor = if drums { "Drum steps" } else { "Piano roll" };
+        let title = format!(
+            "{:02} · {} / {} · {}",
+            lane + 1,
+            track.name(),
+            clip.name(),
+            clip_start(clip.start().get())
+        );
+        let hint = format!("Open {editor}: {title}");
+        let y = (60. + row as f32 * 42.) * u;
+        panel = panel
+            .child(
+                p.control(
+                    &format!("drum-channel-{id}"),
+                    editor,
+                    122.,
+                    (lane, index) == (s.track, s.clip),
+                    guarded(s, move |s| {
+                        s.drums.channels = None;
+                        if drums {
+                            select_beat(s, lane, index);
+                            s.switch(crate::Page::Drums);
+                        } else {
+                            s.select_clip(lane, index);
+                            s.reveal_track();
+                            s.switch(crate::Page::Notes);
+                        }
+                    }),
+                )
+                .label(hint.clone())
+                .help(hint)
+                .absolute(20. * u, y),
+            )
+            .child(
+                p.label(&title, 14., 650., p.ink)
+                    .max_w(860. * u)
+                    .truncate()
+                    .help_when_truncated(title)
+                    .absolute(160. * u, y + 5. * u),
+            );
+    }
+    panel
+}
+
 fn grid_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let u = p.scale;
     let doc = s.song.doc();
     let mut panel = el().key("drum-grid").size(w, h).fill(p.panel);
+    if let Some(page) = s.drums.channels {
+        return channels(s, p, panel, page);
+    }
+    let picker = p
+        .control(
+            "drum-channels",
+            "Channels",
+            90.,
+            false,
+            guarded(s, |s| s.drums.channels = Some(0)),
+        )
+        .label("Choose instrument channel and editor");
     let mut clips = Vec::new();
     for (i, track) in doc.tracks().iter().enumerate() {
         for (j, clip) in track.clips().iter().enumerate() {
@@ -355,6 +501,7 @@ fn grid_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         let hint =
             "Start with one bar of Pulse. Edit the steps, then use + Variation to extend the beat.";
         return panel
+            .child(picker.absolute(165. * u, 103. * u))
             .child(
                 p.label("Start a beat", 22., 750., p.ink)
                     .absolute(20. * u, 24. * u),
@@ -464,12 +611,13 @@ fn grid_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             p.label(format!("{} / {count}", current + 1), 12., 650., p.dim)
                 .absolute(208. * u, 20. * u),
         )
+        .child(picker.absolute(title_x * u, 14. * u))
         .child(
             p.label(&title, 14., 700., p.ink)
-                .max_w(w - (title_x + 338.) * u)
+                .max_w(w - (title_x + 438.) * u)
                 .truncate()
                 .help_when_truncated(title)
-                .absolute(title_x * u, 19. * u),
+                .absolute((title_x + 100.) * u, 19. * u),
         )
         .child(
             p.label(format!("Start {start}"), 12., 650., p.dim)
@@ -1165,6 +1313,59 @@ mod tests {
         fs::create_dir(&dir.0)?;
         let path = crate::Controller::create(&dir.0.join("Blank.rizz"))?;
         Ok((runtime(Score::load(&path, true)?), dir))
+    }
+
+    #[test]
+    fn picker_opens_forge_then_returns_to_steps_without_seeking_or_editing() -> anyhow::Result<()> {
+        let (mut rt, _dir) = blank_runtime()?;
+        let s = &mut rt.state;
+        s.run(|ctl| ctl.add_forge_track("Gold Finch").map(|_| ()));
+        assert!(s.notice.is_empty(), "{}", s.notice);
+        let synth = s.song.doc().tracks().last().unwrap().clips()[0].id();
+        assert!(insert_beat(s, None));
+        let beat = s.selected().unwrap().id();
+        let revision = s.song.ctl.document_revision();
+        let position = s.position;
+        rt.frame(0.);
+        rt.click("drum-channels");
+        rt.frame(0.016);
+        let target = format!("drum-channel-{synth}");
+        assert!(rt.accessibility_action(&target, rune::accesskit::Action::Click, None));
+        rt.frame(0.016);
+        assert_eq!(rt.state.selected().unwrap().id(), synth);
+        assert!(rt.state.page == crate::Page::Notes);
+        rt.click("drum-channels");
+        rt.frame(0.016);
+        rt.update(|_, tx| tx.focus(format!("drum-channel-{beat}"), true));
+        rt.frame(0.016);
+        key(&mut rt, rune::Key::Enter);
+        assert_eq!(rt.state.selected().unwrap().id(), beat);
+        assert!(rt.state.page == crate::Page::Drums);
+        assert_eq!(rt.state.position, position);
+        assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        assert!(rt.find("drum-step-0-0").is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn mounted_channel_cannot_interrupt_a_gesture_or_reopen_after_close() -> anyhow::Result<()> {
+        let (mut rt, _dir) = blank_runtime()?;
+        assert!(insert_beat(&mut rt.state, None));
+        let first = rt.state.selected().unwrap().id();
+        assert!(insert_beat(&mut rt.state, None));
+        let second = rt.state.selected().unwrap().id();
+        rt.frame(0.);
+        rt.click("drum-channels");
+        rt.frame(0.016);
+        rt.state.song.ctl.begin_gesture("Other edit");
+        let target = format!("drum-channel-{first}");
+        assert!(rt.accessibility_action(&target, rune::accesskit::Action::Click, None));
+        assert!(rt.state.song.ctl.undo_stack().in_gesture());
+        rt.state.song.ctl.end_gesture();
+        rt.state.drums.channels = None;
+        assert!(rt.accessibility_action(&target, rune::accesskit::Action::Click, None));
+        assert_eq!(rt.state.selected().unwrap().id(), second);
+        Ok(())
     }
 
     #[test]
