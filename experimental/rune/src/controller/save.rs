@@ -8,7 +8,23 @@ use super::Controller;
 use anyhow::Result;
 
 #[cfg(any(unix, windows))]
-pub use guarded::SaveTarget;
+pub use guarded::{SaveFlight, SaveTarget};
+
+#[cfg(not(any(unix, windows)))]
+pub enum SaveFlight {}
+
+#[cfg(not(any(unix, windows)))]
+impl SaveFlight {
+    pub fn start(_: &mut Option<SaveTarget>, _: &mut Controller) -> Result<Self> {
+        anyhow::bail!("Use Save As")
+    }
+    pub fn queue(&mut self, _: &mut Controller) {
+        match *self {}
+    }
+    pub fn poll(&mut self, _: &mut Controller) -> Option<Result<SaveTarget>> {
+        match *self {}
+    }
+}
 
 // Stable std does not expose file IDs and hard-link counts everywhere.
 #[cfg(not(any(unix, windows)))]
@@ -132,6 +148,113 @@ mod guarded {
         extensions: rizz_persist::Extensions,
         rate: u32,
         dirty: bool,
+    }
+
+    type Completion = Result<(SaveTarget, Arc<Document>)>;
+
+    /// The worker exclusively owns the pin. Only its private reply channel
+    /// can return that authority; a failed generation is never retried.
+    pub struct SaveFlight {
+        owner: Weak<()>,
+        path: PathBuf,
+        reply: std::sync::mpsc::Receiver<Completion>,
+        queued: Option<Result<CapturedSave>>,
+    }
+
+    impl SaveFlight {
+        pub fn start(slot: &mut Option<SaveTarget>, ctl: &mut Controller) -> Result<Self> {
+            let capture = slot.as_ref().context(STALE)?.capture(ctl)?;
+            Self::spawn(slot.take().context(STALE)?, capture)
+        }
+
+        fn spawn(mut target: SaveTarget, capture: CapturedSave) -> Result<Self> {
+            let (send, reply) = std::sync::mpsc::channel();
+            let flight = Self {
+                owner: target.session.clone(),
+                path: target.path.clone(),
+                reply,
+                queued: None,
+            };
+            std::thread::Builder::new()
+                .name("rune-save".into())
+                .spawn(move || {
+                    let result = target.publish(capture).map(|doc| (target, doc));
+                    let _ = send.send(result);
+                })
+                .context("Cannot start save worker")?;
+            Ok(flight)
+        }
+
+        fn owns(&self, ctl: &Controller) -> bool {
+            self.path == ctl.source()
+                && self
+                    .owner
+                    .ptr_eq(&Arc::downgrade(&ctl.history.save_session))
+        }
+
+        /// Keep only the last explicit request, never edits made after it.
+        pub fn queue(&mut self, ctl: &mut Controller) {
+            self.queued = Some(if self.owns(ctl) {
+                CapturedSave::new(ctl)
+            } else {
+                Err(anyhow::anyhow!(STALE))
+            });
+        }
+
+        /// None means still pending. Consume the flight on either terminal result.
+        pub fn poll(&mut self, ctl: &mut Controller) -> Option<Result<SaveTarget>> {
+            use std::sync::mpsc::TryRecvError;
+            let result = match self.reply.try_recv() {
+                Ok(result) => result,
+                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) => {
+                    Err(anyhow::anyhow!("Save worker stopped unexpectedly"))
+                }
+            };
+            let (target, committed) = match result {
+                Ok(pair) => pair,
+                Err(error) => {
+                    // Failure may follow rename. Even an undo to the old
+                    // saved marker can no longer prove the disk contents.
+                    if self.owns(ctl) {
+                        ctl.history.inner.mark_unsaved();
+                    }
+                    return Some(Err(error));
+                }
+            };
+            if let Err(error) = target.acknowledge(ctl, &committed) {
+                return Some(Err(error));
+            }
+            let Some(next) = self.queued.take() else {
+                return Some(Ok(target));
+            };
+            let mut next = match next {
+                Ok(next) => next,
+                Err(error) => return Some(Err(error)),
+            };
+            // Rebase the no-op check on the newly acknowledged generation.
+            next.dirty = !Arc::ptr_eq(&next.history, &committed);
+            match Self::spawn(target, next) {
+                Ok(flight) => {
+                    *self = flight;
+                    None
+                }
+                Err(error) => Some(Err(error)),
+            }
+        }
+    }
+
+    impl CapturedSave {
+        fn new(ctl: &mut Controller) -> Result<Self> {
+            ctl.commit_plugin_changes()?;
+            Ok(Self {
+                history: ctl.project().clone(),
+                serialized: ctl.captured_project()?,
+                extensions: ctl.extensions().clone(),
+                rate: ctl.render_rate(),
+                dirty: ctl.undo_stack().is_dirty(),
+            })
+        }
     }
 
     struct Generation {
@@ -301,14 +424,7 @@ mod guarded {
 
         fn capture(&self, ctl: &mut Controller) -> Result<CapturedSave> {
             self.check_owner(ctl)?;
-            ctl.commit_plugin_changes()?;
-            Ok(CapturedSave {
-                history: ctl.project().clone(),
-                serialized: ctl.captured_project()?,
-                extensions: ctl.extensions().clone(),
-                rate: ctl.render_rate(),
-                dirty: ctl.undo_stack().is_dirty(),
-            })
+            CapturedSave::new(ctl)
         }
 
         pub fn save(&mut self, ctl: &mut Controller) -> Result<()> {
@@ -394,6 +510,27 @@ mod guarded {
             self.saved = saved;
             Ok(history)
         }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn disconnected_worker_invalidates_only_its_own_saved_marker() -> Result<()> {
+        let dir = super::tests::Folder::new()?;
+        let path = Controller::create(&dir.0.join("disconnect.rizz"))?;
+        let mut ctl = Controller::open_preserving(&path, true)?;
+        let mut other = Controller::open_preserving(&path, true)?;
+        let disconnected = || SaveFlight {
+            owner: Arc::downgrade(&ctl.history.save_session),
+            path: path.clone(),
+            reply: std::sync::mpsc::channel().1,
+            queued: None,
+        };
+        assert!(disconnected().poll(&mut other).unwrap().is_err());
+        assert!(!other.undo_stack().is_dirty());
+        let mut job = disconnected();
+        assert!(job.poll(&mut ctl).unwrap().is_err());
+        assert!(ctl.undo_stack().is_dirty());
+        Ok(())
     }
 
     #[cfg(test)]
