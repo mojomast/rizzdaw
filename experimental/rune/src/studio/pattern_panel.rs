@@ -16,7 +16,7 @@ use crate::{
 };
 use rizz_core::{Document, TrackId, time::TICKS_PER_BAR};
 use rizzdaw_rune::controller::manifold::pattern::{Rhythm, Take};
-use rune::{Cx, El, ScrollSpec, col, el, text};
+use rune::{Cx, El, Key, ScrollSpec, col, el, text};
 use std::sync::{Arc, Weak};
 
 const KEY: &str = "rhythm";
@@ -388,6 +388,7 @@ impl PatternHost for Studio {
                 model.revision += 1;
                 let Some(target) = state.target else {
                     state.status = "Select a destination track.".into();
+                    state.refresh_arp();
                     return;
                 };
                 match rhythm(model).preview_append(&self.song.ctl, target, &model.hits, &model.arp)
@@ -405,6 +406,12 @@ impl PatternHost for Studio {
                     Err(e) if state.preview.is_none() => state.status = e.to_string(),
                     Err(_) => {}
                 }
+                // Preview bumps the draft revision before admission. Keep the
+                // arp projection on that exact revision even when the preview
+                // fails or refresh_block finds the block reason unchanged, so
+                // Reset/next key action can never be refused against a stale
+                // ArpLaneModel.
+                state.refresh_arp();
                 refresh_block(self);
                 return;
             }
@@ -545,7 +552,7 @@ impl ArpLaneHost for Studio {
 /// give the event list more rows.
 pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
     let t = s.direction().tokens();
-    let content_w = w.max(760.);
+    let content_w = w.max(640.);
     let content_h = h.max(300.);
     let panel = el().key("pattern-panel").size(w, h).fill(t.background);
     let Some(model) = s.pattern_model(KEY) else {
@@ -571,7 +578,8 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
     let revision = model.revision;
     let count = model.hits.iter().filter(|&&hit| hit).count();
     let right_x = 384.0_f32;
-    let right_w = (content_w - right_x - 16.).max(320.);
+    let right_w = (content_w - right_x - 16.).max(220.);
+    let narrow = right_w < 320.;
     let events_y = 194.0_f32;
     let events_h = (content_h - events_y - 30.).max(56.);
     let mut content = el()
@@ -597,14 +605,20 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
         )
         .child(patterns::ring(s, cx, t, model).absolute(16., 32.));
 
-    // Row 1 middle: six exact +/- spinbuttons sharing the pattern reducer.
-    for (index, (param, label, value)) in [
-        (PatternParam::Steps, "Steps", model.steps),
-        (PatternParam::Pulses, "Pulses", model.pulses),
-        (PatternParam::Rotation, "Rotation", model.rotation),
-        (PatternParam::Swing, "Swing %", model.swing_percent),
-        (PatternParam::Gate, "Gate %", model.gate_percent),
-        (PatternParam::Accent, "Accent", model.accent),
+    // Row 1 middle: six exact +/- steppers share the reducer with keyboard
+    // spinbuttons on each value (preserving the UIW10 keys/role/arrows).
+    for (index, (param, key_name, label, value)) in [
+        (PatternParam::Steps, "steps", "Steps", model.steps),
+        (PatternParam::Pulses, "pulses", "Pulses", model.pulses),
+        (
+            PatternParam::Rotation,
+            "rotation",
+            "Rotation",
+            model.rotation,
+        ),
+        (PatternParam::Swing, "swing", "Swing %", model.swing_percent),
+        (PatternParam::Gate, "gate", "Gate %", model.gate_percent),
+        (PatternParam::Accent, "accent", "Accent", model.accent),
     ]
     .into_iter()
     .enumerate()
@@ -618,10 +632,41 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
                     .absolute(188., y + 3.),
             )
             .child(
-                text(value.to_string())
-                    .font(NUMBER)
-                    .color(t.text)
-                    .absolute(298., y + 3.),
+                col()
+                    .key(format!("wui-pattern-{KEY}-ctl-{key_name}"))
+                    .role("spinbutton")
+                    .label(format!("{KEY} {key_name} {value}"))
+                    .a11y_value(value.to_string())
+                    .focusable(true)
+                    .size(34., 22.)
+                    .radius(t.control_radius)
+                    .fill(t.panel)
+                    .center()
+                    .child(text(value.to_string()).font(NUMBER).color(t.text))
+                    .on_key_preview(move |s: &mut Studio, ev, _tx| {
+                        if ev.mods.ctrl || ev.mods.alt || ev.mods.cmd || ev.mods.logo {
+                            return false;
+                        }
+                        let delta = match ev.key {
+                            Key::Right | Key::Up => 1,
+                            Key::Left | Key::Down => -1,
+                            _ => return false,
+                        };
+                        let Some(revision) = s.pattern_model(KEY).map(|m| m.revision) else {
+                            return false;
+                        };
+                        patterns::dispatch_pattern(
+                            s,
+                            PatternAction::Adjust {
+                                pattern: KEY.into(),
+                                param,
+                                delta,
+                                revision,
+                            },
+                        );
+                        true
+                    })
+                    .absolute(296., y),
             );
         for (delta, symbol, x, verb) in [(-1, "-", 260., "decrease"), (1, "+", 334., "increase")] {
             content = content.child(
@@ -658,7 +703,7 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
         .key("pattern-transforms")
         .role("group")
         .label("Edit current rhythm")
-        .help("Earlier / Later wrap by one step and keep pitches on their notes; Reset rebuilds the ring.")
+        .help("Earlier / Later wrap by one step and keep pitches on their notes; Clear/Reset rebuild the ring and clear pitch offsets.")
         .size((right_x - 16. - 8.).max(1.), 28.)
         .fill(t.panel)
         .radius(t.panel_radius);
@@ -695,19 +740,20 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
 
     // Row 1 right: the recovered graphical arp pitch lane. Pattern exposes
     // only a global gate, so the lane is bound with gates_supported: false.
-    content = content
-        .child(
-            text("Arp pitch")
-                .font(SECTION)
-                .color(t.text)
-                .absolute(right_x, 28.),
-        )
-        .child(
+    content = content.child(
+        text("Arp pitch")
+            .font(SECTION)
+            .color(t.text)
+            .absolute(right_x, 28.),
+    );
+    if !narrow {
+        content = content.child(
             text("drag ↕ · ↑↓ pitch · Shift ±12")
                 .font(CAPTION)
                 .color(t.secondary)
                 .absolute(right_x + 78., 31.),
         );
+    }
     let can_reset = can_reset_arp(s, model);
     content = content.child(
         el().key("pattern-arp-reset")
@@ -763,11 +809,17 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
                 .absolute(10., 2.),
         )
         .child(
-            text(format!("Destination: {name}"))
-                .key("pattern-target")
-                .font(CAPTION)
-                .color(t.secondary)
-                .absolute(118., 5.),
+            text(if narrow {
+                name.clone()
+            } else {
+                format!("Destination: {name}")
+            })
+            .key("pattern-target")
+            .font(CAPTION)
+            .color(t.secondary)
+            .size((right_w - if narrow { 108. } else { 122. }).max(60.), 16.)
+            .truncate()
+            .absolute(if narrow { 104. } else { 118. }, 5.),
         );
     if let Some(take) = &s.pattern_panel.preview {
         let wide = events_h >= 130.;
@@ -785,15 +837,23 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
             .scroll(ScrollSpec::default());
         for (i, note) in take.notes().iter().enumerate() {
             let start = take.start() + note.start;
-            rows = rows.child(
-                text(format!(
+            let row = if narrow {
+                format!(
+                    "{start}  {}  {}  {}",
+                    note.duration, note.key, note.velocity
+                )
+            } else {
+                format!(
                     "{start:>10}   {:>6}    {:>3}    {:>8}",
                     note.duration, note.key, note.velocity
-                ))
-                .key(format!("pattern-event-{i}"))
-                .font(NUMBER)
-                .color(t.accent)
-                .min_h(16.),
+                )
+            };
+            rows = rows.child(
+                text(row)
+                    .key(format!("pattern-event-{i}"))
+                    .font(NUMBER)
+                    .color(t.accent)
+                    .min_h(16.),
             );
         }
         events = events.child(rows.absolute(10., rows_top));
@@ -1802,6 +1862,7 @@ mod tests {
         let (mut rt, _) = mounted(&folder)?;
         let rev = rt.state.pattern_model(KEY).unwrap().revision;
         let before = rt.state.pattern_model(KEY).unwrap().clone();
+        let doc_before = rt.state.song.doc().clone();
         for offset in [Some(25), Some(-25), Some(127)] {
             assert!(
                 patterns::reduce(
@@ -1828,7 +1889,7 @@ mod tests {
             )
             .is_empty()
         );
-        assert!(Arc::ptr_eq(&rt.state.song.doc(), &rt.state.song.doc()));
+        assert!(Arc::ptr_eq(&rt.state.song.doc(), &doc_before));
         assert_eq!(rt.state.pattern_model(KEY).unwrap().arp, before.arp);
 
         // The existing global Gate % stays the one truthful gate control.
@@ -1845,6 +1906,9 @@ mod tests {
         // Per-step gate keyboard and direct intent paths are refused.
         let rev = model.revision;
         let seq = rt.state.pattern_panel.arp_ui.gesture_seq;
+        // Clicking the Gate + button moved focus to it; return focus to the
+        // lane so Ctrl+Up actually exercises the canvas refusal branch.
+        focus_lane(&mut rt);
         press_key(&mut rt, rune::Key::Up, true, false);
         assert_eq!(rt.state.pattern_model(KEY).unwrap().revision, rev);
         assert_eq!(rt.state.pattern_panel.arp_ui.gesture_seq, seq);
@@ -1856,6 +1920,179 @@ mod tests {
         });
         assert_eq!(rt.state.pattern_model(KEY).unwrap().revision, rev);
         assert_eq!(rt.state.pattern_model(KEY).unwrap().gate_percent, 51);
+        Ok(())
+    }
+
+    #[test]
+    fn ui01_cancelled_drag_discards_in_flight_pitch() -> anyhow::Result<()> {
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let (mut rt, _) = mounted(&folder)?;
+        let before = rt.state.pattern_model(KEY).unwrap().clone();
+        let (x, mid_y, up_y) = lane_point(&rt, 0, 8, 7);
+        rt.pointer_move(x, mid_y);
+        rt.pointer_down(x, mid_y);
+        rt.frame(0.016);
+        rt.pointer_move(x, up_y);
+        rt.frame(0.016);
+        assert!(rt.state.pattern_panel.arp_ui.drag.is_some());
+        assert!(text_of(&rt, "wui-arp-rhythm-readout").contains("offset +7 st"));
+        rt.cancel_pointer();
+        rt.frame(0.016);
+        assert!(
+            rt.state.pattern_panel.arp_ui.drag.is_none(),
+            "cancelled drag must clear the in-flight gesture"
+        );
+        let after = rt.state.pattern_model(KEY).unwrap().clone();
+        assert_eq!(after.arp, before.arp, "cancelled drag must not commit");
+        assert_eq!(after.revision, before.revision);
+        assert!(rt.state.pattern_panel.preview.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn ui01_reset_works_after_repeated_and_failed_preview() -> anyhow::Result<()> {
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let (mut rt, _) = mounted(&folder)?;
+        focus_lane(&mut rt);
+        press_key(&mut rt, rune::Key::Up, false, false);
+        assert_eq!(rt.state.pattern_model(KEY).unwrap().arp[0], Some(1));
+        rt.click("wui-pattern-rhythm-preview");
+        assert!(rt.state.pattern_panel.preview.is_some());
+        // A second Preview bumps the draft revision even though the commit
+        // block reason does not change; the arp projection must stay current.
+        rt.click("wui-pattern-rhythm-preview");
+        assert_eq!(
+            rt.state.pattern_panel.arp_model.as_ref().unwrap().revision,
+            rt.state.pattern_model(KEY).unwrap().revision
+        );
+        rt.frame(0.016);
+        rt.click("pattern-arp-reset");
+        assert_eq!(
+            rt.state.pattern_model(KEY).unwrap().arp[0],
+            None,
+            "Reset must work after a repeated Preview"
+        );
+
+        // A busy controller can refuse a preview while preview is None; the
+        // revision bump still keeps Reset and keyboard editing alive.
+        focus_lane(&mut rt);
+        press_key(&mut rt, rune::Key::Up, false, false);
+        assert_eq!(rt.state.pattern_model(KEY).unwrap().arp[0], Some(1));
+        rt.update(|s, _| s.song.ctl.begin_gesture("Busy preview"));
+        rt.click("wui-pattern-rhythm-preview");
+        assert!(rt.state.pattern_panel.preview.is_none());
+        assert_eq!(
+            rt.state.pattern_panel.arp_model.as_ref().unwrap().revision,
+            rt.state.pattern_model(KEY).unwrap().revision
+        );
+        rt.frame(0.016);
+        rt.click("pattern-arp-reset");
+        assert_eq!(
+            rt.state.pattern_model(KEY).unwrap().arp[0],
+            None,
+            "Reset must work after a failed Preview"
+        );
+        rt.update(|s, _| s.song.ctl.end_gesture());
+        Ok(())
+    }
+
+    #[test]
+    fn ui01_pattern_controls_keep_keyboard_spinbuttons() -> anyhow::Result<()> {
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let (mut rt, _) = mounted(&folder)?;
+        rt.update(|_, tx| tx.focus("wui-pattern-rhythm-ctl-steps", true));
+        rt.frame(0.016);
+        let steps = rt.state.pattern_model(KEY).unwrap().steps;
+        press_key(&mut rt, rune::Key::Right, false, false);
+        assert_eq!(rt.state.pattern_model(KEY).unwrap().steps, steps + 1);
+        press_key(&mut rt, rune::Key::Left, false, false);
+        assert_eq!(rt.state.pattern_model(KEY).unwrap().steps, steps);
+        rt.update(|_, tx| tx.focus("wui-pattern-rhythm-ctl-gate", true));
+        rt.frame(0.016);
+        let gate = rt.state.pattern_model(KEY).unwrap().gate_percent;
+        press_key(&mut rt, rune::Key::Up, false, false);
+        assert_eq!(rt.state.pattern_model(KEY).unwrap().gate_percent, gate + 1);
+        let rev = rt.state.pattern_model(KEY).unwrap().revision;
+        assert!(
+            patterns::reduce(
+                &mut rt.state,
+                PatternAction::Adjust {
+                    pattern: KEY.into(),
+                    param: PatternParam::Steps,
+                    delta: 1,
+                    revision: rev + 1,
+                },
+            )
+            .is_empty()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn ui01_compose_pattern_at_1280x720_shows_full_lane() -> anyhow::Result<()> {
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = Controller::create(&folder.path().join("Compose.rizz"))?;
+        let mut score = Score::load(&path, true)?;
+        let track = score.ctl.add_forge_track("Gold Finch")?;
+        score.reindex();
+        let mut s = Studio::new(score);
+        s.select_track(
+            s.song
+                .doc()
+                .tracks()
+                .iter()
+                .position(|t| t.id() == track)
+                .unwrap(),
+        );
+        s.layout = Default::default();
+        s.layout.bottom_tab = crate::layout::BottomTab::Editor;
+        s.layout.bottom_open = true;
+        s.layout.float_editor = false;
+        s.layout.bottom_height_editor = 360.;
+        s.switch(crate::Page::Arrange);
+        crate::workspace::open(&mut s);
+        crate::workspace_ui::Host::emit(
+            &mut s,
+            crate::workspace_ui::Intent::ActivateTab {
+                tab: crate::workspace::Panel::Pattern.key().into(),
+            },
+        );
+        assert!(crate::workspace::mounted(
+            &s,
+            crate::workspace::Panel::Pattern
+        ));
+        let mut rt = Runtime::new(s, crate::view, (1280., 720.), Env::new(true, 1.));
+        rt.frame(0.);
+        rt.settle_all();
+        rt.frame(0.016);
+        rt.settle_all();
+        rt.frame(0.016);
+        assert!(
+            rt.try_click("pattern-arp-reset").is_ok(),
+            "Reset pitch must be fully visible at 1280x720 Compose"
+        );
+        assert!(rt.try_click("wui-arp-rhythm-canvas").is_ok());
+        assert!(rt.try_click("wui-pattern-rhythm-ctl-steps").is_ok());
+        assert!(rt.try_click("pattern-earlier").is_ok());
+        let canvas = rt
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some("wui-arp-rhythm-canvas"))
+            .expect("arp canvas")
+            .rect;
+        assert!(
+            (canvas[2] - 240.).abs() < 8.,
+            "lane width in the 640pt Compose pane: {canvas:?}"
+        );
+        // Step 8 (index 7) must be reachable inside the visible pane.
+        let x = canvas[0] + canvas[2] * (7.5 / 8.0);
+        let y = canvas[1] + canvas[3] * 0.5;
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(0.016);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        assert_eq!(rt.state.pattern_panel.arp_ui.cursor, Some(7));
         Ok(())
     }
 }

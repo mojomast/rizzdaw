@@ -499,7 +499,12 @@ fn lane_shape(
     shape
 }
 
-fn readout(model: &ArpLaneModel, cursor: Option<usize>, drag: Option<&ArpDrag>) -> Option<String> {
+fn readout(
+    model: &ArpLaneModel,
+    cursor: Option<usize>,
+    drag: Option<&ArpDrag>,
+    width: f32,
+) -> Option<String> {
     let c = cursor?;
     let step = model.steps.get(c)?;
     let (offset, gate) = match (drag, step.offset) {
@@ -516,13 +521,20 @@ fn readout(model: &ArpLaneModel, cursor: Option<usize>, drag: Option<&ArpDrag>) 
                 .base_key
                 .map(|key| format!(" · MIDI {}", i32::from(key) + o))
                 .unwrap_or_default();
-            format!(
-                "step {} · offset {:+} st{} · gate {:.0}% global",
-                c + 1,
-                o,
-                midi,
-                gate * 100.0
-            )
+            if width < 300.0 {
+                // Narrow Pattern panes: keep step, sign, semitones and MIDI
+                // key readable without clipping; Gate % is shown globally in
+                // the surrounding Pattern controls.
+                format!("step {} · {:+} st{}", c + 1, o, midi)
+            } else {
+                format!(
+                    "step {} · offset {:+} st{} · gate {:.0}% global",
+                    c + 1,
+                    o,
+                    midi,
+                    gate * 100.0
+                )
+            }
         }
         None => format!("step {} · rest", c + 1),
     })
@@ -583,9 +595,24 @@ pub fn view_sized<S: ArpLaneHost + 'static>(
                     None => return,
                 };
                 match d.phase {
-                    Phase::Down => dispatch_arp_lane(s, ArpLaneAction::PointerDown { lane: lkeyd.clone(), x: d.x, y: d.y, width, revision: live }),
-                    Phase::Move => dispatch_arp_lane(s, ArpLaneAction::PointerMove { lane: lkeyd.clone(), x: d.x, y: d.y, revision: live }),
-                    Phase::Up => dispatch_arp_lane(s, ArpLaneAction::PointerEnd { lane: lkeyd.clone() }),
+                    Phase::Down => dispatch_arp_lane(
+                        s,
+                        ArpLaneAction::PointerDown { lane: lkeyd.clone(), x: d.x, y: d.y, width, revision: live },
+                    ),
+                    Phase::Move => dispatch_arp_lane(
+                        s,
+                        ArpLaneAction::PointerMove { lane: lkeyd.clone(), x: d.x, y: d.y, revision: live },
+                    ),
+                    // Rune delivers a cancelled Up on Escape, focus loss, modal
+                    // takeover, cancel_pointer or scroll takeover. A cancelled
+                    // drag discards the in-flight value without committing.
+                    Phase::Up if d.cancelled() => {
+                        s.arp_lane_ui_mut().drag = None;
+                    }
+                    Phase::Up => dispatch_arp_lane(
+                        s,
+                        ArpLaneAction::PointerEnd { lane: lkeyd.clone() },
+                    ),
                 }
             })
             .on_key_preview(move |s: &mut S, ev, _tx| {
@@ -655,7 +682,7 @@ pub fn view_sized<S: ArpLaneHost + 'static>(
     );
 
     // Exact readout of the cursor step (live values while dragging).
-    if let Some(text_value) = readout(model, cursor, drag) {
+    if let Some(text_value) = readout(model, cursor, drag, width) {
         panel = panel.child(
             text(text_value)
                 .font(CAPTION)
