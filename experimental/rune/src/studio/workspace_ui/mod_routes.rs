@@ -7,6 +7,18 @@
 //! and is never presented as active. Add/remove are typed intents with
 //! revision guard; the module never mutates the route list. Self-contained
 //! behind `ModRoutesHost`.
+//!
+//! S1 U06 classification: deliberately unmounted in ordinary Studio. The
+//! canonical Forge Matrix (`studio/forge/matrix.rs`) already edits these routes
+//! through the bound `Draft` (`set_route_present`, `cycle_route`,
+//! `set_route_field`, `set_plain`), the canonical slot-revision and depth-lane
+//! guards, and the single Forge Apply/undo transaction. This module's model has
+//! no slot/via, override, lane, destination descriptor or physical unit/base
+//! conversion, and its `extent` is not Forge's source/via travel math. Mounting
+//! it beside the Matrix would create a second route editor with divergent
+//! semantics (and Matrix routing is not rack macro ownership). The real Matrix
+//! rows expose accessible summaries with signed depths and physical ranges
+//! instead.
 
 use crate::design::{CAPTION, Tokens};
 use rune::tok::space::S1;

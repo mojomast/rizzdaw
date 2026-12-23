@@ -619,10 +619,40 @@ pub(super) fn view(
         } else {
             format!("Stored {base} · {summary} · Del: zero manual")
         };
-        let bounds = text(range)
+        // One coherent accessible description per route row: canonical
+        // source/via/destination identity, signed effective depth, stored
+        // route depth, and static destination travel range with physical
+        // units. Matrix routing is not rack macro ownership.
+        let route_name = match &row_view.via_value {
+            Some(via) => format!(
+                "{} via {} to {}",
+                row_view.source_value, via, row_view.destination_value
+            ),
+            None => format!(
+                "{} to {}",
+                row_view.source_value, row_view.destination_value
+            ),
+        };
+        let override_note = if row_view.depth.depth_overridden {
+            "Manual depth override is present."
+        } else if lane.is_some() {
+            "Stored route depth remains the non-lane fallback."
+        } else {
+            "Stored route depth applies until edited."
+        };
+        let lane_note = if lane.is_some() {
+            " Clear the depth lane before changing or removing this route."
+        } else {
+            ""
+        };
+        let route_summary = format!(
+            "Matrix {slot} route: {route_name}. {spoken} Stored depth {base}. Static draft range: {range}. {override_note}{lane_note}"
+        );
+        let bounds = text(range.clone())
             .font(CAPTION)
             .color(t.text)
             .key(format!("forge-matrix-{slot}-travel"))
+            .label(format!("Matrix {slot} static draft range: {range}."))
             .help("Static draft bounds summed across routes, excluding automation and live input.");
         let stored = text(line)
             .font(CAPTION)
@@ -632,6 +662,8 @@ pub(super) fn view(
             .help(format!("Stored route depth {base}. {spoken} Delete on the slider zeros only the manual value. Clear lane restores manual control."));
         let mut card = col()
             .key(format!("forge-matrix-row-{slot}"))
+            .role("group")
+            .label(route_summary)
             .size(w, row_height)
             .gap(4.)
             .child(row_el)
@@ -914,5 +946,264 @@ mod tests {
         assert_eq!(route(&d, 16).unwrap()["via"], "macro8");
         cycle(&mut d, 16, "via", false).unwrap();
         assert!(route(&d, 16).unwrap().get("via").is_none());
+    }
+
+    #[test]
+    fn accessible_route_summary_reports_signed_depth_units_and_ranges() -> anyhow::Result<()> {
+        for docked in [false, true] {
+            let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+            let mut rt = mounted(&folder, docked)?;
+            rt.update(|s, _| {
+                let draft = &mut s.forge.editor.as_mut().unwrap().draft;
+                draft
+                    .route(
+                        2,
+                        Some(json!({
+                            "slot": 2,
+                            "source": "env1",
+                            "via": "lfo1",
+                            "dest": "filter1.cutoff",
+                            "depth": 0.5
+                        })),
+                    )
+                    .unwrap();
+                draft.set_plain("matrix.2.depth", -0.125).unwrap();
+            });
+            rt.frame(0.016);
+            let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+            let range = travel(draft, "filter1.cutoff").expect("filter1 cutoff has a static range");
+            assert!(range.starts_with("Base "), "{range}");
+            assert!(range.contains("All routes "), "{range}");
+            let elements = rt.elements();
+            let summary = elements
+                .iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some("forge-matrix-row-2"))
+                .and_then(|e| e.label.clone())
+                .expect("matrix row 2 accessible summary");
+            assert!(
+                summary.contains("Matrix 2 route: env1 via lfo1 to filter1.cutoff."),
+                "{summary}"
+            );
+            assert!(summary.contains("Manual -12.5%."), "{summary}");
+            assert!(summary.contains("Stored depth +50.0%."), "{summary}");
+            assert!(
+                summary.contains(&format!("Static draft range: {range}.")),
+                "{summary}"
+            );
+            assert!(
+                summary.contains("Manual depth override is present."),
+                "{summary}"
+            );
+            let range_summary = elements
+                .iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some("forge-matrix-2-travel"))
+                .and_then(|e| e.label.clone())
+                .expect("matrix row 2 static range label");
+            assert_eq!(
+                range_summary,
+                format!("Matrix 2 static draft range: {range}.")
+            );
+            let stored_summary = elements
+                .iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some("forge-matrix-row-16"))
+                .and_then(|e| e.label.clone())
+                .expect("matrix row 16 accessible summary");
+            assert!(
+                stored_summary.contains("Stored route depth applies until edited."),
+                "{stored_summary}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn matrix_routes_apply_undo_redo_and_reopen_without_stale_state() -> anyhow::Result<()> {
+        use rizz_dsp::forge::params::DESCRIPTORS;
+        use rizz_vm::forge::modulation::SOURCES;
+
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&folder.path().join("Routes.rizz"))?;
+        let mut score = crate::Score::load(&path, true)?;
+        let track = score.ctl.add_forge_track("Gold Finch")?;
+        score.reindex();
+        let mut s = Studio::new(score);
+        crate::forge::open_first_editor_matrix(&mut s);
+        let mut rt = Runtime::new(
+            s,
+            |s: &Studio, _: &mut Cx<Studio>| crate::forge::view(s, 960., 840.),
+            (960., 840.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.016);
+        let original_doc = rt.state.song.doc().clone();
+        let original_slot = original_doc
+            .track(track)
+            .unwrap()
+            .native_instrument()
+            .unwrap()
+            .clone();
+        let original_revision = rt.state.song.ctl.document_revision();
+        let original_undo = rt.state.song.ctl.undo_stack().undo_len();
+        let initial_routes = rt.state.forge.editor.as_ref().unwrap().draft.routes().len();
+        let slot = rt
+            .state
+            .forge
+            .editor
+            .as_ref()
+            .unwrap()
+            .draft
+            .first_free_route_slot()
+            .expect("free matrix slot");
+
+        // Add through the canonical Matrix button, then edit source, via,
+        // destination and signed depth through the real row controls.
+        rt.click("forge-matrix-add");
+        rt.frame(0.016);
+        let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+        assert_eq!(draft.routes().len(), initial_routes + 1);
+        let added = route(draft, slot).unwrap().clone();
+        assert_eq!(added["source"], SOURCES[0]);
+        assert_eq!(added["depth"].as_f64().unwrap(), 0.0);
+        assert!(added.get("via").is_none());
+        assert!(std::sync::Arc::ptr_eq(&original_doc, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.document_revision(), original_revision);
+
+        for field in ["source", "via", "dest"] {
+            rt.click(&format!("forge-matrix-{slot}-{field}"));
+            rt.frame(0.016);
+        }
+        rt.click(&format!("forge-matrix-{slot}-depth"));
+        rt.frame(0.016);
+        key(&mut rt, Key::Down);
+        key(&mut rt, Key::Down);
+        let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+        let added = route(draft, slot).unwrap().clone();
+        assert_eq!(added["source"], SOURCES[1]);
+        assert_eq!(added["via"], SOURCES[0]);
+        assert_eq!(added["dest"], DESCRIPTORS[1].key);
+        assert_eq!(added["depth"].as_f64().unwrap(), 0.0);
+        let depth_key = format!("matrix.{slot}.depth");
+        let manual = draft.plain(&depth_key).expect("draft depth override");
+        assert!(
+            manual < 0.,
+            "keyboard steps must edit signed depth: {manual}"
+        );
+        let expected = draft.patch().clone();
+        assert!(std::sync::Arc::ptr_eq(&original_doc, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.document_revision(), original_revision);
+
+        // Apply publishes exactly one document revision and one history
+        // entry, preserving the canonical route and signed override.
+        rt.click("forge-apply");
+        rt.frame(0.016);
+        assert_eq!(rt.state.song.ctl.document_revision(), original_revision + 1);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), original_undo + 1);
+        let applied_slot = rt
+            .state
+            .song
+            .doc()
+            .track(track)
+            .unwrap()
+            .native_instrument()
+            .unwrap()
+            .clone();
+        let applied: serde_json::Value = serde_json::from_str(&applied_slot.patch_json)?;
+        assert_eq!(applied["route"], expected["route"]);
+        assert_eq!(
+            applied["set"][depth_key.as_str()],
+            expected["set"][depth_key.as_str()]
+        );
+        assert!(
+            applied["set"][depth_key.as_str()].as_f64().unwrap() < 0.5,
+            "negative signed depth is stored as a normalized wire value below 0.5"
+        );
+
+        // Undo restores the opened patch; redo restores the applied one.
+        assert!(rt.state.song.ctl.undo()?);
+        rt.state.song.reindex();
+        assert!(std::sync::Arc::ptr_eq(&original_doc, rt.state.song.doc()));
+        assert_eq!(
+            rt.state
+                .song
+                .doc()
+                .track(track)
+                .unwrap()
+                .native_instrument(),
+            Some(&original_slot)
+        );
+        assert!(rt.state.song.ctl.redo()?);
+        rt.state.song.reindex();
+        assert_eq!(
+            rt.state
+                .song
+                .doc()
+                .track(track)
+                .unwrap()
+                .native_instrument(),
+            Some(&applied_slot)
+        );
+
+        // Cold reopen keeps the exact route and override.
+        let saved = folder.path().join("Reopened.rizz");
+        rt.state.song.ctl.save_as(&saved)?;
+        drop(rt);
+        let reopened = crate::Score::load(&saved, true)?;
+        assert_eq!(
+            reopened.doc().track(track).unwrap().native_instrument(),
+            Some(&applied_slot)
+        );
+
+        // Remove through the reopened Matrix, publish, and undo to the
+        // applied route and override; removal cannot touch other rows.
+        let mut s2 = Studio::new(reopened);
+        crate::forge::open_first_editor_matrix(&mut s2);
+        let mut rt2 = Runtime::new(
+            s2,
+            |s: &Studio, _: &mut Cx<Studio>| crate::forge::view(s, 960., 840.),
+            (960., 840.),
+            Env::new(true, 1.),
+        );
+        rt2.frame(0.016);
+        let reopened_doc = rt2.state.song.doc().clone();
+        assert!(rt2.find(&format!("forge-matrix-row-{slot}")).is_some());
+        rt2.click(&format!("forge-matrix-{slot}-route"));
+        rt2.frame(0.016);
+        let draft = &rt2.state.forge.editor.as_ref().unwrap().draft;
+        assert!(route(draft, slot).is_none());
+        assert!(draft.patch()["set"].get(&depth_key).is_none());
+        assert_eq!(draft.routes().len(), initial_routes);
+        assert!(std::sync::Arc::ptr_eq(&reopened_doc, rt2.state.song.doc()));
+        rt2.click("forge-apply");
+        rt2.frame(0.016);
+        let removed_slot = rt2
+            .state
+            .song
+            .doc()
+            .track(track)
+            .unwrap()
+            .native_instrument()
+            .unwrap()
+            .clone();
+        let removed: serde_json::Value = serde_json::from_str(&removed_slot.patch_json)?;
+        assert!(
+            removed["route"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["slot"] != slot)
+        );
+        assert!(removed["set"].get(&depth_key).is_none());
+        assert!(rt2.state.song.ctl.undo()?);
+        rt2.state.song.reindex();
+        assert_eq!(
+            rt2.state
+                .song
+                .doc()
+                .track(track)
+                .unwrap()
+                .native_instrument(),
+            Some(&applied_slot)
+        );
+        Ok(())
     }
 }
