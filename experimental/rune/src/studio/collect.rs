@@ -111,14 +111,42 @@ pub(crate) fn collect_into(s: &mut Studio, parent: &Path) -> bool {
             true
         }
         Err(e) => {
-            let message = format!("Collect failed: {e:#}");
-            s.notice = message;
+            let detail = format!("{e:#}");
+            s.notice = format!("Collect failed: {detail}");
             #[cfg(feature = "workspace-experimental")]
-            if let Some(review) = s.collect.review.as_mut() {
-                review.error = Some(format!("{e:#}"));
+            if s.collect.review.is_some() {
+                // A failed attempt may have exposed changed, missing or
+                // unreadable media (and may even have published a pending
+                // print). Re-read the verified snapshot instead of showing
+                // the pre-attempt state as if it were still true.
+                refresh_review_state(s);
+                if let Some(review) = s.collect.review.as_mut() {
+                    review.error = Some(detail);
+                }
             }
             false
         }
+    }
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn refresh_review_state(s: &mut Studio) {
+    if s.collect.review.is_none() {
+        return;
+    }
+    let session = s.session_id;
+    let revision = s.song.ctl.document_revision();
+    let source = s.song.ctl.source().to_owned();
+    let (data, blocked) = match s.song.ctl.collection_review() {
+        Ok(review) => (Some(review), None),
+        Err(error) => (None, Some(format!("{error:#}"))),
+    };
+    if let Some(review) = s.collect.review.as_mut() {
+        review.session = session;
+        review.revision = revision;
+        review.source = source;
+        review.data = data;
+        review.blocked = blocked;
     }
 }
 

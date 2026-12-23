@@ -56,24 +56,41 @@ impl Destination {
     /// identity-pinned pending prints may reach here; never claim a new folder
     /// from a saved media path or follow a redirected relative reference.
     pub(super) fn resume(owner: ProjectId, media: &MediaRef) -> Result<Self> {
+        let (root, name) = Self::existing_root(owner, media)?;
+        Self::open(root, owner, &name, false)
+    }
+
+    /// Read-only ownership classification query for collection review:
+    /// validates the same canonical owned folder, relative link and marker as
+    /// [`Self::resume`] without exposing or returning a publication handle.
+    pub(super) fn owns(owner: ProjectId, media: &MediaRef) -> bool {
+        let Ok((root, name)) = Self::existing_root(owner, media) else {
+            return false;
+        };
+        Self::open(root, owner, &name, false).is_ok()
+    }
+
+    fn existing_root(owner: ProjectId, media: &MediaRef) -> Result<(PathBuf, String)> {
         let path = Path::new(media.path_absolute());
         let name = path
             .file_name()
             .and_then(|s| s.to_str())
-            .context("Invalid generated name")?;
+            .context("Invalid generated name")?
+            .to_owned();
         let root = path
             .parent()
             .and_then(Path::parent)
-            .context("Invalid generated path")?;
+            .context("Invalid generated path")?
+            .to_path_buf();
         let relative = format!("{}/{name}", folder_name(owner));
         ensure!(
             root.is_absolute()
-                && canonical_path(root)? == root
-                && path == root.join(folder_name(owner)).join(name)
+                && canonical_path(&root)? == root
+                && path == root.join(folder_name(owner)).join(&name)
                 && media.path_relative() == Some(relative.as_str()),
             "Generated media destination changed"
         );
-        Self::open(root, owner, name, false)
+        Ok((root, name))
     }
 
     fn validate_name(name: &str) -> Result<()> {

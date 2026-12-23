@@ -246,9 +246,10 @@ fn generated_by(
         return Some("drum rack print");
     }
     let stored = Path::new(media.path_absolute());
-    let path = resolved.unwrap_or(stored);
+    let resolved = resolved.map(|path| canonical_path(path).unwrap_or_else(|_| path.to_path_buf()));
+    let path = resolved.as_deref().unwrap_or(stored);
     let name = path.file_name()?.to_str()?;
-    // Destination::resume validates the owned folder marker and relative link
+    // Destination::owns validates the owned folder marker and relative link
     // without creating, repairing or publishing anything. A moved project can
     // resolve generated media at a new folder while keeping its relative link.
     let relocated = (path != stored).then(|| {
@@ -257,7 +258,7 @@ fn generated_by(
             .with_path_absolute(path.to_string_lossy().into_owned())
     });
     let candidate = relocated.as_ref().unwrap_or(media);
-    if super::generated::Destination::resume(doc.meta().id, candidate).is_ok() {
+    if super::generated::Destination::owns(doc.meta().id, candidate) {
         return Some(if name.starts_with("Rune Drums ") {
             "drum rack print"
         } else if name.starts_with("Pattern-") {
@@ -270,26 +271,41 @@ fn generated_by(
             "Rune generated audio"
         });
     }
-    let same_dir =
-        path.parent()
-            .zip(source.parent())
-            .is_some_and(|(media_dir, project_dir)| {
-                match (canonical_path(media_dir), canonical_path(project_dir)) {
-                    (Ok(a), Ok(b)) => a == b,
-                    _ => media_dir == project_dir,
-                }
-            });
-    if !same_dir || media.path_relative() != Some(name) {
-        return None;
-    }
-    if name.starts_with("Rune Freeze ") {
-        Some("freeze render")
-    } else if name.starts_with("Rune Print ") {
-        Some("bounce or print")
-    } else if name.starts_with("Rune Stretch ") {
-        Some("stretch print")
-    } else if name.starts_with("Rune Slice ") {
-        Some("sampler slice print")
+    let project_dir = source.parent()?;
+    let same_directory =
+        |dir: &Path, expected: &Path| match (canonical_path(dir), canonical_path(expected)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => dir == expected,
+        };
+    let relative = media.path_relative()?;
+    if relative == name {
+        if !same_directory(path.parent()?, project_dir) {
+            return None;
+        }
+        // Legacy generated files were written directly beside the project
+        // before the owned folder existed. Pattern, Strings and Drums keep
+        // those prefixes, so a legacy root copy must be classified too.
+        if name.starts_with("Rune Drums ") {
+            Some("drum rack print")
+        } else if name.starts_with("Pattern-") {
+            Some("pattern print")
+        } else if name.starts_with("String ") {
+            Some("strings print")
+        } else if name.starts_with("Rune Freeze ") {
+            Some("freeze render")
+        } else if name.starts_with("Rune Print ") {
+            Some("bounce or print")
+        } else if name.starts_with("Rune Stretch ") {
+            Some("stretch print")
+        } else if name.starts_with("Rune Slice ") {
+            Some("sampler slice print")
+        } else {
+            None
+        }
+    } else if relative.strip_prefix("Grain Prints/") == Some(name) && name.starts_with("Grain ") {
+        // Legacy grain prints lived in a project-local `Grain Prints` folder.
+        let grain_dir = project_dir.join("Grain Prints");
+        same_directory(path.parent()?, &grain_dir).then_some("grain print")
     } else {
         None
     }
@@ -1055,6 +1071,82 @@ mod tests {
         assert_eq!(fs::read(ctl.source())?, source_bytes);
         assert!(!pending_path.exists());
         assert!(!folder.0.join("song Collected").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn review_classifies_owned_and_legacy_generated_media_without_repair() -> Result<()> {
+        let (folder, mut ctl) = fixture()?;
+        let wav = include_bytes!("../../../../examples/afterglow/break.wav");
+        let track = ctl.project().tracks()[0].id();
+        let owner = ctl.project().meta().id;
+        let owned_dir = folder.0.join(format!("Rune Media {owner}"));
+        fs::create_dir(&owned_dir)?;
+        let marker = owned_dir.join(".rune-owner");
+        let foreign = format!("Rune generated audio v1\n{}\n", ProjectId::new());
+        fs::write(&marker, &foreign)?;
+        let owned = owned_dir.join("Rune Drums owned.wav");
+        fs::write(&owned, wav)?;
+        let legacy_root = folder.0.join("Pattern-old.wav");
+        fs::write(&legacy_root, wav)?;
+        let legacy_drums = folder.0.join("Rune Drums legacy.wav");
+        fs::write(&legacy_drums, wav)?;
+        let legacy_print = folder.0.join("Rune Print old.wav");
+        fs::write(&legacy_print, wav)?;
+        let grain_dir = folder.0.join("Grain Prints");
+        fs::create_dir(&grain_dir)?;
+        let legacy_grain = grain_dir.join("Grain old-0.wav");
+        fs::write(&legacy_grain, wav)?;
+        for (path, tick) in [
+            (&owned, 960_i64),
+            (&legacy_root, 1920),
+            (&legacy_drums, 2880),
+            (&legacy_print, 3840),
+            (&legacy_grain, 4800),
+        ] {
+            ctl.import_audio(path, track, tick)?;
+        }
+        let doc = ctl.project().clone();
+        let id_of = |relative: &str| -> MediaId {
+            doc.media()
+                .values()
+                .find(|media| media.path_relative() == Some(relative))
+                .unwrap()
+                .id()
+        };
+        let owned_id = id_of(&format!("Rune Media {owner}/Rune Drums owned.wav"));
+        let root_id = id_of("Pattern-old.wav");
+        let drums_id = id_of("Rune Drums legacy.wav");
+        let print_id = id_of("Rune Print old.wav");
+        let grain_id = id_of("Grain Prints/Grain old-0.wav");
+        let foreign_bytes = fs::read(&marker)?;
+        let source_bytes = fs::read(ctl.source())?;
+        let revision = ctl.document_revision();
+
+        // A foreign marker is not ownership: review must neither claim the
+        // folder nor repair the marker.
+        let review = ctl.collection_review()?;
+        fn item(review: &CollectionReview, id: MediaId) -> &ReviewMedia {
+            review.items.iter().find(|item| item.id == id).unwrap()
+        }
+        assert_eq!(item(&review, owned_id).generated, None);
+        assert_eq!(item(&review, root_id).generated, Some("pattern print"));
+        assert_eq!(item(&review, drums_id).generated, Some("drum rack print"));
+        assert_eq!(item(&review, print_id).generated, Some("bounce or print"));
+        assert_eq!(item(&review, grain_id).generated, Some("grain print"));
+        assert_eq!(fs::read(&marker)?, foreign_bytes);
+
+        // The matching owner marker admits owned-folder classification while
+        // collection review stays read-only.
+        fs::write(&marker, format!("Rune generated audio v1\n{owner}\n"))?;
+        let marker_bytes = fs::read(&marker)?;
+        let review = ctl.collection_review()?;
+        assert_eq!(item(&review, owned_id).generated, Some("drum rack print"));
+        assert!(Arc::ptr_eq(ctl.project(), &doc));
+        assert_eq!(ctl.document_revision(), revision);
+        assert_eq!(fs::read(ctl.source())?, source_bytes);
+        assert_eq!(fs::read(&marker)?, marker_bytes);
+        assert_eq!(fs::read(&owned)?, wav.as_slice());
         Ok(())
     }
 }

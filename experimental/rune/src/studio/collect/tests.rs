@@ -481,6 +481,74 @@ fn review_blocks_unavailable_and_changed_media_and_allows_cancel() -> anyhow::Re
 
 #[cfg(feature = "workspace-experimental")]
 #[test]
+fn failed_collect_refreshes_a_stale_review_snapshot() -> anyhow::Result<()> {
+    let (scratch, mut rt) = fixture_sized(1000., 760.)?;
+    let bytes = include_bytes!("../../../../../examples/afterglow/break.wav");
+    let inside = scratch.0.join("Take.wav");
+    fs::write(&inside, bytes)?;
+    let track = rt.state.song.doc().tracks()[0].id();
+    rt.state.song.ctl.import_audio(&inside, track, 0)?;
+    rt.state.song.reindex();
+    let source = rt.state.song.ctl.source().to_owned();
+    let source_bytes = fs::read(&source)?;
+    let doc = rt.state.song.doc().clone();
+    let media = doc.media().values().next().unwrap().id();
+    let revision = rt.state.song.ctl.document_revision();
+    let undo = rt.state.song.ctl.undo_stack().undo_len();
+    let parent = scratch.0.join("out");
+    fs::create_dir(&parent)?;
+
+    rt.update(start_path);
+    settle(&mut rt);
+    assert!(rt.state.collect.reviewing());
+    assert!(element_text(&rt, &format!("wui-collect-item-{media}-state")).contains("present"));
+    assert!(rt.find("wui-collect-choosedest").is_some());
+
+    // Change media after the review snapshot without refreshing it. The
+    // collect attempt must fail and replace the stale "present" verdict.
+    fs::write(&inside, b"changed after review")?;
+    let mut collected = true;
+    rt.update(|s, _| collected = super::collect_into(s, &parent));
+    rt.frame(0.016);
+    assert!(!collected);
+    assert!(rt.state.notice.starts_with("Collect failed"));
+    assert!(rt.state.collect.reviewing());
+    let error = element_text(&rt, "collect-review-error");
+    assert!(
+        error.contains("Last collect attempt failed"),
+        "error: {error}"
+    );
+    assert!(error.contains("content hash mismatch"), "error: {error}");
+    let state = element_text(&rt, &format!("wui-collect-item-{media}-state"));
+    assert!(state.contains("changed since reference"), "state: {state}");
+    assert!(state.contains("content hash differs"), "state: {state}");
+    assert!(!state.contains("present"), "state: {state}");
+    let flow = element_text(&rt, "wui-collect-flow");
+    assert!(flow.contains("cannot collect"), "flow: {flow}");
+    assert!(flow.contains("1 changed"), "flow: {flow}");
+    assert!(rt.find("wui-collect-choosedest").is_none());
+    assert!(rt.find("collect-review-refresh").is_some());
+    assert!(rt.find("collect-review-cancel").is_some());
+    assert_eq!(fs::read_dir(&parent)?.count(), 0);
+    assert_eq!(fs::read(&source)?, source_bytes);
+    assert_eq!(fs::read(&inside)?, b"changed after review".as_slice());
+    assert!(std::sync::Arc::ptr_eq(rt.state.song.doc(), &doc));
+    assert_eq!(rt.state.song.ctl.document_revision(), revision);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+
+    // Refresh clears the old attempt notice while honestly keeping the new
+    // changed verdict.
+    rt.click("collect-review-refresh");
+    settle(&mut rt);
+    assert_eq!(element_text(&rt, "collect-review-error"), "");
+    let state = element_text(&rt, &format!("wui-collect-item-{media}-state"));
+    assert!(state.contains("changed since reference"), "state: {state}");
+    assert!(rt.find("collect-review-cancel").is_some());
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
 fn stale_review_refuses_chooser_and_requires_refresh() -> anyhow::Result<()> {
     let (_scratch, mut rt) = fixture()?;
     rt.update(start_path);
