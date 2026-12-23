@@ -56,8 +56,16 @@ pub(super) fn grip(s: &Studio, p: &Palette, w: f32, h: f32, header: f32) -> El {
             let Some(mut drag) = s.workspace.dragging.take() else {
                 return;
             };
-            if d.cancelled()
-                || !active(s)
+            if d.cancelled() {
+                // Rune consumes Escape to cancel an active drag before key
+                // handlers, so restore focus here rather than in workspace::escape.
+                if d.escaped() && active(s) {
+                    placement::focus_live_trigger(tx);
+                }
+                tx.instant();
+                return;
+            }
+            if !active(s)
                 || s.automation.active()
                 || drag.geometry != geometry
                 || drag.source != s.workspace.lower.left()

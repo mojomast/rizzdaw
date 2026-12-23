@@ -818,7 +818,7 @@ pub fn escape(s: &mut Studio, tx: &mut Tx) -> bool {
     }
     if s.workspace.dragging.is_some() {
         interrupt(s);
-        tx.focus("compose-move", true);
+        placement::focus_live_trigger(tx);
     } else if menu_open(s) {
         interrupt(s);
         tx.focus("wui-menu-compose", true);
