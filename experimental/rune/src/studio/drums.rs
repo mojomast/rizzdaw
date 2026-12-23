@@ -1,8 +1,9 @@
 //! Drum source editor. The current document owns all cells, including undo.
 use super::{Palette, Studio};
-use rizz_core::ClipId;
+use rizz_core::{ClipId, PPQ};
 use rizz_engine::rack::Groove;
 use rune::{El, Tx, el};
+use std::sync::Arc;
 
 pub struct State {
     velocity: u8,
@@ -187,15 +188,67 @@ fn adjust(
 
 fn select_beat(s: &mut Studio, lane: usize, index: usize) {
     s.select_clip(lane, index);
-    s.first = s
-        .first
-        .min(lane)
-        .max((lane + 1).saturating_sub(s.visible_rows.get()));
+    s.reveal_track();
     s.drums.bank = 0;
     s.drums.bar = 0;
     s.drums.row = 0;
     s.drums.step = 0;
     s.drums.stroke = None;
+}
+
+// A floating editor may still have the old selection or document mounted.
+// Check again on activation, before run() can interrupt another gesture.
+fn guarded<F: Fn(&mut Studio) + 'static>(s: &Studio, action: F) -> impl Fn(&mut Studio) + use<F> {
+    let doc = Arc::downgrade(s.song.doc());
+    let revision = s.song.ctl.document_revision();
+    let selection = (s.track, s.clip);
+    move |s| {
+        if selection != (s.track, s.clip)
+            || revision != s.song.ctl.document_revision()
+            || !doc.ptr_eq(&Arc::downgrade(s.song.doc()))
+        {
+            s.notice = "Selection or project changed · choose the drum track again".into();
+            return;
+        }
+        if s.prompt.is_some()
+            || s.record.active()
+            || s.midiin.active()
+            || s.automation.active()
+            || s.drums.stroke.is_some()
+            || s.song.ctl.undo_stack().in_gesture()
+        {
+            s.notice = "Finish the current edit or take first".into();
+            return;
+        }
+        if crate::forge::pending(s) || s.forge.replace.is_some() {
+            s.notice = "Finish the Forge edit or print first".into();
+            return;
+        }
+        #[cfg(all(feature = "manifold-experimental", feature = "workspace-experimental"))]
+        if crate::native_part::discovery::busy(s) || crate::grain_panel::print_pending(s) {
+            s.notice = "Finish the Strings edit or instrument print first".into();
+            return;
+        }
+        #[cfg(all(
+            feature = "manifold-experimental",
+            not(feature = "workspace-experimental")
+        ))]
+        if crate::native_part::draft_pending(s) || crate::native_part::print_pending(s) {
+            s.notice = "Finish the Strings edit or print first".into();
+            return;
+        }
+        action(s);
+    }
+}
+
+fn clip_start(tick: i64) -> String {
+    let beat = tick.div_euclid(PPQ);
+    format!(
+        "{}:{}:{:03}",
+        beat.div_euclid(4) + 1,
+        beat.rem_euclid(4) + 1,
+        tick.rem_euclid(PPQ)
+    )
 }
 
 /// Chooser/palette entry. The existing inline drum buttons already have an
@@ -328,37 +381,138 @@ fn grid_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     ] {
         let (i, j) = clips[dest];
         panel = panel.child(
-            p.control(key, label, 68., false, move |s| select_beat(s, i, j))
-                .absolute(x * u, 14. * u),
+            p.control(
+                key,
+                label,
+                68.,
+                false,
+                guarded(s, move |s| select_beat(s, i, j)),
+            )
+            .absolute(x * u, 14. * u),
         );
     }
-    let title = format!("{} / {}", clip.name(), track.name())
-        .chars()
-        .take(((w / u - 710.) / 9.).clamp(0., 31.) as usize)
-        .collect::<String>();
     let tick = clip.start().get();
+    // Skip variations on this track. On the next rack track prefer a clip
+    // covering this start tick, then the nearest span (as in select_track).
+    let lanes = doc.tracks().len();
+    let mut title_x = 350.;
+    for (key, face, direction, x, forward) in [
+        ("drum-track-prev", "‹ Track", "Previous", 350., false),
+        ("drum-track-next", "Track ›", "Next", 424., true),
+    ] {
+        let dest = clips
+            .iter()
+            .copied()
+            .filter(|&(i, _)| i != lane)
+            .min_by_key(|&(i, j)| {
+                let distance = if forward {
+                    lanes + i - lane
+                } else {
+                    lanes + lane - i
+                } % lanes;
+                let c = &doc.tracks()[i].clips()[j];
+                let start = c.start().get();
+                (
+                    distance,
+                    tick.abs_diff(tick.clamp(start, c.end().get() - 1)),
+                    tick.abs_diff(start),
+                )
+            });
+        let Some((i, j)) = dest else { continue };
+        title_x = 502.;
+        let target = &doc.tracks()[i];
+        let beat = &target.clips()[j];
+        let hint = format!(
+            "{direction} drum track: {} {}, {} at {}",
+            i + 1,
+            target.name(),
+            beat.name(),
+            clip_start(beat.start().get())
+        );
+        panel = panel.child(
+            p.control(
+                key,
+                face,
+                68.,
+                false,
+                guarded(s, move |s| select_beat(s, i, j)),
+            )
+            .label(hint.clone())
+            .help(hint)
+            .absolute(x * u, 14. * u),
+        );
+    }
+    let track_id = track.id();
+    let start = clip_start(tick);
+    let title = format!("{:02} · {} / {}", lane + 1, track.name(), clip.name());
     panel = panel
         .child(
             p.label(format!("{} / {count}", current + 1), 12., 650., p.dim)
                 .absolute(208. * u, 20. * u),
         )
-        .child(p.label(title, 15., 700., p.dim).absolute(356. * u, 18. * u))
         .child(
-            p.label(
-                format!("At bar {}", tick / (rizz_core::PPQ * 4) + 1),
-                12.,
-                650.,
-                p.dim,
-            )
-            .absolute(w - 340. * u, 20. * u),
+            p.label(&title, 14., 700., p.ink)
+                .max_w(w - (title_x + 338.) * u)
+                .truncate()
+                .help_when_truncated(title)
+                .absolute(title_x * u, 19. * u),
         )
         .child(
-            p.control("drum-cue", "Cue clip", 110., false, move |s| {
+            p.label(format!("Start {start}"), 12., 650., p.dim)
+                .max_w(120. * u)
+                .truncate()
+                .help_when_truncated(start.clone())
+                .absolute(20. * u, 110. * u),
+        );
+    for (key, face, name, active, x) in [
+        ("drum-track-mute", "M", "Mute", track.mute(), 326.),
+        ("drum-track-solo", "S", "Solo", track.solo(), 288.),
+    ] {
+        let label = format!("{name} track {} {}", lane + 1, track.name());
+        panel = panel.child(
+            p.control(
+                key,
+                face,
+                32.,
+                active,
+                guarded(s, move |s| {
+                    if s.lost {
+                        s.notice = "Restore audio before changing the track mix".into();
+                        return;
+                    }
+                    if s.song.ctl.extensions().newer_schema.is_some() {
+                        s.notice = "Newer project is read-only".into();
+                        return;
+                    }
+                    s.run(|ctl| {
+                        if face == "M" {
+                            ctl.set_mute(track_id, !active)
+                        } else {
+                            ctl.set_solo(track_id, !active)
+                        }
+                    });
+                }),
+            )
+            .label(label.clone())
+            .checked(active)
+            .help(label)
+            .absolute(w - x * u, 14. * u),
+        );
+    }
+    panel = panel.child(
+        p.control(
+            "drum-cue",
+            "Cue clip",
+            110.,
+            false,
+            guarded(s, move |s| {
                 s.select_clip(lane, index);
                 s.seek(tick);
-            })
-            .absolute(w - 130. * u, 14. * u),
-        );
+            }),
+        )
+        .label(format!("Cue {} at {start}", clip.name()))
+        .absolute(w - 130. * u, 14. * u),
+    );
     let rack = match s.song.ctl.drum_rack(id) {
         Ok(rack) => rack,
         Err(error) => {
@@ -468,6 +622,7 @@ fn grid_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let focus_col = s.drums.step.min(15);
     let focus_pad = bank * 4 + focus_row;
     let focus_step = bar * 16 + focus_col;
+    let action = if paint { "paints" } else { "toggles" };
     let context = GridContext {
         id,
         lane,
@@ -483,8 +638,8 @@ fn grid_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .key("drum-steps")
         .role("grid")
         .label(format!(
-            "Drum steps for {}. Arrow keys move between pads and steps; Enter or Space toggles a step; Delete erases it.",
-            clip.name()
+            "Drum steps for {} on track {} {}. Clip starts at {start}. Sixteenth-note source grid. Arrow keys move between pads and steps; Enter or Space {action} a step; Delete erases it.",
+            clip.name(), lane + 1, track.name()
         ))
         .row_count(rows)
         .column_count(16)
@@ -985,14 +1140,92 @@ mod tests {
         rt.frame(0.016);
     }
 
-    #[test]
-    fn blank_project_can_build_and_navigate_a_beat_from_the_grid() -> anyhow::Result<()> {
+    fn blank_runtime() -> anyhow::Result<(Runtime<Studio>, ProjectCopy)> {
         let dir = ProjectCopy(
             std::env::temp_dir().join(format!("rune-beat-{}", rizz_core::ProjectId::new())),
         );
         fs::create_dir(&dir.0)?;
         let path = crate::Controller::create(&dir.0.join("Blank.rizz"))?;
-        let mut rt = runtime(Score::load(&path, true)?);
+        Ok((runtime(Score::load(&path, true)?), dir))
+    }
+
+    #[test]
+    fn track_keys_skip_audio_and_find_the_overlapping_variation_without_seeking()
+    -> anyhow::Result<()> {
+        let (mut rt, _dir) = blank_runtime()?;
+        let s = &mut rt.state;
+        assert!(insert_beat(s, None));
+        let first = s.selected().unwrap().id();
+        assert!(insert_beat(s, Some(first)));
+        let variation = s.selected().unwrap().id();
+        s.run(|ctl| ctl.add_track("Audio").map(|_| ()));
+        assert!(s.notice.is_empty(), "{}", s.notice);
+        assert!(insert_beat(s, None));
+        let other = s.selected().unwrap().id();
+        s.run(|ctl| ctl.move_clip(other, 4920));
+        let revision = s.song.ctl.document_revision();
+        let position = s.position;
+        rt.frame(0.);
+        rt.update(|_, tx| tx.focus("drum-track-prev", true));
+        rt.frame(0.016);
+        key(&mut rt, rune::Key::Enter);
+        assert_eq!(rt.state.selected().unwrap().id(), variation);
+        assert_eq!(rt.state.anchor, 3840);
+        assert!(rt.accessibility_action("drum-track-next", rune::accesskit::Action::Click, None));
+        rt.frame(0.016);
+        assert_eq!(rt.state.selected().unwrap().id(), other);
+        assert_eq!(rt.state.anchor, 4920);
+        assert_eq!(rt.state.position, position);
+        assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some("drum-steps")
+                    && e.label.as_deref().unwrap().contains("2:2:120"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn track_mix_respects_open_gestures_and_undo_without_editing_pads() -> anyhow::Result<()> {
+        let (mut rt, _dir) = blank_runtime()?;
+        assert!(insert_beat(&mut rt.state, None));
+        assert!(insert_beat(&mut rt.state, None));
+        let clip = rt.state.selected().unwrap().id();
+        let before = rt.state.song.doc().clone();
+        let lane = rt.state.track;
+        let stale = guarded(&rt.state, move |s| select_beat(s, lane - 1, 0));
+        rt.frame(0.);
+        rt.state.song.ctl.begin_gesture("Other edit");
+        rt.click("drum-track-mute");
+        rt.frame(0.016);
+        assert!(rt.state.song.ctl.undo_stack().in_gesture());
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.state.song.ctl.end_gesture();
+        rt.click("drum-track-mute");
+        rt.frame(0.016);
+        rt.click("drum-track-solo");
+        rt.frame(0.016);
+        let tracks = rt.state.song.doc().tracks();
+        assert!(tracks[lane].mute() && tracks[lane].solo());
+        assert!(!tracks[lane - 1].mute() && !tracks[lane - 1].solo());
+        let rack = rt.state.song.ctl.drum_rack(clip)?;
+        assert!(!rack.pads[0].mute && !rack.pads[0].solo);
+        rt.state.undo();
+        let track = &rt.state.song.doc().tracks()[lane];
+        assert!(track.mute() && !track.solo());
+        rt.state.undo();
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        // Undo restored the same Arc, but an old window's action is stale.
+        stale(&mut rt.state);
+        assert_eq!(rt.state.track, lane);
+        assert!(rt.state.notice.contains("changed"));
+        Ok(())
+    }
+
+    #[test]
+    fn blank_project_can_build_and_navigate_a_beat_from_the_grid() -> anyhow::Result<()> {
+        let (mut rt, _dir) = blank_runtime()?;
         rt.frame(0.0);
         rt.click("drum-add-track");
         rt.frame(0.016);
