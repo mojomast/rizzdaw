@@ -74,6 +74,20 @@ pub(super) fn finish(s: &mut Studio, panel: Panel, tx: &mut Tx) {
     tx.instant();
 }
 
+/// Return focus to the Move tab trigger. Resizing can remove the toolbar
+/// button while a chooser or grip gesture is active, so fall back to the
+/// always-present Compose menu entry point.
+pub(super) fn focus_live_trigger(tx: &mut Tx) {
+    tx.read_layout("compose-move", |_: &mut Studio, rect, tx| {
+        let trigger = if rect.is_some() {
+            "compose-move"
+        } else {
+            "wui-menu-compose"
+        };
+        tx.focus_when_shown(trigger, true);
+    });
+}
+
 #[derive(Clone, Copy)]
 struct Choice {
     target: DropTarget,
@@ -133,16 +147,7 @@ impl Chooser {
         s.workspace.docking = None;
         match self.origin {
             Origin::Tab(panel) => tx.focus_when_shown(format!("wui-tab-{}", panel.key()), true),
-            // Resizing while the chooser is open can remove the toolbar
-            // trigger. Return to the other Move entry point in that case.
-            Origin::Toolbar => tx.read_layout("compose-move", |_: &mut Studio, rect, tx| {
-                let trigger = if rect.is_some() {
-                    "compose-move"
-                } else {
-                    "wui-menu-compose"
-                };
-                tx.focus_when_shown(trigger, true);
-            }),
+            Origin::Toolbar => focus_live_trigger(tx),
             Origin::Menu => tx.focus_when_shown("wui-menu-compose", true),
         }
         tx.instant();

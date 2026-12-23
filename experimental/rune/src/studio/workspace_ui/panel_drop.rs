@@ -8,6 +8,14 @@
 //! arrows cycle the host-visible candidate order, Enter and Escape are
 //! typed intents guarded by the geometry generation token — a stale
 //! generation refuses everything. Self-contained behind `PanelDropHost`.
+//!
+//! Integration status (U07): Studio does not mount this overlay or reducer.
+//! Production Compose docking lives in `studio/workspace/placement.rs` (the
+//! keyboard/pointer Move chooser) and `studio/workspace/region.rs` (grip drag
+//! and snap preview), both backed by `Compose::preview_drop` and
+//! `Compose::placement_preview` from the real workspace solver. Only
+//! [`DropZone`] and [`DropZone::label`] are shared for labels; the half-split
+//! [`snap_preview`] here is not solver geometry and must not replace it.
 
 use crate::design::{CAPTION, Tokens};
 use rune::tok::space::S1;
