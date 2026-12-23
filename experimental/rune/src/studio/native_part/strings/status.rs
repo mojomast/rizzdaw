@@ -92,20 +92,95 @@ pub(super) fn printed(s: &Studio) -> bool {
     current(s).is_some_and(|b| matches!(b.model.identity, PartIdentity::Printed { .. }))
 }
 
-fn restore_allowed(s: &Studio, b: &Binding) -> bool {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RestoreBlocker {
+    NotPrinted,
+    StringsUnmounted,
+    Printing,
+    DraftPending,
+    GestureInProgress,
+    NewerSchema,
+    Locked,
+    ExtraClip,
+    BackingChanged,
+    ClipMetadata,
+    NotesMounted,
+}
+
+impl RestoreBlocker {
+    fn explanation(self) -> Option<&'static str> {
+        match self {
+            Self::NotPrinted | Self::Printing => None,
+            Self::StringsUnmounted => Some("Open Strings to restore notes."),
+            Self::DraftPending => Some("Return to the Strings track to finish its draft."),
+            Self::GestureInProgress => Some("Finish the current edit before restoring notes."),
+            Self::NewerSchema => {
+                Some("Saved by a newer version. Restore is blocked to protect project data.")
+            }
+            Self::Locked => Some("Track is locked. Unlock it before restoring notes."),
+            Self::ExtraClip => Some("Track has extra clips. Remove them before restoring notes."),
+            Self::BackingChanged => {
+                Some("Backing changed. Check the print timing and media in Piano Roll.")
+            }
+            Self::ClipMetadata => Some(
+                "Printed clip has extra metadata. Inspect it in Piano Roll before restoring notes.",
+            ),
+            Self::NotesMounted => Some("Restore notes from the open Piano Roll or close it first."),
+        }
+    }
+}
+
+fn restore_blocker(s: &Studio, b: &Binding) -> Option<RestoreBlocker> {
     let ctl = &s.song.ctl;
-    matches!(b.model.identity, PartIdentity::Printed { .. })
-        && workspace::mounted(s, Panel::Strings)
-        && !workspace::mounted(s, Panel::Notes)
-        && s.native.job.is_none()
-        && !draft_pending(s)
-        && !ctl.undo_stack().in_gesture()
-        && ctl.extensions().newer_schema.is_none()
-        && matches!(ctl.track_locked(b.target.track), Ok(false))
-        && b.backing_restorable
-        && s.song.doc().track(b.target.track).is_some_and(|t| {
-            matches!(t.clips(), [clip] if ctl.extensions().clips.get(&clip.id()).is_none_or(|m| m.is_empty()))
-        })
+    if !matches!(b.model.identity, PartIdentity::Printed { .. }) {
+        return Some(RestoreBlocker::NotPrinted);
+    }
+    if !workspace::mounted(s, Panel::Strings) {
+        return Some(RestoreBlocker::StringsUnmounted);
+    }
+    if s.native.job.is_some() {
+        return Some(RestoreBlocker::Printing);
+    }
+    if draft_pending(s) {
+        return Some(RestoreBlocker::DraftPending);
+    }
+    if ctl.undo_stack().in_gesture() {
+        return Some(RestoreBlocker::GestureInProgress);
+    }
+    if ctl.extensions().newer_schema.is_some() {
+        return Some(RestoreBlocker::NewerSchema);
+    }
+    if !matches!(ctl.track_locked(b.target.track), Ok(false)) {
+        return Some(RestoreBlocker::Locked);
+    }
+    let Some(track) = s.song.doc().track(b.target.track) else {
+        return Some(RestoreBlocker::BackingChanged);
+    };
+    if track.clips().len() > 1 {
+        return Some(RestoreBlocker::ExtraClip);
+    }
+    if !b.backing_restorable {
+        return Some(RestoreBlocker::BackingChanged);
+    }
+    let [clip] = track.clips() else {
+        return Some(RestoreBlocker::BackingChanged);
+    };
+    if ctl
+        .extensions()
+        .clips
+        .get(&clip.id())
+        .is_some_and(|m| !m.is_empty())
+    {
+        return Some(RestoreBlocker::ClipMetadata);
+    }
+    if workspace::mounted(s, Panel::Notes) {
+        return Some(RestoreBlocker::NotesMounted);
+    }
+    None
+}
+
+fn restore_allowed(s: &Studio, b: &Binding) -> bool {
+    restore_blocker(s, b).is_none()
 }
 
 impl NativePartHost for Studio {
@@ -149,15 +224,14 @@ pub(super) fn summary(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El>
         Some("Return to the Strings track to finish its draft.")
     } else if model.identity == PartIdentity::UnrelatedMidi {
         Some("Open Piano Roll to move the MIDI clip to a new track.")
-    } else if printed(s) && !b.backing_restorable {
-        Some("Backing changed. Check the print timing and media in Piano Roll.")
     } else if printed(s) {
-        model.enabled = restore_allowed(s, b);
-        if !b.backing_current {
-            Some("Tempo or device rate changed. Restore notes and print again.")
-        } else {
-            (!model.enabled)
-                .then_some("Open Piano Roll to inspect the print before restoring notes.")
+        match restore_blocker(s, b) {
+            None => {
+                model.enabled = true;
+                (!b.backing_current)
+                    .then_some("Tempo or device rate changed. Restore notes and print again.")
+            }
+            Some(blocker) => blocker.explanation(),
         }
     } else {
         return None;
@@ -180,7 +254,14 @@ pub(super) fn summary(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El>
         );
     }
     if let Some(hint) = hint {
-        body = body.child(text(hint).font(crate::design::LABEL).color(t.secondary));
+        body = body.child(
+            text(hint)
+                .key("strings-status-hint")
+                .font(crate::design::LABEL)
+                .color(t.secondary)
+                .w(width)
+                .wrap(),
+        );
     }
     Some(body)
 }
