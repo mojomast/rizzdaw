@@ -74,6 +74,8 @@ pub enum BrowserImportPoll {
 }
 
 pub(super) struct BrowserImport {
+    #[cfg(feature = "manifold-experimental")]
+    printed_grain: bool,
     rx: mpsc::Receiver<Result<PreparedImport, String>>,
     revision: u64,
     engine_rate: u32,
@@ -279,6 +281,8 @@ impl DocumentController {
         let project_dir = self.source.parent().map(Path::to_path_buf);
         let rate = self.audio.map.sample_rate();
         let budget = self.import_remaining;
+        #[cfg(feature = "manifold-experimental")]
+        let printed_grain = source.grain.is_some();
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("rune-browser-import".into())
@@ -289,6 +293,8 @@ impl DocumentController {
             })
             .context("starting browser import worker")?;
         self.browser_import = Some(BrowserImport {
+            #[cfg(feature = "manifold-experimental")]
+            printed_grain,
             rx,
             revision: self.document_revision(),
             engine_rate: rate,
@@ -310,6 +316,15 @@ impl DocumentController {
 
     pub fn browser_import_active(&self) -> bool {
         self.browser_import.is_some()
+    }
+
+    /// Follows the actual worker slot, including cancellation or collection
+    /// by a floating Browser before the primary window's next frame.
+    #[cfg(feature = "manifold-experimental")]
+    pub fn grain_import_active(&self) -> bool {
+        self.browser_import
+            .as_ref()
+            .is_some_and(|job| job.printed_grain)
     }
 
     /// Collect a pending browser import. Document validation, cache

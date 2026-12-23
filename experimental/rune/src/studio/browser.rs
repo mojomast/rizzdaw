@@ -877,6 +877,10 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     }
     let auditioning = s.browser.preview.sync_playback(!s.null);
     changed |= import::cancel_if_stale(s);
+    #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+    {
+        changed |= crate::grain_panel::guard_import(s);
+    }
     let import_active = s.song.ctl.browser_import_active();
     match s.song.ctl.poll_browser_import() {
         BrowserImportPoll::None | BrowserImportPoll::Running => {}

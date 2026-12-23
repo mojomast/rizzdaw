@@ -217,7 +217,7 @@ fn notes(phrase: &str, rate: u32, bpm: f64) -> Result<Vec<print::Note>> {
 
 // A successful print adds and selects a track. Instrument drafts and jobs
 // can appear without changing the document revision in the worker stamp.
-fn import_conflict(s: &Studio) -> Option<&'static str> {
+pub(super) fn edit_conflict(s: &Studio) -> Option<&'static str> {
     if s.song.ctl.forge_edit_active() {
         Some("Wait for the Forge print")
     } else if crate::forge::pending(s) {
@@ -226,11 +226,23 @@ fn import_conflict(s: &Studio) -> Option<&'static str> {
         Some("Wait for the Strings print")
     } else if crate::native_part::discovery::busy(s) {
         Some("Finish or cancel the Strings edit")
-    } else if s.song.ctl.browser_import_active() {
-        Some("Wait for audio import")
+    } else if s.prompt.is_some() || s.project_path.active() || s.song.ctl.undo_stack().in_gesture()
+    {
+        Some("Finish the current edit or dialog")
+    } else if s.automation.active() || s.record.active() || s.midiin.active() {
+        Some("Finish the current take")
     } else {
         None
     }
+}
+
+fn import_conflict(s: &Studio) -> Option<&'static str> {
+    edit_conflict(s).or_else(|| {
+        s.song
+            .ctl
+            .browser_import_active()
+            .then_some("Wait for audio import")
+    })
 }
 
 fn start(s: &mut Studio, revision: u64, printing: bool) -> Result<()> {
@@ -351,7 +363,7 @@ fn finish(s: &mut Studio, job: Job) -> Result<()> {
             }
             browser::import_grain_print(s, &file, tick)
                 .context("Grain WAV saved in Rune Media · import skipped")?;
-            s.grain_panel.importing_print = true;
+            s.grain_panel.importing_print = Some(stamp.selection);
             s.grain_panel.instrument.message = "WAV saved in Rune Media · see import status".into();
         }
     }
@@ -649,7 +661,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         });
     let print_label = if state.printing() {
         "Printing…"
-    } else if s.grain_panel.importing_print && s.song.ctl.browser_import_active() {
+    } else if s.song.ctl.grain_import_active() {
         "Importing…"
     } else {
         "Print WAV"

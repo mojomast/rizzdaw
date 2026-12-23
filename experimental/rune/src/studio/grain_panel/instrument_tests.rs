@@ -905,9 +905,43 @@ fn mounted_grain_print_keeps_published_wav_if_strings_draft_appears() -> Result<
             .any(|e| e.path().extension().is_some_and(|x| x == "wav"))
     );
     assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
-    assert!(!rt.state.grain_panel.importing_print);
+    assert!(rt.state.grain_panel.importing_print.is_none());
     assert_print_blocked(&mut rt, "Strings")?;
     assert!(crate::native_part::draft_pending(&rt.state));
+    Ok(())
+}
+
+#[test]
+fn grain_import_after_handoff_preserves_a_new_draft_and_releases_the_browser_slot() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    let snapshot = s.song.doc().clone();
+    let track = s.song.ctl.add_manifold_track(&snapshot)?;
+    s.song.reindex();
+    let before = s.song.doc().clone();
+    let depth = s.song.ctl.undo_stack().undo_len();
+    let lane = before
+        .tracks()
+        .iter()
+        .position(|t| t.id() == track)
+        .unwrap();
+    let mut rt = reload_grain_panel(s)?;
+    let job = print_job(&mut rt.state)?;
+    finish(&mut rt.state, job)?;
+    assert!(rt.state.song.ctl.grain_import_active());
+    assert!(!crate::tracks::can_create(&mut rt.state));
+    rt.update(|s, tx| {
+        s.select_track(lane);
+        crate::native_part::discovery::stage(s, "Glass Bow").unwrap();
+        s.select_clip(0, 0);
+        browser::poll(s, tx);
+    });
+    assert!(rt.state.notice.contains("Rune Media") && rt.state.notice.contains("Strings"));
+    assert!(!rt.state.song.ctl.browser_import_active());
+    assert!(!super::super::print_pending(&rt.state));
+    assert!(crate::native_part::draft_pending(&rt.state));
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
     Ok(())
 }
 

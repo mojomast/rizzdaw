@@ -16,6 +16,11 @@ pub(crate) enum Create {
 }
 
 pub(super) fn can_create(s: &mut Studio) -> bool {
+    #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+    if crate::grain_panel::print_pending(s) {
+        s.notice = "Wait for the Grains print before adding a track".into();
+        return false;
+    }
     if s.automation.active() {
         s.notice = "Finish or discard the automation pass first".into();
         return false;

@@ -40,7 +40,7 @@ pub(crate) struct State {
     #[cfg(feature = "manifold-experimental")]
     instrument: instrument::State,
     #[cfg(feature = "manifold-experimental")]
-    importing_print: bool,
+    importing_print: Option<project::Selection>,
     #[cfg(feature = "manifold-experimental")]
     texture_edit: Option<texture::Edit>,
     #[cfg(feature = "manifold-experimental")]
@@ -289,8 +289,33 @@ pub(crate) fn interrupt(s: &mut Studio) {
 
 #[cfg(feature = "manifold-experimental")]
 pub(crate) fn print_pending(s: &Studio) -> bool {
-    s.grain_panel.instrument.printing()
-        || (s.grain_panel.importing_print && s.song.ctl.browser_import_active())
+    s.grain_panel.instrument.printing() || s.song.ctl.grain_import_active()
+}
+
+/// A second window may receive the decoder result before the primary poll.
+/// Recheck the original source and any unpublished draft before consuming it.
+#[cfg(feature = "manifold-experimental")]
+pub(crate) fn guard_import(s: &mut Studio) -> bool {
+    if !s.song.ctl.grain_import_active() {
+        s.grain_panel.importing_print = None;
+        return false;
+    }
+    let reason = if !s
+        .grain_panel
+        .importing_print
+        .as_ref()
+        .is_some_and(|owner| owner.current(s))
+    {
+        "target changed"
+    } else if let Some(reason) = instrument::edit_conflict(s) {
+        reason
+    } else {
+        return false;
+    };
+    s.song.ctl.cancel_browser_import();
+    s.grain_panel.importing_print = None;
+    s.notice = format!("Grain WAV saved in Rune Media · import skipped · {reason}");
+    true
 }
 
 /// A print can publish even after leaving Compose. Drain that worker without
@@ -299,10 +324,6 @@ pub(crate) fn print_pending(s: &Studio) -> bool {
 #[cfg(feature = "manifold-experimental")]
 pub(crate) fn poll_background(s: &mut Studio, tx: &mut Tx) -> bool {
     use crate::workspace::{Panel, mounted};
-    // Only a successful handoff owns the browser's single import slot.
-    if !s.song.ctl.browser_import_active() {
-        s.grain_panel.importing_print = false;
-    }
     if !s.grain_panel.instrument.printing() || mounted(s, Panel::Grains) {
         return false;
     }
