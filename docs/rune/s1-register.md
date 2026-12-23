@@ -1,5 +1,11 @@
 # S1 integration and conflict register
 
+## Cycle 12 · CP4d evidence and outstanding follow-ups
+
+[RE1](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8005010125) reported five clean process exits, no phantom history and bit-identical direct MIDI export after cold reopen (67,198 nonzero samples). Focused keyboard and pointer switching worked on fixture-created backing. GUI backing creation remains unresolved; identical LIVE and PRINT PCM cannot distinguish routing. Investigate close-dialog Return separately. [Mounted regression and 16 macro tests passed](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8004965349).
+
+P3 `0b77392ed` trial merge tree `e3393c0abcae119540e1a5b16f3745fbf5d54fbc` against `d6cf4125b` preserves all three author files. Execution pending. E13 `448d04eb5` is an offline restart test only; hardware reconnect remains open.
+
 ## Gate 4h · isolated, awaiting execution
 
 `task/astra093-s1-gate4h` `36d0a2fbc799df4b393e84fd92c1c0206c6d28d3`, tree `cdd2fef080e5b042ce2cd0ca2c3743f13945f9c4`. Preserved both Gate 4f test suffixes after checking exact 4e prefixes, retaining 4g owner assertions in `dad4500c0a7204df8a6143b5e04bff5cc0037a7d`. Added I17 `c52089ffdcb856687b0da442908f05f4a9c8d076` unchanged. Three files passed rustfmt and top-level name checks; locks unchanged. Replay `grain_panel::`, `native_part::` and legacy crossover; I17 author-only results do not qualify this combination.

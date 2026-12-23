@@ -1,5 +1,10 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 12 · CP4d admitted for independent musician evaluation
+
+* [RE1 handoff requested](https://github.com/mojomast/rizzdaw/issues/35#issuecomment-8005083072) for `1951cd622`. [Baba assignment](https://github.com/mojomast/rizzdaw/issues/37#issuecomment-8005083104) awaits pickup. Preserve unaided chronology.
+* P3 #211 and E13 #187 received. [PRODUCER replay](https://github.com/mojomast/rizzdaw/issues/145#issuecomment-8005110233) requested on Gate 4h if 4f has not started. P4–11 and E16–21 remain.
+
 ### Cycle 11 · combined instrument replay pending
 
 * [Gate 4h](s1-register.md) combines 4f, 4g and I17. [INSTRUMENTS queue](https://github.com/mojomast/rizzdaw/issues/82#issuecomment-8004943773): I7 Stop first, I18–20 then I21–25. RE2 E15 `fcd76e3b0` received (synthetic empty-plan retirement, capacities 2/8); E13 receipt and E16–21 pending. Baba awaits RE1 CP4d results.
