@@ -78,9 +78,28 @@ fn changed_folder_copy(root: &std::path::Path) -> Result<()> {
             })
             .and_then(|e| e.text.as_deref())
     };
-    let ids = text("-gens").context("missing content IDs")?;
+    let ids = text("-gens").context("missing recovery guidance")?;
+    assert!(ids.contains("Save As"));
+    let times = elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some("review-times"))
+        .unwrap();
+    let modified = times.text.as_deref().unwrap();
+    assert!(
+        modified.contains("Original:")
+            && modified.contains("Checkpoint:")
+            && modified.matches("UTC").count() == 2
+    );
+    assert!(elements.iter().any(|e| {
+        e.key.as_deref() == Some("review-source")
+            && e.text
+                .as_deref()
+                .is_some_and(|s| s.contains("Mix.rizz") && s.contains("Title: Seed"))
+    }));
     for hash in &pin.hashes {
-        assert!(ids.contains(&hash.to_hex()[..8]), "{ids}");
+        let hex = hash.to_hex();
+        assert!(!ids.contains(&hex[..8]) && !modified.contains(&hex[..8]));
+        assert!(times.help.as_deref().unwrap().contains(&hex[..8]));
     }
     assert!(ids.contains("unsaved time unknown"));
     assert!(!ids.contains("newer") && !ids.contains("matches") && !ids.contains("lose saved"));

@@ -241,6 +241,21 @@ fn cold_welcome(root: &Path, song: &Path, saved: bool) -> Result<()> {
             offers.len() == 1 && offers[0].source == song && offers[0].checkpoint == checkpoint
         );
         ensure!(rt.find("welcome-recover-open").is_some());
+        // Save As inherited Backdrop's embedded title. The offer must still
+        // identify the chosen sibling, not that title or its checkpoint token.
+        let elements = rt.elements();
+        let source = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("welcome-recovery-source-0"))
+            .and_then(|e| e.text.as_deref())
+            .context("missing source label")?;
+        ensure!(source == "Source: Song.rizz", "unexpected offer: {source}");
+        let action = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("welcome-recover-open"))
+            .and_then(|e| e.help.as_deref())
+            .context("missing restore guidance")?;
+        ensure!(action.contains("Save As") && action.contains("UTC") && !action.contains(".rune_"));
         rt.click("welcome-recover-open");
         settle(&mut rt)?;
         ensure!(rt.state.welcome.is_none() && rt.state.song.ctl.source() == checkpoint);

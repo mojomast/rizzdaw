@@ -54,6 +54,7 @@ impl Ticket {
 
 struct Report {
     model: ui::RecoveryReviewModel<String>,
+    source: String,
     comparison: String,
     links: String,
     times: String,
@@ -87,6 +88,11 @@ fn inspect(ticket: Ticket, alive: Weak<()>) -> Result<Outcome> {
     pin.checked(offer, &alive)?;
     let saved = pin.decode(&offer.source, 0)?;
     ensure!(saved.meta().id == id, "Original project identity changed");
+    let (file, title) = super::labels::project(&offer.source, Some(&saved.meta().title));
+    let source = match title {
+        Some(title) => format!("{file}  ·  Title: {title}"),
+        None => file,
+    };
     let saved_summary = format!(
         "Saved: {:.1} BPM, {} tracks",
         saved.tempo().get(),
@@ -191,17 +197,10 @@ fn inspect(ticket: Ticket, alive: Weak<()>) -> Result<Outcome> {
         doc.tempo().get(),
         doc.tracks().len()
     );
-    let age = |time: std::time::SystemTime| {
-        if time.elapsed().is_err() {
-            "future date".into()
-        } else {
-            super::age_label(time)
-        }
-    };
     let times = format!(
-        "File modified · saved {} · checkpoint {}",
-        age(pin.modified),
-        age(offer.modified)
+        "File modified · Original: {} · Checkpoint: {}",
+        super::labels::utc(pin.modified),
+        super::labels::utc(offer.modified)
     );
     let model = ui::RecoveryReviewModel {
         key: ticket.token.to_string(),
@@ -220,6 +219,7 @@ fn inspect(ticket: Ticket, alive: Weak<()>) -> Result<Outcome> {
     pin.checked(offer, &alive)?;
     Ok(Outcome::Report(Box::new(Report {
         model,
+        source,
         comparison,
         links,
         times,
@@ -476,6 +476,13 @@ pub(super) fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>
             let start = state.page * PAGE;
             body = body
                 .child(
+                    p.label(&report.source, 14., 650., p.ink)
+                        .key("review-source")
+                        .help(report.model.project_path.clone())
+                        .truncate_middle()
+                        .w(inner),
+                )
+                .child(
                     p.label(&report.comparison, 13., 600., p.ink)
                         .key("review-comparison")
                         .wrap()
@@ -487,7 +494,9 @@ pub(super) fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>
                         .wrap()
                         .w(inner),
                 )
-                .child(p.label(&report.times, 11., 500., p.dim).w(inner).wrap())
+                .child(p.label(&report.times, 11., 500., p.dim).key("review-times")
+                    .help(format!("File hash prefixes · original {} · checkpoint {}", report.model.saved_generation, report.model.recovery_generation))
+                    .w(inner).wrap())
                 .child(
                     p.label(
                         "External audio not checked. Open may access it. Repairs save a separate copy.",

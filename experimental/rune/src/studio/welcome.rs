@@ -26,6 +26,8 @@ use std::thread::JoinHandle;
 #[cfg(feature = "workspace-experimental")]
 #[path = "welcome/examples.rs"]
 mod examples;
+#[path = "welcome/labels.rs"]
+mod labels;
 #[cfg(feature = "workspace-experimental")]
 #[path = "welcome/review.rs"]
 mod review;
@@ -329,12 +331,14 @@ fn recent_rows(
         let exists = entry.path.is_file();
         // Save As keeps the embedded title. Never replace a sibling's
         // filename when its metadata arrives, even if both titles match.
-        let peek = welcome.and_then(|w| w.peeked(&entry.path));
-        let name = entry.path.file_name().unwrap_or_default().to_string_lossy();
-        let title = peek.map(|meta| meta.title.as_str()).filter(|t| {
-            !t.is_empty() && entry.path.file_stem().and_then(|n| n.to_str()) != Some(*t)
-        });
-        let identity = title.map_or_else(|| name.to_string(), |t| format!("{name}  ·  Title: {t}"));
+        let peek = welcome
+            .and_then(|w| w.peeked(&entry.path))
+            .filter(|_| exists);
+        let (name, title) = labels::project(&entry.path, peek.map(|meta| meta.title.as_str()));
+        let folder = labels::folder(&entry.path, entries.iter().map(|peer| peer.path.as_path()));
+        let identity = title
+            .as_ref()
+            .map_or_else(|| name.clone(), |t| format!("{name}  ·  Title: {t}"));
         let text_w = (width - 84. * u).max(0.);
         let ink = if exists { p.ink } else { p.dim };
         let mut row = el()
@@ -363,10 +367,11 @@ fn recent_rows(
                 .truncate_middle()
                 .absolute(12. * u, 8. * u),
             );
-        if let Some(peek) = peek.filter(|_| exists) {
+        if let Some(peek) = peek {
             let modified = crate::projmeta::display_modified(&entry.path, &peek.modified_utc);
             let facts = format!(
-                "{}{:.0} BPM · {} tracks · {} bars{}{}",
+                "{}{}{:.0} BPM · {} tracks · {} bars{}{}",
+                folder.map(|dir| format!("{dir}  ·  ")).unwrap_or_default(),
                 title
                     .map(|t| format!("Title: {t}  ·  "))
                     .unwrap_or_default(),
@@ -392,10 +397,18 @@ fn recent_rows(
                     .absolute(12. * u, 30. * u),
             );
         } else {
+            let location = folder.unwrap_or_else(|| {
+                entry
+                    .path
+                    .parent()
+                    .unwrap_or(Path::new(""))
+                    .display()
+                    .to_string()
+            });
             let path_text = if exists {
-                entry.path.display().to_string()
+                location
             } else {
-                format!("Missing — {}", entry.path.display())
+                format!("Missing — {location}")
             };
             row = row.child(
                 p.label(path_text, 11., 450., p.dim)
@@ -1196,17 +1209,25 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
             .size(body_w, count as f32 * row_pitch);
         for (i, row) in rows_data.iter().enumerate() {
             // Keep the extension and the identifying tail (e.g. "- Copy.rizz").
-            // Both paths remain unabridged on the keyboard-accessible action.
-            let file = row.source.file_name().unwrap_or_default().to_string_lossy();
+            // Use only metadata already peeked for Recents. Explicit recovery
+            // can also find files outside history and must not force a read.
+            let title = s
+                .welcome
+                .as_ref()
+                .and_then(|w| w.peeked(&row.source))
+                .map(|meta| meta.title.as_str());
+            let (file, _) = labels::project(&row.source, title);
             let name = elide_middle(&file, ((detail_w / u - 64.) / 13.).max(0.) as usize);
             let age = age_label(row.modified);
+            let modified = labels::utc(row.modified);
             let mut detail = format!("Checkpoint modified · {age}");
-            if let Some(dir) = row.source.parent().filter(|d| !d.as_os_str().is_empty()) {
-                let budget = ((detail_w / u - 210.) / 10.).max(0.) as usize;
-                if budget > 0 {
-                    detail.push_str(" · ");
-                    detail.push_str(&elide_middle(&dir.display().to_string(), budget));
-                }
+            if let Some(dir) = labels::folder(
+                &row.source,
+                rows_data.iter().map(|peer| peer.source.as_path()),
+            ) {
+                detail = format!("{dir} · Checkpoint modified {age}");
+            } else if detail_w >= 400. * u {
+                detail.push_str(&format!(" · {modified}"));
             }
             let key = if single {
                 "welcome-recover-open".to_owned()
@@ -1219,12 +1240,11 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
                 .key(key)
                 .role("button")
                 .label(format!(
-                    "Recover checkpoint for source {}. Checkpoint modified: {age}.",
+                    "Recover checkpoint for source {}. Checkpoint modified: {modified} ({age}).",
                     row.source.display()
                 ))
                 .help(format!(
-                    "Open checkpoint: {}. Use Save As to keep the edits in a new file.",
-                    checkpoint.display()
+                    "Open the checkpoint for {file}, modified {modified}. Use Save As to keep the edits in a new file."
                 ))
                 .focusable(true)
                 .focus_ring(2., 1., p.accent)
@@ -1263,7 +1283,10 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
                     .child(
                         p.label(detail, 11.5, 500., p.dim)
                             .key(format!("welcome-recovery-checkpoint-{i}"))
-                            .help(row.checkpoint.display().to_string())
+                            .help(format!(
+                                "Checkpoint modified: {modified}\n{}",
+                                row.checkpoint.display()
+                            ))
                             .size(detail_w, 14. * u)
                             .truncate()
                             .absolute(8. * u, 15. * u),
@@ -2801,8 +2824,13 @@ mod tests {
                 let spoken = open.label.as_deref().unwrap();
                 assert!(spoken.contains(&offer.source.display().to_string()));
                 assert!(spoken.contains("modified"));
+                let help = open.help.as_deref().unwrap();
                 assert!(
-                    open.help
+                    help.contains("Save As") && help.contains("UTC") && !help.contains(".rune_")
+                );
+                assert!(
+                    checkpoint
+                        .help
                         .as_deref()
                         .unwrap()
                         .contains(&offer.checkpoint.display().to_string())

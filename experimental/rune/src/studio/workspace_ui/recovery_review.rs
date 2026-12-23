@@ -201,10 +201,10 @@ pub fn checkpoint_page<S: RecoveryReviewHost + 'static>(
     width: f32,
     page: std::ops::Range<usize>,
 ) -> El {
-    let identity = format!(
-        "File hash prefixes · saved {} · checkpoint {}",
-        model.saved_generation, model.recovery_generation
-    );
+    // Opaque file IDs are diagnostic details, not ordered revisions. Welcome
+    // provides them in the modification-time tooltip for troubleshooting.
+    let identity =
+        "Open checkpoint to inspect the edits. Use Save As to keep them separately.".to_owned();
     let rows = model.issues.get(page).unwrap_or_default();
     render(s, t, model, width, identity, rows, None)
 }
