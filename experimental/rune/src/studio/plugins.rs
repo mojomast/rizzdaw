@@ -1,7 +1,7 @@
 //! No startup discovery. Only user-selected folders enter the child scanner.
 use super::{Palette, Studio};
 use rizz_core::{DeviceKind, edit::DeviceTarget};
-use rizz_plugin::{ChildScanner, ScanService, ScanServiceEvent};
+use rizz_plugin::{ChildScanner, FileKey, ScanCache, ScanService, ScanServiceEvent};
 use rune::{El, FileDialogOptions, TextEdit, TextStyle, Tx, el, text_input};
 use std::{path::PathBuf, time::Duration};
 
@@ -16,6 +16,8 @@ pub(super) mod manager;
 pub struct State {
     scanner: Option<ScanService>,
     roots: Vec<PathBuf>,
+    location: usize,
+    retry: Option<FileKey>,
     status: String,
     offset: usize,
     search: TextEdit,
@@ -34,15 +36,81 @@ impl State {
     }
 }
 
-fn start(s: &mut Studio, root: PathBuf) -> anyhow::Result<()> {
-    let mut scanner = ScanService::for_hosted_plugins(ChildScanner::new(std::env::current_exe()?));
-    if !s.plugins.roots.contains(&root) {
-        s.plugins.roots.push(root);
+enum Request {
+    Add(PathBuf),
+    Rescan,
+    Retry(FileKey),
+}
+
+fn prepare(
+    roots: &[PathBuf],
+    cache: &ScanCache,
+    request: &Request,
+) -> anyhow::Result<(Vec<PathBuf>, ScanCache)> {
+    let mut snapshot = cache.clone();
+    let mut paths = roots.to_vec();
+    match request {
+        Request::Add(path) if !paths.contains(path) => paths.push(path.clone()),
+        Request::Retry(key) => {
+            anyhow::ensure!(
+                roots.iter().any(|root| key.path.starts_with(root))
+                    && cache.lookup(key).is_some()
+                    && snapshot.mark_retry(&key.path),
+                "Failure changed or outside trusted locations; review again"
+            );
+            paths = vec![key.path.clone()];
+        }
+        _ => {}
     }
-    scanner.start(&s.plugins.roots, s.song.ctl.plugin_cache().clone())?;
+    anyhow::ensure!(!paths.is_empty(), "Choose a trusted folder first");
+    Ok((paths, snapshot))
+}
+
+// ScanService prunes everything outside the requested roots. A retry owns
+// just one entry, and its temporary retry flag must never survive cancellation.
+fn merge_retry(current: &ScanCache, key: &FileKey, result: ScanCache) -> Option<ScanCache> {
+    if !current.failed().any(|e| &e.key == key) {
+        return None;
+    }
+    let entry = result
+        .entries
+        .into_iter()
+        .find(|e| e.key.path == key.path)?;
+    if matches!(
+        entry.status,
+        rizz_plugin::EntryStatus::Failed { retry: true, .. }
+    ) {
+        return None;
+    }
+    let mut merged = current.clone();
+    merged.upsert(entry);
+    Some(merged)
+}
+
+fn start(s: &mut Studio, request: Request) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        s.prompt.is_none() && s.plugins.scanner.is_none(),
+        "Scanner unavailable"
+    );
+    let (paths, snapshot) = prepare(&s.plugins.roots, s.song.ctl.plugin_cache(), &request)?;
+    let mut scanner = ScanService::for_hosted_plugins(ChildScanner::new(std::env::current_exe()?));
+    scanner.start(&paths, snapshot)?;
+    if let Request::Retry(key) = request {
+        s.plugins.retry = Some(key);
+    } else {
+        s.plugins.location = paths.len() - 1;
+        s.plugins.roots = paths;
+    }
     s.plugins.scanner = Some(scanner);
-    s.plugins.status = "Scanning trusted folder…".into();
+    s.plugins.status = "Scanning…".into();
     Ok(())
+}
+
+fn submit(s: &mut Studio, tx: &mut Tx, request: Request) {
+    match start(s, request) {
+        Ok(()) => tx.wake_after(Duration::from_millis(60)),
+        Err(e) => s.notice = e.to_string(),
+    }
 }
 
 fn scan(s: &mut Studio, tx: &mut Tx) {
@@ -61,10 +129,7 @@ fn scan(s: &mut Studio, tx: &mut Tx) {
                 return;
             }
             match result {
-                Ok(Some(path)) => match start(s, path) {
-                    Ok(()) => tx.wake_after(Duration::from_millis(60)),
-                    Err(e) => s.notice = e.to_string(),
-                },
+                Ok(Some(path)) => submit(s, tx, Request::Add(path)),
                 Ok(None) => {}
                 Err(e) => s.notice = e.to_string(),
             }
@@ -90,13 +155,23 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
                     cache, canceled, ..
                 } => {
                     s.plugins.offset = 0;
-                    let status = format!(
-                        "{}  ·  {} modules failed",
-                        if canceled { "Cancelled" } else { "Finished" },
-                        cache.failed().count()
-                    );
-                    s.song.ctl.adopt_scan(cache);
-                    status
+                    let result = match &s.plugins.retry {
+                        Some(key) => merge_retry(s.song.ctl.plugin_cache(), key, cache),
+                        None => Some(cache),
+                    };
+                    if let Some(cache) = result {
+                        let status = format!(
+                            "{}  ·  {} modules failed",
+                            if canceled { "Cancelled" } else { "Finished" },
+                            cache.failed().count()
+                        );
+                        s.song.ctl.adopt_scan(cache);
+                        status
+                    } else if canceled {
+                        "Cancelled".into()
+                    } else {
+                        "Retry unavailable · review location".into()
+                    }
                 }
             };
             changed = true;
@@ -105,6 +180,7 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
             tx.wake_after(Duration::from_millis(80));
         } else {
             s.plugins.scanner = None;
+            s.plugins.retry = None;
             changed = true;
         }
     }
@@ -142,8 +218,47 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let mut panel=el().key("plugin-library").size(w,h).fill(p.panel)
         .child(p.label("Plugin Manager",22.,700.,p.accent).absolute(24.*u,18.*u))
         .child(p.control("plugin-scan",if rack.scanner.is_some(){"Cancel scan"}else{"Scan folder…"},120.,true,|_|{}).on_press(scan).absolute(213.*u,18.*u))
-        .child(p.label(&rack.status,13.,550.,p.dim).absolute(352.*u,24.*u))
-        .child(p.label("Trust the project and folder first. Load, Insert and Activate run native code for this session.",13.,500.,p.dim).absolute(24.*u,59.*u));
+        .child(p.label(&rack.status,13.,550.,p.dim).absolute(456.*u,24.*u))
+        .child(p.label("Trust project and folders first. Scan, Retry, Load, Insert and Activate run native code.",13.,500.,p.dim).absolute(24.*u,51.*u));
+    let session = s.session_id;
+    if let Some(root) = rack.roots.get(rack.location) {
+        let path = root.display().to_string();
+        panel = panel
+            .child(
+                p.control(
+                    "plugin-location",
+                    &format!("Location {}/{} ›", rack.location + 1, rack.roots.len()),
+                    140.,
+                    false,
+                    |s| {
+                        let rack = &mut s.plugins;
+                        if !rack.roots.is_empty() {
+                            rack.location = (rack.location + 1) % rack.roots.len();
+                        }
+                    },
+                )
+                .absolute(24. * u, 69. * u),
+            )
+            .child(
+                p.label(&path, 12., 500., p.dim)
+                    .w((w - 200. * u).max(u))
+                    .truncate()
+                    .help(path.clone())
+                    .absolute(176. * u, 76. * u),
+            );
+        if rack.scanner.is_none() {
+            let roots = rack.roots.clone();
+            panel = panel.child(
+                p.control("plugin-rescan", "Rescan all", 100., false, |_| {})
+                    .on_press(move |s: &mut Studio, tx| {
+                        if s.session_id == session && s.plugins.roots == roots {
+                            submit(s, tx, Request::Rescan);
+                        }
+                    })
+                    .absolute(342. * u, 18. * u),
+            );
+        }
+    }
     let (target, devices, name) = if !rack.master
         && let Some(t) = s.song.doc().tracks().get(s.track)
     {
@@ -174,19 +289,19 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 .focus_ring(2., 1., p.accent)
                 .on_edit_opt(|s: &mut Studio| Some(&mut s.plugins.search))
                 .on_input_change(|s: &mut Studio, _| s.plugins.offset = 0)
-                .absolute(24. * u, 97. * u),
+                .absolute(24. * u, 104. * u),
         )
         .child(
             p.label(format!("{count} found"), 13., 650., p.accent)
                 .w(70. * u)
                 .truncate()
-                .absolute((left - 250.) * u, 105. * u),
+                .absolute((left - 250.) * u, 112. * u),
         )
         .child(
             p.control("plugin-prev", "Previous", 82., false, move |s| {
                 s.plugins.offset = offset.saturating_sub(rows)
             })
-            .absolute((left - 180.) * u, 97. * u),
+            .absolute((left - 180.) * u, 104. * u),
         )
         .child(
             p.control("plugin-next", "Next", 72., false, move |s| {
@@ -194,7 +309,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     s.plugins.offset = offset + rows
                 }
             })
-            .absolute((left - 92.) * u, 97. * u),
+            .absolute((left - 92.) * u, 104. * u),
         );
     if results.is_empty() {
         panel = panel.child(
@@ -226,6 +341,20 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     .truncate()
                     .help(value)
                     .absolute(24. * u, (y + 17. * line as f32) * u),
+            );
+        }
+        if let Some(key) = row.failure
+            && rack.scanner.is_none()
+        {
+            let key = key.clone();
+            panel = panel.child(
+                p.control(&format!("plugin-retry-{i}"), "Retry", 84., false, |_| {})
+                    .on_press(move |s: &mut Studio, tx| {
+                        if s.session_id == session {
+                            submit(s, tx, Request::Retry(key.clone()));
+                        }
+                    })
+                    .absolute((left - 104.) * u, y * u),
             );
         }
         let Some(d) = row.plugin else { continue };

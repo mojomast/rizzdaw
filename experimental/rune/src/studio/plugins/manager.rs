@@ -8,6 +8,7 @@ pub(super) struct Row<'a> {
     pub detail: String,
     pub path: String,
     pub plugin: Option<&'a PluginDescriptor>,
+    pub failure: Option<&'a rizz_plugin::FileKey>,
 }
 
 fn catalog(cache: &ScanCache) -> impl Iterator<Item = (&PluginDescriptor, bool)> {
@@ -46,6 +47,7 @@ pub(super) fn results<'a>(cache: &'a ScanCache, query: &str) -> Vec<Row<'a>> {
             detail: format!("{format} · {role} · {status} · {}", d.vendor),
             path: d.path.display().to_string(),
             plugin: unique.then_some(d),
+            failure: None,
         }
     });
     let failed = cache.failed().filter_map(|entry| {
@@ -61,6 +63,7 @@ pub(super) fn results<'a>(cache: &'a ScanCache, query: &str) -> Vec<Row<'a>> {
             detail: reason.clone(),
             path: path.display().to_string(),
             plugin: None,
+            failure: Some(&entry.key),
         })
     });
     plugins
@@ -124,7 +127,7 @@ mod tests {
         });
         cache.entries.push(CacheEntry {
             key: FileKey {
-                path: "broken.vst3".into(),
+                path: "trusted/broken.vst3".into(),
                 size: 1,
                 mtime_ns: 2,
             },
@@ -134,6 +137,59 @@ mod tests {
             },
         });
         cache
+    }
+
+    #[test]
+    fn rescan_reuses_locations_without_releasing_failures() -> anyhow::Result<()> {
+        use super::super::{Request, prepare};
+        let cache = fixture();
+        assert!(prepare(&[], &cache, &Request::Rescan).is_err());
+        let roots = ["trusted".into(), "other".into()];
+        let (paths, snapshot) = prepare(&roots, &cache, &Request::Rescan)?;
+        assert_eq!(paths, roots);
+        assert!(matches!(
+            snapshot.entries[1].status,
+            EntryStatus::Failed { retry: false, .. }
+        ));
+        let (paths, _) = prepare(&roots, &cache, &Request::Add("trusted".into()))?;
+        assert_eq!(paths, roots);
+        Ok(())
+    }
+
+    #[test]
+    fn retry_is_scoped_and_cancellation_does_not_arm_next_scan() -> anyhow::Result<()> {
+        use super::super::{Request, merge_retry, prepare};
+        let mut cache = fixture();
+        let mut other = cache.entries[1].clone();
+        other.key.path = "trusted/other.clap".into();
+        cache.upsert(other);
+        let key = results(&cache, "broken")[0]
+            .failure
+            .expect("failure key")
+            .clone();
+        let request = Request::Retry(key.clone());
+        let roots = ["trusted".into()];
+        assert!(prepare(&["other".into()], &cache, &request).is_err());
+        let (paths, mut snapshot) = prepare(&roots, &cache, &request)?;
+        assert_eq!(paths, [key.path.clone()]);
+        snapshot.retain_paths(&paths);
+        assert!(matches!(
+            snapshot.entries[0].status,
+            EntryStatus::Failed { retry: true, .. }
+        ));
+        assert!(merge_retry(&cache, &key, snapshot.clone()).is_none());
+        snapshot.entries[0].status = EntryStatus::Ok { plugins: vec![] };
+        let merged = merge_retry(&cache, &key, snapshot).expect("completed retry");
+        assert_eq!(merged.plugins().count(), cache.plugins().count());
+        assert_eq!(merged.failed().count(), 1);
+        assert!(matches!(
+            merged.entries[2].status,
+            EntryStatus::Failed { retry: false, .. }
+        ));
+        assert!(prepare(&roots, &merged, &request).is_err());
+        cache.entries[1].key.mtime_ns += 1;
+        assert!(prepare(&roots, &cache, &request).is_err());
+        Ok(())
     }
 
     #[test]
