@@ -1,17 +1,17 @@
 # Round 11 · Independent musician session
 
-**[K admitted for independent evaluation on PR #2](https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7975015792).** Use the existing authorized evaluation host. Preserve previous music, renders, scores, executable identities and notes. Keep raw work private. Only sanitized text goes back to coordination.
+**For a fresh start after F admission on PR #2.** If work already began under the [earlier admission](https://github.com/mojomast/rizzdaw/pull/2#issuecomment-7975015792), report the revision and stage and continue that session with its original brief. Do not restart it or run a second build. Use the existing authorized evaluation host. Preserve previous music, renders, scores, executable identities and notes. Keep raw work private. Only sanitized text goes back to coordination.
 
 ## Custody before launch
 
 Use a fresh isolated checkout, target and profile, separate writable music folders and an empty output folder. Check usable space first. Keep the executable, project media and evidence on persistent private storage; temporary build intermediates can use the existing approved ephemeral volume. Do not reclaim space. If there is a capacity or containment problem, report it before proceeding.
 
-Use `task/astra093-r11-qualified-src` only at the following identity. Confirm `git rev-parse HEAD 'HEAD^{tree}' 'HEAD^'` and clean `git status --porcelain -uno` in the actual working directory before and after each stage.
+Use `task/astra093-r11-followup` only at the following identity. Confirm `git rev-parse HEAD 'HEAD^{tree}' 'HEAD^'` and clean `git status --porcelain -uno` in the actual working directory before and after each stage.
 
 ```text
-543e6752990b2117de96262982efbd3caba28a77
-b0af813bd2237cf1ef615465ff774863aee6c611
-4516ff443ce5a86368368b2085a77cdef9748e4b
+a2404045f1a708a9da3b524d5e9460e7093d65c1
+01143070286f07d65af94733235cf94de51e3d30
+f8d1aca912007df6f0abb373a929daedf12f4c9c
 ```
 
 Use the installed Rust 1.100.1 toolchain, reference renderer and original locks. From the checkout root with the dedicated target:
