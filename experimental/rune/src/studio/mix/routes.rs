@@ -26,12 +26,32 @@ impl Owner {
         }
     }
 
-    pub fn current(self, s: &Studio) -> bool {
+    fn same_session(self, s: &Studio) -> bool {
         self.session == s.session_id
             && self.revision == s.song.ctl.document_revision()
             && self.generation == s.mix.route_generation
+    }
+
+    pub fn current(self, s: &Studio) -> bool {
+        self.same_session(s)
             && resolve_mixer_cursor(s, &bank::Projection::for_view(s).order)
                 == Some(MixerStrip::Track(self.track))
+    }
+
+    fn open_badge(self, s: &mut Studio, tx: &mut Tx) {
+        // A fold changes order without changing the document. Never install a
+        // hidden cursor and let open() fall back to an unrelated selection.
+        let strip = MixerStrip::Track(self.track);
+        if !self.same_session(s)
+            || group::busy(s)
+            || !bank::Projection::for_view(s).order.contains(&strip)
+        {
+            return;
+        }
+        s.mix.cursor = Some(strip);
+        s.mix.control_row = MixerControlRow::Select;
+        s.mix.control_column = 0;
+        open(s, tx);
     }
 
     fn active(self, s: &Studio) -> bool {
@@ -130,18 +150,7 @@ pub(super) fn badge(
         .size(28., 24.)
         .child(
             t.interactive_roving(face)
-                .on_press(move |s: &mut Studio, tx: &mut Tx| {
-                    if group::busy(s)
-                        || owner.session != s.session_id
-                        || owner.revision != s.song.ctl.document_revision()
-                    {
-                        return;
-                    }
-                    s.mix.cursor = Some(MixerStrip::Track(track));
-                    s.mix.control_row = MixerControlRow::Select;
-                    s.mix.control_column = 0;
-                    open(s, tx);
-                }),
+                .on_press(move |s: &mut Studio, tx: &mut Tx| owner.open_badge(s, tx)),
         ),
     )
 }

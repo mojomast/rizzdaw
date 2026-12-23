@@ -496,6 +496,14 @@ fn submit(s: &mut Studio, generation: u64, tx: &mut Tx) {
             let choice = &state.outputs[state.output];
             let output = choice.target;
             if output.is_some()
+                && let Some(reason) = routing_block(s)
+            {
+                s.mix.group.error = Some(reason.into());
+                tx.focus("mix-group-output", false);
+                tx.instant();
+                return;
+            }
+            if output.is_some()
                 && let Some(reason) = &choice.reason
             {
                 s.mix.group.error = Some(reason.clone());

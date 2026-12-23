@@ -256,7 +256,7 @@ pub(super) fn apply(s: &mut Studio, strip: &RoutingStrip, index: usize, edit: Ed
     let action = Action::Send { index, value };
     #[cfg(feature = "workspace-experimental")]
     let action = {
-        if strip.intent(action).is_none() {
+        if strip.intent(action).is_none() || !routing_allowed(s) {
             return false;
         }
         let Some(action) = workspace::dispatch(&mut s.mix.sends.ui, strip, slot, value) else {

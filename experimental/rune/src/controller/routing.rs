@@ -75,6 +75,10 @@ fn put_mix_point(points: &mut Vec<MixPoint>, point: MixPoint) -> Result<()> {
 impl DocumentController {
     fn commit_routing(&mut self, label: &str, next: Document) -> Result<()> {
         ensure!(
+            self.extensions.newer_schema.is_none(),
+            "Newer project is read-only"
+        );
+        ensure!(
             !self.history.in_gesture(),
             "Finish the current gesture first"
         );
@@ -477,6 +481,41 @@ mod tests {
         let ctl = DocumentController::open(file, true)?;
         let id = ctl.project().tracks()[0].id();
         Ok((dir, ctl, id))
+    }
+
+    #[test]
+    fn newer_schema_blocks_route_replacement_and_bus_creation_before_publication() -> Result<()> {
+        let (_dir, mut ctl, source) = song()?;
+        let bus = ctl.add_return(ReturnKind::Empty)?;
+        let before = ctl.project().clone();
+        let revision = ctl.document_revision();
+        let depth = ctl.undo_stack().undo_len();
+        let send = ctl
+            .mixer_strips()
+            .into_iter()
+            .find(|s| s.track == source)
+            .unwrap()
+            .intent(Action::Send {
+                index: 0,
+                value: Some(SendSlot {
+                    target: bus,
+                    db: -12.,
+                    pre: false,
+                }),
+            })
+            .unwrap();
+        ctl.extensions.newer_schema = Some(u32::MAX);
+        for error in [
+            ctl.apply_mixer_intent(send).unwrap_err(),
+            ctl.add_return(ReturnKind::Reverb).unwrap_err(),
+            ctl.set_mix_send(source, Some(bus), -9.).unwrap_err(),
+        ] {
+            assert_eq!(error.to_string(), "Newer project is read-only");
+        }
+        assert!(Arc::ptr_eq(ctl.project(), &before));
+        assert_eq!(ctl.document_revision(), revision);
+        assert_eq!(ctl.undo_stack().undo_len(), depth);
+        Ok(())
     }
 
     #[test]

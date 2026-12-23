@@ -258,6 +258,7 @@ pub(super) fn choose(
     {
         return;
     }
+    let blocked = routing_block(s);
     let state = &mut s.mix.chooser;
     let Some(model) = state.model.as_ref().filter(|m| m.revision == generation) else {
         return;
@@ -286,6 +287,11 @@ pub(super) fn choose(
         .is_some_and(|(_, id)| id == &destination)
     {
         close_routing_popup(s, tx, true);
+        return;
+    }
+    if let Some(reason) = blocked {
+        s.notice = reason.into();
+        tx.focus(SEARCH, false);
         return;
     }
     let chooser = model.key.clone();

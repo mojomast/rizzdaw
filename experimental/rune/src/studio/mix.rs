@@ -767,10 +767,44 @@ fn display_routing_control(s: &Studio, target: RoutingTarget, current: f32) -> C
     control
 }
 
+// Drafts can start after a picker opens without changing the document revision.
+// Check at submission, before Studio::run can cancel gestures or reindex lanes.
+fn routing_block(s: &Studio) -> Option<&'static str> {
+    if s.song.ctl.extensions().newer_schema.is_some() {
+        return Some("Newer project is read-only");
+    }
+    if crate::forge::pending(s) || s.forge.replace.is_some() {
+        return Some("Finish the Forge edit or print before changing routing");
+    }
+    #[cfg(all(feature = "manifold-experimental", feature = "workspace-experimental"))]
+    let strings_busy = crate::native_part::discovery::busy(s);
+    #[cfg(all(
+        feature = "manifold-experimental",
+        not(feature = "workspace-experimental")
+    ))]
+    let strings_busy = crate::native_part::draft_pending(s) || crate::native_part::print_pending(s);
+    #[cfg(feature = "manifold-experimental")]
+    if strings_busy {
+        return Some("Finish the Strings edit or print before changing routing");
+    }
+    None
+}
+
+fn routing_allowed(s: &mut Studio) -> bool {
+    if let Some(reason) = routing_block(s) {
+        s.notice = reason.into();
+        return false;
+    }
+    true
+}
+
 fn apply_strip_action(s: &mut Studio, strip: &RoutingStrip, action: Action) -> bool {
     let Some(intent) = strip.intent(action) else {
         return false;
     };
+    if !routing_allowed(s) {
+        return false;
+    }
     s.run(|c| c.apply_mixer_intent(intent));
     s.notice.is_empty()
 }
@@ -3361,18 +3395,27 @@ fn duck_popup(s: &Studio, strip: &RoutingStrip, t: Tokens) -> El {
 }
 
 fn add_return(s: &mut Studio, kind: ReturnKind) -> Option<TrackId> {
+    if !routing_allowed(s) {
+        return None;
+    }
+    // Appending a bus leaves every source clip intact. Keep the arrangement's
+    // selection and time anchor through Studio::run's structural reindex.
+    let selection = std::mem::take(&mut s.edit.group);
+    let (anchor, left) = (s.anchor, s.left);
     let mut added = None;
     s.run(|c| {
         added = Some(c.add_return(kind)?);
         Ok(())
     });
+    s.edit.group = selection;
+    (s.anchor, s.left) = (anchor, left);
     added
 }
 
 fn choose_add_return(s: &mut Studio, kind: ReturnKind, tx: &mut Tx) {
     let added = add_return(s, kind);
-    s.mix.popup = None;
     if let Some(id) = added {
+        s.mix.popup = None;
         s.mix.cursor = Some(MixerStrip::Track(id));
         s.mix.control_row = MixerControlRow::Select;
         s.mix.control_column = 0;
@@ -6734,6 +6777,128 @@ mod tests {
 
     #[cfg(feature = "workspace-experimental")]
     #[test]
+    fn r12_dirty_forge_blocks_picker_commit_and_both_return_paths() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("Song.rizz"))?;
+        let (mut rt, source, returns) = routing_runtime_at(&path, 1, (1100., 430.))?;
+        let instrument = rt.state.song.ctl.add_forge_track("Gold Finch")?;
+        rt.state.song.reindex();
+        let lane = rt.state.song.doc().tracks().len() - 1;
+        rt.state.select_track(lane);
+        crate::forge::open_first_editor(&mut rt.state);
+        crate::forge::stop_audition(&mut rt.state);
+        rt.state.mix.cursor = Some(MixerStrip::Track(source));
+        rt.frame(0.);
+        rt.click(&send_target_key(source, 0));
+        rt.frame(0.016);
+        assert!(rt.find("mix-send-search").is_some());
+        // A draft can become dirty while the unchanged picker is still mounted.
+        assert!(crate::forge::select_for_editor(
+            &mut rt.state,
+            instrument,
+            "Ballast"
+        ));
+        assert!(crate::forge::pending(&rt.state));
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let selection = (rt.state.track, rt.state.clip, rt.state.anchor);
+        rt.click(&format!("mix-send-choice-{source}-0-{}", returns[1]));
+        rt.frame(0.016);
+        assert!(rt.state.notice.contains("Forge"));
+        assert!(rt.state.mix.chooser.ui.pending_source.is_some());
+        assert_eq!(rt.state.mix.chooser.ui.gesture_seq, 0);
+        rt.click(&format!("mix-send-tap-pre-{source}"));
+        rt.frame(0.016);
+        assert_eq!(rt.state.mix.sends.ui.gesture_seq, 0);
+        key(&mut rt, Key::Escape);
+        key(&mut rt, Key::Escape);
+        rt.click("mix-route-open");
+        rt.frame(0.016);
+        rt.click("mix-route-reverb");
+        rt.frame(0.016);
+        assert!(rt.find("mix-route-reverb").is_some());
+        key(&mut rt, Key::Escape);
+        rt.click("mix-add-return");
+        rt.frame(0.016);
+        rt.click("mix-add-return-delay");
+        rt.frame(0.016);
+        assert_eq!(rt.state.mix.popup, Some(RoutingPopup::AddReturn));
+        assert!(crate::forge::pending(&rt.state));
+        assert_eq!((rt.state.track, rt.state.clip, rt.state.anchor), selection);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        Ok(())
+    }
+
+    #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+    #[test]
+    fn r12_strings_draft_survives_return_creation_and_incoming_gain_attempts() -> anyhow::Result<()>
+    {
+        let (mut rt, source, returns) = routing_runtime(1)?;
+        let doc = rt.state.song.doc().clone();
+        rt.state.song.ctl.add_manifold_track(&doc)?;
+        rt.state.song.reindex();
+        let lane = rt.state.song.doc().tracks().len() - 1;
+        rt.state.select_track(lane);
+        rt.state.mix.cursor = Some(MixerStrip::Track(returns[0]));
+        rt.frame(0.);
+        rt.click("mix-route-open");
+        rt.frame(0.016);
+        rt.click("mix-route-feed-0");
+        rt.frame(0.016);
+        crate::native_part::discovery::stage(&mut rt.state, "Glass Bow")
+            .map_err(anyhow::Error::msg)?;
+        assert!(crate::native_part::discovery::busy(&rt.state));
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let gain = format!("wui-send-{source}-gain-{}-up", returns[0]);
+        assert!(rt.find(&gain).is_some());
+        rt.click(&gain);
+        rt.frame(0.016);
+        assert!(rt.state.notice.contains("Strings"));
+        assert_eq!(rt.state.mix.sends.ui.gesture_seq, 0);
+        key(&mut rt, Key::Escape);
+        key(&mut rt, Key::Escape);
+        rt.click("mix-add-return");
+        rt.frame(0.016);
+        rt.click("mix-add-return-empty");
+        rt.frame(0.016);
+        assert_eq!(rt.state.mix.popup, Some(RoutingPopup::AddReturn));
+        assert!(crate::native_part::discovery::busy(&rt.state));
+        assert_eq!(rt.state.track, lane);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn r12_held_badge_cannot_open_a_fallback_after_folding() -> anyhow::Result<()> {
+        let (mut rt, source, _) = routing_runtime(1)?;
+        let group = rt.state.song.ctl.add_return(ReturnKind::Group)?;
+        rt.state.song.ctl.set_mix_output(source, Some(group))?;
+        let other = rt.state.song.doc().tracks()[1].id();
+        rt.set_viewport((1100., 220.), 1.);
+        rt.frame(0.);
+        rt.click(&format!("mix-select-{other}"));
+        rt.frame(0.016);
+        let (x, y) = rt.find(&format!("mix-route-badge-{source}")).unwrap();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(0.016);
+        let revision = rt.state.song.ctl.document_revision();
+        set_group_fold(&mut rt.state, group, true);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        assert!(rt.state.mix.popup.is_none());
+        assert_eq!(rt.state.mix.cursor, Some(MixerStrip::Track(other)));
+        assert_eq!(rt.state.song.doc().tracks()[rt.state.track].id(), other);
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
     fn r12_return_rows_edit_the_source_slot_and_undo_in_place() -> anyhow::Result<()> {
         let (mut rt, first, returns) = routing_runtime(2)?;
         let bus = returns[1];
@@ -6866,9 +7031,16 @@ mod tests {
         let depth = rt.state.song.ctl.undo_stack().undo_len();
         rt.click(&format!("mix-select-{source}"));
         rt.frame(0.016);
+        let clip = before.track(source).unwrap().clips()[rt.state.clip].id();
+        rt.state.edit.group.insert(clip);
+        rt.state.anchor += 120;
+        let selection = (rt.state.track, rt.state.clip, rt.state.anchor);
         key(&mut rt, Key::Text("r".into()));
         rt.click("mix-route-reverb");
         rt.frame(0.016);
+        assert_eq!((rt.state.track, rt.state.clip, rt.state.anchor), selection);
+        assert!(rt.state.edit.group.contains(&clip));
+        assert_eq!(rt.state.mix.cursor, Some(MixerStrip::Track(source)));
         let added = rt.state.song.doc().clone();
         let bus = added.tracks().last().unwrap();
         assert_eq!(bus.devices()[0].params().get("mix"), Some(100.));
