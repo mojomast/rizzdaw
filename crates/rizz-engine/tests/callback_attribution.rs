@@ -67,70 +67,79 @@ fn thread_cpu_ns() -> Option<u128> {
 
 #[derive(Clone, Copy, Default)]
 struct OutsideCounters {
-    cpu_ns: u128,
-    runqueue_ns: u64,
-    voluntary: u64,
-    involuntary: u64,
-    pressure_some_us: u64,
+    cpu_ns: Option<u128>,
+    runqueue_ns: Option<u64>,
+    voluntary: Option<u64>,
+    involuntary: Option<u64>,
+    pressure_some_us: Option<u64>,
 }
 
 #[cfg(target_os = "linux")]
-fn read_outside_counters() -> Option<OutsideCounters> {
-    let schedstat = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
-    let mut stat_fields = schedstat.split_whitespace();
-    let _sched_cpu_ns: u64 = stat_fields.next()?.parse().ok()?;
-    let runqueue_ns = stat_fields.next()?.parse().ok()?;
-    let status = std::fs::read_to_string("/proc/thread-self/status").ok()?;
-    let mut voluntary = None;
-    let mut involuntary = None;
-    for line in status.lines() {
-        if let Some(value) = line.strip_prefix("voluntary_ctxt_switches:") {
-            voluntary = value.split_whitespace().next()?.parse().ok();
-        } else if let Some(value) = line.strip_prefix("nonvoluntary_ctxt_switches:") {
-            involuntary = value.split_whitespace().next()?.parse().ok();
-        }
-    }
-    let pressure = std::fs::read_to_string("/proc/pressure/cpu").ok()?;
-    let pressure_some_us = pressure
-        .lines()
-        .find(|line| line.starts_with("some "))?
-        .split_whitespace()
-        .find_map(|part| part.strip_prefix("total="))?
-        .parse()
-        .ok()?;
-    Some(OutsideCounters {
-        cpu_ns: thread_cpu_ns()?,
-        runqueue_ns,
-        voluntary: voluntary?,
-        involuntary: involuntary?,
+fn read_outside_counters() -> OutsideCounters {
+    let schedstat = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
+    let sched_fields = schedstat.as_deref().map(|text| {
+        let mut fields = text.split_whitespace();
+        let cpu = fields.next().and_then(|v| v.parse::<u64>().ok());
+        let runqueue = fields.next().and_then(|v| v.parse::<u64>().ok());
+        (cpu, runqueue)
+    });
+    let status = std::fs::read_to_string("/proc/thread-self/status").ok();
+    let status_value = |prefix: &str| {
+        status.as_deref().and_then(|text| {
+            text.lines().find_map(|line| {
+                line.strip_prefix(prefix)
+                    .and_then(|value| value.split_whitespace().next())
+                    .and_then(|value| value.parse::<u64>().ok())
+            })
+        })
+    };
+    let pressure = std::fs::read_to_string("/proc/pressure/cpu").ok();
+    let pressure_some_us = pressure.as_deref().and_then(|text| {
+        text.lines()
+            .find(|line| line.starts_with("some "))
+            .and_then(|line| {
+                line.split_whitespace()
+                    .find_map(|part| part.strip_prefix("total="))
+            })
+            .and_then(|value| value.parse::<u64>().ok())
+    });
+    OutsideCounters {
+        cpu_ns: thread_cpu_ns(),
+        runqueue_ns: sched_fields.and_then(|(_, runqueue)| runqueue),
+        voluntary: status_value("voluntary_ctxt_switches:"),
+        involuntary: status_value("nonvoluntary_ctxt_switches:"),
         pressure_some_us,
-    })
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
-fn read_outside_counters() -> Option<OutsideCounters> {
-    None
+fn read_outside_counters() -> OutsideCounters {
+    OutsideCounters::default()
 }
 
 fn counter_delta(after: OutsideCounters, before: OutsideCounters) -> OutsideCounters {
+    fn delta_u128(after: Option<u128>, before: Option<u128>) -> Option<u128> {
+        after.zip(before).map(|(a, b)| a.saturating_sub(b))
+    }
+    fn delta_u64(after: Option<u64>, before: Option<u64>) -> Option<u64> {
+        after.zip(before).map(|(a, b)| a.saturating_sub(b))
+    }
     OutsideCounters {
-        cpu_ns: after.cpu_ns.saturating_sub(before.cpu_ns),
-        runqueue_ns: after.runqueue_ns.saturating_sub(before.runqueue_ns),
-        voluntary: after.voluntary.saturating_sub(before.voluntary),
-        involuntary: after.involuntary.saturating_sub(before.involuntary),
-        pressure_some_us: after
-            .pressure_some_us
-            .saturating_sub(before.pressure_some_us),
+        cpu_ns: delta_u128(after.cpu_ns, before.cpu_ns),
+        runqueue_ns: delta_u64(after.runqueue_ns, before.runqueue_ns),
+        voluntary: delta_u64(after.voluntary, before.voluntary),
+        involuntary: delta_u64(after.involuntary, before.involuntary),
+        pressure_some_us: delta_u64(after.pressure_some_us, before.pressure_some_us),
     }
 }
 
 #[derive(Clone, Copy)]
 struct Sample {
     wall_ns: u128,
-    cpu_ns: u128,
-    runqueue_ns: u64,
-    involuntary: u64,
-    pressure_some_us: u64,
+    cpu_ns: Option<u128>,
+    runqueue_ns: Option<u64>,
+    involuntary: Option<u64>,
+    pressure_some_us: Option<u64>,
     heap_calls: u64,
 }
 
@@ -139,9 +148,17 @@ impl Sample {
         self.wall_ns > DEADLINE_NS
     }
     fn attribution(&self) -> &'static str {
-        if self.cpu_ns * 4 >= self.wall_ns * 3 {
+        let (Some(cpu_ns), Some(runqueue_ns), Some(involuntary), Some(pressure_some_us)) = (
+            self.cpu_ns,
+            self.runqueue_ns,
+            self.involuntary,
+            self.pressure_some_us,
+        ) else {
+            return "unsupported_counters";
+        };
+        if cpu_ns * 4 >= self.wall_ns * 3 {
             "dsp_cpu_correlated"
-        } else if self.involuntary != 0 || self.runqueue_ns != 0 || self.pressure_some_us != 0 {
+        } else if involuntary != 0 || runqueue_ns != 0 || pressure_some_us != 0 {
             "scheduler_pressure_correlated"
         } else {
             "unclassified"
@@ -161,7 +178,7 @@ fn calibrate_units(target_ns: u128) -> usize {
     (BASE as u128 * target_ns / best.max(1)).max(1000) as usize
 }
 
-fn measure_once(units: usize) -> (Vec<Sample>, u64) {
+fn measure_once(units: usize, use_counters: bool) -> (Vec<Sample>, u64) {
     let mut p = Proj::new();
     let device = builtin(BuiltinKind::GainPan).with_params(ParamValues::new());
     let factory = TestFactory::default().with(device.id(), move || Box::new(BurnProc { units }));
@@ -177,11 +194,11 @@ fn measure_once(units: usize) -> (Vec<Sample>, u64) {
     let mut samples = Vec::with_capacity(CALLBACKS);
     let mut heap_calls = 0;
     for _ in 0..CALLBACKS {
-        let before = read_outside_counters().expect("Linux scheduler counters unavailable");
+        let before = use_counters.then(read_outside_counters).unwrap_or_default();
         let start = Instant::now();
         let ((), calls) = alloc_guard::count_allocations(|| renderer.render_into(&mut l, &mut r));
         let wall_ns = start.elapsed().as_nanos();
-        let after = read_outside_counters().expect("Linux scheduler counters unavailable");
+        let after = use_counters.then(read_outside_counters).unwrap_or_default();
         let delta = counter_delta(after, before);
         heap_calls += calls;
         samples.push(Sample {
@@ -220,9 +237,11 @@ fn summarize(label: &str, samples: &[Sample]) {
     let percentile = |p: usize| walls[(p * walls.len()).div_ceil(100) - 1];
     let missed: Vec<_> = samples.iter().filter(|s| s.missed()).collect();
     let count_attr = |name| missed.iter().filter(|s| s.attribution() == name).count();
+    let count_sample_attr = |name| samples.iter().filter(|s| s.attribution() == name).count();
     let cpu_ratios: Vec<f64> = missed
         .iter()
-        .map(|s| s.cpu_ns as f64 / s.wall_ns.max(1) as f64)
+        .filter_map(|s| s.cpu_ns.map(|cpu| (cpu, s.wall_ns)))
+        .map(|(cpu_ns, wall_ns)| cpu_ns as f64 / wall_ns.max(1) as f64)
         .collect();
     let mean_ratio = if cpu_ratios.is_empty() {
         0.
@@ -231,12 +250,21 @@ fn summarize(label: &str, samples: &[Sample]) {
     };
     let max_ratio = cpu_ratios.iter().copied().fold(0., f64::max);
     let min_ratio = cpu_ratios.iter().copied().fold(0., f64::min);
-    let pressure_hits = missed.iter().filter(|s| s.pressure_some_us != 0).count();
-    let involuntary_hits = missed.iter().filter(|s| s.involuntary != 0).count();
-    let runqueue_hits = missed.iter().filter(|s| s.runqueue_ns != 0).count();
+    let pressure_hits = missed
+        .iter()
+        .filter(|s| s.pressure_some_us.is_some_and(|v| v != 0))
+        .count();
+    let involuntary_hits = missed
+        .iter()
+        .filter(|s| s.involuntary.is_some_and(|v| v != 0))
+        .count();
+    let runqueue_hits = missed
+        .iter()
+        .filter(|s| s.runqueue_ns.is_some_and(|v| v != 0))
+        .count();
     let heap_calls: u64 = samples.iter().map(|s| s.heap_calls).sum();
     eprintln!(
-        "callback_attribution_scenario label={label} n={} frames={FRAMES} deadline_ns={DEADLINE_NS} p50_ns={} p95_ns={} p99_ns={} max_ns={} misses={} miss_cpu_wall_mean={mean_ratio:.3} miss_cpu_wall_min={min_ratio:.3} miss_cpu_wall_max={max_ratio:.3} miss_pressure_some={pressure_hits} miss_involuntary={involuntary_hits} miss_runqueue={runqueue_hits} alloc_realloc_dealloc_calls={heap_calls} attr_dsp={} attr_scheduler={} attr_unclassified={}",
+        "callback_attribution_scenario label={label} n={} frames={FRAMES} deadline_ns={DEADLINE_NS} p50_ns={} p95_ns={} p99_ns={} max_ns={} misses={} miss_cpu_wall_mean={mean_ratio:.3} miss_cpu_wall_min={min_ratio:.3} miss_cpu_wall_max={max_ratio:.3} miss_pressure_some={pressure_hits} miss_involuntary={involuntary_hits} miss_runqueue={runqueue_hits} alloc_realloc_dealloc_calls={heap_calls} attr_dsp={} attr_scheduler={} attr_unclassified={} attr_unsupported={} sample_attr_dsp={} sample_attr_scheduler={} sample_attr_unclassified={} sample_attr_unsupported={}",
         samples.len(),
         percentile(50),
         percentile(95),
@@ -246,13 +274,20 @@ fn summarize(label: &str, samples: &[Sample]) {
         count_attr("dsp_cpu_correlated"),
         count_attr("scheduler_pressure_correlated"),
         count_attr("unclassified"),
+        count_attr("unsupported_counters"),
+        count_sample_attr("dsp_cpu_correlated"),
+        count_sample_attr("scheduler_pressure_correlated"),
+        count_sample_attr("unclassified"),
+        count_sample_attr("unsupported_counters"),
     );
     for (i, sample) in missed.iter().take(8).enumerate() {
         eprintln!(
-            "callback_attribution_miss label={label} index={i} wall_ns={} cpu_ns={} cpu_wall={:.3} runqueue_ns={} involuntary={} pressure_some_us={} attribution={}",
+            "callback_attribution_miss label={label} index={i} wall_ns={} cpu_ns={:?} cpu_wall={:.3} runqueue_ns={:?} involuntary={:?} pressure_some_us={:?} attribution={}",
             sample.wall_ns,
             sample.cpu_ns,
-            sample.cpu_ns as f64 / sample.wall_ns.max(1) as f64,
+            sample
+                .cpu_ns
+                .map_or(0., |cpu| cpu as f64 / sample.wall_ns.max(1) as f64),
             sample.runqueue_ns,
             sample.involuntary,
             sample.pressure_some_us,
@@ -262,7 +297,37 @@ fn summarize(label: &str, samples: &[Sample]) {
 }
 
 #[test]
+fn counter_missing_classification_is_deterministic_without_pressure() {
+    assert!(alloc_guard::is_installed());
+    let synthetic = Sample {
+        wall_ns: DEADLINE_NS + 1,
+        cpu_ns: None,
+        runqueue_ns: None,
+        involuntary: None,
+        pressure_some_us: None,
+        heap_calls: 0,
+    };
+    assert_eq!(synthetic.attribution(), "unsupported_counters");
+
+    let (samples, heap) = measure_once(1000, false);
+    assert_eq!(heap, 0);
+    assert_eq!(samples.len(), CALLBACKS);
+    assert!(
+        samples
+            .iter()
+            .all(|s| s.attribution() == "unsupported_counters"),
+        "counter-missing samples did not classify deterministically"
+    );
+    summarize("unsupported_unpressured", &samples);
+}
+
+#[test]
+#[ignore = "spawns CPU pressure threads; requires RIZZDAW_RE2_PRESSURE=1"]
 fn paired_pressure_and_dsp_runs_separate_scheduler_stalls_from_execution() {
+    assert!(
+        std::env::var_os("RIZZDAW_RE2_PRESSURE").is_some(),
+        "explicit opt-in required: RIZZDAW_RE2_PRESSURE=1 cargo test -p rizz-engine --test callback_attribution -- --ignored"
+    );
     assert!(alloc_guard::is_installed());
     // Text-format counter resolutions, not proof of kernel accounting accuracy:
     // thread CPU has nanosecond digits, PSI totals have microsecond digits and
@@ -276,15 +341,15 @@ fn paired_pressure_and_dsp_runs_separate_scheduler_stalls_from_execution() {
         "callback_attribution_calibration light_units={light_units} heavy_units={heavy_units}"
     );
 
-    let (light_unloaded, light_heap) = measure_once(light_units);
+    let (light_unloaded, light_heap) = measure_once(light_units, true);
     assert_eq!(light_heap, 0);
     summarize("light_unloaded", &light_unloaded);
 
-    let (light_pressured, pressured_heap) = pressured(|| measure_once(light_units));
+    let (light_pressured, pressured_heap) = pressured(|| measure_once(light_units, true));
     assert_eq!(pressured_heap, 0);
     summarize("light_pressured", &light_pressured);
 
-    let (heavy_unloaded, heavy_heap) = measure_once(heavy_units);
+    let (heavy_unloaded, heavy_heap) = measure_once(heavy_units, true);
     assert_eq!(heavy_heap, 0);
     summarize("heavy_unloaded", &heavy_unloaded);
 
