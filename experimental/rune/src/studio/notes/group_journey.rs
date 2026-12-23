@@ -2812,11 +2812,22 @@ fn mounted_retrograde_pointer_and_keyboard_preview_matches_published_and_inverts
     // Pointer path: Tools -> Retrograde -> prefilled bounds -> Escape cancel.
     rt.click("notes-transforms");
     rt.settle_all();
+    let panel_el = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("notes-transform-panel"))
+        .expect("notes-transform-panel mounted");
     let retro_el = rt
         .elements()
         .into_iter()
         .find(|e| !e.exiting && e.key.as_deref() == Some("notes-retrograde"))
         .expect("notes-retrograde button in Tools panel");
+    assert!(
+        retro_el.rect[0] + retro_el.rect[2] <= panel_el.rect[0] + panel_el.rect[2] + 0.5,
+        "notes-retrograde button ({:?}) must fit inside notes-transform-panel ({:?})",
+        retro_el.rect,
+        panel_el.rect
+    );
     assert!(
         retro_el
             .label
@@ -2850,6 +2861,18 @@ fn mounted_retrograde_pointer_and_keyboard_preview_matches_published_and_inverts
         .expect("retrograde preview")
         .into_owned();
     assert_eq!(preview_notes.len(), 2);
+    let (short, full) = super::length::preview_caption(&rt.state, &preview_notes)
+        .expect("live retrograde preview caption");
+    assert_eq!(short, "Rev [240, 1200)");
+    assert!(
+        full.starts_with("Retrograde [240, 1200)") && full.contains("half-open clip source ticks"),
+        "live bounds must lead caption before truncation: {full}"
+    );
+    assert!(
+        rt.state.notice.contains("[240, 1200)") && !rt.state.notice.contains("[240, 914)"),
+        "footer notice must track live bounds, got: {}",
+        rt.state.notice
+    );
     key(&mut rt, rune::Key::Enter);
     rt.settle_all();
     assert!(rt.find("notes-retrograde-entry").is_none());
@@ -2978,7 +3001,10 @@ fn mounted_compact_retrograde_works_via_tools_and_keyboard() -> anyhow::Result<(
     let (short, full) = super::length::preview_caption(&rt.state, &preview_notes)
         .expect("compact retrograde preview caption");
     assert_eq!(short, "Rev [240, 960)");
-    assert!(full.contains("half-open clip source ticks [240, 960)"));
+    assert!(
+        full.starts_with("Retrograde [240, 960)") && full.contains("half-open clip source ticks"),
+        "compact caption: {full}"
+    );
     key(&mut rt, rune::Key::Enter);
     rt.settle_all();
     assert!(rt.find("notes-retrograde-entry").is_none());

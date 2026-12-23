@@ -827,10 +827,10 @@ pub(super) fn preview_caption(s: &Studio, notes: &[MidiNote]) -> Option<(String,
             Some((
                 format!("Rev [{}, {})", bounds.start, bounds.end),
                 format!(
-                    "Retrograde {} notes · half-open clip source ticks [{}, {})",
-                    notes.len(),
+                    "Retrograde [{}, {}) · {} notes · half-open clip source ticks",
                     bounds.start,
-                    bounds.end
+                    bounds.end,
+                    notes.len(),
                 ),
             ))
         }
@@ -1404,11 +1404,43 @@ pub(super) fn field(s: &Studio, p: &Palette, repeat: bool) -> Option<El> {
             .help(help)
             .on_edit(|s: &mut Studio| &mut s.notes.length.edit)
             .on_input_change(|s: &mut Studio, _| {
-                let entry = &mut s.notes.length;
-                if entry.error && s.notice == entry.message {
+                if s.notes.length.error && s.notice == s.notes.length.message {
                     s.notice.clear();
                 }
-                entry.error = false;
+                s.notes.length.error = false;
+                let update = s
+                    .notes
+                    .length
+                    .target
+                    .as_ref()
+                    .filter(|target| {
+                        matches!(target.command, Command::Retrograde { .. })
+                            && (s.notice.is_empty() || s.notice == s.notes.length.message)
+                    })
+                    .map(|target| {
+                        let count = target.group.len();
+                        target
+                            .resolve(s)
+                            .and_then(|clip| Controller::midi_grid(&clip).ok())
+                            .and_then(|grid| {
+                                parse_onsets(&s.notes.length.edit.text, grid.bars * BAR)
+                            })
+                            .map(|b| {
+                                format!(
+                                    "Retrograde [{}, {}) · {count} notes · half-open clip source ticks · Enter applies · Esc cancels",
+                                    b.start, b.end
+                                )
+                            })
+                            .unwrap_or_else(|| {
+                                format!(
+                                    "Retrograde · {count} notes · enter half-open clip source ticks [from, to) · Enter applies · Esc cancels"
+                                )
+                            })
+                    });
+                if let Some(next) = update {
+                    s.notice = next.clone();
+                    s.notes.length.message = next;
+                }
             })
             .on_submit(submit)
             .on_focus_change(|s: &mut Studio, focused, _tx| {

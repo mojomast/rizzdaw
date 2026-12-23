@@ -404,7 +404,7 @@ pub(super) fn view(s: &Studio, p: &Palette, grid: &Grid, w: f32, h: f32) -> Opti
         x += 84.;
     }
     let retro_w = 78.;
-    let retro_x = (width - retro_w - 10.).max(x + 4.);
+    let retro_x = (width - retro_w * p.scale - 10.).max(x + 4.);
     let hint_w = (retro_x - x - 6.).max(0.);
     let retro_btn = p
         .control("notes-retrograde", "Retrograde", retro_w, false, |_| {})
