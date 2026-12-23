@@ -573,6 +573,12 @@ fn normalized_control(spec: ControlSpec) -> El {
         })
 }
 
+enum SwitchSize {
+    Bare,
+    Compact,
+    Full,
+}
+
 fn footswitch(
     t: Tokens,
     colors: PedalColors,
@@ -580,8 +586,9 @@ fn footswitch(
     enabled: bool,
     audible_live: bool,
     movable: bool,
-    compact: bool,
+    size: SwitchSize,
 ) -> El {
+    let compact = !matches!(size, SwitchSize::Full);
     let (w, h) = if compact { (60.0, 32.0) } else { (76.0, 44.0) };
     let led = el()
         .size(
@@ -603,11 +610,7 @@ fn footswitch(
     let switch = el()
         .key("forge-enabled")
         .role("switch")
-        .label(if enabled {
-            "Forge enabled"
-        } else {
-            "Forge compatibility print"
-        })
+        .label("Forge enabled")
         .checked(enabled)
         .size(w, h)
         .center()
@@ -640,6 +643,9 @@ fn footswitch(
     } else {
         switch.disabled(true)
     };
+    if matches!(size, SwitchSize::Bare) {
+        return switch;
+    }
     row().center_y().gap(8.0).child(led).child(switch).child(
         text(if audible_live { "LIVE" } else { "PRINT" })
             .font(CAPTION)
@@ -697,6 +703,24 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     let header_h = if compact { 30.0 } else { 38.0 };
     let footer_h = if compact { 34.0 } else { 44.0 };
     let editable = slot.enabled && !slot.opaque && !locked && !busy && !s.lost;
+    let status = if locked || slot.opaque {
+        "PRINT ONLY"
+    } else if busy {
+        "PRINTING"
+    } else if !slot.enabled {
+        "FORGE BYPASSED"
+    } else if !editable {
+        "EDITING UNAVAILABLE"
+    } else {
+        "APPLY PATCH / DIRECT MACROS"
+    };
+    let status_face = text(status)
+        .key("forge-pedal-status")
+        .role("status")
+        .label(status)
+        .font(CAPTION)
+        .max_lines(1)
+        .color(if editable { colors.ink } else { t.warning });
     let target = rizz_vm::forge::Target {
         track: track_id,
         slot: slot.id,
@@ -711,6 +735,22 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         editable,
         move |s| editor::open(s, target, None),
     )
+    .on_key_preview(move |s: &mut Studio, ev, tx| {
+        if !editable
+            || ev.key != rune::Key::Enter
+            || ev.mods.ctrl
+            || ev.mods.alt
+            || ev.mods.cmd
+            || ev.mods.logo
+        {
+            return false;
+        }
+        if !tx.key_repeat() {
+            editor::open_from_pedal(s, target);
+            tx.instant();
+        }
+        true
+    })
     .press_on_return()
     .h(24.);
     let play_button = fx::button(t, "forge-play", "Play", 48., false, editable, move |s| {
@@ -726,7 +766,13 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         slot.enabled,
         slot.enabled && !slot.opaque,
         !locked && !busy,
-        compact,
+        if pedal_w < 370. {
+            SwitchSize::Bare
+        } else if compact {
+            SwitchSize::Compact
+        } else {
+            SwitchSize::Full
+        },
     );
     // A single compact row needs 78 + 12 + 8×48 + 7×3 points. Split the
     // bank before shrinking the knobs; labels and hit areas keep their size.
@@ -745,31 +791,41 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         if w < 92. || h < 32. {
             return empty_panel(t, w, h, "Enlarge Devices");
         }
-        let mut strip = row()
+        let mut strip = col()
             .key("forge-pedal")
             .role("group")
             .label("Forge synthesizer instrument")
             .size(w, h)
             .padding(4.)
-            .center_y()
+            .items_center()
             .justify_center()
-            .gap(8.)
+            .gap(2.)
             .fill(colors.enclosure)
-            .radius(8.)
+            .radius(8.);
+        let mut actions = row()
+            .center_y()
+            .gap(8.)
             .child(play_button)
             .child(edit_patch);
-        if w >= 304. && !matches!(s.page, crate::Page::Devices) {
-            strip = strip.child(
+        let show_rack = w >= 304. && !matches!(s.page, crate::Page::Devices);
+        if show_rack {
+            actions = actions.child(
                 fx::button(t, "forge-show-rack", "Macros", 62., false, true, reveal)
                     .press_on_return()
                     .label("Open full Devices for Forge macros")
                     .h(24.),
             );
         }
-        if w >= 232. && h >= 40. {
-            strip = strip.child(switch);
+        let available = w - if show_rack { 70. } else { 0. };
+        if available >= 494. {
+            actions = actions.child(status_face);
+        } else if h >= 64. && w >= 220. {
+            strip = strip.child(status_face);
         }
-        return strip;
+        if w >= 232. && h >= 40. {
+            actions = actions.child(switch);
+        }
+        return strip.child(actions);
     }
 
     let preset = model::instrument_name(track)
@@ -849,7 +905,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         readout
             .role("button")
             .label("Type filter cutoff in Hz or kHz")
-            .help("Click to type Hz or kHz. Enter commits to the draft; Escape cancels entry.")
+            .help("Drag up/right or wheel · Shift fine · Click Hz to type")
             .on_press(move |s: &mut Studio, tx: &mut rune::Tx| type_cutoff(s, tx, target, ""))
             .focusable(false)
     } else {
@@ -973,51 +1029,35 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     } else {
         "No single compatibility print".into()
     };
-    let mut footer = row().h(footer_h).center_y().gap(8.0).child(
-        text(if live_midi {
-            "MIDI SOURCE"
-        } else if slot.enabled && !slot.opaque {
-            "LIVE SOURCE"
-        } else {
-            "PRINT SOURCE"
-        })
-        .font(CAPTION)
-        .color(if slot.enabled && !slot.opaque {
-            colors.accent
-        } else {
-            t.warning
-        }),
-    );
-    if pedal_w >= 700. {
-        footer = footer
-            .child(
-                text(source.clone())
-                    .font(CAPTION)
-                    .color(colors.ink.mix(colors.enclosure, 0.20))
-                    .min_w(0.)
-                    .truncate()
-                    .help_when_truncated(source),
-            )
-            .child(spacer())
-            .child(
-                text(if locked || slot.opaque {
-                    "PRINT ONLY"
-                } else if busy {
-                    "PRINTING"
-                } else if !slot.enabled {
-                    "FORGE BYPASSED"
-                } else if !editable {
-                    "EDITING UNAVAILABLE"
-                } else {
-                    "Drag up/right or wheel · Shift fine · Click Hz to type"
-                })
-                .font(CAPTION)
-                .color(colors.ink.mix(colors.enclosure, 0.25)),
-            );
-    } else {
-        footer = footer.child(spacer());
+    let mut footer = row().h(footer_h).center_y().gap(8.0);
+    if pedal_w >= 470. {
+        footer = footer.child(
+            text(if live_midi {
+                "MIDI SOURCE"
+            } else if slot.enabled && !slot.opaque {
+                "LIVE SOURCE"
+            } else {
+                "PRINT SOURCE"
+            })
+            .font(CAPTION)
+            .color(if slot.enabled && !slot.opaque {
+                colors.accent
+            } else {
+                t.warning
+            }),
+        );
     }
-    let footer = footer.child(switch);
+    if pedal_w >= 700. {
+        footer = footer.child(
+            text(source.clone())
+                .font(CAPTION)
+                .color(colors.ink.mix(colors.enclosure, 0.20))
+                .min_w(0.)
+                .truncate()
+                .help_when_truncated(source),
+        );
+    }
+    let footer = footer.child(spacer()).child(status_face).child(switch);
 
     let pedal = col()
         .key("forge-pedal")

@@ -64,6 +64,7 @@ pub(super) struct Editor {
     mappings: Vec<Mapping>,
     pub(super) submitted: bool,
     from_browser: bool,
+    pedal_entry: bool,
     pub(super) viz: super::viz::Cache,
     /// Gesture scratch for envelope direct manipulation: the physical values
     /// at pointer-down, so drags apply travel-relative changes and cancel can
@@ -139,6 +140,13 @@ impl Editor {
     }
 }
 
+pub(super) fn open_from_pedal(s: &mut Studio, target: Target) {
+    open(s, target, None);
+    if let Some(editor) = s.forge.editor.as_mut() {
+        editor.pedal_entry = true;
+    }
+}
+
 pub(super) fn open(s: &mut Studio, target: Target, cutoff: Option<f32>) {
     if s.forge.editor.is_some() || s.lost || s.song.ctl.forge_edit_active() || !bound(s, target) {
         s.notice = "Select an enabled, editable Forge instrument".into();
@@ -182,6 +190,7 @@ pub(super) fn open(s: &mut Studio, target: Target, cutoff: Option<f32>) {
         page: Page::Sound,
         submitted: false,
         from_browser: false,
+        pedal_entry: false,
         viz: Default::default(),
         viz_grab: [0.; 2],
         audition: super::audition::Audition::new(s.song.doc(), target.track, slot_id, patch_json),
@@ -348,6 +357,7 @@ fn select_into_session(s: &mut Studio, target: Target, name: &str) -> bool {
     }
     if let Some(e) = &mut s.forge.editor {
         e.from_browser = true;
+        e.pedal_entry = false;
         e.examples = Default::default();
         e.page = Page::Sound;
         s.forge.controls = Default::default();
@@ -727,6 +737,10 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
     let current = e.current(s);
     let ready = e.writable(s, target);
     let dock = Dock::new(s, e.page.key(), t.accent);
+    // On pedal entry the selected radio borrows the dock's single Tab stop.
+    // Toolbar preview still owns navigation; its first move sets dock_cursor
+    // and transfers the stop to the composite with its active descendant.
+    let direct_entry = dock.enabled() && e.pedal_entry && s.forge.dock_cursor.is_none();
     // The canonical compare view is small and patch-free; rebuilding it per
     // frame keeps enablement, labels and the diff in lockstep with edits.
     // Cloning keeps frame rendering out of the session machine, which the
@@ -758,13 +772,17 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
                 select(s, if (delta as f64) < 0. { -1 } else { 1 }, tx);
             })
             .focusable(e.page == page);
-        tabs = tabs.child(
-            dock.bind(face, page.key(), move |s, gesture, tx| match gesture {
-                Gesture::Press => select(s, 0, tx),
-                Gesture::Step(delta, _) => select(s, delta as isize, tx),
-                _ => {}
-            }),
-        );
+        let face = dock.bind(face, page.key(), move |s, gesture, tx| match gesture {
+            Gesture::Press => select(s, 0, tx),
+            Gesture::Step(delta, _) => select(s, delta as isize, tx),
+            _ => {}
+        });
+        tabs = tabs.child(if direct_entry && e.page == page {
+            face.focusable(true)
+                .focus_ring_for(page.key(), 2., 1., t.accent)
+        } else {
+            face
+        });
     }
     let entry = e.page.key();
     let compare_enabled = compare_view
@@ -851,7 +869,11 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
     } else {
         apply_button
     };
-    let initial = if dock.enabled() { dock::ROOT } else { entry };
+    let initial = if dock.enabled() && !direct_entry {
+        dock::ROOT
+    } else {
+        entry
+    };
     let cutoff_selected = e.page == Page::Sound
         && !comparing
         && s.forge.dock_cursor.as_deref() == Some("forge-deep-filter1.cutoff")
@@ -1074,6 +1096,11 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
             el().size(bw, bh).center().child(content)
         });
     let panel = dock.finish(panel);
+    let panel = if direct_entry {
+        panel.focusable(false)
+    } else {
+        panel
+    };
     if width > w || height > h {
         let inner = if width > w {
             row().size(w, height).min_h(height).scroll_x().child(panel)
@@ -1759,10 +1786,32 @@ mod tests {
 
     #[test]
     fn forge_access_pedal_return_and_bypass_status() -> anyhow::Result<()> {
+        pedal_keyboard((1440., 900.), false)
+    }
+
+    #[test]
+    fn forge_access_compact_devices_pedal() -> anyhow::Result<()> {
+        pedal_keyboard((1280., 720.), false)
+    }
+
+    #[test]
+    fn forge_access_docked_pedal_sound_handoff() -> anyhow::Result<()> {
+        pedal_keyboard((1440., 900.), true)?;
+        pedal_keyboard((1280., 720.), true)
+    }
+
+    fn pedal_keyboard(size: (f32, f32), docked: bool) -> anyhow::Result<()> {
         use rune::Key;
         let (_folder, mut s, track) = instrument()?;
-        s.switch(crate::Page::Devices);
-        let mut rt = Runtime::new(s, crate::view, (1440., 900.), Env::new(true, 1.));
+        if docked {
+            s.switch(crate::Page::Arrange);
+            s.layout.bottom_tab = crate::layout::BottomTab::Devices;
+            s.layout.bottom_open = true;
+            s.layout.bottom_height_devices = 360.;
+        } else {
+            s.switch(crate::Page::Devices);
+        }
+        let mut rt = Runtime::new(s, crate::view, size, Env::new(true, 1.));
         rt.frame(0.016);
         let revision = rt.state.song.ctl.document_revision();
         rt.update(|_, tx| tx.focus("forge-enabled", true));
@@ -1782,18 +1831,51 @@ mod tests {
                     .any(|e| !e.exiting && e.text.as_deref() == Some(label))
             };
             assert_eq!(visible("FORGE BYPASSED"), !enabled);
-            // The cutoff gesture hint replaces the bypass warning only when
-            // the instrument is editable again. Neither should linger.
-            assert_eq!(
-                visible("Drag up/right or wheel · Shift fine · Click Hz to type"),
-                enabled
-            );
+            assert_eq!(visible("APPLY PATCH / DIRECT MACROS"), enabled);
+            let elements = rt.elements();
+            let status = elements
+                .iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some("forge-pedal-status"))
+                .unwrap();
+            assert_eq!(status.role, "status");
+            assert_eq!(status.label, status.text);
+            let [x, y, w, h] = status.rect;
+            assert!(w > 0. && h > 0. && x >= 0. && y >= 0. && x + w <= size.0 && y + h <= size.1);
+            for parent in elements.iter().filter(|e| {
+                !e.exiting
+                    && e.clips
+                    && status
+                        .path
+                        .strip_prefix(&e.path)
+                        .is_some_and(|tail| tail.starts_with('/'))
+            }) {
+                let [l, t, pw, ph] = parent.rect;
+                assert!(
+                    x >= l - 0.5 && y >= t - 0.5 && x + w <= l + pw + 0.5 && y + h <= t + ph + 0.5,
+                    "status clipped by {}",
+                    parent.path
+                );
+            }
         }
         rt.update(|_, tx| tx.focus("forge-edit", true));
         rt.frame(0.016);
         assert_eq!(rt.presented_focus_key(), Some("forge-edit"));
         assert!(!captured_key(&mut rt, Key::Enter));
         assert_eq!(rt.presented_focus_key(), Some("forge-tab-Sound"));
+        let elements = rt.elements();
+        let sound = elements
+            .iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some("forge-tab-Sound"))
+            .unwrap();
+        assert!(sound.focusable && sound.focused);
+        assert_eq!(sound.role, "radio");
+        assert_eq!(sound.label.as_deref(), Some("Sound"));
+        assert!(!captured_key(&mut rt, Key::Right));
+        if docked {
+            assert_eq!(active_control(&rt), "forge-tab-Matrix");
+        } else {
+            assert_eq!(rt.presented_focus_key(), Some("forge-tab-Matrix"));
+        }
         Ok(())
     }
 
