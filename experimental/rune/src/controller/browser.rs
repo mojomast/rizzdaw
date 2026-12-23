@@ -106,6 +106,7 @@ fn validate_browser_target(doc: &Document, extensions: &Extensions, track: Track
 
 struct ImportSource {
     path: PathBuf,
+    project_media: Option<Arc<rizz_core::MediaRef>>,
     #[cfg(feature = "manifold-experimental")]
     grain: Option<Arc<super::manifold::grain_voice::print::Receipt>>,
 }
@@ -114,6 +115,7 @@ impl ImportSource {
     fn new(path: &Path) -> Self {
         Self {
             path: path.to_owned(),
+            project_media: None,
             #[cfg(feature = "manifold-experimental")]
             grain: None,
         }
@@ -123,11 +125,21 @@ impl ImportSource {
     fn printed(file: &super::manifold::grain_voice::print::Published) -> Result<Self> {
         Ok(Self {
             path: file.import_path()?.to_owned(),
+            project_media: None,
             grain: Some(Arc::clone(&file.0)),
         })
     }
 
     fn import_path(&self) -> Result<PathBuf> {
+        if let Some(media) = &self.project_media {
+            use rizz_persist::paths::{MediaLocation, resolve_verified_media};
+            return match resolve_verified_media(media, Some(&self.path))? {
+                MediaLocation::Relative(path) | MediaLocation::Absolute(path) => {
+                    Ok(path.canonicalize()?)
+                }
+                MediaLocation::Missing => anyhow::bail!("Project audio missing"),
+            };
+        }
         let path = self.path.canonicalize()?;
         #[cfg(feature = "manifold-experimental")]
         if let Some(grain) = &self.grain {
@@ -142,6 +154,11 @@ impl ImportSource {
     }
 
     fn expected_hash(&self, path: &Path) -> Result<blake3::Hash> {
+        // A replacement after resolution must fail VerifiedSnapshot::capture,
+        // not silently supply the identity of a different recording.
+        if let Some(media) = &self.project_media {
+            return Ok(blake3::Hash::from_hex(media.content_hash().as_str())?);
+        }
         #[cfg(feature = "manifold-experimental")]
         if let Some(grain) = &self.grain {
             return Ok(grain.hash);
@@ -244,6 +261,25 @@ impl DocumentController {
         peaks: Option<Arc<PeakCache>>,
     ) -> Result<()> {
         self.dispatch_import(ImportSource::new(path), track, tick, peaks)
+    }
+
+    /// Project rows identify a document member, not a filesystem selection.
+    pub fn start_project_browser_import(
+        &mut self,
+        media: MediaId,
+        track: Option<TrackId>,
+        tick: i64,
+        peaks: Option<Arc<PeakCache>>,
+    ) -> Result<()> {
+        let mut source = ImportSource::new(self.source());
+        source.project_media = Some(
+            self.project()
+                .media()
+                .get(&media)
+                .context("Source no longer in project")?
+                .clone(),
+        );
+        self.dispatch_import(source, track, tick, peaks)
     }
 
     /// A printed grain always goes onto a new arrangement lane. Take the

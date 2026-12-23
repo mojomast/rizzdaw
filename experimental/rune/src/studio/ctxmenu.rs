@@ -35,6 +35,7 @@ pub enum Target {
     },
     Browser {
         path: PathBuf,
+        project: Option<crate::browser::ProjectAudio>,
         is_dir: bool,
         audio: bool,
     },

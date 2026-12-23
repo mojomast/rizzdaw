@@ -1314,9 +1314,10 @@ impl Palette {
                         drop_metrics,
                     );
                     s.edit.file_drop = None;
-                    super::browser::start_file_import(
+                    super::browser::start_row_import(
                         s,
                         &drag.path,
+                        drag.project,
                         target.lane,
                         target.tick,
                         super::browser::ImportDestination::Arrange,
@@ -3265,6 +3266,7 @@ mod tests {
                             .size(30., 30.)
                             .drag_payload(super::super::browser::BrowserFileDrag {
                                 path: PathBuf::from("drag-feedback.wav"),
+                                project: None,
                             }),
                     )
             },
