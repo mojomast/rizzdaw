@@ -145,7 +145,8 @@ mod tests {
         let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
         for spec in TEMPLATES {
             let path = dir.path().join(format!("{}.rizz", spec.id));
-            let mut ctl = crate::Controller::create(&path)?;
+            let path = crate::Controller::create(&path)?;
+            let mut ctl = crate::Controller::open(path, true)?;
             apply(&mut ctl, spec)?;
             let doc = ctl.project();
             let names: Vec<&str> = doc.tracks().iter().map(|track| track.name()).collect();
