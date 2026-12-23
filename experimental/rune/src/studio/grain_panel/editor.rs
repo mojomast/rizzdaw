@@ -158,26 +158,34 @@ pub(super) fn field(
             });
         return line
             .child(input)
-            .child(button(
-                t,
-                "grain-entry-accept",
-                "OK",
-                "Accept preview crop",
-                32.,
-                move |s| submit(s, revision),
-            ))
-            .child(button(
-                t,
-                "grain-entry-cancel",
-                "×",
-                "Cancel frame entry",
-                32.,
-                move |s| cancel(s, revision),
-            ));
+            .child(
+                button(
+                    t,
+                    "grain-entry-accept",
+                    "OK",
+                    "Accept preview crop",
+                    32.,
+                    move |s| submit(s, revision),
+                )
+                .press_on_return()
+                .disabled(!valid),
+            )
+            .child(
+                button(
+                    t,
+                    "grain-entry-cancel",
+                    "×",
+                    "Cancel frame entry",
+                    32.,
+                    move |s| cancel(s, revision),
+                )
+                .press_on_return(),
+            );
     }
     let value = shown(crop, m).value(edge);
     let face = button(t, &format!("grain-value-{key}"), &value.to_string(),
         &format!("{label} source frame {value}. Enter an integer from {min} to {max}"), 96., move |s| begin(s,revision,edge))
+        .press_on_return()
         .help("Type an absolute native source frame. Arrows step one frame, Shift steps 100. Home/End select the allowed limits.")
         .on_key_preview(move |s: &mut Studio, ev, tx| {
             if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo {return false;}
@@ -195,14 +203,17 @@ pub(super) fn field(
         });
     line = line.child(face);
     for (suffix, face, delta) in [("less", "−", -1), ("more", "+", 1)] {
-        line = line.child(button(
-            t,
-            &format!("grain-{key}-{suffix}"),
-            face,
-            &format!("{label} {suffix} by one frame"),
-            32.,
-            move |s| nudge(s, revision, edge, delta),
-        ));
+        line = line.child(
+            button(
+                t,
+                &format!("grain-{key}-{suffix}"),
+                face,
+                &format!("{label} {suffix} by one frame"),
+                32.,
+                move |s| nudge(s, revision, edge, delta),
+            )
+            .press_on_return(),
+        );
     }
     line
 }
@@ -269,4 +280,220 @@ pub(super) fn footer(
                 .w(width)
                 .absolute(0., 55.),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::{self, Panel};
+    use rune::{Cx, Env, KeyEvent, Runtime};
+    use std::{
+        path::Path,
+        time::{Duration, Instant},
+    };
+
+    fn write_wav(path: &Path, frames: usize, rate: u32) -> anyhow::Result<()> {
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: rate,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(path, spec)?;
+        for i in 0..frames {
+            w.write_sample(((i as f32 * 0.1).sin() * 12_000.0) as i16)?;
+        }
+        w.finalize()?;
+        Ok(())
+    }
+
+    #[test]
+    fn keyboard_exact_half_open_crop_refuses_one_frame_reversed_and_out_of_range_and_handles_esc_enter()
+    -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("CropEditor.rizz"))?;
+        let mut song = crate::Score::load(&path, true)?;
+        let audio =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow/break.wav");
+        let one_frame_wav = dir.path().join("OneFrame.wav");
+        write_wav(&one_frame_wav, 1, 48_000)?;
+        let short_wav = dir.path().join("ShortTenFrames.wav");
+        write_wav(&short_wav, 10, 8_000)?;
+
+        let track = song.ctl.add_track("Crop Lane")?;
+        let _valid = song.ctl.import_audio(&audio, track, 0)?;
+        let one_track = song.ctl.add_track("Short Lane")?;
+        // 1-frame audio is refused at import time (0 ticks); a 10-frame 8kHz clip imports
+        // and is refused by Granular's minimum-length check without loading.
+        assert!(song.ctl.import_audio(&one_frame_wav, one_track, 0).is_err());
+        let _short = song.ctl.import_audio(&short_wav, one_track, 0)?;
+        song.reindex();
+
+        let valid_ti = song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == track)
+            .unwrap();
+        let one_ti = song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == one_track)
+            .unwrap();
+
+        let mut s = Studio::new(song);
+        s.switch(crate::Page::Arrange);
+        s.layout = Default::default();
+        workspace::open(&mut s);
+        workspace::activate_editor(&mut s, Panel::Grains);
+
+        // 1. 1-frame audio clip is refused cleanly without panicking or loading.
+        s.select_clip(one_ti, 0);
+        assert!(super::super::project::unavailable(&s, s.selected().unwrap()).is_some());
+        super::super::request_clip(&mut s);
+        assert!(s.grain_panel.capture.is_none());
+
+        // 2. Load valid audio clip into Granular editor.
+        s.select_clip(valid_ti, 0);
+        let mut rt = Runtime::new(
+            s,
+            |s, cx: &mut Cx<Studio>| super::super::view(s, cx, 760., 460.),
+            (760., 460.),
+            Env::new(true, 1.),
+        );
+        rt.poll = Some(crate::poll);
+        rt.frame(0.);
+        rt.click("grain-selected-clip");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while rt.state.grain_panel.capture.is_none() {
+            assert!(Instant::now() < deadline, "{}", rt.state.notice);
+            rt.frame(0.016);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rt.frame(0.016);
+
+        let crop_span = |rt: &Runtime<Studio>| -> Span {
+            match &rt.state.grain_panel.capture.as_ref().unwrap().origin {
+                Origin::Clip { crop, .. } => crop.current,
+                Origin::Reference { .. } => panic!("expected clip origin"),
+            }
+        };
+        let bounds = match &rt.state.grain_panel.capture.as_ref().unwrap().origin {
+            Origin::Clip { crop, .. } => crop.bounds,
+            Origin::Reference { .. } => panic!("expected clip origin"),
+        };
+        assert!(bounds.frames() >= 100);
+
+        let press_key = |rt: &mut Runtime<Studio>, key: Key| {
+            let ev = KeyEvent::from(key);
+            rt.key(ev.clone());
+            rt.key_up(ev);
+            rt.frame(0.016);
+        };
+
+        // 3. Focus Start value by keyboard and open entry with Enter.
+        rt.update(|_, tx| tx.focus("grain-value-start", true));
+        rt.frame(0.016);
+        press_key(&mut rt, Key::Enter);
+        assert!(rt.find("grain-entry-start").is_some());
+
+        // 4. Out-of-range Start (beyond bounds.end) refused on Enter; entry stays open.
+        rt.update(|s, tx| {
+            let edit = &mut s.grain_panel.entry.as_mut().unwrap().edit;
+            edit.text = (bounds.end + 10).to_string();
+            tx.instant();
+        });
+        rt.frame(0.016);
+        assert!(
+            rt.elements()
+                .iter()
+                .find(|e| e.key.as_deref() == Some("grain-entry-accept"))
+                .is_some_and(|e| e.disabled)
+        );
+        press_key(&mut rt, Key::Enter);
+        assert_eq!(crop_span(&rt), bounds);
+        assert!(rt.find("grain-entry-start").is_some());
+
+        // 5. Reversed Start (bounds.end - 1 leaves < 2 frames) refused on Enter.
+        rt.update(|s, tx| {
+            let edit = &mut s.grain_panel.entry.as_mut().unwrap().edit;
+            edit.text = (bounds.end - 1).to_string();
+            tx.instant();
+        });
+        rt.frame(0.016);
+        press_key(&mut rt, Key::Enter);
+        assert_eq!(crop_span(&rt), bounds);
+        assert!(rt.find("grain-entry-start").is_some());
+
+        // 6. Escape cancels cleanly without mutating the crop.
+        press_key(&mut rt, Key::Escape);
+        assert!(rt.find("grain-entry-start").is_none());
+        assert_eq!(crop_span(&rt), bounds);
+
+        // 7. Re-open Start by keyboard Enter, enter exact start frame, commit with Enter.
+        let target_start = bounds.start + 40;
+        rt.update(|_, tx| tx.focus("grain-value-start", true));
+        rt.frame(0.016);
+        press_key(&mut rt, Key::Enter);
+        assert!(rt.find("grain-entry-start").is_some());
+        rt.update(|s, tx| {
+            let edit = &mut s.grain_panel.entry.as_mut().unwrap().edit;
+            edit.text = target_start.to_string();
+            tx.instant();
+        });
+        rt.frame(0.016);
+        press_key(&mut rt, Key::Enter);
+        assert!(rt.find("grain-entry-start").is_none());
+        assert_eq!(
+            crop_span(&rt),
+            Span {
+                start: target_start,
+                end: bounds.end,
+            }
+        );
+
+        // 8. Focus End excl. by keyboard Enter, refuse reversed (<= target_start + 1) and out-of-range, then commit exact half-open end.
+        let target_end = target_start + 25;
+        rt.update(|_, tx| tx.focus("grain-value-end", true));
+        rt.frame(0.016);
+        press_key(&mut rt, Key::Enter);
+        assert!(rt.find("grain-entry-end").is_some());
+
+        for bad in [target_start, target_start + 1, bounds.end + 1] {
+            rt.update(|s, tx| {
+                let edit = &mut s.grain_panel.entry.as_mut().unwrap().edit;
+                edit.text = bad.to_string();
+                tx.instant();
+            });
+            rt.frame(0.016);
+            press_key(&mut rt, Key::Enter);
+            assert_eq!(crop_span(&rt).end, bounds.end);
+            assert!(rt.find("grain-entry-end").is_some());
+        }
+
+        rt.update(|s, tx| {
+            let edit = &mut s.grain_panel.entry.as_mut().unwrap().edit;
+            edit.text = target_end.to_string();
+            tx.instant();
+        });
+        rt.frame(0.016);
+        press_key(&mut rt, Key::Enter);
+        assert!(rt.find("grain-entry-end").is_none());
+        assert_eq!(
+            crop_span(&rt),
+            Span {
+                start: target_start,
+                end: target_end,
+            }
+        );
+        let len_text = rt
+            .elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some("grain-crop-length"))
+            .and_then(|e| e.text.clone())
+            .unwrap_or_default();
+        assert!(len_text.starts_with("25 fr ·"), "{len_text}");
+        Ok(())
+    }
 }

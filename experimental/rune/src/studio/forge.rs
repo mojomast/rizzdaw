@@ -597,7 +597,7 @@ fn footswitch(
     colors: PedalColors,
     track: TrackId,
     enabled: bool,
-    audible_live: bool,
+    source_label: &'static str,
     movable: bool,
     size: SwitchSize,
 ) -> El {
@@ -659,11 +659,12 @@ fn footswitch(
     if matches!(size, SwitchSize::Bare) {
         return switch;
     }
-    row().center_y().gap(8.0).child(led).child(switch).child(
-        text(if audible_live { "LIVE" } else { "PRINT" })
-            .font(CAPTION)
-            .color(colors.ink),
-    )
+    row()
+        .center_y()
+        .gap(8.0)
+        .child(led)
+        .child(switch)
+        .child(text(source_label).font(CAPTION).color(colors.ink))
 }
 
 fn empty_panel(t: Tokens, w: f32, h: f32, message: &'static str) -> El {
@@ -772,12 +773,19 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     .press_on_return()
     .help("Open the playable performance surface: seven shared controls, presets, audition.")
     .h(24.);
+    let live_midi = model::live_midi(track);
     let switch = footswitch(
         t,
         colors,
         track_id,
         slot.enabled,
-        slot.enabled && !slot.opaque,
+        if slot.enabled && !slot.opaque {
+            "LIVE"
+        } else if live_midi {
+            "OFF"
+        } else {
+            "PRINT"
+        },
         !locked && !busy,
         if pedal_w < 370. {
             SwitchSize::Bare
@@ -844,7 +852,6 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     let preset = model::instrument_name(track)
         .or_else(|| model::patch_preset(&slot.patch_json))
         .unwrap_or_else(|| "Custom patch".into());
-    let live_midi = model::live_midi(track);
     let state = if busy {
         ("Rendering verified print…", t.warning)
     } else if slot.opaque {
@@ -852,7 +859,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     } else if live_midi && slot.enabled {
         ("Live MIDI", colors.accent)
     } else if live_midi {
-        ("Live MIDI / Forge bypassed", t.warning)
+        ("MIDI silent · switch on to restore LIVE", t.warning)
     } else if slot.enabled {
         ("Live Forge / verified print", colors.accent)
     } else {
