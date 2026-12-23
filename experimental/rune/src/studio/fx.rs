@@ -27,6 +27,8 @@ pub struct State {
     forge_source: forge_button::SourceCache,
     source: std::cell::RefCell<Option<(Selection, Source)>>,
     pub(super) device: Option<DeviceId>,
+    folded: Option<DeviceId>,
+    card_reveal: Option<DeviceId>,
     band: usize,
     drag_start: Option<Arc<Document>>,
     /// Insertion gap a board drag hovers over, in pre-drop chain indices.
@@ -242,6 +244,8 @@ fn instrument_button(s: &Studio, t: Tokens, status: forge_button::Status) -> El 
 impl State {
     pub(super) fn select(&mut self, device: Option<DeviceId>) {
         self.device = device;
+        self.folded = None;
+        self.card_reveal = device;
         self.reveal = device;
         self.band = 0;
         self.key_menu = None;
@@ -890,12 +894,111 @@ pub(super) fn external_selection(s: &Studio) -> Option<(DeviceTarget, &DeviceSlo
         .iter()
         .find(|d| Some(d.id()) == s.fx.device)
         .or_else(|| slots.first())?;
-    if !matches!(slot.kind(), DeviceKind::Clap { .. })
+    if (bottom_cards(s) && s.fx.folded == Some(slot.id()))
+        || !matches!(slot.kind(), DeviceKind::Clap { .. })
         || (s.forge.open && forge_button::status(s, track, separate).available())
     {
         return None;
     }
     Some((owner, slot.as_ref(), locked))
+}
+
+fn bottom_cards(s: &Studio) -> bool {
+    !s.fx.master
+        && s.bottom_tab_visible(crate::layout::BottomTab::Devices)
+        && !crate::float::Panel::Devices.floated(s)
+}
+
+impl Rack<'_> {
+    fn details(&self, s: &Studio, w: f32, h: f32) -> El {
+        if !bottom_cards(s)
+            || self.forge
+            || self.slots.is_empty()
+            || self.target == DeviceTarget::Master
+        {
+            return self.inspector(s, w, h);
+        }
+        // Only the open card owns the live inspector (and its unique action keys).
+        const HEAD: f32 = 30.;
+        let width = (w - 10.).max(1.);
+        let body = (h - HEAD - 34.).clamp(200., 440.);
+        let mut stack = el();
+        let mut y = 0.;
+        for (i, slot) in self.slots.iter().enumerate() {
+            let id = slot.id();
+            let open = i == self.index && s.fx.folded != Some(id);
+            let caption = format!(
+                "{}  {:02}   {}   ·   {}",
+                if open { "−" } else { "+" },
+                i + 1,
+                if !slot.enabled() {
+                    "Bypassed"
+                } else if matches!(slot.kind(), DeviceKind::Clap { .. }) {
+                    "External"
+                } else {
+                    "On"
+                },
+                insert_name(slot)
+            );
+            let t = self.t;
+            let header = el()
+                .key(format!("fx-card-{id}"))
+                .role("button")
+                .label(caption.clone())
+                .size(width, HEAD)
+                .center()
+                .radius(t.control_radius)
+                .fill(if open { t.accent } else { t.raised })
+                .hover_fill(if open { t.text } else { t.stroke })
+                .focusable(true)
+                .focus_ring(2., 1., t.text)
+                .child(
+                    text(caption.clone())
+                        .font(LABEL)
+                        .color(if open { t.background } else { t.text })
+                        .max_w((width - 16.).max(1.))
+                        .truncate()
+                        .help_when_truncated(caption),
+                )
+                .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
+                    s.fx.select(Some(id));
+                    if open {
+                        s.fx.folded = Some(id);
+                    }
+                    tx.instant();
+                })
+                .press_on_return();
+            let key = format!("fx-card-group-{id}");
+            let height = HEAD + if open { body } else { 0. };
+            let mut card = el()
+                .key(key.clone())
+                .size(width, height)
+                .child(header.absolute(0., 0.));
+            if open {
+                card = card.child(self.inspector(s, width, body).absolute(0., HEAD));
+            }
+            // The board consumes its own reveal request, independently of this viewport.
+            if s.fx.card_reveal == Some(id) {
+                let reveal = if height <= h {
+                    key
+                } else {
+                    format!("fx-card-{id}")
+                };
+                card = card.on_layout_tx(move |s: &mut Studio, _, tx: &mut rune::Tx| {
+                    if s.fx.card_reveal == Some(id) {
+                        s.fx.card_reveal = None;
+                        tx.scroll_into_view_in("fx-card-list", reveal.clone());
+                    }
+                });
+            }
+            stack = stack.child(card.absolute(0., y));
+            y += height + 4.;
+        }
+        el().key("fx-card-list")
+            .size(w, h)
+            .scroll(ScrollSpec::default())
+            .child(stack.size(width, y))
+    }
 }
 
 pub fn view(s: &Studio, w: f32, h: f32) -> El {
@@ -1067,7 +1170,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                 .absolute(hint_x, 20.),
         );
     }
-    // The pedalboard replaces the chain list. On the tall Devices page it is a
+    // On the tall Devices page the board is a
     // full-width strip across the top with the inspector dominant beneath it;
     // in the compact bottom slot it is a full-height left column so the pedal
     // inspector keeps every point of vertical space it has today.
@@ -1080,7 +1183,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                         .absolute(14., content_y),
                 )
                 .child(
-                    rack.inspector(s, (w - board_w - LIBRARY - 52.).max(1.), height)
+                    rack.details(s, (w - board_w - LIBRARY - 52.).max(1.), height)
                         .absolute(board_w + 26., content_y),
                 )
                 .child(rack.library(height).absolute(w - LIBRARY - 14., content_y)),
@@ -1094,7 +1197,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
             panel
                 .child(board::view(s, t, target, slots, locked, w - 28., strip).absolute(14., 54.))
                 .child(
-                    rack.inspector(s, (w - LIBRARY - 42.).max(1.), below_h)
+                    rack.details(s, (w - LIBRARY - 42.).max(1.), below_h)
                         .absolute(14., below_y),
                 )
                 .child(rack.library(below_h).absolute(w - LIBRARY - 14., below_y)),
@@ -4546,6 +4649,7 @@ impl Rack<'_> {
                         if let Some(index) = dest {
                             s.fx.device = Some(device);
                             s.fx.reveal = Some(device);
+                            s.fx.card_reveal = Some(device);
                             s.run(|c| c.move_builtin(target, device, index));
                         }
                     },
@@ -4686,6 +4790,46 @@ mod tests {
     use rune::{Cx, Env, Key, KeyEvent, Mods, PhysicalInput, Runtime};
     use std::fs;
     use std::path::PathBuf;
+
+    #[test]
+    fn bottom_cards_follow_chain_order_and_share_one_inspector() -> anyhow::Result<()> {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut s = Studio::new(crate::score::Score::load(&path, true)?);
+        s.page = crate::Page::Arrange;
+        s.layout.bottom_open = true;
+        s.layout.bottom_tab = crate::layout::BottomTab::Devices;
+        let mut rt = Runtime::new(
+            s,
+            |s, _: &mut Cx<Studio>| view(s, 1100., 430.),
+            (1100., 430.),
+            Env::new(true, 1.),
+        );
+        rt.click("fx-next-track");
+        rt.click("fx-add-filter");
+        rt.click("fx-add-gain_pan");
+        rt.frame(0.016);
+        let before = rt.state.song.doc().clone();
+        let slots = before.tracks()[1].devices();
+        let first = format!("fx-card-{}", slots[0].id());
+        let second = format!("fx-card-{}", slots[1].id());
+        assert!(rect(&rt, &first).unwrap()[1] < rect(&rt, &second).unwrap()[1]);
+        rt.click(&second);
+        rt.frame(0.016);
+        assert!(rt.find("fx-bypass").is_none());
+        assert!(rt.find("fx-board-strip").is_some());
+        rt.click(&first);
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert!(rt.find("fx-param-freq_hz").is_some());
+        rt.click("fx-bypass");
+        let slots = rt.state.song.doc().tracks()[1].devices();
+        assert!(!slots[0].enabled() && slots[1].enabled());
+        rt.click("fx-master");
+        rt.frame(0.016);
+        assert!(rt.find("fx-card-list").is_none());
+        Ok(())
+    }
 
     #[test]
     fn track_and_master_edits_and_live_drag_history() -> anyhow::Result<()> {
