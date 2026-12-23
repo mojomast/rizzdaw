@@ -48,6 +48,7 @@ fn tab_face<S: Host + 'static>(state: &State, t: Tokens, index: usize, tab: &Tab
     let mut face = col()
         .key(key.clone())
         .role("tab")
+        .aria_disabled(disabled)
         .label(tab.title.clone())
         .gap(S1 / 2.0)
         .padding(S2)
@@ -101,53 +102,67 @@ fn tab_face<S: Host + 'static>(state: &State, t: Tokens, index: usize, tab: &Tab
     // reducer is the single honest gate — ClickTab/ActivateFocused move the
     // roving focus (disabled stays discoverable) but never emit activation
     // for an inert tab.
+    //
+    // UI01-U12: roving tabindex — the strip is one Tab stop, not one stop
+    // per mounted face. Only the roving face is focusable; arrows/Home/End
+    // move that single stop (and the width-aware window reveals it), Enter
+    // activates, Tab leaves for the next control. Disabled faces remain
+    // reachable by roving onto them, still read their reason via help, and
+    // never emit on any path.
     let face = t
         .interactive(face)
+        .focusable(focused)
         .focus_selected(focused)
         .instant_changes();
     let tab_key = tab.key.clone();
-    face.on_press(move |s: &mut S| dispatch(s, Action::ClickTab(tab_key.clone())))
-        .on_key_preview(move |s: &mut S, ev, tx| {
-            if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo {
-                return false;
+    let focus_key = key.clone();
+    face.on_press(move |s: &mut S, tx: &mut rune::Tx| {
+        dispatch(s, Action::ClickTab(tab_key.clone()));
+        // Pointer entry selects the clicked face as the roving stop too, so
+        // the next Tab/arrow key continues from what the pointer chose.
+        tx.focus_when_shown(focus_key.clone(), false);
+    })
+    .on_key_preview(move |s: &mut S, ev, tx| {
+        if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo {
+            return false;
+        }
+        let moved = matches!(ev.key, Key::Left | Key::Right | Key::Home | Key::End);
+        let handled = match ev.key {
+            Key::Left => {
+                dispatch(s, Action::MoveFocus(-1));
+                true
             }
-            let moved = matches!(ev.key, Key::Left | Key::Right | Key::Home | Key::End);
-            let handled = match ev.key {
-                Key::Left => {
-                    dispatch(s, Action::MoveFocus(-1));
-                    true
-                }
-                Key::Right => {
-                    dispatch(s, Action::MoveFocus(1));
-                    true
-                }
-                Key::Home => {
-                    dispatch(s, Action::FocusFirst);
-                    true
-                }
-                Key::End => {
-                    dispatch(s, Action::FocusLast);
-                    true
-                }
-                Key::Enter => {
-                    dispatch(s, Action::ActivateFocused);
-                    true
-                }
-                _ => false,
-            };
-            if moved {
-                // UIW54: framework focus must follow the roving focus — the
-                // width-aware window moves to keep the roving tab mounted,
-                // which can unmount the element focus was sitting on. Focus
-                // the newly-selected tab explicitly or keyboard traversal
-                // dies stranded on a hidden element.
-                let st = s.workspace_ui();
-                if let Some(tab) = st.tabs.get(st.focus) {
-                    tx.focus(format!("wui-tab-{}", tab.key), true);
-                }
+            Key::Right => {
+                dispatch(s, Action::MoveFocus(1));
+                true
             }
-            handled
-        })
+            Key::Home => {
+                dispatch(s, Action::FocusFirst);
+                true
+            }
+            Key::End => {
+                dispatch(s, Action::FocusLast);
+                true
+            }
+            Key::Enter => {
+                dispatch(s, Action::ActivateFocused);
+                true
+            }
+            _ => false,
+        };
+        if moved {
+            // UIW54: framework focus must follow the roving focus — the
+            // width-aware window moves to keep the roving tab mounted,
+            // which can unmount the element focus was sitting on. Focus
+            // the newly-selected tab explicitly or keyboard traversal
+            // dies stranded on a hidden element.
+            let st = s.workspace_ui();
+            if let Some(tab) = st.tabs.get(st.focus) {
+                tx.focus(format!("wui-tab-{}", tab.key), true);
+            }
+        }
+        handled
+    })
 }
 
 fn state_toggle<S: Host + 'static>(
