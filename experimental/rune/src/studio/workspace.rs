@@ -132,6 +132,7 @@ pub struct State {
     add_ui: add::CreateTrackUi,
     add_model: add::CreateTrackModel,
     add_session: Option<rizz_core::ProjectId>,
+    add_invoker: &'static str,
     solo: Option<Panel>,
     docking: Option<placement::Chooser>,
     move_generation: u64,
@@ -171,6 +172,7 @@ impl Default for State {
             chrome,
             add_ui: Default::default(),
             add_session: None,
+            add_invoker: ADD_TRIGGER,
             add_model: add::CreateTrackModel {
                 key: String::new(),
                 revision: 1,
@@ -207,11 +209,18 @@ fn retire_chooser(s: &mut Studio) {
     let state = &mut s.workspace;
     state.add_ui.open = false;
     state.add_session = None;
+    state.add_invoker = ADD_TRIGGER;
     state.add_model.key.clear();
     state.add_model.revision = state.add_model.revision.wrapping_add(1);
 }
 
-fn open_chooser(s: &mut Studio, tx: &mut Tx, session: rizz_core::ProjectId, revision: u64) {
+fn open_chooser(
+    s: &mut Studio,
+    tx: &mut Tx,
+    session: rizz_core::ProjectId,
+    revision: u64,
+    invoker: &'static str,
+) {
     if !active(s)
         || menu_open(s)
         || s.session_id != session
@@ -236,6 +245,7 @@ fn open_chooser(s: &mut Studio, tx: &mut Tx, session: rizz_core::ProjectId, revi
     );
     if s.workspace.add_ui.open {
         s.workspace.add_session = Some(session);
+        s.workspace.add_invoker = invoker;
         tx.focus_when_shown(format!("wui-ct-{strip}-popover"), true);
         tx.instant();
     }
@@ -250,19 +260,25 @@ fn dismiss_chooser(s: &mut Studio, tx: &mut Tx, revision: u64) {
         return;
     }
     let strip = s.workspace.add_model.key.clone();
+    let invoker = s.workspace.add_invoker;
     add::dispatch_create_track(s, add::CreateTrackAction::Close { strip });
     retire_chooser(s);
-    tx.focus_when_shown(ADD_TRIGGER, true);
+    tx.focus_when_shown(invoker, true);
     tx.instant();
 }
 
-fn create_chooser(s: &Studio, cx: &mut rune::Cx<Studio>, t: crate::design::Tokens) -> El {
+fn create_chooser(
+    s: &Studio,
+    cx: &mut rune::Cx<Studio>,
+    t: crate::design::Tokens,
+    show_trigger: bool,
+) -> El {
     let revision = s.workspace.add_model.revision;
     let session = s.session_id;
     if s.workspace.add_ui.open {
         // Rune consumes the outside press, including one aimed at another
         // editor action. Keep the real chooser (including its toggle) inside.
-        return add::view(s, cx, t, &s.workspace.add_model, ADD_TRIGGER)
+        return add::view(s, cx, t, &s.workspace.add_model, s.workspace.add_invoker)
             .fill(t.panel)
             .a11y_modal()
             .modal_tx(true, move |s: &mut Studio, tx| {
@@ -283,24 +299,33 @@ fn create_chooser(s: &Studio, cx: &mut rune::Cx<Studio>, t: crate::design::Token
                 .font(crate::design::CAPTION)
                 .color(t.accent),
         );
-    t.interactive(trigger)
-        .press_on_return()
-        .on_press(move |s: &mut Studio, tx: &mut Tx| open_chooser(s, tx, session, revision))
-        .on_mount(move |s: &mut Studio, tx| {
-            // The shared toggle can close directly. Retire its key before
-            // another invocation; window/session interrupts never take focus.
-            if s.workspace.add_session == Some(session)
-                && session == s.session_id
-                && !s.workspace.add_ui.open
-                && s.workspace.add_model.revision == revision
-            {
-                // The remounted trigger already captured this revision. The
-                // next Open advances it; clear only the retired list identity.
-                s.workspace.add_session = None;
-                s.workspace.add_model.key.clear();
-                tx.focus(ADD_TRIGGER, true);
-            }
-        })
+    let closed = if show_trigger {
+        t.interactive(trigger)
+            .press_on_return()
+            .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                open_chooser(s, tx, session, revision, ADD_TRIGGER)
+            })
+    } else {
+        // Closing via the popover's own toggle also needs to retire its
+        // invocation when the narrow toolbar has no trigger to remount.
+        el().key("compose-chooser-closed").size(0., 0.)
+    };
+    closed.on_mount(move |s: &mut Studio, tx| {
+        // The shared toggle can close directly. Retire its key before
+        // another invocation; window/session interrupts never take focus.
+        if s.workspace.add_session == Some(session)
+            && session == s.session_id
+            && !s.workspace.add_ui.open
+            && s.workspace.add_model.revision == revision
+        {
+            // The remounted trigger already captured this revision. The
+            // next Open advances it; clear only the retired list identity.
+            s.workspace.add_session = None;
+            s.workspace.add_model.key.clear();
+            tx.focus(s.workspace.add_invoker, true);
+            s.workspace.add_invoker = ADD_TRIGGER;
+        }
+    })
 }
 
 impl add::CreateTrackHost for Studio {
@@ -936,8 +961,8 @@ pub fn view(s: &Studio, cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32) 
         .fill(p.panel)
         .child(ui::menu::bar(s, t).absolute(4., 4.));
     let mut tree = content(s, cx, p, w, h, header).child(strip.absolute(start, 0.));
-    if chooser || s.workspace.add_ui.open {
-        tree = tree.child(create_chooser(s, cx, t).absolute(108., 12.));
+    if chooser || s.workspace.add_ui.open || s.workspace.add_session.is_some() {
+        tree = tree.child(create_chooser(s, cx, t, chooser).absolute(108., 12.));
     }
     let tree = tree.child(ui::menu::overlay(s, t));
     if let Some(chooser) = s.workspace.docking {

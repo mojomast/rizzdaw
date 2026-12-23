@@ -5,6 +5,8 @@ use crate::design::{LABEL, SECTION};
 use crate::fx::{Selection, Source};
 use rune::{El, Tx, col, el, row, text};
 
+const CREATE: &str = "compose-source-create";
+
 pub(super) fn view(s: &Studio, source: Source, w: f32, h: f32) -> El {
     let (title, detail, destination) = match source {
         #[cfg(feature = "manifold-experimental")]
@@ -39,6 +41,7 @@ pub(super) fn view(s: &Studio, source: Source, w: f32, h: f32) -> El {
             "Edit the steps in Drums. For Forge, use a separate track.",
             Some(Panel::Drums),
         ),
+        Source::UnavailableDrums(reason) => ("Drum Rack", reason, None),
         Source::Synth => (
             "Clip synth",
             "Choose a Forge preset in Sounds to keep these MIDI notes.",
@@ -200,18 +203,14 @@ fn notice(
     let add = add && !crate::native_part::discovery::busy(s);
     if add {
         actions = actions.child(
-            face(
-                "compose-source-create",
-                "Create track…".into(),
-                destination.is_none(),
-            )
-            .help("Choose Forge to start a separate instrument track")
-            .has_popup(rune::HasPopup::Menu)
-            .on_press(move |s: &mut Studio, tx: &mut Tx| {
-                if current(s) {
-                    open_chooser(s, tx, session, revision);
-                }
-            }),
+            face(CREATE, "Create track…".into(), destination.is_none())
+                .help("Choose Forge to start a separate instrument track")
+                .has_popup(rune::HasPopup::Menu)
+                .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                    if current(s) {
+                        open_chooser(s, tx, session, revision, CREATE);
+                    }
+                }),
         );
     }
     if destination.is_some() || add {
@@ -237,6 +236,49 @@ mod tests {
     fn settle(rt: &mut Runtime<Studio>) {
         rt.settle_all();
         rt.frame(0.016);
+    }
+
+    #[test]
+    fn narrow_chooser_returns_to_the_notice_without_a_toolbar_trigger() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = Controller::create(&dir.path().join("Narrow.rizz"))?;
+        let mut s = Studio::new(Score::load(&path, true)?);
+        s.switch(crate::Page::Arrange);
+        s.layout.bottom_open = true;
+        s.layout.bottom_tab = crate::layout::BottomTab::Editor;
+        s.layout.float_editor = false;
+        workspace::open(&mut s);
+        native_part::capture_strings(&mut s);
+        workspace::show(&mut s, Panel::Forge, true);
+        let before = s.song.doc().clone();
+        let mut rt = Runtime::new(
+            s,
+            |s: &Studio, cx| {
+                let p = Palette::new(s.style, 1280., 720., 1.);
+                workspace::view(s, cx, &p, 440., 360.)
+            },
+            (440., 360.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        settle(&mut rt);
+        for toggle in [false, true] {
+            assert!(rt.find(workspace::ADD_TRIGGER).is_none());
+            rt.click(CREATE);
+            settle(&mut rt);
+            assert!(menu_open(&rt.state));
+            if toggle {
+                let key = format!("wui-ct-{}-trigger", rt.state.workspace.add_model.key);
+                rt.click(&key);
+            } else {
+                rt.update(|s, tx| assert!(workspace::escape(s, tx)));
+            }
+            settle(&mut rt);
+            assert!(!menu_open(&rt.state));
+            assert_eq!(rt.presented_focus_key(), Some(CREATE));
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        }
+        Ok(())
     }
 
     #[test]
@@ -306,6 +348,7 @@ mod tests {
         rt.update(|s, tx| assert!(workspace::escape(s, tx)));
         settle(&mut rt);
         assert!(!menu_open(&rt.state));
+        assert_eq!(rt.presented_focus_key(), Some(CREATE));
         assert!(workspace::maximized(&rt.state));
         rt.click("compose-forge");
         settle(&mut rt);

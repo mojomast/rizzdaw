@@ -61,6 +61,7 @@ pub(super) enum Source {
     #[cfg(feature = "manifold-experimental")]
     UnsupportedStrings,
     Drums,
+    UnavailableDrums(&'static str),
     Synth,
     Pattern,
     Audio,
@@ -135,24 +136,36 @@ fn selected_source(s: &Studio) -> Source {
     if s.song.ctl.track_locked(track.id()).unwrap_or(true) {
         return Source::Locked;
     }
-    if status == Status::Synth {
-        return Source::Synth;
-    }
     let Some(clip) = track.clips().get(s.clip) else {
         return Source::Empty;
     };
-    if clip
-        .passthrough()
-        .as_json()
-        .is_some_and(|data| data.contains("\"org.rizzdaw.rack\""))
-        && s.song.ctl.drum_rack(clip.id()).is_ok()
-    {
-        Source::Drums
+    if let Some(rack) = drum_source(clip, || s.song.ctl.drum_rack(clip.id()).is_ok()) {
+        rack
+    } else if status == Status::Synth {
+        Source::Synth
     } else if rizz_engine::freeze::has_pattern(clip) || !s.song.events(clip).is_empty() {
         Source::Pattern
     } else {
         Source::Audio
     }
+}
+
+// A rack's recipe identifies its source even when the controller cannot
+// edit it. Never offer the compatibility WAV as an ordinary audio clip.
+fn drum_source(clip: &rizz_core::Clip, editable: impl FnOnce() -> bool) -> Option<Source> {
+    let fields: serde_json::Value = serde_json::from_str(clip.passthrough().as_json()?).ok()?;
+    fields.get("org.rizzdaw.rack")?;
+    Some(
+        if fields["locked"] == true || fields["org.rizzdaw.locked"] == true {
+            Source::UnavailableDrums("Unlock this drum clip before editing its steps.")
+        } else if fields.get("org.rizzdaw.link").is_some() {
+            Source::UnavailableDrums("Unlink this drum clip before editing its steps.")
+        } else if editable() {
+            Source::Drums
+        } else {
+            Source::UnavailableDrums("Unsupported drum recipe. Original clip preserved.")
+        },
+    )
 }
 
 fn instrument_button(s: &Studio, t: Tokens, status: forge_button::Status) -> El {
@@ -162,36 +175,63 @@ fn instrument_button(s: &Studio, t: Tokens, status: forge_button::Status) -> El 
     ) {
         return status.view(s, t);
     }
-    let (label, help, open): (_, _, fn(&mut Studio)) = match source(s) {
-        #[cfg(feature = "manifold-experimental")]
+    let (label, help, open): (_, _, fn(&mut Studio, &mut rune::Tx)) = match source(s) {
+        #[cfg(all(feature = "manifold-experimental", feature = "workspace-experimental"))]
         Source::Strings => (
             "Open Strings",
             "This track uses Strings. Open its editor or add Forge on a separate track.",
-            crate::native_part::open_editor,
+            crate::commands::open_strings,
+        ),
+        #[cfg(all(
+            feature = "manifold-experimental",
+            not(feature = "workspace-experimental")
+        ))]
+        Source::Strings => (
+            "Strings · Notes",
+            "Open the Strings part and choose Instrument for sound controls.",
+            |s, tx| {
+                crate::native_part::open_editor(s);
+                tx.focus("part-tone", tx.focus_visible());
+            },
         ),
         Source::Drums => (
             "Open Drums",
             "Open this clip’s Drum Rack. Add Forge on a separate track.",
-            |s| s.switch(crate::Page::Drums),
+            |s, tx| crate::commands::show(s, tx, crate::Page::Drums),
         ),
+        Source::UnavailableDrums(reason) => {
+            return button(
+                t,
+                "fx-forge",
+                "Drum Rack · unavailable",
+                status.width(),
+                false,
+                false,
+                |_| {},
+            )
+            .help(reason);
+        }
         Source::Synth => return status.view(s, t),
         _ => return forge_button::Status::NewTrack.view(s, t),
     };
     let selection = Selection::capture(s);
-    button(
+    button_tx(
         t,
         "fx-forge",
         label,
         status.width(),
         false,
         !s.automation.active(),
-        move |s| {
+        move |s, tx| {
             if selection.current(s)
                 && !s.fx.master
                 && !s.automation.active()
                 && !super::forge::editing(s)
             {
-                open(s);
+                open(s, tx);
+                if crate::float::Panel::from_window_key(tx.window_key()).is_some() {
+                    tx.focus_window("studio-main");
+                }
             }
         },
     )
@@ -229,6 +269,18 @@ pub(super) fn button(
     enabled: bool,
     action: impl Fn(&mut Studio) + 'static,
 ) -> El {
+    button_tx(t, key, name, w, selected, enabled, move |s, _| action(s))
+}
+
+fn button_tx(
+    t: Tokens,
+    key: impl Into<String>,
+    name: &str,
+    w: f32,
+    selected: bool,
+    enabled: bool,
+    action: impl Fn(&mut Studio, &mut rune::Tx) + 'static,
+) -> El {
     let key: String = key.into();
     let face = el()
         .key(key)
@@ -252,7 +304,7 @@ pub(super) fn button(
         .focus_ring(2., 1., t.text)
         .hover_fill(if selected { t.text } else { t.stroke })
         .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
-            action(s);
+            action(s, tx);
             tx.instant();
         })
 }
@@ -4686,16 +4738,64 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn unavailable_drum_recipes_still_identify_the_rack() -> anyhow::Result<()> {
+        let (_dir, mut s) = forge_fixture()?;
+        let id = s.song.ctl.add_drum_track()?;
+        s.song.reindex();
+        s.select_clip(1, 0);
+        assert!(source(&s) == Source::Drums);
+        let clip = &s.song.doc().tracks()[1].clips()[0];
+        assert_eq!(clip.id(), id);
+        let fields: serde_json::Value =
+            serde_json::from_str(clip.passthrough().as_json().unwrap())?;
+        for (key, value, hint) in [
+            ("locked", serde_json::json!(true), "Unlock"),
+            ("org.rizzdaw.locked", serde_json::json!(true), "Unlock"),
+            ("org.rizzdaw.link", serde_json::json!("pair"), "Unlink"),
+            (
+                "org.rizzdaw.rack",
+                serde_json::json!({"version":999}),
+                "Unsupported",
+            ),
+        ] {
+            let mut metadata = fields.clone();
+            metadata[key] = value;
+            let changed = (**clip)
+                .clone()
+                .with_passthrough(rizz_core::Passthrough::from_json(metadata.to_string()));
+            assert!(
+                matches!(drum_source(&changed, || false), Some(Source::UnavailableDrums(reason)) if reason.contains(hint)),
+                "{key}"
+            );
+        }
+        assert!(drum_source(&s.song.doc().tracks()[0].clips()[0], || true).is_none());
+        Ok(())
+    }
+
     #[cfg(all(feature = "manifold-experimental", feature = "workspace-experimental"))]
     #[test]
     fn strings_devices_shortcut_opens_the_selected_part_and_respects_master() -> anyhow::Result<()>
     {
         let (_dir, mut s) = forge_fixture()?;
         crate::native_part::capture_strings(&mut s);
+        s.layout = Default::default();
         s.switch(crate::Page::Devices);
         let selected = s.track;
         let before = s.song.doc().clone();
-        let mut rt = Runtime::new(s, large_test_view, (1100., 760.), Env::new(true, 1.));
+        let mut rt = Runtime::new(
+            s,
+            |s: &Studio, cx| {
+                if crate::workspace::active(s) {
+                    let p = crate::Palette::new(s.style, 1280., 720., 1.);
+                    crate::workspace::view(s, cx, &p, 1100., 360.)
+                } else {
+                    large_test_view(s, cx)
+                }
+            },
+            (1100., 760.),
+            Env::new(true, 1.),
+        );
         rt.frame(0.);
         assert!(
             rt.elements()
@@ -4709,8 +4809,14 @@ mod tests {
         rt.click("fx-track");
         rt.frame(0.016);
         rt.click("fx-forge");
+        rt.settle_all();
         rt.frame(0.016);
-        assert!(rt.state.page == crate::Page::Notes);
+        assert!(crate::workspace::mounted(
+            &rt.state,
+            crate::workspace::Panel::Strings
+        ));
+        assert!(rt.find("strings-workspace").is_some());
+        assert_eq!(rt.presented_focus_key(), Some("wui-tab-strings"));
         assert_eq!(rt.state.track, selected);
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         Ok(())
