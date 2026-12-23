@@ -463,7 +463,16 @@ fn recent_rows(
                             .position(|entry| entry.path.as_path() == pin_path.as_path())
                         && index != i
                     {
-                        tx.focus(format!("welcome-pin-{index}"), true);
+                        // Only the first max_rows recents render. An unpin
+                        // that moves its pin past the rendered rows would
+                        // otherwise focus an unmounted key; land on the row
+                        // still mounted at this position instead.
+                        let target = if index < max_rows {
+                            format!("welcome-pin-{index}")
+                        } else {
+                            format!("welcome-recent-{i}")
+                        };
+                        tx.focus(target, true);
                     }
                 })
                 .child(
@@ -3808,6 +3817,60 @@ mod tests {
         welcome_workflow_pin_remove_and_clear_restore_focus,
         workflow_recent_focus
     );
+    #[test]
+    fn welcome_unpin_beyond_six_rendered_rows_focuses_mounted_fallback() -> anyhow::Result<()> {
+        isolated_scan(
+            "welcome_unpin_beyond_six_rendered_rows_focuses_mounted_fallback",
+            |_| {
+                let root = iso_root("workflow-unpin-offscreen");
+                let _ = std::fs::remove_dir_all(&root);
+                std::fs::create_dir_all(&root)?;
+                let paths: Vec<_> = (0..7)
+                    .map(|i| root.join(format!("Project {i}.rizz")))
+                    .collect();
+                for path in &paths {
+                    Controller::create(path)?;
+                }
+                let mut studio = demo_studio();
+                studio.welcome = Some(crate::welcome::State::default());
+                for path in &paths {
+                    studio.layout.recents.record(path);
+                    studio.layout.recents.set_pinned(path, true);
+                }
+                // Seven pinned rows are recorded; only six render. The newest
+                // entry is pinned row 0.
+                let newest = studio.layout.recents.entries[0].path.clone();
+                let mut rt = Runtime::new(studio, view, (1280., 800.), Env::new(true, 1.));
+                rt.poll = Some(crate::poll);
+                settle_recents(&mut rt);
+                assert!(rt.find("welcome-recovery").is_none());
+                assert!(rt.find("welcome-pin-0").is_some());
+                assert!(rt.find("welcome-pin-6").is_none());
+                rt.update(|_, tx| tx.focus("welcome-pin-0", true));
+                rt.frame(0.016);
+                press_key(&mut rt, rune::Key::Enter);
+                rt.frame(0.016);
+                let index = rt
+                    .state
+                    .layout
+                    .recents
+                    .entries
+                    .iter()
+                    .position(|entry| entry.path.as_path() == newest.as_path())
+                    .expect("unpinned entry remains listed");
+                assert_eq!(index, 6, "unpin moves the pin past the rendered rows");
+                assert!(!rt.state.layout.recents.entries[index].pinned);
+                assert!(rt.find("welcome-pin-6").is_none());
+                assert_eq!(
+                    rt.presented_focus_key(),
+                    Some("welcome-recent-0"),
+                    "focus lands on a mounted row when the pin target is offscreen"
+                );
+                let _ = std::fs::remove_dir_all(&root);
+                Ok(())
+            },
+        )
+    }
     fn workflow_recent_focus() -> anyhow::Result<()> {
         let root = iso_root("workflow-recent-focus");
         let _ = std::fs::remove_dir_all(&root);
