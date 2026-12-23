@@ -56,7 +56,7 @@ impl Panel {
             Self::Precision => (760., 300.),
             Self::Grains => (760., 320.),
             #[cfg(feature = "manifold-experimental")]
-            Self::Pattern => (760., 300.),
+            Self::Pattern => (640., 300.),
             #[cfg(feature = "manifold-experimental")]
             Self::Strings => crate::native_part::workspace_minimum(_w),
             Self::Forge => (516., 244.),

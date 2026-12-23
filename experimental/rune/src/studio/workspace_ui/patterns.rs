@@ -10,7 +10,7 @@
 
 use crate::design::{CAPTION, Tokens};
 use rune::tok::space::{S1, S2};
-use rune::{Color, Cx, El, Key, Shape, canvas, col, row, text};
+use rune::{Cx, El, Key, Shape, canvas, col, row, text};
 
 /// Host-owned pattern truth. `hits.len()` must equal `steps`; anything
 /// else is invalid supply and renders the honest state. `revision` bumps
@@ -84,31 +84,67 @@ pub enum PatternAction {
         revision: u64,
     },
     /// Request a MIDI preview of exactly what is displayed.
-    Preview {
-        pattern: String,
-        revision: u64,
-    },
+    Preview { pattern: String, revision: u64 },
     /// Request commit of exactly what is displayed. The host's commit
     /// path re-validates revision and document identity upstream.
-    Commit {
-        pattern: String,
-        revision: u64,
-    },
+    Commit { pattern: String, revision: u64 },
 }
 
 #[allow(clippy::enum_variant_names)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternIntent {
-    SetSteps { pattern: String, value: u8, gesture_id: u64 },
-    SetPulses { pattern: String, value: u8, gesture_id: u64 },
-    SetRotation { pattern: String, value: u8, gesture_id: u64 },
-    SetSwing { pattern: String, percent: u8, gesture_id: u64 },
-    SetGate { pattern: String, percent: u8, gesture_id: u64 },
-    SetAccent { pattern: String, value: u8, gesture_id: u64 },
-    SetHit { pattern: String, step: usize, hit: bool, gesture_id: u64 },
-    SetArpStep { pattern: String, step: usize, offset: Option<i8>, gesture_id: u64 },
-    PreviewPattern { pattern: String, revision: u64, gesture_id: u64 },
-    CommitPattern { pattern: String, revision: u64, gesture_id: u64 },
+    SetSteps {
+        pattern: String,
+        value: u8,
+        gesture_id: u64,
+    },
+    SetPulses {
+        pattern: String,
+        value: u8,
+        gesture_id: u64,
+    },
+    SetRotation {
+        pattern: String,
+        value: u8,
+        gesture_id: u64,
+    },
+    SetSwing {
+        pattern: String,
+        percent: u8,
+        gesture_id: u64,
+    },
+    SetGate {
+        pattern: String,
+        percent: u8,
+        gesture_id: u64,
+    },
+    SetAccent {
+        pattern: String,
+        value: u8,
+        gesture_id: u64,
+    },
+    SetHit {
+        pattern: String,
+        step: usize,
+        hit: bool,
+        gesture_id: u64,
+    },
+    SetArpStep {
+        pattern: String,
+        step: usize,
+        offset: Option<i8>,
+        gesture_id: u64,
+    },
+    PreviewPattern {
+        pattern: String,
+        revision: u64,
+        gesture_id: u64,
+    },
+    CommitPattern {
+        pattern: String,
+        revision: u64,
+        gesture_id: u64,
+    },
 }
 
 pub trait PatternHost {
@@ -126,8 +162,14 @@ fn valid(model: &PatternModel) -> bool {
         && (1..=16).contains(&model.bars)
         && (50..=75).contains(&model.swing_percent)
         && (5..=95).contains(&model.gate_percent)
+        && model.note_key <= 127
         && (1..=127).contains(&model.velocity)
         && model.accent <= 127
+        && model.arp.len() <= model.steps as usize
+        && model.arp.iter().flatten().all(|&offset| {
+            (-24..=24).contains(&i32::from(offset))
+                && (0..=127).contains(&(i32::from(model.note_key) + i32::from(offset)))
+        })
 }
 
 pub fn reduce<S: PatternHost>(s: &mut S, action: PatternAction) -> Vec<PatternIntent> {
@@ -182,12 +224,36 @@ pub fn reduce<S: PatternHost>(s: &mut S, action: PatternAction) -> Vec<PatternIn
             let id = seq(s);
             let key = pattern.clone();
             let intent = match param {
-                PatternParam::Steps => PatternIntent::SetSteps { pattern: key, value: steps as u8, gesture_id: id },
-                PatternParam::Pulses => PatternIntent::SetPulses { pattern: key, value: pulses as u8, gesture_id: id },
-                PatternParam::Rotation => PatternIntent::SetRotation { pattern: key, value: rotation as u8, gesture_id: id },
-                PatternParam::Swing => PatternIntent::SetSwing { pattern: key, percent: swing as u8, gesture_id: id },
-                PatternParam::Gate => PatternIntent::SetGate { pattern: key, percent: gate as u8, gesture_id: id },
-                PatternParam::Accent => PatternIntent::SetAccent { pattern: key, value: accent as u8, gesture_id: id },
+                PatternParam::Steps => PatternIntent::SetSteps {
+                    pattern: key,
+                    value: steps as u8,
+                    gesture_id: id,
+                },
+                PatternParam::Pulses => PatternIntent::SetPulses {
+                    pattern: key,
+                    value: pulses as u8,
+                    gesture_id: id,
+                },
+                PatternParam::Rotation => PatternIntent::SetRotation {
+                    pattern: key,
+                    value: rotation as u8,
+                    gesture_id: id,
+                },
+                PatternParam::Swing => PatternIntent::SetSwing {
+                    pattern: key,
+                    percent: swing as u8,
+                    gesture_id: id,
+                },
+                PatternParam::Gate => PatternIntent::SetGate {
+                    pattern: key,
+                    percent: gate as u8,
+                    gesture_id: id,
+                },
+                PatternParam::Accent => PatternIntent::SetAccent {
+                    pattern: key,
+                    value: accent as u8,
+                    gesture_id: id,
+                },
             };
             vec![intent]
         }
@@ -223,7 +289,10 @@ pub fn reduce<S: PatternHost>(s: &mut S, action: PatternAction) -> Vec<PatternIn
             if model.revision != revision || step >= model.steps as usize {
                 return vec![];
             }
-            if offset.is_some_and(|o| !(-24..=24).contains(&o)) {
+            if offset.is_some_and(|o| {
+                !(-24..=24).contains(&o)
+                    || !(0..=127).contains(&(i32::from(model.note_key) + i32::from(o)))
+            }) {
                 return vec![]; // sane musical range, honestly enforced
             }
             let id = seq(s);
@@ -308,39 +377,43 @@ fn ring_shape(model: &PatternModel, t: Tokens) -> Shape {
     shape
 }
 
-pub fn view<S: PatternHost + 'static>(_s: &S, _cx: &mut Cx<S>, t: Tokens, model: &PatternModel) -> El {
+pub fn supply_valid(model: &PatternModel) -> bool {
+    model.hits.len() == model.steps as usize && (1..=32).contains(&model.steps)
+}
+
+pub fn invalid_supply(t: Tokens, model: &PatternModel) -> El {
     let key = format!("wui-pattern-{}", model.key);
-    let commit_block = model.commit_block_reason.clone();
-    if model.hits.len() != model.steps as usize || model.steps == 0 || model.steps > 32 {
-        return col()
-            .key(format!("{key}-invalid"))
-            .role("alert")
-            .label("Invalid pattern data")
-            .child(
-                text(format!(
-                    "Invalid pattern supply ({} hits for {} steps) — editing is unavailable.",
-                    model.hits.len(),
-                    model.steps
-                ))
-                .font(CAPTION)
-                .color(t.danger),
-            );
+    col()
+        .key(format!("{key}-invalid"))
+        .role("alert")
+        .label("Invalid pattern data")
+        .child(
+            text(format!(
+                "Invalid pattern supply ({} hits for {} steps) — editing is unavailable.",
+                model.hits.len(),
+                model.steps
+            ))
+            .font(CAPTION)
+            .color(t.danger),
+        )
+}
+
+/// The editable rhythm ring alone (same key and hit-test as `view`).
+pub fn ring<S: PatternHost + 'static>(
+    _s: &S,
+    _cx: &mut Cx<S>,
+    t: Tokens,
+    model: &PatternModel,
+) -> El {
+    let key = format!("wui-pattern-{}", model.key);
+    if !supply_valid(model) {
+        return invalid_supply(t, model);
     }
     let revision = model.revision;
-    let pkey = model.key.clone();
-    let shape = ring_shape(model, t);
-
-    let mut root = col()
-        .key(key.clone())
-        .role("group")
-        .label("Euclidean pattern")
-        .gap(S1);
-
-    // Ring with click-to-toggle steps. The canvas hit-test maps pointer
-    // angle back to the step index — inverse of the render transform.
-    let pkey2 = pkey.clone();
+    let pkey2 = model.key.clone();
     let steps = model.steps;
-    let surface = canvas(shape.view_box(RING_SIZE, RING_SIZE))
+    let shape = ring_shape(model, t);
+    canvas(shape.view_box(RING_SIZE, RING_SIZE))
         .key(format!("{key}-ring"))
         .w(RING_SIZE)
         .h(RING_SIZE)
@@ -348,7 +421,7 @@ pub fn view<S: PatternHost + 'static>(_s: &S, _cx: &mut Cx<S>, t: Tokens, model:
         .label("rhythm ring")
         .on_press(move |s: &mut S, _tx: &mut rune::Tx| {
             // Position comes from the press's local coordinates via the
-            // drag-style data — on_press doesn't carry them, so hit
+            // drag-style data - on_press doesn't carry them, so hit
             // detection rides the drag path below. Kept focusable here.
             let _ = s;
         })
@@ -375,11 +448,19 @@ pub fn view<S: PatternHost + 'static>(_s: &S, _cx: &mut Cx<S>, t: Tokens, model:
                     revision,
                 },
             );
-        });
-    root = root.child(surface);
+        })
+}
 
-    // Control rows: steps/pulses/rotation + swing/gate/accent, keyboard
-    // operable, exact upstream ranges enforced by the reducer.
+/// Six keyboard-operable spinbuttons for the generator and feel parameters.
+pub fn controls<S: PatternHost + 'static>(
+    _s: &S,
+    _cx: &mut Cx<S>,
+    t: Tokens,
+    model: &PatternModel,
+) -> El {
+    let key = format!("wui-pattern-{}", model.key);
+    let revision = model.revision;
+    let pkey = model.key.clone();
     let mut controls = row().key(format!("{key}-controls")).gap(S2);
     for (param, label, current) in [
         (PatternParam::Steps, "steps", model.steps as i32),
@@ -421,31 +502,86 @@ pub fn view<S: PatternHost + 'static>(_s: &S, _cx: &mut Cx<S>, t: Tokens, model:
                 ),
         );
     }
-    root = root.child(controls);
+    controls
+}
 
-    // Preview / commit row — explicit musician actions, typed intents out.
-    let pkey4 = pkey.clone();
-    let pkey4b = pkey.clone();
-    let pkey5 = pkey.clone();
-    let pkey5b = pkey.clone();
-    root = root.child(
-        row()
-            .key(format!("{key}-actions"))
-            .gap(S2)
-            .child(
-                col()
-                    .key(format!("{key}-preview"))
-                    .role("button")
-                    .label("Preview pattern")
-                    .focusable(true)
-                    .padding(S2)
-                    .radius(4.0)
-                    .border(1.0, t.stroke)
-                    .on_press(move |s: &mut S, _tx: &mut rune::Tx| {
+/// Preview and Commit actions with the host-supplied commit block reason.
+pub fn actions<S: PatternHost + 'static>(
+    _s: &S,
+    _cx: &mut Cx<S>,
+    t: Tokens,
+    model: &PatternModel,
+) -> El {
+    let key = format!("wui-pattern-{}", model.key);
+    let revision = model.revision;
+    let commit_block = model.commit_block_reason.clone();
+    let pkey4 = model.key.clone();
+    let pkey4b = model.key.clone();
+    let pkey5 = model.key.clone();
+    let pkey5b = model.key.clone();
+    row()
+        .key(format!("{key}-actions"))
+        .gap(S2)
+        .child(
+            col()
+                .key(format!("{key}-preview"))
+                .role("button")
+                .label("Preview pattern")
+                .focusable(true)
+                .padding(S2)
+                .radius(4.0)
+                .border(1.0, t.stroke)
+                .on_press(move |s: &mut S, _tx: &mut rune::Tx| {
+                    dispatch_pattern(
+                        s,
+                        PatternAction::Preview {
+                            pattern: pkey4.clone(),
+                            revision,
+                        },
+                    );
+                })
+                .on_key_preview(move |s: &mut S, ev, _tx| match ev.key {
+                    Key::Enter => {
                         dispatch_pattern(
                             s,
                             PatternAction::Preview {
-                                pattern: pkey4.clone(),
+                                pattern: pkey4b.clone(),
+                                revision,
+                            },
+                        );
+                        true
+                    }
+                    _ => false,
+                })
+                .child(text("Preview").font(CAPTION).color(t.text)),
+        )
+        .child({
+            // UIW56: the commit control keeps ONE semantic identity
+            // whether blocked or not - same key, same role, same
+            // position. When blocked it is inert-with-reason (no
+            // handlers, dimmed, accessible name carries the exact
+            // host reason) rather than morphing into a different
+            // element. Audition is untouched: preview is never a
+            // write.
+            let blocked = commit_block.is_some();
+            let mut btn = col()
+                .key(format!("{key}-commit"))
+                .role("button")
+                .label(match &commit_block {
+                    Some(reason) => format!("Commit pattern to MIDI — unavailable: {reason}"),
+                    None => "Commit pattern to MIDI".to_owned(),
+                })
+                .focusable(true)
+                .padding(S2)
+                .radius(4.0)
+                .border(1.0, t.stroke);
+            if !blocked {
+                btn = btn
+                    .on_press(move |s: &mut S, _tx: &mut rune::Tx| {
+                        dispatch_pattern(
+                            s,
+                            PatternAction::Commit {
+                                pattern: pkey5.clone(),
                                 revision,
                             },
                         );
@@ -454,84 +590,63 @@ pub fn view<S: PatternHost + 'static>(_s: &S, _cx: &mut Cx<S>, t: Tokens, model:
                         Key::Enter => {
                             dispatch_pattern(
                                 s,
-                                PatternAction::Preview {
-                                    pattern: pkey4b.clone(),
+                                PatternAction::Commit {
+                                    pattern: pkey5b.clone(),
                                     revision,
                                 },
                             );
                             true
                         }
                         _ => false,
-                    })
-                    .child(text("Preview").font(CAPTION).color(t.text)),
-            )
-            .child(
-                {
-                    // UIW56: the commit control keeps ONE semantic identity
-                    // whether blocked or not — same key, same role, same
-                    // position. When blocked it is inert-with-reason (no
-                    // handlers, dimmed, accessible name carries the exact
-                    // host reason) rather than morphing into a different
-                    // element. Audition is untouched: preview is never a
-                    // write.
-                    let blocked = commit_block.is_some();
-                    let mut btn = col()
-                        .key(format!("{key}-commit"))
-                        .role("button")
-                        .label(match &commit_block {
-                            Some(reason) => format!("Commit pattern to MIDI — unavailable: {reason}"),
-                            None => "Commit pattern to MIDI".to_owned(),
-                        })
-                        .focusable(true)
-                        .padding(S2)
-                        .radius(4.0)
-                        .border(1.0, t.stroke);
-                    if !blocked {
-                        btn = btn
-                            .on_press(move |s: &mut S, _tx: &mut rune::Tx| {
-                                dispatch_pattern(
-                                    s,
-                                    PatternAction::Commit {
-                                        pattern: pkey5.clone(),
-                                        revision,
-                                    },
-                                );
-                            })
-                            .on_key_preview(move |s: &mut S, ev, _tx| match ev.key {
-                                Key::Enter => {
-                                    dispatch_pattern(
-                                        s,
-                                        PatternAction::Commit {
-                                            pattern: pkey5b.clone(),
-                                            revision,
-                                        },
-                                    );
-                                    true
-                                }
-                                _ => false,
-                            });
-                    }
-                    btn = btn.child(
-                        text(match &commit_block {
-                            Some(reason) => format!("Commit — unavailable: {reason}"),
-                            None => "Commit".to_owned(),
-                        })
-                        .font(CAPTION)
-                        .color(if blocked { t.secondary } else { t.accent })
-                        .key(if blocked { format!("{key}-commit-block-reason") } else { format!("{key}-commit-label") }),
-                    );
-                    btn
-                },
-            ),
-    );
+                    });
+            }
+            btn = btn.child(
+                text(match &commit_block {
+                    Some(reason) => format!("Commit — unavailable: {reason}"),
+                    None => "Commit".to_owned(),
+                })
+                .font(CAPTION)
+                .color(if blocked { t.secondary } else { t.accent })
+                .key(if blocked {
+                    format!("{key}-commit-block-reason")
+                } else {
+                    format!("{key}-commit-label")
+                }),
+            );
+            btn
+        })
+}
 
-    // Arp lane: text readout of supplied offsets — editing rides the
-    // SetArp intent (harness covers exact behavior); never fabricated.
-    if !model.arp.is_empty() {
+/// Complete generic pattern surface, preserved for previews and other hosts.
+/// Studio's Pattern panel composes `ring`, `controls`, `actions` and the real
+/// graphical `arp_lane` directly in its own responsive grid.
+pub fn view<S: PatternHost + 'static>(
+    s: &S,
+    cx: &mut Cx<S>,
+    t: Tokens,
+    model: &PatternModel,
+) -> El {
+    let key = format!("wui-pattern-{}", model.key);
+    if !supply_valid(model) {
+        return invalid_supply(t, model);
+    }
+    let mut root = col()
+        .key(key.clone())
+        .role("group")
+        .label("Euclidean pattern")
+        .gap(S1)
+        .child(ring(s, cx, t, model))
+        .child(controls(s, cx, t, model))
+        .child(actions(s, cx, t, model));
+
+    // Text summary of supplied offsets when any step carries one. Studio
+    // mounts the interactive arp_lane on the real Pattern panel; this remains
+    // a compact truthful readout for generic hosts.
+    if model.arp.iter().any(|offset| offset.is_some()) {
         let lane: String = (0..model.steps as usize)
             .map(|i| match model.arp.get(i).copied().flatten() {
                 Some(o) => format!("{o:+}"),
-                None => "·".to_owned(),
+                None => "-".to_owned(),
             })
             .collect::<Vec<_>>()
             .join(" ");
@@ -542,6 +657,5 @@ pub fn view<S: PatternHost + 'static>(_s: &S, _cx: &mut Cx<S>, t: Tokens, model:
                 .key(format!("{key}-arp")),
         );
     }
-    let _ = (S1, Color::WHITE);
     root
 }
