@@ -1,5 +1,9 @@
 # S1 integration and conflict register
 
+## Gate 4h · isolated, awaiting execution
+
+`task/astra093-s1-gate4h` `36d0a2fbc799df4b393e84fd92c1c0206c6d28d3`, tree `cdd2fef080e5b042ce2cd0ca2c3743f13945f9c4`. Preserved both Gate 4f test suffixes after checking exact 4e prefixes, retaining 4g owner assertions in `dad4500c0a7204df8a6143b5e04bff5cc0037a7d`. Added I17 `c52089ffdcb856687b0da442908f05f4a9c8d076` unchanged. Three files passed rustfmt and top-level name checks; locks unchanged. Replay `grain_panel::`, `native_part::` and legacy crossover; I17 author-only results do not qualify this combination.
+
 ## Gate 4g · isolated, awaiting execution
 
 * `task/astra093-s1-gate4g` `6b119fae284317192d580cae1cd258baaae76454`, tree `062e047e3f6d747e1807fed4eee45a52378b6b4a`. Base `c844c8a69` + I15 `3efdfc02f` via `653c9a334`, then I16 `6b12ed6a8`. Four changed files match their respective authors exactly. Both locks unchanged. Author results 31 native-part and 65 Grains passes; replay together including ignored legacy crossover. Separate from Gate 4f, which also appends instrument tests.

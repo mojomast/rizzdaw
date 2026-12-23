@@ -1,5 +1,9 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 11 · combined instrument replay pending
+
+* [Gate 4h](s1-register.md) combines 4f, 4g and I17. [INSTRUMENTS queue](https://github.com/mojomast/rizzdaw/issues/82#issuecomment-8004943773): I7 Stop first, I18–20 then I21–25. RE2 E15 `fcd76e3b0` received (synthetic empty-plan retirement, capacities 2/8); E13 receipt and E16–21 pending. Baba awaits RE1 CP4d results.
+
 ### Cycle 10 · combined instrument candidate
 
 * [Gate 4g](s1-register.md) staged for duplicate Strings names and recovery of a cancelled Granular print. I17–20 and the I7 Stop correction remain. RE2 E14 `1bbe4ce8e` received; sparse synthetic impulses do not measure continuous tails. E13 receipt pending, E15–21 queued.
