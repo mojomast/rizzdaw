@@ -1,5 +1,11 @@
 # S1 integration and conflict register
 
+## Cycle 7 · isolated reviews
+
+* E6 local `7eff74a67c5f8d4186382d1fb42b1b23f1a1d557`, tree `7f9c3de7725716b338376f9177bcb97421cc45a2`, parent `afa702af8e863b22210d216f6fc5c598d9f2a18a`. Three engine files and two routing tests match `5115e09a8` exactly, excluding earlier detector and retirement suites. Both locks preserved. Locked offline metadata identified both targets; rustfmt passed on both tests. Execution and callback qualification pending.
+* RE2 direct S children E9 `38f5f281e`, E10 `3ec5e855a`, E11 `58b836acc` each add one engine test file. Hot replacement tail continuity remains undecided. Automated attenuation does not establish a dedicated send mute lane.
+* I7 `5de610feb` is a direct child of `41de89d4d`. Source inspection: Stop before the first callback advances the epoch before the queued install. The install ignores its older epoch and enables automatic playback. Require a failing cancellation control and fresh valid replay before intake. I14 overlaps Grains entry and instrument tests; replay separately.
+
 ## Gate 4f and safety checks
 
 * `task/astra093-s1-gate4f` `b1fa0d6394321ce0eb4b9e930340004fe58c9a76`, tree `e1c11afbf6a797dfb76767ee78ee681ffcf5f9b9`. I12 `90ccdd468308df1778d211c827d71d277e288a8f` via `f960c2c0223796d84eaf925da1e37656a096d87e`, then I13 `53f34ef97ab23e849f5859c7084d02450d330367`. Resolved both append conflicts after exact S prefix checks. Test-only candidate awaiting combined execution.

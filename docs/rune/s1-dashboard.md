@@ -1,5 +1,11 @@
 # S1 integration dashboard · 2026-12-23
 
+### Cycle 7 · qualification and intake
+
+* [RE1 built CP4d](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8004041335) `1951cd622`: protected ordinary executable 98,563,928 bytes, SHA-256 `1b9eb99e116c4e96d461db434891f73d5b9b13d014365ccac907f10f207148b7`. Warning stream lost. Baba awaits independent keyboard, PRINT, history, export and reopen results.
+* INSTRUMENTS I14 `2e108203c` received (author 72/72); I7 `5de610feb` [held for queued Stop](https://github.com/mojomast/rizzdaw/issues/87#issuecomment-8004284685). I8 and I15–20 remain. PRODUCER P3 and Gate 4f replay pending, then P4–11. Lucas pickup pending; AWK draft unchanged.
+* RE2 E9–11 received for source review. E12–15 remain. [E6 replay isolated](s1-register.md); compilation awaits storage reserve. [UI recovery audit](s1-ui-wiring.md) documents the missing Pattern pitch input.
+
 ### Cycle 5 · independent verification
 
 * CP4d `1951cd622`: RE1 last reported compiling; Baba awaits execution. P3 remains assigned. [Gate 4f replay](https://github.com/mojomast/rizzdaw/issues/96#issuecomment-8003696913) requested after P3 because coordinator scratch space is below reserve. I12/I13 staged; I7/I8 correction receipts pending. AWK draft unchanged.
