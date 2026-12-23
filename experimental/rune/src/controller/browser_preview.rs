@@ -1,6 +1,6 @@
 //! Bounded browser waveform decode and independent preview audition.
 //!
-//! Decode and peak construction happen on a latest-wins worker. Audition uses
+//! Decode, peaks and level analysis run on a latest-wins worker. Audition uses
 //! its own default-output CPAL stream and never shares the project transport
 //! or engine callback. After stream setup the playback cursor performs no
 //! allocation, locking, I/O or panicking indexing.
@@ -14,7 +14,13 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample, SupportedStreamConfig};
-use rizz_media::{DecodeLimit, DecodedBuffer, PeakCache, PeakPyramid, resample_buffer};
+use rizz_media::{
+    DecodeLimit, DecodedBuffer, PeakCache, PeakPyramid, resample_buffer,
+    resample_buffer_with_progress,
+};
+
+mod level;
+use level::preview_gain;
 
 /// About 32 seconds at 44.1 kHz, and less at higher source rates.
 pub const PREVIEW_MAX_FRAMES: u64 = 1_411_200;
@@ -35,6 +41,8 @@ pub struct PreviewData {
     /// Playback copy preconverted toward the current default output rate on the
     /// decode worker. Often this is the same allocation as `audio`.
     pub playback: Arc<DecodedBuffer>,
+    /// Static audition metadata for `playback`; never applied to either buffer.
+    trim: f32,
     pub peaks: Arc<PeakPyramid>,
     pub truncated: bool,
     pub expected_frames: Option<u64>,
@@ -84,6 +92,7 @@ pub struct BrowserPreview {
     cache_bytes: usize,
     audition: Audition,
     volume: f32,
+    normalize: bool,
     looping: bool,
     wants_play: bool,
     start_fraction: f64,
@@ -103,6 +112,7 @@ impl BrowserPreview {
             cache_bytes: 0,
             audition: Audition::default(),
             volume: 0.8,
+            normalize: false,
             looping: false,
             wants_play: false,
             start_fraction: 0.0,
@@ -115,8 +125,39 @@ impl BrowserPreview {
     }
 
     pub fn set_volume(&mut self, volume: f32) {
-        self.volume = volume.clamp(0.0, 1.0);
-        self.audition.set_volume(self.volume);
+        self.volume = finite(volume).clamp(0.0, 1.0);
+        self.update_gain();
+    }
+
+    pub fn normalize(&self) -> bool {
+        self.normalize
+    }
+
+    pub fn set_normalize(&mut self, enabled: bool) {
+        self.normalize = enabled;
+        self.update_gain();
+    }
+
+    fn trim(&self) -> Option<f32> {
+        self.audition
+            .playing
+            .as_ref()
+            .map(|p| p.trim)
+            .or_else(|| self.current.as_ref().map(|data| data.trim))
+    }
+
+    /// The suggested trim excludes the user's independent volume control.
+    pub fn normalization_db(&self) -> Option<f32> {
+        self.trim().map(|trim| 20.0 * trim.log10())
+    }
+
+    fn update_gain(&mut self) {
+        if let Some(playing) = &self.audition.playing {
+            playing.shared.volume.store(
+                preview_gain(self.volume, self.normalize, playing.trim).to_bits(),
+                Ordering::Relaxed,
+            );
+        }
     }
 
     pub fn looping(&self) -> bool {
@@ -431,12 +472,16 @@ impl BrowserPreview {
             return;
         };
         let start = (self.start_fraction.clamp(0.0, 1.0) * data.audio.frames() as f64) as usize;
-        match self.audition.play(
+        match self.audition.play_inner(
             data.playback.clone(),
             self.looping,
             self.volume,
             start,
             data.audio.frames(),
+            Some(PreviewLevel {
+                trim: data.trim,
+                enabled: self.normalize,
+            }),
         ) {
             Ok(()) => self.playback_error = None,
             Err(error) => self.playback_error = Some(error),
@@ -518,6 +563,47 @@ fn preview_peaks(
     }
 }
 
+// Bound even a very low-rate file expanded to a high-rate output. Oversized
+// conversions leave the waveform usable and report an error on audition.
+fn conversion_fits(audio: &DecodedBuffer, rate: u32) -> bool {
+    const MAX_OUTPUT_FRAMES: u64 = 8_388_608;
+    (8_000..=384_000).contains(&rate)
+        && (1_000..=768_000).contains(&audio.sample_rate())
+        && (audio.frames() as u64).saturating_mul(u64::from(rate))
+            <= MAX_OUTPUT_FRAMES * u64::from(audio.sample_rate())
+}
+
+fn measure(audio: &DecodedBuffer, cancelled: impl FnMut() -> bool) -> Result<f32, String> {
+    level::analyze(
+        audio.channel(0),
+        audio.channel(1),
+        audio.sample_rate(),
+        cancelled,
+    )
+    .ok_or_else(|| "preview cancelled".into())
+}
+
+fn prepare_playback(
+    audio: &Arc<DecodedBuffer>,
+    output_enabled: bool,
+    cancel: &AtomicBool,
+) -> Result<(Arc<DecodedBuffer>, f32), String> {
+    let cancelled = || cancel.load(Ordering::Relaxed);
+    let playback = if output_enabled && !cancelled() {
+        default_output_rate()
+            .filter(|&rate| {
+                !cancelled() && rate != audio.sample_rate() && conversion_fits(audio, rate)
+            })
+            .and_then(|rate| resample_buffer_with_progress(audio, rate, &mut |_| !cancelled()).ok())
+            .map(Arc::new)
+    } else {
+        None
+    }
+    .unwrap_or_else(|| audio.clone());
+    let trim = measure(&playback, cancelled)?;
+    Ok((playback, trim))
+}
+
 fn decode_preview(
     key: PreviewKey,
     cancel: Arc<AtomicBool>,
@@ -546,20 +632,13 @@ fn decode_preview(
         }
         let audio = Arc::new(decoded.audio.buffer);
         let peaks = preview_peaks(identity, &audio, &peak_cache);
-        let playback = if output_enabled {
-            default_output_rate()
-                .filter(|rate| *rate != audio.sample_rate())
-                .and_then(|rate| resample_buffer(&audio, rate).ok())
-                .map(Arc::new)
-        } else {
-            None
-        }
-        .unwrap_or_else(|| audio.clone());
+        let (playback, trim) = prepare_playback(&audio, output_enabled, &cancel)?;
         progress.store(1f32.to_bits(), Ordering::Relaxed);
         Ok(PreviewData {
             key,
             audio,
             playback,
+            trim,
             peaks,
             truncated: decoded.truncated,
             expected_frames: decoded.expected_frames,
@@ -642,20 +721,13 @@ fn render_forge_preview(request: ForgePreviewRequest) {
             DecodedBuffer::new(vec![left, right], rate).ok_or("invalid Forge preview buffer")?,
         );
         let peaks = Arc::new(PeakPyramid::from_buffer(&audio));
-        let playback = if output_enabled {
-            default_output_rate()
-                .filter(|output| *output != audio.sample_rate())
-                .and_then(|output| resample_buffer(&audio, output).ok())
-                .map(Arc::new)
-        } else {
-            None
-        }
-        .unwrap_or_else(|| audio.clone());
+        let (playback, trim) = prepare_playback(&audio, output_enabled, &cancel)?;
         progress.store(1f32.to_bits(), Ordering::Relaxed);
         Ok(PreviewData {
             key,
             audio,
             playback,
+            trim,
             peaks,
             truncated: false,
             expected_frames: Some(frames as u64),
@@ -810,8 +882,14 @@ struct Playing {
     shared: Arc<SharedPlayback>,
     frames: usize,
     source_frames: usize,
+    trim: f32,
     looping: bool,
     drain: Option<Instant>,
+}
+
+struct PreviewLevel {
+    trim: f32,
+    enabled: bool,
 }
 
 /// One independent audition stream through the default output device.
@@ -828,6 +906,18 @@ impl Audition {
         volume: f32,
         start_frame: usize,
         source_frames: usize,
+    ) -> Result<(), String> {
+        self.play_inner(audio, looping, volume, start_frame, source_frames, None)
+    }
+
+    fn play_inner(
+        &mut self,
+        audio: Arc<DecodedBuffer>,
+        looping: bool,
+        volume: f32,
+        start_frame: usize,
+        source_frames: usize,
+        mut level: Option<PreviewLevel>,
     ) -> Result<(), String> {
         self.stop();
         if audio.frames() == 0
@@ -847,12 +937,26 @@ impl Audition {
         let converted = if audio.sample_rate() == config.sample_rate() {
             audio
         } else {
-            Arc::new(resample_buffer(&audio, config.sample_rate()).map_err(|e| e.to_string())?)
+            // A device-rate change after worker preparation (including cache
+            // hits) invalidates the peak bound. Recheck before stream creation.
+            if level.is_some() && !conversion_fits(&audio, config.sample_rate()) {
+                return Err("preview exceeds output conversion limit".into());
+            }
+            let converted =
+                resample_buffer(&audio, config.sample_rate()).map_err(|e| e.to_string())?;
+            if let Some(level) = &mut level {
+                level.trim = measure(&converted, || false)?;
+            }
+            Arc::new(converted)
         };
+        let PreviewLevel { trim, enabled } = level.unwrap_or(PreviewLevel {
+            trim: 1.0,
+            enabled: false,
+        });
         let shared = Arc::new(SharedPlayback {
             position: AtomicU64::new(0),
             seek: AtomicU64::new(NO_SEEK),
-            volume: AtomicU32::new(volume.clamp(0.0, 1.0).to_bits()),
+            volume: AtomicU32::new(preview_gain(volume, enabled, trim).to_bits()),
             looping: AtomicBool::new(looping),
             failed: AtomicBool::new(false),
         });
@@ -870,6 +974,7 @@ impl Audition {
             shared,
             frames: converted.frames(),
             source_frames,
+            trim,
             looping,
             drain: None,
         });
@@ -987,6 +1092,50 @@ mod tests {
         assert_eq!(cursor.next(0.5), [0.0, 0.125]);
         assert_eq!(cursor.next(0.5), [0.25, 0.25]);
         assert_eq!(cursor.next(0.5), [0.5, -0.5]);
+    }
+
+    #[test]
+    fn normalized_cursor_keeps_stereo_balance_volume_mute_and_bypass() {
+        let audio = Arc::new(DecodedBuffer::new(vec![vec![0.02], vec![-0.01]], 48_000).unwrap());
+        let trim = measure(&audio, || false).unwrap();
+        let shared = Arc::new(SharedPlayback {
+            position: AtomicU64::new(0),
+            seek: AtomicU64::new(NO_SEEK),
+            volume: AtomicU32::new(preview_gain(0.5, true, trim).to_bits()),
+            looping: AtomicBool::new(true),
+            failed: AtomicBool::new(false),
+        });
+        let mut cursor = Cursor {
+            audio: audio.clone(),
+            index: 0,
+            shared: shared.clone(),
+        };
+        let mut frame = [0.0f32; 2];
+        render(&mut cursor, &mut frame, 2);
+        assert!((frame[0] - 0.019_952_623).abs() < 1e-7);
+        assert_eq!(frame[1], -0.5 * frame[0]);
+        for (volume, enabled, expected) in [
+            (0.5, false, [0.01, -0.005]),
+            (0.0, true, [0.0; 2]),
+            (f32::NAN, true, [0.0; 2]),
+        ] {
+            shared.volume.store(
+                preview_gain(volume, enabled, trim).to_bits(),
+                Ordering::Relaxed,
+            );
+            render(&mut cursor, &mut frame, 2);
+            assert_eq!(frame, expected);
+        }
+        assert_eq!(audio.channel(0), &[0.02]);
+        assert_eq!(audio.channel(1), &[-0.01]);
+    }
+
+    #[test]
+    fn cancelled_preparation_and_extreme_expansion_are_bounded() {
+        let audio = Arc::new(DecodedBuffer::new(vec![vec![0.1; 100_000]], 1_000).unwrap());
+        assert!(!conversion_fits(&audio, 384_000));
+        assert!(conversion_fits(&audio, 48_000));
+        assert!(prepare_playback(&audio, false, &AtomicBool::new(true)).is_err());
     }
 
     #[test]
@@ -1139,6 +1288,21 @@ mod tests {
         assert!(Arc::ptr_eq(&data.audio, &data.playback));
         assert!(!data.truncated);
         assert!(data.peaks.frames() >= data.audio.frames() as u64);
+        let original = data.clone();
+        assert!(!preview.normalize());
+        preview.set_normalize(true);
+        preview.set_volume(0.25);
+        assert!(preview.normalization_db().unwrap() < 0.0);
+        assert!(Arc::ptr_eq(&original, preview.current().unwrap()));
+        preview.clear();
+        assert!(preview.normalization_db().is_none());
+        preview.select_with_output(base.join("superseded.wav"), 0, 0, false);
+        let cancelled = preview.task.as_ref().unwrap().cancel.clone();
+        preview.select_with_output(&wav, metadata.len(), modified, false);
+        assert!(cancelled.load(Ordering::Relaxed));
+        assert!(Arc::ptr_eq(&original, preview.current().unwrap()));
+        assert!(preview.normalize());
+        assert_eq!(preview.volume(), 0.25);
         drop(preview);
         let _ = std::fs::remove_dir_all(base);
     }
@@ -1257,6 +1421,7 @@ mod tests {
                     modified_ms: 1,
                 },
                 playback: audio.clone(),
+                trim: 1.0,
                 audio,
                 peaks,
                 truncated: false,

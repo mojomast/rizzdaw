@@ -1638,6 +1638,116 @@ fn draw_waveform(p: &Palette, data: &PreviewData, width: f32, height: f32, posit
     shape.rect([cursor, 0., 1.5, height], p.ink)
 }
 
+/// Same live controls in the dock and full page. Reserve the fourth button
+/// even on the 240-point dock instead of adding another vertical row.
+fn preview_transport(s: &Studio, p: &Palette, width: f32) -> El {
+    let u = p.scale;
+    let preview = &s.browser.preview;
+    let playing = preview.is_playing();
+    let normalize = preview.normalize();
+    let step = ((width / u - 80.) / 3.).min(66.);
+    let label = if normalize {
+        "Normalize on"
+    } else {
+        "Normalize off"
+    };
+    let help = "Normalize browser previews only · −18 dBFS gated RMS, +6 dB maximum boost, \
+                −1 dBFS sample peak. Imports keep their original level.";
+    el().size(width, 28. * u)
+        .child(
+            p.control(
+                "browser-play",
+                if playing { "Stop" } else { "Play" },
+                step - 4.,
+                playing,
+                |s| s.browser.preview.toggle_playback(!s.null),
+            )
+            .absolute(0., 0.),
+        )
+        .child(
+            p.control("browser-loop", "Loop", step - 4., preview.looping(), |s| {
+                let enable = !s.browser.preview.looping();
+                s.browser.preview.set_looping(enable);
+            })
+            .absolute(step * u, 0.),
+        )
+        .child(
+            p.control("browser-clear", "Clear", step - 4., false, |s| {
+                s.browser.preview.clear();
+                s.browser.selected_path = None;
+                s.browser.selected_media = None;
+                s.browser.selected_forge = None;
+            })
+            .absolute(2. * step * u, 0.),
+        )
+        .child(
+            p.control(
+                "browser-preview-normalize",
+                if normalize { "Norm on" } else { "Norm off" },
+                width / u - 3. * step,
+                normalize,
+                |s| {
+                    let enabled = !s.browser.preview.normalize();
+                    s.browser.preview.set_normalize(enabled);
+                },
+            )
+            .label(format!("Preview only · {label}"))
+            .help(help)
+            .absolute(3. * step * u, 0.),
+        )
+}
+
+fn preview_volume(s: &Studio, p: &Palette, width: f32, caption: bool) -> El {
+    let u = p.scale;
+    let preview = &s.browser.preview;
+    let volume = preview.volume();
+    let mut label = format!(
+        "{} {:.0}%",
+        if caption { "Preview volume" } else { "Vol" },
+        volume * 100.
+    );
+    if preview.normalize()
+        && let Some(db) = preview.normalization_db()
+    {
+        label.push_str(&format!(" · {db:+.1} dB"));
+    }
+    let x = if caption {
+        0.
+    } else if preview.normalize() {
+        126. * u
+    } else {
+        62. * u
+    };
+    let y = if caption { 14. * u } else { 0. };
+    let slider_w = width - x;
+    el().size(width, y + 14. * u)
+        .child(
+            p.label(label, 10.5, 560., p.dim)
+                .max_lines(1)
+                .absolute(0., 0.),
+        )
+        .child(
+            el().key("browser-preview-volume")
+                .size(slider_w, 14. * u)
+                .absolute(x, y)
+                .radius(7. * u)
+                .fill(p.grid)
+                .role("slider")
+                .label("Preview volume")
+                .focusable(true)
+                .on_drag(|s: &mut Studio, drag: &mut rune::Drag, tx: &mut Tx| {
+                    s.browser.preview.set_volume(drag.x / drag.w.max(1.));
+                    persist_query(s);
+                    tx.instant();
+                })
+                .child(
+                    el().size(slider_w * volume, 14. * u)
+                        .radius(7. * u)
+                        .fill(p.accent),
+                ),
+        )
+}
+
 // Slider and gap (14 + 10), then two button rows (28 + 8 each).
 const DOCK_PREVIEW_ACTIONS_H: f32 = 96.;
 
@@ -1651,7 +1761,6 @@ fn dock_preview(s: &Studio, p: &Palette, width: f32, height: f32) -> El {
         .size(width, height)
         .fill(p.bg);
     let forge = s.browser.selected_forge;
-    let playing = s.browser.preview.is_playing();
     let inner = width - 16. * u;
     let volume_y = height - DOCK_PREVIEW_ACTIONS_H * u;
     let top = volume_y + 24. * u;
@@ -1731,56 +1840,9 @@ fn dock_preview(s: &Studio, p: &Palette, width: f32, height: f32) -> El {
             );
         }
     }
-    let volume = s.browser.preview.volume().clamp(0., 1.);
     panel = panel
-        .child(
-            p.control(
-                "browser-play",
-                if playing { "Stop" } else { "Play" },
-                62.,
-                playing,
-                |s| s.browser.preview.toggle_playback(!s.null),
-            )
-            .absolute(8. * u, top),
-        )
-        .child(
-            p.control(
-                "browser-loop",
-                "Loop",
-                56.,
-                s.browser.preview.looping(),
-                |s| {
-                    let enable = !s.browser.preview.looping();
-                    s.browser.preview.set_looping(enable);
-                },
-            )
-            .absolute(76. * u, top),
-        )
-        .child(
-            p.control("browser-clear", "Clear", 56., false, |s| {
-                s.browser.preview.clear();
-                s.browser.selected_path = None;
-                s.browser.selected_media = None;
-                s.browser.selected_forge = None;
-            })
-            .absolute(138. * u, top),
-        )
-        .child(
-            el().key("browser-preview-volume")
-                .role("slider")
-                .label("Preview volume")
-                .size(inner, 14. * u)
-                .absolute(8. * u, volume_y)
-                .fill(p.grid)
-                .on_drag(|s: &mut Studio, d: &mut rune::Drag, tx: &mut Tx| {
-                    s.browser
-                        .preview
-                        .set_volume((d.x / d.w.max(1.)).clamp(0., 1.));
-                    persist_query(s);
-                    tx.instant();
-                })
-                .child(el().size(inner * volume, 14. * u).fill(p.accent)),
-        );
+        .child(preview_transport(s, p, inner).absolute(8. * u, top))
+        .child(preview_volume(s, p, inner, false).absolute(8. * u, volume_y));
     if volume_y >= 26. * u {
         let title = forge
             .map(str::to_owned)
@@ -1863,7 +1925,6 @@ fn preview_panel(s: &Studio, p: &Palette, x: f32, width: f32, height: f32) -> El
             .unwrap_or_else(|| "Ready".into()),
         PreviewStatus::Failed(error) => format!("Preview failed: {}", short(error, 72)),
     };
-    let playing = s.browser.preview.is_playing();
     let position = s.browser.preview.position_fraction();
 
     // Bottom-up sticky action chain. Every section y derives from the panel
@@ -1886,13 +1947,10 @@ fn preview_panel(s: &Studio, p: &Palette, x: f32, width: f32, height: f32) -> El
     };
     cursor -= 8. * u;
     cursor -= 14. * u;
-    let volume_y = cursor;
-    let volume_label_y = if captions {
+    if captions {
         cursor -= 14. * u;
-        Some(cursor)
-    } else {
-        None
-    };
+    }
+    let volume_y = cursor;
     cursor -= 8. * u;
     cursor -= 28. * u;
     let controls_y = cursor;
@@ -1986,72 +2044,8 @@ fn preview_panel(s: &Studio, p: &Palette, x: f32, width: f32, height: f32) -> El
         }
     }
     panel = panel
-        .child(
-            p.control(
-                "browser-play",
-                if playing { "Stop" } else { "Play" },
-                62.,
-                playing,
-                move |s| s.browser.preview.toggle_playback(!s.null),
-            )
-            .absolute(12. * u, controls_y),
-        )
-        .child(
-            p.control(
-                "browser-loop",
-                "Loop",
-                56.,
-                s.browser.preview.looping(),
-                |s| {
-                    let looping = !s.browser.preview.looping();
-                    s.browser.preview.set_looping(looping);
-                },
-            )
-            .absolute(80. * u, controls_y),
-        )
-        .child(
-            p.control("browser-clear", "Clear", 56., false, |s| {
-                s.browser.preview.clear();
-                s.browser.selected_path = None;
-                s.browser.selected_media = None;
-                s.browser.selected_forge = None;
-            })
-            .absolute(142. * u, controls_y),
-        );
-    let volume_w = inner.max(80. * u);
-    let volume = s.browser.preview.volume().clamp(0.0, 1.0);
-    if let Some(volume_label_y) = volume_label_y {
-        panel = panel.child(
-            p.label(format!("Volume {:.0}%", volume * 100.), 10.5, 560., p.dim)
-                .max_lines(1)
-                .absolute(12. * u, volume_label_y),
-        );
-    }
-    panel = panel.child(
-        el().key("browser-preview-volume")
-            .size(volume_w, 14. * u)
-            .absolute(12. * u, volume_y)
-            .radius(7. * u)
-            .fill(p.grid)
-            .role("slider")
-            .label("Preview volume")
-            .focusable(true)
-            .on_drag(move |s: &mut Studio, drag: &mut rune::Drag, tx: &mut Tx| {
-                let value = if drag.w > 0.0 {
-                    (drag.x / drag.w).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                s.browser.preview.set_volume(value);
-                persist_query(s);
-                tx.instant();
-            })
-            .child(
-                el().size(volume_w * volume, 14. * u)
-                    .radius(7. * u)
-                    .fill(p.accent),
-            ),
-    );
+        .child(preview_transport(s, p, inner).absolute(12. * u, controls_y))
+        .child(preview_volume(s, p, inner, captions).absolute(12. * u, volume_y));
     if s.browser.import.is_some() {
         return panel.child(
             p.label("Double-click to import at playhead", 11., 600., p.dim)
@@ -3846,6 +3840,13 @@ mod tests {
         assert!(rt.find("browser-forge-genre-filter").is_some());
         assert!(rt.find("browser-forge-character-filter").is_some());
 
+        let volume = rt.state.browser.preview.volume();
+        assert!(!rt.state.browser.preview.normalize());
+        rt.click("browser-preview-normalize");
+        rt.frame(0.016);
+        assert!(rt.state.browser.preview.normalize());
+        assert_eq!(rt.state.browser.preview.volume(), volume);
+
         rt.click("browser-forge-bank-filter");
         rt.frame(0.016);
         assert!(
@@ -3971,6 +3972,7 @@ mod tests {
                 "browser-play",
                 "browser-loop",
                 "browser-clear",
+                "browser-preview-normalize",
                 "browser-preview-volume",
                 "browser-target-arrange",
                 "browser-target-track",
