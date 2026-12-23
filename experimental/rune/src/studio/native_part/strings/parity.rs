@@ -1356,3 +1356,254 @@ fn two_strings_parts_distinguish_pending_draft_across_reorder_lock_history_fork_
     assert_eq!(score_digest(&rt.state, track_b)?, digest_b0);
     Ok(())
 }
+
+#[test]
+fn strings_performance_retrigger_release_lanes_reopen_pcm_and_preview_focus_loss()
+-> anyhow::Result<()> {
+    use crate::typing;
+    use rizz_engine::automation::{Point, Shape};
+    use rizzdaw_rune::controller::manifold::{Lanes, Values};
+    use std::time::{Duration, Instant};
+
+    let render_pcm = |s: &mut Studio,
+                      track: rizz_core::TrackId,
+                      dev: rizz_core::DeviceId|
+     -> anyhow::Result<Vec<f32>> {
+        let req = s.song.ctl.prepare_manifold_print(track, dev, 2880)?;
+        let prepared = req.render_native()?;
+        let clip_id = s.song.ctl.commit_manifold_print(prepared)?;
+        let clip = s
+            .song
+            .doc()
+            .track(track)
+            .unwrap()
+            .clips()
+            .iter()
+            .find(|c| c.id() == clip_id)
+            .unwrap();
+        let media = s.song.doc().media().get(&clip.media()).unwrap();
+        let mut wav = hound::WavReader::open(media.path_absolute())?;
+        let pcm: Vec<f32> = wav
+            .samples::<f32>()
+            .collect::<std::result::Result<_, _>>()?;
+        assert!(s.song.ctl.undo()?);
+        s.song.reindex();
+        Ok(pcm)
+    };
+    let slice_peak_rms = |pcm: &[f32], start_frame: usize, end_frame: usize| -> (f32, f32) {
+        let lo = (start_frame * 2).min(pcm.len());
+        let hi = (end_frame * 2).min(pcm.len());
+        let seg = &pcm[lo..hi];
+        if seg.is_empty() {
+            return (0., 0.);
+        }
+        let mut peak = 0.0_f32;
+        let mut sum_sq = 0.0_f64;
+        for &v in seg {
+            peak = peak.max(v.abs());
+            sum_sq += f64::from(v) * f64::from(v);
+        }
+        (peak, (sum_sq / seg.len() as f64).sqrt() as f32)
+    };
+    let diff_rms = |a: &[f32], b: &[f32]| -> f32 {
+        let n = a.len().min(b.len()).max(1);
+        let sum_sq: f64 = a
+            .iter()
+            .zip(b.iter())
+            .map(|(&x, &y)| {
+                let d = f64::from(x - y);
+                d * d
+            })
+            .sum();
+        (sum_sq / n as f64).sqrt() as f32
+    };
+
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&dir.path().join("StringsPerf.rizz"))?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    s.song.ctl.set_tempo(120.)?;
+    s.switch(crate::Page::Arrange);
+    s.layout = Default::default();
+    crate::workspace::open(&mut s);
+    crate::workspace::activate_editor(&mut s, crate::workspace::Panel::Strings);
+
+    let snap = s.song.doc().clone();
+    let track = s.song.ctl.add_manifold_track(&snap)?;
+    s.song.reindex();
+    let ti = s
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == track)
+        .unwrap();
+    s.select_track(ti);
+    let (_, part0) = selected(&s).unwrap();
+    let dev = part0.instance();
+
+    let manual_base = Values {
+        decay: 2.5,
+        brightness: 0.55,
+        pick_position: 0.28,
+        stiffness: 0.18,
+        bow_pressure: 0.0,
+        stereo_width: 0.4,
+        level: 0.75,
+    };
+    let snap = s.song.doc().clone();
+    s.song
+        .ctl
+        .apply_string_patch(&snap, track, dev, manual_base, Attack::Pluck)?;
+
+    // 1. Soft vs hard retrigger + release (lanes OFF).
+    let make_notes = |vel: u8| {
+        vec![
+            super::super::Note {
+                occurrence: 1,
+                channel: 0,
+                key: 60,
+                velocity: vel,
+                start: 0,
+                duration: 480,
+            },
+            super::super::Note {
+                occurrence: 2,
+                channel: 0,
+                key: 60,
+                velocity: vel,
+                start: 480,
+                duration: 480,
+            },
+        ]
+    };
+    let snap = s.song.doc().clone();
+    s.song
+        .ctl
+        .replace_manifold_notes(&snap, track, dev, make_notes(32))?;
+    let soft_pcm = render_pcm(&mut s, track, dev)?;
+    let (soft_atk1, _) = slice_peak_rms(&soft_pcm, 0, 12_000);
+    let (soft_retrig, _) = slice_peak_rms(&soft_pcm, 12_000, 24_000);
+    let (_, soft_tail_rms) = slice_peak_rms(&soft_pcm, 24_000, soft_pcm.len() / 2);
+
+    let snap = s.song.doc().clone();
+    s.song
+        .ctl
+        .replace_manifold_notes(&snap, track, dev, make_notes(120))?;
+    let hard_off_pcm = render_pcm(&mut s, track, dev)?;
+    let (hard_atk1, _) = slice_peak_rms(&hard_off_pcm, 0, 12_000);
+    let (hard_retrig, _) = slice_peak_rms(&hard_off_pcm, 12_000, 24_000);
+    let (_, hard_off_tail_rms) = slice_peak_rms(&hard_off_pcm, 24_000, hard_off_pcm.len() / 2);
+
+    assert!(
+        hard_atk1 > soft_atk1 * 1.5,
+        "hard={hard_atk1} soft={soft_atk1}"
+    );
+    assert!(
+        hard_retrig > soft_retrig * 1.5,
+        "retrig hard={hard_retrig} soft={soft_retrig}"
+    );
+    assert!(hard_off_tail_rms > 1e-4 && soft_tail_rms > 1e-5);
+
+    // 2. Enable decay + brightness lanes while verifying stored manual base is preserved.
+    let lanes = Lanes {
+        decay: vec![
+            Point {
+                tick: 0,
+                value: 0.25,
+                shape: Shape::Linear,
+            },
+            Point {
+                tick: 480,
+                value: 8.0,
+                shape: Shape::Linear,
+            },
+        ],
+        brightness: vec![
+            Point {
+                tick: 0,
+                value: 0.12,
+                shape: Shape::Linear,
+            },
+            Point {
+                tick: 480,
+                value: 1.0,
+                shape: Shape::Linear,
+            },
+        ],
+    };
+    let snap = s.song.doc().clone();
+    s.song
+        .ctl
+        .apply_manifold_edit(&snap, track, dev, manual_base, lanes)?;
+    s.song.reindex();
+    let (_, with_lanes) = selected(&s).unwrap();
+    assert_eq!(with_lanes.base(), manual_base);
+    assert_eq!(with_lanes.lanes().decay.len(), 2);
+    assert_eq!(with_lanes.lanes().brightness.len(), 2);
+
+    let hard_on_pcm = render_pcm(&mut s, track, dev)?;
+    let (_, hard_on_tail_rms) = slice_peak_rms(&hard_on_pcm, 24_000, hard_on_pcm.len() / 2);
+    let lane_delta = diff_rms(&hard_off_pcm, &hard_on_pcm);
+    eprintln!(
+        "I13_PERF frames_off={} frames_on={} soft_atk={soft_atk1:.5} hard_atk={hard_atk1:.5} soft_retrig={soft_retrig:.5} hard_retrig={hard_retrig:.5} tail_off_rms={hard_off_tail_rms:.5} tail_on_rms={hard_on_tail_rms:.5} lane_delta_rms={lane_delta:.5}",
+        hard_off_pcm.len() / 2,
+        hard_on_pcm.len() / 2
+    );
+    assert!(lane_delta > 1e-3, "lane delta too small: {lane_delta}");
+    assert!(
+        hard_on_tail_rms > hard_off_tail_rms,
+        "longer decay lane at retrigger should increase tail RMS: on={hard_on_tail_rms} off={hard_off_tail_rms}"
+    );
+
+    // 3. Cold reopen preserves manual base, lanes, and exact rendered PCM.
+    let saved_path = dir.path().join("StringsPerfSaved.rizz");
+    s.song.ctl.save_as(&saved_path)?;
+    let mut reopened = Studio::new(crate::Score::load(&saved_path, true)?);
+    let super::super::Source::Native(reopened_part) =
+        super::super::inspect(reopened.song.doc(), track, true)?
+    else {
+        anyhow::bail!("reopened track missing Strings instrument");
+    };
+    assert_eq!(reopened_part, with_lanes);
+    let reopened_pcm = render_pcm(&mut reopened, track, dev)?;
+    assert_eq!(reopened_pcm, hard_on_pcm);
+
+    // 4. Loss of preview focus prevents stuck or stray notes.
+    workspace_sync(&mut s);
+    let mut rt = compose(s);
+    let a = KeyEvent::from(Key::Text("a".into()));
+    click(&mut rt, "strings-keys");
+    rt.update(|s, tx| {
+        assert!(tx.focus_within("strings-keys"));
+        assert!(crate::studio_key_capture(s, &a, tx));
+    });
+    let until = Instant::now() + Duration::from_secs(15);
+    while !typing::ready(&rt.state) {
+        assert!(Instant::now() < until, "{}", rt.state.notice);
+        rt.update(|s, tx| {
+            typing::poll(s, tx);
+        });
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    rt.frame(0.016);
+    assert!(label(&rt, "strings-keys-map").contains("held A"));
+    // Lose preview focus while key A is still held.
+    rt.update(|_, tx| {
+        tx.focus("strings-pressure", true);
+    });
+    rt.frame(0.016);
+    rt.update(|s, tx| {
+        typing::poll(s, tx);
+        assert!(
+            !typing::up(s, &a, tx),
+            "held note must retire on focus loss"
+        );
+        assert!(
+            !crate::studio_key_capture(s, &a, tx),
+            "stray key after focus loss must not sound"
+        );
+    });
+    rt.frame(0.016);
+    assert!(!label(&rt, "strings-keys-map").contains("held A"));
+    Ok(())
+}
