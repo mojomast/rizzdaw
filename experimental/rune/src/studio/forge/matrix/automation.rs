@@ -495,6 +495,19 @@ fn compact_signed_lane_and_manual_controls_have_distinct_meanings() -> anyhow::R
     assert!(label(&rt, "forge-depth-1-value").contains(&summary));
     let audition = label(&rt, "forge-matrix-title");
     assert!(audition.contains("first 8 seconds") && audition.contains("omits local M2"));
+    let row_summary = label(&rt, "forge-matrix-row-1");
+    assert!(
+        row_summary.contains("The lane replaces manual depth during playback."),
+        "{row_summary}"
+    );
+    assert!(
+        row_summary.contains("Stored route depth remains the non-lane fallback."),
+        "{row_summary}"
+    );
+    assert!(
+        !row_summary.contains("Stored route depth applies until edited."),
+        "{row_summary}"
+    );
     let slider = "forge-matrix-1-depth";
     assert!(label(&rt, slider).contains("zero manual depth only"));
     let write = "forge-depth-1-write";

@@ -31,12 +31,15 @@ and depth-lane guards. It remains source-only for preview experiments.
 
 ## Matrix modulation versus rack macro ownership
 
-Matrix routes may name `macro1`…`macro8` as their source or via, but that only
+Matrix routes may name \macro1\..\macro8\ as their source or via, but that only
 selects the modulation signal for the patch. Rack macro ownership and mapping
-stay on the track's separate `org.rizzdaw.forge-rack` extension (`MusicRack`,
-`forge_rack`/`SetMacro` controller commands, and `rack.macro.N` automation), as
-documented in `studio/forge.rs` and `controller/forge.rs`. Matrix editing does
-not edit or claim rack macro ownership.
+stay on separate extensions: \org.rizzdaw.music-rack\ (\MusicRack\),
+\org.rizzdaw.forge-rack\ (\Mappings\, read through \orge_rack\ and written by
+the \SetMacro\ \ForgeEdit\ variant), and \org.rizzdaw.rack-macro-lanes\n(ack.macro.N\ automation), as documented in \studio/forge.rs\,
+\controller/forge.rs\, \crates/rizz-engine/src/music_rack.rs\,
+\crates/rizz-engine/src/forge_node/lanes/rack.rs\ and
+\crates/rizz-engine/src/rack/macro_lanes.rs\. Matrix editing does not edit or
+claim rack macro ownership.
 
 ## Delivered behavior
 

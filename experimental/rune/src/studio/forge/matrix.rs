@@ -635,6 +635,8 @@ pub(super) fn view(
         };
         let override_note = if row_view.depth.depth_overridden {
             "Manual depth override is present."
+        } else if lane.is_some() {
+            "Stored route depth remains the non-lane fallback."
         } else {
             "Stored route depth applies until edited."
         };
@@ -1111,7 +1113,10 @@ mod tests {
             applied["set"][depth_key.as_str()],
             expected["set"][depth_key.as_str()]
         );
-        assert!(applied["set"][depth_key.as_str()].as_f64().unwrap() < 0.);
+        assert!(
+            applied["set"][depth_key.as_str()].as_f64().unwrap() < 0.5,
+            "negative signed depth is stored as a normalized wire value below 0.5"
+        );
 
         // Undo restores the opened patch; redo restores the applied one.
         assert!(rt.state.song.ctl.undo()?);
