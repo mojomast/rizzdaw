@@ -754,9 +754,127 @@ fn grains_example_phrase_is_explicit_and_print_reopens_as_audio() -> Result<()> 
     Ok(())
 }
 
+fn finish_print_import(
+    s: &mut Studio,
+    job: Job,
+) -> Result<rizzdaw_rune::controller::BrowserImportDone> {
+    use rizzdaw_rune::controller::BrowserImportPoll;
+    finish(s, job)?;
+    let until = Instant::now() + Duration::from_secs(15);
+    loop {
+        match s.song.ctl.poll_browser_import() {
+            BrowserImportPoll::Running => {
+                assert!(Instant::now() < until);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            BrowserImportPoll::Finished(result) => return result.map_err(anyhow::Error::msg),
+            BrowserImportPoll::None => anyhow::bail!("No import: {}", s.notice),
+        }
+    }
+}
+
+#[test]
+fn collected_grain_print_moves_with_source_but_not_live_recipe() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let original = folder.path().join("Original");
+    fs::create_dir(&original)?;
+    let mut s = fixture_with(&original, |i| 1024 + (i % 64) as i16 * 32)?;
+    let source = s.song.doc().tracks()[0].clips()[0].id();
+    let capture = s.grain_panel.capture.as_mut().context("Missing source")?;
+    let Origin::Clip { crop, .. } = &mut capture.origin else {
+        anyhow::bail!("Expected project source");
+    };
+    crop.current = Span {
+        start: 2400,
+        end: 38400,
+    };
+    adjust(&mut s, Field::Pitch, 7.);
+    s.grain_panel.instrument.phrase.text = "60:48 - 67:112".into();
+    s.position = 1920;
+    let job = print_job(&mut s)?;
+    let done = finish_print_import(&mut s, job)?;
+    let expected = [
+        (source, 0, fs::read(original.join("Source.wav"))?),
+        (done.clip, 1920, fs::read(&done.path)?),
+    ];
+    let printed = s
+        .song
+        .doc()
+        .track(done.track)
+        .unwrap()
+        .clip(done.clip)
+        .unwrap();
+    let pcm = s
+        .song
+        .ctl
+        .native_audio(printed.media())
+        .context("Offline print")?;
+    assert!(pcm.channel(0).iter().any(|v| v.abs() > 0.001));
+    let channels = pcm.channels().to_vec();
+    let rate = pcm.sample_rate();
+    drop(pcm);
+    let saved = original.join("Printed.rizz");
+    s.song.ctl.save_as(&saved)?;
+    drop(s);
+
+    // Collect from disk, so an unsaved in-memory import cannot mask a bad save.
+    let collected = crate::Score::load(&saved, true)?
+        .ctl
+        .collect_copy(folder.path())?;
+    let moved = folder.path().join("Moved");
+    fs::rename(collected.parent().unwrap(), &moved)?;
+    fs::remove_dir_all(&original)?;
+    assert!(!collected.exists() && !done.path.exists());
+    let reopened = crate::Score::load(&moved.join(collected.file_name().unwrap()), true)?;
+    for (id, start, bytes) in expected {
+        let clip = reopened
+            .doc()
+            .tracks()
+            .iter()
+            .find_map(|t| t.clip(id))
+            .context("Missing moved clip")?;
+        assert_eq!(clip.start().get(), start);
+        let media = &reopened.doc().media()[&clip.media()];
+        let local = moved
+            .join(media.path_relative().context("Missing relative path")?)
+            .canonicalize()?;
+        assert!(local.starts_with(moved.canonicalize()?));
+        assert!(fs::read(local)? == bytes, "Collected WAV changed");
+        let audio = reopened
+            .ctl
+            .native_audio(clip.media())
+            .context("Offline moved clip")?;
+        if id == done.clip {
+            assert_eq!(audio.sample_rate(), rate);
+            assert!(audio.channels() == channels.as_slice(), "Print PCM changed");
+        }
+    }
+
+    // Reloading the verified source starts a fresh edit, not the printed recipe.
+    let fresh = mount(reopened)?;
+    assert!(fresh.grain_panel.instrument.phrase.text.is_empty());
+    assert!(!ready(&fresh));
+    let capture = fresh
+        .grain_panel
+        .capture
+        .as_ref()
+        .context("Source failed verification")?;
+    let Origin::Clip { crop, texture, .. } = &capture.origin else {
+        anyhow::bail!("Expected moved project source");
+    };
+    assert_eq!(
+        crop.current,
+        Span {
+            start: 0,
+            end: 48_000
+        }
+    );
+    assert_eq!(*texture, Texture::default());
+    Ok(())
+}
+
 #[test]
 fn printed_wav_imports_from_family_folder_at_captured_playhead() -> Result<()> {
-    use rizzdaw_rune::controller::BrowserImportPoll;
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut s = print_fixture(folder.path())?;
     let legacy = folder.path().join("Grain Prints");
@@ -765,18 +883,7 @@ fn printed_wav_imports_from_family_folder_at_captured_playhead() -> Result<()> {
     s.position = 1920;
     let job = print_job(&mut s)?;
     s.position = 7680;
-    finish(&mut s, job)?;
-    let until = Instant::now() + Duration::from_secs(15);
-    let done = loop {
-        match s.song.ctl.poll_browser_import() {
-            BrowserImportPoll::Running => {
-                assert!(Instant::now() < until);
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            BrowserImportPoll::Finished(result) => break result.map_err(anyhow::Error::msg)?,
-            BrowserImportPoll::None => anyhow::bail!("No import: {}", s.notice),
-        }
-    };
+    let done = finish_print_import(&mut s, job)?;
     assert!(done.created_track);
     let clip = s
         .song
