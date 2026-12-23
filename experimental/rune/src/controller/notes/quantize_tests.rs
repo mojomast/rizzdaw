@@ -163,6 +163,54 @@ fn quantize_rejects_invalid_batches_and_no_ops_preserve_redo() -> Result<()> {
 }
 
 #[test]
+fn quantize_all_keeps_terminal_chord_and_doubles_together() -> Result<()> {
+    use rizz_core::edit::TrimEdge;
+
+    // Unsorted, including a doubled pitch. The short tones could move
+    // forward to 3600, but that would cut 60 ticks off the longest voice.
+    let notes = [
+        note(3540, 40, 64, 72),
+        note(201, 50, 55, 88),
+        note(3540, 300, 60, 109),
+        note(3540, 90, 60, 93),
+    ];
+    let (_dir, mut ctl, id) = phrase(&notes)?;
+    let before = ctl.project().clone();
+    ctl.quantize_midi(&clip(&ctl, id))?;
+    let mut expected = notes;
+    for (n, start) in expected.iter_mut().zip([3360, 240, 3360, 3360]) {
+        n.start = start;
+    }
+    assert_eq!(
+        DocumentController::midi_grid(&clip(&ctl, id))?.notes,
+        expected
+    );
+    assert!(ctl.undo()?);
+    assert!(Arc::ptr_eq(&before, ctl.project()));
+
+    // A trim through one sustain pins only that chord. The independent
+    // attack still moves and every archived release is preserved.
+    ctl.trim_clip(id, TrimEdge::End, -1)?;
+    ctl.quantize_midi(&clip(&ctl, id))?;
+    let mut pinned = notes;
+    pinned[1].start = 240;
+    assert_eq!(
+        DocumentController::midi_grid(&clip(&ctl, id))?.notes,
+        pinned
+    );
+    assert!(ctl.undo()? && ctl.undo()?);
+
+    // Only the short voice collides at the shared destination. The whole
+    // operation, including the independent attack, must roll back.
+    ctl.insert_note(&clip(&ctl, id), 3360, 64, 40, 92)?;
+    let blocked = ctl.project().clone();
+    let err = ctl.quantize_midi(&clip(&ctl, id)).unwrap_err();
+    assert!(err.to_string().contains("already starts"), "{err}");
+    assert!(Arc::ptr_eq(&blocked, ctl.project()));
+    Ok(())
+}
+
+#[test]
 fn quantize_pattern_rejects_new_unisons_even_with_stationary_trimmed_tails() -> Result<()> {
     use rizz_core::edit::TrimEdge;
     for other in [note(255, 10, 60, 80), note(240, 140, 60, 80)] {

@@ -18,14 +18,7 @@ impl DocumentController {
 
     fn plan_across(&self, source: &Arc<Clip>, phrase: &[Note], at: i64) -> Result<Plan> {
         self.ensure_midi_batch_ready()?;
-        ensure!(
-            !phrase.is_empty() && phrase.len() <= MAX_NOTES,
-            "Copy 1–4096 notes first"
-        );
-        ensure!(
-            phrase.iter().all(|n| n.fits(MAX_BARS * BAR)),
-            "Invalid clipboard note"
-        );
+        let span = clipboard_span(phrase)?;
         let doc = self.project();
         let (index, track) = doc
             .tracks()
@@ -48,17 +41,10 @@ impl DocumentController {
             .get()
             .checked_add(at - offset)
             .context("Paste time overflow")?;
-        let earliest = phrase
-            .iter()
-            .map(|n| n.start)
-            .min()
-            .context("Empty clipboard")?;
-        let span = phrase
-            .iter()
-            .map(|n| n.start + n.duration - earliest)
-            .max()
-            .context("Empty clipboard")?;
-        let stop = start.checked_add(span).context("Paste time overflow")?;
+        let earliest = span.start;
+        let stop = start
+            .checked_add(span.end - earliest)
+            .context("Paste time overflow")?;
         // Keep document order intact. Check the entire span, including rests,
         // for gaps, overlaps, audio, locked clips and linked recipes.
         let mut path: Vec<_> = track
@@ -117,13 +103,16 @@ impl DocumentController {
                     tick + note.duration <= cursor,
                     "Note at tick {tick} crosses a clip boundary · shorten it first"
                 );
-                ensure!(begin + i < MAX_NOTES, "Pattern full at tick {tick}");
+                ensure!(
+                    begin + i < MAX_NOTES,
+                    "Pattern full at tick {tick} · paste fewer notes or free space within the {MAX_NOTES}-note limit"
+                );
                 note.start = (tick - origin)
                     .checked_add(offset)
                     .context("Source offset overflow")?;
                 ensure!(
                     window.contains(&note.start) && note.fits(window.end.min(grid.bars * BAR)),
-                    "Note at tick {tick} falls outside the played pattern"
+                    "Note at tick {tick} falls outside the played pattern · adjust the trim or paste point"
                 );
                 ensure!(
                     !existing.contains(&(note.start, note.key)),
@@ -140,7 +129,7 @@ impl DocumentController {
         }
         ensure!(
             cursor >= stop,
-            "Phrase extends beyond the last clip at tick {cursor}"
+            "Phrase extends beyond the last clip at tick {cursor} · start earlier or add an adjacent MIDI clip"
         );
         let mut tracks = doc.tracks().to_vec();
         tracks[index] = Arc::new((**track).clone().with_clips(clips));

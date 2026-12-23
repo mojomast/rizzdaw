@@ -95,6 +95,27 @@ impl Note {
     }
 }
 
+/// Clipboard coordinates are absolute source ticks, even after a cut. Check
+/// the full editable score before doing arithmetic. Only the relative span
+/// from first attack through final release has to fit the destination.
+fn clipboard_span(notes: &[Note]) -> Result<std::ops::Range<i64>> {
+    ensure!(
+        (1..=MAX_NOTES).contains(&notes.len()),
+        "Copy 1–{MAX_NOTES} notes first"
+    );
+    let mut first = EXISTING_BARS * BAR;
+    let mut end = 0;
+    for &note in notes {
+        ensure!(
+            note.fits(EXISTING_BARS * BAR),
+            "Invalid clipboard note · copy again from a pattern of up to {EXISTING_BARS} bars"
+        );
+        first = first.min(note.start);
+        end = end.max(note.start + note.duration);
+    }
+    Ok(first..end)
+}
+
 pub struct Grid {
     pub bars: i64,
     pub step: i64,
@@ -901,33 +922,27 @@ impl DocumentController {
         let mut inserted = 0..0;
         let window = self.midi_window(source);
         self.change_midi(source, "Paste notes", |grid| {
+            let span = clipboard_span(notes)?;
             let first = grid.notes.len();
             ensure!(
                 notes.len() <= MAX_NOTES - first,
-                "Too many notes for pattern"
+                "Only {} of {MAX_NOTES} note slots free · paste fewer notes or choose another pattern",
+                MAX_NOTES - first
             );
-            let earliest = notes
-                .iter()
-                .map(|n| n.start)
-                .min()
-                .context("No notes to paste")?;
             let length = grid.bars * BAR;
-            ensure!((0..length).contains(&at), "Paste outside pattern");
-            // The clipboard may come from a longer pattern. Bound both tick
-            // coordinates before shifting so even malformed inputs cannot overflow.
+            let duration = span.end - span.start;
             ensure!(
-                notes.iter().all(|n| n.fits(MAX_BARS * BAR)),
-                "Invalid clipboard note"
+                (0..length).contains(&at) && duration <= length - at,
+                "Paste outside pattern · need {duration} ticks · start earlier or paste across adjacent clips"
+            );
+            ensure!(
+                at >= window.start && at + duration <= window.end,
+                "Nothing pasted · phrase extends outside the trimmed clip · choose a point with {duration} playable ticks"
             );
             // Only pre-existing attacks block a paste. Keep doubles in the phrase.
             let existing: HashSet<_> = grid.notes.iter().map(|n| (n.start, n.key)).collect();
             for mut note in notes.iter().copied() {
-                note.start = at + (note.start - earliest);
-                ensure!(note.fits(length), "Paste outside pattern");
-                ensure!(
-                    note.start >= window.start && note.fits(window.end),
-                    "Nothing pasted · phrase extends outside the trimmed clip"
-                );
+                note.start = at + (note.start - span.start);
                 ensure!(
                     !existing.contains(&(note.start, note.key)),
                     "A note already starts here at this pitch"
@@ -1455,21 +1470,27 @@ impl DocumentController {
         })
     }
 
-    /// Quantize whole playable notes. At the score end, use the last grid
-    /// line that fits the full sustain. Placement trims still reject moves
-    /// beyond the playable window, and distinct attacks must stay distinct.
+    /// Move each chord as one attack. At the score end, use the last grid
+    /// line that fits the longest sustain. A trim crossing any member keeps
+    /// that onset stationary; new moves still have to fit the placement.
     pub fn quantize_midi(&mut self, source: &Arc<Clip>) -> Result<()> {
         self.ensure_midi_batch_ready()?;
         let window = self.midi_window(source);
         self.change_midi(source, "Quantize pattern", |grid| {
             let length = grid.bars * BAR;
             let step = grid.step;
+            let mut holds = HashMap::with_capacity(grid.notes.len());
+            for note in &grid.notes {
+                let longest = holds.entry(note.start).or_insert(note.duration);
+                *longest = (*longest).max(note.duration);
+            }
             let mut changed = false;
             let mut origins = HashMap::with_capacity(grid.notes.len());
             for note in &mut grid.notes {
                 let before = *note;
-                if note.start >= window.start && note.fits(window.end) {
-                    let last = (length - note.duration) / step * step;
+                let hold = holds[&before.start];
+                if note.start >= window.start && note.start + hold <= window.end {
+                    let last = (length - hold) / step * step;
                     note.start = ((note.start + step / 2) / step * step).min(last);
                     before.check_timing(&window, *note)?;
                     changed |= before != *note;

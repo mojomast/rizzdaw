@@ -38,6 +38,87 @@ fn schedule(ctl: &DocumentController, id: TrackId) -> Result<Vec<CompiledNote>> 
 }
 
 #[test]
+fn cut_from_bar_64_pastes_into_one_bar_and_across_a_seam() -> Result<()> {
+    let dir = Folder(std::env::temp_dir().join(format!("late-cut-{}", ClipId::new())));
+    fs::create_dir(&dir.0)?;
+    let path = DocumentController::create(&dir.0.join("Late.rizz"))?;
+    let mut ctl = DocumentController::open(path, true)?;
+    let track = ctl.project().tracks()[0].id();
+    let short = ctl.append_midi(track)?;
+    // Two consecutive 120-tick strikes ending exactly at the 64-bar limit.
+    let file = dir.0.join("Late.mid");
+    fs::write(
+        &file,
+        b"MThd\0\0\0\x06\0\0\0\x01\x03\xc0MTrk\0\0\0\x16\
+        \x8e\xfe\x10\x90\x40\x5a\x78\x80\x40\0\
+        \0\x90\x43\x6e\x78\x80\x43\0\0\xff\x2f\0",
+    )?;
+    let long = ctl.import_midi(track, &file)?;
+    let clip = |ctl: &DocumentController, id| ctl.project().tracks()[0].clip(id).unwrap().clone();
+    let source = clip(&ctl, long);
+    let notes = DocumentController::midi_grid(&source)?.notes;
+    assert_eq!((notes[0].start, notes[1].start), (245_520, 245_640));
+    let original = ctl.project().clone();
+    ctl.remove_notes(&source, &[0, 1])?;
+    let cut = ctl.project().clone();
+    let target = clip(&ctl, short);
+    let depth = ctl.undo_stack().undo_len();
+    let invalid = [Note {
+        duration: 121,
+        ..notes[1]
+    }];
+    for bad in [&invalid[..], &vec![notes[0]; 4097][..]] {
+        assert!(ctl.paste_notes(&target, bad, 0).is_err());
+        assert!(ctl.preview_notes_across(&target, bad, 0).is_err());
+        assert!(ctl.paste_notes_across(&target, bad, 0).is_err());
+    }
+    assert!(ctl.paste_notes(&target, &notes, 3601).is_err());
+    assert!(ctl.paste_notes_across(&target, &notes, 3721).is_err());
+    assert!(Arc::ptr_eq(ctl.project(), &cut));
+    assert_eq!(ctl.undo_stack().undo_len(), depth);
+
+    assert_eq!(ctl.paste_notes(&target, &notes, 3600)?, 0..2);
+    assert_eq!(
+        DocumentController::midi_grid(&clip(&ctl, short))?.notes,
+        [
+            Note {
+                start: 3600,
+                ..notes[0]
+            },
+            Note {
+                start: 3720,
+                ..notes[1]
+            }
+        ]
+    );
+    assert!(ctl.undo()?);
+    assert_eq!(
+        ctl.preview_notes_across(&target, &notes, 3720)?,
+        [(0, 1), (3840, 1)]
+    );
+    assert!(Arc::ptr_eq(ctl.project(), &cut));
+    assert_eq!(ctl.paste_notes_across(&target, &notes, 3720)?, (0..1, 2));
+    assert_eq!(ctl.undo_stack().undo_len(), depth + 1);
+    assert_eq!(
+        DocumentController::midi_grid(&clip(&ctl, short))?.notes,
+        [Note {
+            start: 3720,
+            ..notes[0]
+        }]
+    );
+    assert_eq!(
+        DocumentController::midi_grid(&clip(&ctl, long))?.notes,
+        [Note {
+            start: 0,
+            ..notes[1]
+        }]
+    );
+    assert!(ctl.undo()? && ctl.undo()?);
+    assert!(Arc::ptr_eq(ctl.project(), &original));
+    Ok(())
+}
+
+#[test]
 fn across_clips_paste_owns_each_seam_and_rolls_back_late_failures() -> Result<()> {
     let dir = Folder(std::env::temp_dir().join(format!("seams-{}", ClipId::new())));
     fs::create_dir(&dir.0)?;
@@ -206,7 +287,11 @@ fn six_boundaries_distinguish_rejected_placements_from_trimmed_attacks() -> Resu
         let err = ctl
             .paste_notes(&clip(&ctl, id), &[pickup], CUT)
             .unwrap_err();
-        assert_eq!(err.to_string(), "Paste outside pattern");
+        assert!(
+            err.to_string()
+                .contains("Paste outside pattern · need 121 ticks"),
+            "{err}"
+        );
         assert!(Arc::ptr_eq(&before, ctl.project()));
     }
     assert_eq!(schedule(&ctl, track)?.len(), 969);
