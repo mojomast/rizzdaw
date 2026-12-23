@@ -68,8 +68,14 @@ impl History {
 
     pub fn limits(&self, edge: Edge) -> (u64, u64) {
         match edge {
-            Edge::Start => (self.bounds.start, self.current.end - 2),
-            Edge::End => (self.current.start + 2, self.bounds.end),
+            Edge::Start => (
+                self.bounds.start,
+                self.current.end.saturating_sub(2).max(self.bounds.start),
+            ),
+            Edge::End => (
+                self.current.start.saturating_add(2).min(self.bounds.end),
+                self.bounds.end,
+            ),
         }
     }
 
@@ -196,5 +202,19 @@ mod tests {
             assert_eq!(h.current.start, start);
         }
         assert!(!h.undo());
+    }
+
+    #[test]
+    fn one_frame_bounds_do_not_underflow_and_refuse_every_edit() {
+        let bounds = Span { start: 0, end: 1 };
+        let mut h = History::new(bounds);
+        assert_eq!(h.limits(Edge::Start), (0, 0));
+        assert_eq!(h.limits(Edge::End), (1, 1));
+        for v in ["0", "1", "2"] {
+            assert_eq!(h.parse(Edge::Start, v), None);
+            assert_eq!(h.parse(Edge::End, v), None);
+        }
+        assert!(!h.set(Span { start: 0, end: 1 }));
+        assert!(!h.set(Span { start: 0, end: 2 }));
     }
 }
