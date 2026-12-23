@@ -20,10 +20,10 @@ characterization test was added and is **not run or compiled** here.
 | Flow | Entry point in current Rune (`6bae058e`) | What it does today |
 |---|---|---|
 | Live Forge MIDI (`org.rizzdaw.live-midi: 1`) | `experimental/rune/src/controller/forge.rs:629` `start_forge_edit` -> `controller/forge/live.rs:313` `commit_live_named`; engine `crates/rizz-engine/src/forge_score.rs:361` `compile_live_midi` -> `forge_print.rs:120` `BoundSource::live_midi` -> `ForgeNode` | Edits commit synchronously and rebuild; notes are compiled once from clip patterns with no track effect pass. |
-| Legacy/saved Forge print | `controller/forge.rs:499` `render_forge`, `PrintInput::{Assignment,Midi,Reprint { old, patch }}` at `:476`; `controller/forge/retained.rs:190` `stage`; `apps/rizzdaw-cli/src/forge/reprint.rs` `RecipeScore::read/plan/stage`; engine `forge_print.rs:435-476` `PrintPlan::prepare` and `forge_score.rs:497-529` `Schedule::add` | Worker renders one compatibility WAV, embeds the CR-014 score, publishes on poll. Render key covers score, inputs, tempo and rate only. |
+| Legacy/saved Forge print | `controller/forge.rs:499` `render_forge`, `PrintInput::{Assignment,Midi,Reprint { old, patch }}` at `:476`; `controller/forge/retained.rs:190` `stage`; `apps/rizzdaw-cli/src/forge/reprint.rs` `forge::reprint::RecipeScore::read/plan/stage`; engine `forge_print.rs:435-476` `PrintPlan::prepare` and `forge_score.rs:497-529` `Schedule::add` | Worker renders one compatibility WAV, embeds the CR-014 score, publishes on poll. Render key covers score, inputs, tempo and rate only. |
 | Printed MIDI edit | `controller/forge/retained.rs:116` `start_forge_midi_edit` + `PrintInput::Midi` -> `retained::stage` | Re-renders the print from edited embedded patterns; refuses linked clips (`retained.rs:19`). |
 | Native synth freeze | `controller/freeze.rs:179` `change_freeze` / `:171` `freeze_track`; engine `crates/rizz-engine/src/freeze.rs:136` `render_native`, `:174` `thaw` | Renders each pattern clip independently to its own WAV. Refuses `org.rizzdaw.link`, Forge/live MIDI, comps/crossfades, locks and non-neutral racks (`controller/freeze.rs:25-56`). |
-| U01 Pattern arp lane (parallel branch `task/s1-ui01-u01-arp` `606cdfd0`) | `studio/pattern_panel.rs:221` `build_arp_model`, `:493` `impl ArpLaneHost`, `:512` `emit_arp_lane`, `:920` `commit`; `studio/workspace_ui/patterns.rs:175` reducer; `controller/manifold/pattern.rs:95` `Rhythm::notes_for`, `:151` `preview_append`, `:43` `Take::commit` -> `controller/notes.rs:1582` `record_midi` | A draft Euclidean rhythm + per-step pitch offsets, baked into concrete notes on Commit. `ArpLaneModel` has `gates_supported: false` and `offsets_supported` only; `preview_append`/`Take::commit` never read a track extension. No live/print/reprint job. |
+| U01 Pattern arp lane (parallel branch `task/s1-ui01-u01-arp` `606cdfd0`) | `studio/pattern_panel.rs:221` `build_arp_model`, `:493` `impl ArpLaneHost`, `:512` `emit_arp_lane`, `:920` `commit`; `studio/workspace_ui/patterns.rs:175` reducer; `controller/manifold/pattern.rs:95` `Rhythm::notes_for`, `:151` `preview_append`, `:43` `Take::commit` -> `controller/notes.rs:1582` `record_midi` | A draft Euclidean rhythm + per-step pitch offsets, baked into concrete notes on Commit. `ArpLaneModel` has `gates_supported: false` and `offsets_supported` only; `preview_append`/`Take::commit` never read an `org.rizzdaw.midi-fx` track chain and do not apply plan-time MIDI FX or reprint keys. No live/print/reprint job. |
 
 ### Measured gap
 
@@ -36,9 +36,10 @@ characterization test was added and is **not run or compiled** here.
   in `crates/rizz-engine/src/lib.rs`.
 * Historic K5 reference diff `800e9fbf..314efdd5`: **25 files, +2483/-86, 20
   commits** (4 new engine files in `midi_fx/`: `mod.rs` 300 lines,
-  `resolved.rs` 61, `transform.rs` 270, `tests.rs` 455; 7 modified engine
-  files; 1 new persist module + 4 modified persist files; 2 CLI files; 2
-  Classic app files). **0** files under `experimental/`.
+  `resolved.rs` 61, `transform.rs` 270, `tests.rs` 455; 9 modified engine
+  files; 3 engine test files; 1 new persist module + 1 new persist wire test
+  + 3 modified persist files; 2 CLI files; 2 Classic app files). **0** files
+  under `experimental/`.
 * K5's specification (`docs/next-level/k-compose.md:77-95`) requires plan
   compile-time note-list transforms, the `org.rizzdaw.midi-fx` v1 track
   extension (max 8 effects), six effect kinds, and applicability to Forge,
@@ -49,7 +50,7 @@ characterization test was added and is **not run or compiled** here.
   `instrument::Score::pattern` (`instrument.rs:111`), `freeze::render_native`
   (`freeze.rs:136`) / `thaw` (`:174`), `forge_print::PrintPlan::prepare`
   (`forge_print.rs:435-476`) and `music_rack::expand` (`music_rack.rs:277`).
-  `forge_print::RecipeScore::read` (`apps/rizzdaw-cli/src/forge/reprint.rs:54`)
+  `forge::reprint::RecipeScore::read` (`apps/rizzdaw-cli/src/forge/reprint.rs:21-53`)
   preflights the saved slot directly without an owner-extension shadow.
 * Persistence treats unknown track keys as opaque extras (`crates/rizz-persist/src/dto.rs:7,142-169`),
   so a K5-authored `org.rizzdaw.midi-fx` record is decoded, preserved and
@@ -226,8 +227,10 @@ not re-run here).
 `experimental/rune/tests/nl1_compat.rs`:
 `k5_midi_fx_track_record_is_preserved_but_not_applied_by_rune`
 
-It creates a live Forge track with one C4 note, injects the K5 chord record
-into the saved wire, reopens it and asserts:
+It creates a live Forge track with one C4 note and derives that track's wire
+index from the `TrackId` returned by `add_forge_track` (the project also
+contains the default seeded audio track), injects the K5 chord record into the
+selected track in the saved wire, reopens it by that `TrackId` and asserts:
 
 1. `Controller::open` accepts the project and preserves the exact
    `org.rizzdaw.midi-fx` value in track passthrough;
