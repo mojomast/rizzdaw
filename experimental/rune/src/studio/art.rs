@@ -1278,6 +1278,8 @@ impl Palette {
             .on_payload_hover(move |s: &mut Studio, hover, _tx: &mut rune::Tx| {
                 if hover.left() {
                     s.edit.file_drop = None;
+                    #[cfg(feature = "workspace-experimental")]
+                    clear_file_drop_overlay(s);
                     return;
                 }
                 let Some(point) = hover.point() else {
@@ -1292,10 +1294,32 @@ impl Palette {
                 );
                 if hover.payload().is::<super::browser::BrowserForgeDrag>() {
                     target.kind = super::edit::FileDropKind::ForgePreset;
-                    if target.lane.is_none() {
-                        s.edit.file_drop = None;
-                        return;
+                }
+                // U09: describe the real in-app payload and resolved target
+                // honestly. Forge presets over blank space and unsupported
+                // audio files stay visible as refusing targets instead of
+                // silently disappearing or borrowing the lane highlight.
+                #[cfg(feature = "workspace-experimental")]
+                let payload_ok = match drop_payload_info(&hover) {
+                    Some(info) => {
+                        sync_file_drop_overlay(s, &info, target);
+                        info.audio_supported
                     }
+                    None => {
+                        clear_file_drop_overlay(s);
+                        false
+                    }
+                };
+                #[cfg(feature = "workspace-experimental")]
+                let invalid =
+                    (target.kind == super::edit::FileDropKind::ForgePreset && target.lane.is_none())
+                        || !payload_ok;
+                #[cfg(not(feature = "workspace-experimental"))]
+                let invalid =
+                    target.kind == super::edit::FileDropKind::ForgePreset && target.lane.is_none();
+                if invalid {
+                    s.edit.file_drop = None;
+                    return;
                 }
                 if s.edit.file_drop != Some(target) {
                     s.edit.file_drop = Some(target);
@@ -1314,6 +1338,8 @@ impl Palette {
                         drop_metrics,
                     );
                     s.edit.file_drop = None;
+                    #[cfg(feature = "workspace-experimental")]
+                    clear_file_drop_overlay(s);
                     super::browser::start_row_import(
                         s,
                         &drag.path,
@@ -1338,6 +1364,8 @@ impl Palette {
                         drop_metrics,
                     );
                     s.edit.file_drop = None;
+                    #[cfg(feature = "workspace-experimental")]
+                    clear_file_drop_overlay(s);
                     super::browser_forge::apply_drop(s, drag.preset, target.lane);
                     tx.instant();
                 },
@@ -2258,6 +2286,26 @@ impl Palette {
                     ),
             );
         }
+        // U09: honest payload + target card for live in-app browser drags.
+        // Absent whenever no real payload drag is over the arrangement; never
+        // shown for OS file drops (Rune provides no hover state for them).
+        #[cfg(feature = "workspace-experimental")]
+        if let Some(model) = s
+            .edit
+            .file_drop_overlay
+            .as_ref()
+            .filter(|model| model.active)
+        {
+            let panel = crate::workspace_ui::drop_overlay::target_card(
+                &s.edit.file_drop_ui,
+                self.tokens,
+                model,
+            );
+            let card = crate::workspace_ui::drop_overlay::CARD_WIDTH;
+            let px = (x + width - card - 8. * u).max(x + 4. * u);
+            let py = (ruler + 6. * u).min((h - 104. * u).max(4. * u));
+            body = body.child(panel.absolute(px, py));
+        }
         s.viewport.set((left, ppt, width));
         s.cursor_position();
         body.child(
@@ -2629,6 +2677,149 @@ impl Palette {
                 .absolute(x, 23. * u),
         )
     }
+}
+
+#[cfg(feature = "workspace-experimental")]
+const FILE_DROP_OVERLAY_KEY: &str = "arrange";
+
+/// Real in-app payload identity for the arrangement target overlay (U09).
+#[cfg(feature = "workspace-experimental")]
+struct DropPayloadInfo {
+    label: String,
+    forge: bool,
+    audio_supported: bool,
+}
+
+/// Describe only typed browser payloads that Studio actually accepts.
+/// Operating-system drops arrive through Rune's `.on_drop_files` at release
+/// with no hover point, so they are never represented by this in-app overlay.
+#[cfg(feature = "workspace-experimental")]
+fn drop_payload_info(hover: &rune::PayloadHover) -> Option<DropPayloadInfo> {
+    use super::browser::{BrowserFileDrag, BrowserForgeDrag};
+    if let Some(drag) = hover.downcast_ref::<BrowserFileDrag>() {
+        let name = drag
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| drag.path.display().to_string());
+        let supported = drag.project.is_some()
+            || drag
+                .path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(rizzdaw_rune::controller::browser_index::is_audio_extension);
+        return Some(DropPayloadInfo {
+            label: format!("Audio file · {name}"),
+            forge: false,
+            audio_supported: supported,
+        });
+    }
+    hover
+        .downcast_ref::<BrowserForgeDrag>()
+        .map(|drag| DropPayloadInfo {
+            label: format!("Forge preset · {}", drag.preset),
+            forge: true,
+            audio_supported: true,
+        })
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn file_drop_row(
+    s: &Studio,
+    payload: &DropPayloadInfo,
+    target: super::edit::FileDropTarget,
+) -> crate::workspace_ui::drop_overlay::DropTarget {
+    use crate::workspace_ui::drop_overlay::DropTarget;
+    if !payload.audio_supported {
+        return DropTarget {
+            key: "unsupported".to_string(),
+            label: "File type cannot be imported — use WAV, FLAC or MP3 audio".to_string(),
+            accepts: false,
+        };
+    }
+    let forge = target.kind == super::edit::FileDropKind::ForgePreset;
+    let bar = 1. + target.tick as f32 / BAR;
+    let track_name = |lane: usize| {
+        s.song
+            .doc()
+            .tracks()
+            .get(lane)
+            .map(|track| track.name().to_owned())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| "Track".to_string())
+    };
+    match (target.lane, forge) {
+        (Some(lane), false) => DropTarget {
+            key: format!("lane-{lane}"),
+            label: format!(
+                "Track {:02} · {} — bar {:.2}",
+                lane + 1,
+                track_name(lane),
+                bar
+            ),
+            accepts: true,
+        },
+        (Some(lane), true) => DropTarget {
+            key: format!("lane-{lane}"),
+            label: format!(
+                "Track {:02} · {} — apply Forge preset",
+                lane + 1,
+                track_name(lane)
+            ),
+            accepts: true,
+        },
+        (None, false) => DropTarget {
+            key: "new-track".to_string(),
+            label: format!("New track — bar {:.2}", bar),
+            accepts: true,
+        },
+        (None, true) => DropTarget {
+            key: "no-lane".to_string(),
+            label: "No track lane — drop a Forge preset on an existing track".to_string(),
+            accepts: false,
+        },
+    }
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn sync_file_drop_overlay(
+    s: &mut Studio,
+    payload: &DropPayloadInfo,
+    mut target: super::edit::FileDropTarget,
+) {
+    use crate::workspace_ui::drop_overlay::DropOverlayModel;
+    if payload.forge {
+        target.kind = super::edit::FileDropKind::ForgePreset;
+    }
+    let row = file_drop_row(s, payload, target);
+    let revision = {
+        match &s.edit.file_drop_overlay {
+            Some(previous)
+                if previous.active
+                    && previous.payload_label.as_deref() == Some(payload.label.as_str())
+                    && previous.targets.len() == 1
+                    && previous.targets[0] == row =>
+            {
+                previous.revision
+            }
+            Some(previous) => previous.revision.saturating_add(1).max(1),
+            None => 1,
+        }
+    };
+    s.edit.file_drop_overlay = Some(DropOverlayModel {
+        key: FILE_DROP_OVERLAY_KEY.to_string(),
+        active: true,
+        payload_label: Some(payload.label.clone()),
+        targets: vec![row],
+        revision,
+    });
+    s.edit.file_drop_ui.pointer = Some((0.0, 0.0));
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn clear_file_drop_overlay(s: &mut Studio) {
+    s.edit.file_drop_overlay = None;
+    s.edit.file_drop_ui.pointer = None;
 }
 
 /// Viewport geometry needed to turn an arrangement-local browser-file drag
@@ -4961,6 +5152,504 @@ mod tests {
             tracks + 1,
             "Insert track executes the existing track command"
         );
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    fn afterglow_dir() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow")
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    fn drop_runtime(
+        project: &Path,
+        source: impl Fn() -> El + 'static,
+    ) -> anyhow::Result<Runtime<Studio>> {
+        let song = Score::load(project, true)?;
+        Ok(Runtime::new(
+            Studio::new(song),
+            move |s: &Studio, _: &mut Cx<Studio>| {
+                let p = Palette::new(s.style, 1100., 620., 1.);
+                el().size(1100., 620.)
+                    .child(p.arrangement(s, 1000., 620.).absolute(0., 0.))
+                    .child(source())
+            },
+            (1100., 620.),
+            Env::new(true, 1.),
+        ))
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    fn file_drag_source(path: PathBuf) -> impl Fn() -> El + 'static {
+        move || {
+            el().key("test-drop-source")
+                .absolute(1050., 10.)
+                .size(30., 30.)
+                .drag_payload(super::super::browser::BrowserFileDrag {
+                    path: path.clone(),
+                    project: None,
+                })
+        }
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    fn begin_payload_drag(rt: &mut Runtime<Studio>) {
+        rt.pointer_down(1065., 25.);
+        rt.pointer_move(1025., 25.);
+        assert!(
+            rt.is_app_dragging(),
+            "test payload source crosses the drag threshold"
+        );
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    fn element_text(rt: &Runtime<Studio>, key: &str) -> Option<String> {
+        rt.elements()
+            .into_iter()
+            .find(|element| !element.exiting && element.key.as_deref() == Some(key))
+            .and_then(|element| element.text)
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    fn drain_drop_import(rt: &mut Runtime<Studio>) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while rt.state.song.ctl.browser_import_active() {
+            assert!(std::time::Instant::now() < deadline, "{}", rt.state.notice);
+            rt.update(|s, tx| {
+                super::super::browser::poll(s, tx);
+            });
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn drop_overlay_names_real_payload_and_targets_only_during_a_browser_drag() -> anyhow::Result<()>
+    {
+        let project = afterglow_dir().join("Afterglow.rizz.json");
+        let wav = afterglow_dir().join("break.wav");
+        let mut rt = drop_runtime(&project, file_drag_source(wav))?;
+        rt.frame(0.0);
+        let doc = rt.state.song.doc().clone();
+        assert!(
+            rt.find("wui-drop-arrange-outer").is_none(),
+            "no drop billboard is mounted while no drag is active"
+        );
+        assert!(rt.state.edit.file_drop_overlay.is_none());
+
+        begin_payload_drag(&mut rt);
+        rt.pointer_move(300., 140.);
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.state
+                .edit
+                .file_drop_overlay
+                .as_ref()
+                .is_some_and(|model| model.active)
+        );
+        assert_eq!(
+            element_text(&rt, "wui-drop-arrange-payload").as_deref(),
+            Some("Audio file · break.wav")
+        );
+        assert!(rt.find("wui-drop-arrange-target-lane-1").is_some());
+        let label =
+            element_text(&rt, "wui-drop-arrange-target-label-0").expect("overlay target row text");
+        assert!(label.contains("Track 02"), "{label}");
+        assert!(label.contains("Soft sub"), "{label}");
+        assert!(label.contains("release to drop"), "{label}");
+
+        rt.pointer_move(300., 440.);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("wui-drop-arrange-target-new-track").is_some());
+        let label =
+            element_text(&rt, "wui-drop-arrange-target-label-0").expect("new-track target text");
+        assert!(label.contains("New track"), "{label}");
+        assert!(label.contains("release to drop"), "{label}");
+
+        rt.pointer_move(1050., 300.);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.edit.file_drop, None);
+        assert!(rt.state.edit.file_drop_overlay.is_none());
+        assert!(rt.find("wui-drop-arrange-outer").is_none());
+        rt.cancel_pointer();
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.is_app_dragging());
+        assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn forge_preset_over_blank_is_an_honest_refusal_and_leaves_project_unchanged()
+    -> anyhow::Result<()> {
+        let project = afterglow_dir().join("Afterglow.rizz.json");
+        let preset = rizz_dsp::forge::presets::ALL[0].name;
+        let mut rt = drop_runtime(&project, move || {
+            el().key("test-drop-source")
+                .absolute(1050., 10.)
+                .size(30., 30.)
+                .drag_payload(super::super::browser::BrowserForgeDrag { preset })
+        })?;
+        rt.frame(0.0);
+        let doc = rt.state.song.doc().clone();
+        let undo = rt.state.song.ctl.undo_stack().undo_len();
+        let tracks = rt.state.song.doc().tracks().len();
+        let media = rt.state.song.doc().media().len();
+
+        begin_payload_drag(&mut rt);
+        rt.pointer_move(300., 440.);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.edit.file_drop, None,
+            "an invalid Forge target never borrows the lane highlight"
+        );
+        assert!(rt.find("file-drop-lane").is_none());
+        assert!(rt.find("wui-drop-arrange-target-no-lane").is_some());
+        let expected = format!("Forge preset · {preset}");
+        assert_eq!(
+            element_text(&rt, "wui-drop-arrange-payload").as_deref(),
+            Some(expected.as_str())
+        );
+        let label = element_text(&rt, "wui-drop-arrange-target-label-0").expect("refusal text");
+        assert!(label.contains("No track lane"), "{label}");
+        assert!(label.contains("cannot accept"), "{label}");
+
+        rt.pointer_up(300., 440.);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.notice, "Drop the preset on an existing track");
+        assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+        assert_eq!(rt.state.song.doc().tracks().len(), tracks);
+        assert_eq!(rt.state.song.doc().media().len(), media);
+        assert!(!rt.state.song.ctl.browser_import_active());
+        assert!(rt.state.edit.file_drop_overlay.is_none());
+        assert!(rt.find("wui-drop-arrange-outer").is_none());
+
+        // Hovering a real lane is still accepted and names the real target.
+        begin_payload_drag(&mut rt);
+        rt.pointer_move(300., 140.);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.edit.file_drop.is_some());
+        assert!(rt.find("wui-drop-arrange-target-lane-1").is_some());
+        let label = element_text(&rt, "wui-drop-arrange-target-label-0").expect("lane target text");
+        assert!(label.contains("apply Forge preset"), "{label}");
+        assert!(label.contains("Track 02"), "{label}");
+        rt.cancel_pointer();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.edit.file_drop, None);
+        assert!(rt.state.edit.file_drop_overlay.is_none());
+        assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn browser_drop_places_clip_on_lane_undoes_redoes_and_survives_cold_reopen()
+    -> anyhow::Result<()> {
+        let dir =
+            std::env::temp_dir().join(format!("rizzdaw-u09-drop-{}", rizz_core::ProjectId::new()));
+        std::fs::create_dir_all(&dir)?;
+        for name in [
+            "Afterglow.rizz.json",
+            "break.wav",
+            "sub.wav",
+            "chords.wav",
+            "glass.wav",
+        ] {
+            std::fs::copy(afterglow_dir().join(name), dir.join(name))?;
+        }
+        let project = dir.join("Afterglow.rizz.json");
+        let wav = dir.join("break.wav");
+        let mut rt = drop_runtime(&project, file_drag_source(wav))?;
+        rt.frame(0.0);
+        let before_tracks = rt.state.song.doc().tracks().len();
+        let before_lane: Vec<_> = rt.state.song.doc().tracks()[1]
+            .clips()
+            .iter()
+            .map(|clip| clip.id())
+            .collect();
+        let before_clips = rt.state.song.clips;
+        let before_media = rt.state.song.doc().media().len();
+        let before_undo = rt.state.song.ctl.undo_stack().undo_len();
+
+        begin_payload_drag(&mut rt);
+        rt.pointer_move(192., 140.);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.edit.file_drop,
+            Some(super::super::edit::FileDropTarget {
+                lane: Some(1),
+                tick: 0,
+                kind: super::super::edit::FileDropKind::Audio,
+            }),
+            "hover and release share one geometry: lane 1 at bar 1"
+        );
+        assert!(rt.find("wui-drop-arrange-target-lane-1").is_some());
+        let label = element_text(&rt, "wui-drop-arrange-target-label-0").expect("lane target text");
+        assert!(label.contains("Track 02"), "{label}");
+        assert!(label.contains("bar 1.00"), "{label}");
+
+        rt.pointer_up(192., 140.);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.edit.file_drop_overlay.is_none());
+        assert!(rt.state.edit.file_drop.is_none());
+        assert!(
+            rt.state.song.ctl.browser_import_active(),
+            "release starts exactly one browser import: {}",
+            rt.state.notice
+        );
+        drain_drop_import(&mut rt);
+        assert!(!rt.state.song.ctl.browser_import_active());
+
+        let doc = rt.state.song.doc().clone();
+        assert_eq!(doc.tracks().len(), before_tracks, "lane drop adds no track");
+        let added: Vec<_> = doc.tracks()[1]
+            .clips()
+            .iter()
+            .filter(|clip| !before_lane.contains(&clip.id()))
+            .collect();
+        assert_eq!(
+            added.len(),
+            1,
+            "one drop imports one clip: {}",
+            rt.state.notice
+        );
+        assert_eq!(
+            added[0].start().get(),
+            0,
+            "clip lands at the hovered bar 1 tick 0"
+        );
+        assert_eq!(rt.state.song.clips, before_clips + 1);
+        assert_eq!(doc.media().len(), before_media + 1);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), before_undo + 1);
+        assert!(rt.state.notice.contains("Imported"), "{}", rt.state.notice);
+
+        // A stray release after the drag finished cannot duplicate the import.
+        rt.pointer_up(192., 140.);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.song.clips, before_clips + 1);
+        assert_eq!(
+            rt.state.song.doc().tracks()[1].clips().len(),
+            before_lane.len() + 1
+        );
+
+        assert!(rt.state.song.ctl.undo()?, "undo the import");
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.song.doc().tracks()[1].clips().len(),
+            before_lane.len()
+        );
+        assert_eq!(rt.state.song.doc().media().len(), before_media);
+        assert!(rt.state.song.ctl.redo()?, "redo the import");
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.song.doc().tracks()[1].clips().len(),
+            before_lane.len() + 1
+        );
+        assert_eq!(rt.state.song.doc().media().len(), before_media + 1);
+
+        let saved = dir.join("Drop Reopen.rizz");
+        let _ = rt.state.song.ctl.save_as_verified(&saved)?;
+        let expected_clips = rt.state.song.clips;
+        let expected_media = rt.state.song.doc().media().len();
+        drop(rt);
+        let reopened = Score::load(&saved, true)?;
+        assert_eq!(reopened.clips, expected_clips);
+        assert_eq!(reopened.doc().media().len(), expected_media);
+        assert_eq!(reopened.doc().tracks().len(), before_tracks);
+        assert_eq!(
+            reopened.doc().tracks()[1].clips().len(),
+            before_lane.len() + 1
+        );
+        drop(reopened);
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn browser_drop_on_empty_arrangement_appends_one_track_at_tick_zero() -> anyhow::Result<()> {
+        let project = afterglow_dir().join("Afterglow.rizz.json");
+        let wav = afterglow_dir().join("break.wav");
+        let mut rt = drop_runtime(&project, file_drag_source(wav))?;
+        rt.frame(0.0);
+        let before_tracks = rt.state.song.doc().tracks().len();
+        let before_clips = rt.state.song.clips;
+        let before_media = rt.state.song.doc().media().len();
+        let before_undo = rt.state.song.ctl.undo_stack().undo_len();
+
+        begin_payload_drag(&mut rt);
+        rt.pointer_move(192., 440.);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.edit.file_drop,
+            Some(super::super::edit::FileDropTarget {
+                lane: None,
+                tick: 0,
+                kind: super::super::edit::FileDropKind::Audio,
+            }),
+            "blank arrangement space targets a new track at bar 1"
+        );
+        assert!(rt.find("wui-drop-arrange-target-new-track").is_some());
+        let label = element_text(&rt, "wui-drop-arrange-target-label-0").expect("new-track text");
+        assert!(label.contains("New track"), "{label}");
+        assert!(label.contains("bar 1.00"), "{label}");
+
+        rt.pointer_up(192., 440.);
+        rt.frame(1.0 / 60.0);
+        drain_drop_import(&mut rt);
+        let doc = rt.state.song.doc().clone();
+        assert_eq!(doc.tracks().len(), before_tracks + 1);
+        let added_track = doc.tracks().last().expect("appended track");
+        assert_eq!(added_track.clips().len(), 1);
+        assert_eq!(added_track.clips()[0].start().get(), 0);
+        assert_eq!(rt.state.song.clips, before_clips + 1);
+        assert_eq!(rt.state.song.doc().media().len(), before_media + 1);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), before_undo + 1);
+        assert!(
+            rt.state.notice.contains("on a new track"),
+            "{}",
+            rt.state.notice
+        );
+
+        assert!(
+            rt.state.song.ctl.undo()?,
+            "one undo removes the track and clip"
+        );
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.song.doc().tracks().len(), before_tracks);
+        assert!(rt.state.song.ctl.redo()?, "redo restores the placement");
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.song.doc().tracks().len(), before_tracks + 1);
+        assert_eq!(
+            rt.state.song.doc().tracks().last().unwrap().clips()[0]
+                .start()
+                .get(),
+            0
+        );
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn browser_drop_escape_cancel_and_unsupported_inputs_leave_project_intact() -> anyhow::Result<()>
+    {
+        let project = afterglow_dir().join("Afterglow.rizz.json");
+        let wav = afterglow_dir().join("break.wav");
+        let mut rt = drop_runtime(&project, file_drag_source(wav))?;
+        rt.frame(0.0);
+        let doc = rt.state.song.doc().clone();
+        let undo = rt.state.song.ctl.undo_stack().undo_len();
+        let tracks = rt.state.song.doc().tracks().len();
+        let media = rt.state.song.doc().media().len();
+        let clips = rt.state.song.clips;
+
+        // Escape cancels a live payload drag while the target overlay is mounted.
+        begin_payload_drag(&mut rt);
+        rt.pointer_move(300., 140.);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("wui-drop-arrange-outer").is_some());
+        let escape = KeyEvent::from(Key::Escape);
+        rt.key(escape.clone());
+        rt.key_up(escape);
+        rt.frame(1.0 / 60.0);
+        assert!(
+            !rt.is_app_dragging(),
+            "Escape cancels the Rune payload drag"
+        );
+        assert_eq!(rt.state.edit.file_drop, None);
+        assert!(rt.state.edit.file_drop_overlay.is_none());
+        assert!(rt.find("wui-drop-arrange-outer").is_none());
+        rt.pointer_up(300., 140.);
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.song.ctl.browser_import_active());
+        assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+
+        // Pointer cancellation follows the same cleanup path.
+        begin_payload_drag(&mut rt);
+        rt.pointer_move(300., 140.);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("wui-drop-arrange-outer").is_some());
+        rt.cancel_pointer();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.edit.file_drop, None);
+        assert!(rt.state.edit.file_drop_overlay.is_none());
+        assert!(rt.find("wui-drop-arrange-outer").is_none());
+        assert!(!rt.state.song.ctl.browser_import_active());
+        assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+
+        // Leaving the arrangement then releasing outside imports nothing.
+        begin_payload_drag(&mut rt);
+        rt.pointer_move(300., 140.);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_move(1050., 300.);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.edit.file_drop_overlay.is_none());
+        rt.pointer_up(1050., 300.);
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.song.ctl.browser_import_active());
+        assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+
+        // A browser-typed payload with an unsupported extension is shown as
+        // refusing, and the real import gate rejects it without touching history.
+        let unsupported = afterglow_dir().join("notes.txt");
+        let mut bad = drop_runtime(&project, file_drag_source(unsupported))?;
+        bad.frame(0.0);
+        let bad_doc = bad.state.song.doc().clone();
+        let bad_undo = bad.state.song.ctl.undo_stack().undo_len();
+        begin_payload_drag(&mut bad);
+        bad.pointer_move(300., 140.);
+        bad.frame(1.0 / 60.0);
+        assert_eq!(bad.state.edit.file_drop, None);
+        assert!(bad.find("wui-drop-arrange-target-unsupported").is_some());
+        let label = element_text(&bad, "wui-drop-arrange-target-label-0").expect("refusal text");
+        assert!(label.contains("cannot accept"), "{label}");
+        assert!(label.contains("WAV, FLAC or MP3"), "{label}");
+        bad.pointer_up(300., 140.);
+        bad.frame(1.0 / 60.0);
+        assert!(
+            bad.state.notice.contains("not a browser audio file"),
+            "{}",
+            bad.state.notice
+        );
+        assert!(!bad.state.song.ctl.browser_import_active());
+        assert!(bad.state.edit.file_drop_overlay.is_none());
+        assert!(std::sync::Arc::ptr_eq(&bad_doc, bad.state.song.doc()));
+        assert_eq!(bad.state.song.ctl.undo_stack().undo_len(), bad_undo);
+        assert_eq!(bad.state.song.doc().tracks().len(), tracks);
+        assert_eq!(bad.state.song.doc().media().len(), media);
+        assert_eq!(bad.state.song.clips, clips);
+
+        // An unrelated payload type is not accepted and never mounts feedback.
+        struct ForeignPayload;
+        let mut foreign = drop_runtime(&project, || {
+            el().key("test-drop-source")
+                .absolute(1050., 10.)
+                .size(30., 30.)
+                .drag_payload(ForeignPayload)
+        })?;
+        foreign.frame(0.0);
+        let foreign_doc = foreign.state.song.doc().clone();
+        begin_payload_drag(&mut foreign);
+        foreign.pointer_move(300., 140.);
+        foreign.frame(1.0 / 60.0);
+        assert!(foreign.is_app_dragging());
+        assert_eq!(foreign.state.edit.file_drop, None);
+        assert!(foreign.state.edit.file_drop_overlay.is_none());
+        assert!(foreign.find("wui-drop-arrange-outer").is_none());
+        foreign.cancel_pointer();
+        foreign.frame(1.0 / 60.0);
+        assert!(!foreign.is_app_dragging());
+        assert!(std::sync::Arc::ptr_eq(
+            &foreign_doc,
+            foreign.state.song.doc()
+        ));
+        assert_eq!(foreign.state.song.ctl.undo_stack().undo_len(), undo);
         Ok(())
     }
 }
