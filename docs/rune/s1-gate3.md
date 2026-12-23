@@ -1,5 +1,13 @@
 # Gate 3 · controlled successor intake
 
+## Gate 3c — Strings restore and interrupted Save As
+
+`task/astra093-s1-gate3c` at `1027b3e4740ec6975333f1af92208b0023755035`, tree `4da623dcd4e5526776304651e314c21ffe2e1a8e`, parent `b635525b4357de5c02623efa2da37eec7302edcd`. Starting at `995b57719`, replayed [I2](https://github.com/mojomast/rizzdaw/issues/92#issuecomment-8001019510) `b6449cb3ae1f2f3001aaf8e85c2a4d64fafce248`, then only the [I3](https://github.com/mojomast/rizzdaw/issues/98#issuecomment-8000911578) delta `55964a0c138d0883f4cc2060ce485049eaa681d9` because its parent already shipped in the engineering branch as `519eb8f40`.
+
+Locked Linux dual-feature `cargo test --no-run --lib --bin studio` with the same manifest and JSON selection as below: 51.60 s, clean before and after. Protected Studio test 225637680 bytes `b7d4c28673e03fc1aff0c7e73f4694d8c82efb40c74570732384e58008af566c`; library 74648240 bytes `0802e3a0174fe24035a3b90f277f20d26608aae97fc4af1e6b711573aacfd4d9`.
+
+**90/90 unique exact tests.** Both new cases passed individually in the focused selection; 27 other native-part tests, 60 grain/relink tests and the explicit preceding-reader crossover passed. The Save As test exercises an existing destination and a simulated abandoned stage, including last-good bytes, printable audio, editable recall and fresh retry. Strings now explains Restore refusal using its actual eligibility checks. No new ordinary application run on this revision. Driver-only child `7d8a16d37` rejects empty artifact sets and zero-runnable full targets; `python3 -B -m unittest test_check_studio` passed 5/5.
+
 ## Gate 3b — integrated in `b3d2b3e63581314f73da750cebfcdd9cab765475`
 
 `4516b92d48e83d0a3f98c13a64c13b9fa28b2a02`, tree `7c6db53ea9c21b8e05ef332f0ab711058300cb9f`, parent `c5df098f4c87c3d6c9273cd00eb6dca14d1041ed`. Parent tree `cee8f4068c640604ff0638ef736460c52ec36d6a` follows `519eb8f4029fd191e34058bb44d771c263bf6e48`. [Source equivalents](s1-register.md). Original cut 180/181, superseded retry-count assertion; [corrected recovery probe](https://github.com/mojomast/rizzdaw/issues/207#issuecomment-8000951021). Additional Browser failure reproduced on parent, test-only change at tip.
