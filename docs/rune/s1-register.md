@@ -1,5 +1,14 @@
 # S1 integration and conflict register
 
+## Gate 4 intake and holds
+
+Trial `ce2b944d41f52de9cb64ccb716eb68b6814dcb2e` (tree `3c4bda6becd0d7f783da1148e0d2a029661d5397`, parents `56dcf2e8fe6e0eca11bb60c14b89b6d2760587d2` and I7) passed 31 monitor/grain library and 63 Studio Grains cases under the Gate 4 test protocol. Library test 74691200 bytes `c3a8dda45df97ecb3c37c0b22a498ef1bf527e2ad2447741a996d62068bcf3e6`, Studio test 225607808 bytes `0304fdfa1f95e750adbca482801b92f1badadb3411fb1261f02267b1188d8c6a`. These tests do not cover armed pads during phrase playback or natural completion.
+
+* [Gate 4/4b](s1-gate4.md): P1, I4 and I5 in `e1005a13a`, then CP4d, I6 and #208 probes in `3b4ee6c1e`. RE1 [isolated the PRINT failure](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8002250568) after freeze refusal. [Exact CP4d handed off in the active thread](https://github.com/mojomast/rizzdaw/pull/9#issuecomment-8002490639).
+* I7 `task/s1-instruments-i7-grain-donor` `41de89d4de088ff5b6468c2f1a62f18af84a1193` from S. Trial merge `ce2b944d4` resolves donor button identity and width, using the same verified events for recalled and new MIDI in audition and reprint. **Held**: `ready` enables note pads for a phrase player which ignores NoteOn. [Correction requested](https://github.com/mojomast/rizzdaw/issues/87#issuecomment-8002551712) including completion, replay and callback ownership checks. Apply corrected child only after independent replay.
+* I8 `task/s1-instruments-i8-grain-presets` `b9e2cdc9eaa562d3263d926880d8771aabae5ccc` from S merges cleanly against `56dcf2e8f`. Replay independently from I7, especially Cancel after compare against a recalled recipe.
+* Lucas upstream #45 `b1e34e5a8` → #46 `f51bd365ec7a59cbc92ffbbe97d878a66521e71d` → #47 `fbc6b853d59e15468dbe902899112e6b5bb96954`: verified parent and tree receipts. Proposed resource budgets and automation migrations require downstream review before use.
+
 ## Gate 3c follow-ups
 
 * `task/s1-instruments-i4-strings-ui` `6baa1a4d3` versus `7d8a16d37`: `git merge-tree` reports only `native_part/strings/parity.rs`. Both versions start with the complete 20,797-byte S file. Retain both independent test suffixes; require the new saved/proposed and silent Bow PCM case alongside both Restore tests before intake.
