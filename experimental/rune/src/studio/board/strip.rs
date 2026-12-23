@@ -27,7 +27,8 @@ impl Strip {
             node_w: if compact { 104. } else { 136. },
             node_h: (strip_h - 12.).clamp(1., 76.),
             gap,
-            pad: 24.,
+            // Keep the end labels clear of the adjacent insertion arrows.
+            pad: 36.,
             run_in: gap,
             run_out: gap,
             ..Metrics::for_strip(strip_h)
@@ -277,8 +278,8 @@ pub fn view(
         let mid = strip.strip_h * 0.5;
         for (x, name) in [(0., "IN"), (m.content_width(len) - m.pad, "OUT")] {
             content = content.child(
-                el().size(m.pad, 16.)
-                    .absolute(x, mid - 8.)
+                el().size(m.pad - 8., 16.)
+                    .absolute(x + 4., mid - 8.)
                     .center()
                     .a11y_hidden()
                     .child(text(name).font(SMALL).color(t.secondary)),

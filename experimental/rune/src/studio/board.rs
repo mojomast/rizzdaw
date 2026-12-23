@@ -802,11 +802,14 @@ pub fn view(
             .absolute(0.0, 0.0),
     );
 
-    // Terminator labels.
+    // Cables sag below the jack line. Keep the label above the full jack,
+    // including at minimum scale where its radius shrinks more slowly.
+    let label_h = (12. * m.scale).max(9.2);
+    let label_y = (jack_y - 7. * m.scale.sqrt() - label_h).max(0.);
     for (cx, name) in [(in_x, "IN"), (out_x, "OUT")] {
         content = content.child(
-            el().size(28.0 * m.scale, 12.0 * m.scale)
-                .absolute(cx - 14.0 * m.scale, jack_y + 10.0 * m.scale)
+            el().size(2. * m.pad, label_h)
+                .absolute(cx - m.pad, label_y)
                 .center()
                 .a11y_hidden()
                 .child(text(name).font(micro(m.scale)).color(t.secondary)),
