@@ -4488,6 +4488,15 @@ fn bank_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx, strip_height: f
         point::open(s, tx);
         return true;
     }
+    #[cfg(feature = "workspace-experimental")]
+    if matches!(&event.key, Key::Text(k) if k.eq_ignore_ascii_case("i")) {
+        let order = mixer_strip_order(s.song.doc().tracks(), &s.mix.folded_groups);
+        if let Some(MixerStrip::Track(id)) = resolve_mixer_cursor(s, &order) {
+            let binding = precision::Binding::for_strip(s, MixerStrip::Track(id));
+            inserts::open(s, binding, tx);
+        }
+        return true;
+    }
     if let Key::Text(text) = &event.key {
         let mute = text.eq_ignore_ascii_case("m");
         let solo = text.eq_ignore_ascii_case("s");
@@ -8802,6 +8811,50 @@ mod tests {
         key(&mut rt, Key::Enter);
         assert_eq!(rt.state.mix.popup, Some(RoutingPopup::AddReturn));
         assert!(rt.find("mix-routing-popup").is_some());
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn mixer_i_opens_insert_picker_on_the_cursor_track_and_master_refuses() -> anyhow::Result<()> {
+        let (mut rt, source, _) = routing_runtime(0)?;
+        rt.frame(0.0);
+        rt.click(&format!("mix-select-{source}"));
+        rt.frame(0.016);
+        let trigger = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("mix-add-insert"))
+            .expect("+ Insert trigger");
+        assert!(!trigger.focusable, "+ Insert is not a focus stop");
+        let before = rt.state.song.doc().track(source).unwrap().devices().len();
+        key(&mut rt, Key::Text("i".into()));
+        assert!(matches!(rt.state.mix.popup, Some(RoutingPopup::Insert(_))));
+        assert!(rt.find("mix-routing-popup").is_some());
+        key(&mut rt, Key::Escape);
+        assert!(rt.state.mix.popup.is_none());
+        assert_eq!(focused_key(&rt).as_deref(), Some("mix-bank"));
+        rt.click("mix-add-insert");
+        rt.frame(0.016);
+        rt.click("mix-insert-filter");
+        rt.frame(0.016);
+        assert_eq!(
+            rt.state.song.doc().track(source).unwrap().devices().len(),
+            before + 1
+        );
+        key(&mut rt, Key::End);
+        assert_eq!(rt.state.mix.cursor, Some(MixerStrip::Master));
+        let undos = rt.state.song.ctl.undo_stack().undo_len();
+        key(&mut rt, Key::Text("i".into()));
+        assert!(
+            rt.state.mix.popup.is_none(),
+            "I on Master must not open the picker"
+        );
+        assert_eq!(
+            rt.state.song.ctl.undo_stack().undo_len(),
+            undos,
+            "I on Master edits nothing"
+        );
         Ok(())
     }
 

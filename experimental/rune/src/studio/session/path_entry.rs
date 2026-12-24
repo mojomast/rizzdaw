@@ -165,10 +165,7 @@ impl Studio {
             cancel(self, tx, id);
             return true;
         }
-        if !tx.focus_within(FIELD)
-            && !crate::extended_modifier(tx)
-            && event.edit_command_on(tx.key_platform()) == Some('a')
-        {
+        if !crate::extended_modifier(tx) && event.edit_command_on(tx.key_platform()) == Some('a') {
             // The dialog has one field. Select it even from an action button
             // or before the first commit has moved focus from the opener.
             select_path(self, tx, id, false);

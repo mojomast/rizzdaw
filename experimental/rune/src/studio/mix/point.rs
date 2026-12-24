@@ -221,6 +221,7 @@ impl AutomationPrecisionHost for Studio {
         if key != KEY
             || session != self.mix.point.generation
             || revision != edit.revision
+            || revision != self.song.ctl.document_revision()
             || id != edit.id(self)
             || edit.unavailable(self).is_some()
         {
@@ -306,16 +307,37 @@ pub(super) fn editor(s: &Studio, w: f32, h: f32, t: Tokens) -> Option<El> {
             .absolute(width - 70., 5.),
         );
     if let Some(reason) = edit.unavailable(s) {
+        let retired = rune::text_input(&edit.draft, NUMBER)
+            .key(FIELD)
+            .single_line()
+            .read_only(true)
+            .label(format!(
+                "Retired point entry at tick {} · {reason}",
+                edit.tick
+            ))
+            .size(inner, 26.)
+            .padding(3.)
+            .color(t.secondary)
+            .fill(t.background)
+            .border(1., t.stroke)
+            .on_edit(move |s: &mut Studio| &mut s.mix.point.retired);
         return Some(
-            dialog.child(
-                text(reason)
-                    .key("mix-point-unavailable")
-                    .role("alert")
-                    .font(CAPTION)
-                    .color(t.warning)
-                    .w(inner)
-                    .absolute(10., 38.),
-            ),
+            dialog
+                .child(
+                    text(reason)
+                        .key("mix-point-unavailable")
+                        .role("alert")
+                        .font(CAPTION)
+                        .color(t.warning)
+                        .w(inner)
+                        .absolute(10., 38.),
+                )
+                .child(
+                    el().key("mix-point-retired-entry")
+                        .size(inner, 26.)
+                        .child(retired)
+                        .absolute(10., 60.),
+                ),
         );
     }
     let mut body = el().size(inner, 222.);
@@ -467,4 +489,58 @@ pub(super) fn editor(s: &Studio, w: f32, h: f32, t: Tokens) -> Option<El> {
             .absolute(10., 34.),
     );
     Some(dialog)
+}
+
+#[cfg(all(test, feature = "workspace-experimental"))]
+mod tests {
+    use super::super::{MixerControlRow, MixerStrip, view};
+    use crate::Studio;
+    use rizz_engine::mix::Point;
+    use rizzdaw_rune::controller::routing::MixAutomationLane as Lane;
+    use rune::{Env, Key, KeyEvent, Runtime};
+
+    fn key(rt: &mut Runtime<Studio>, key: Key) {
+        let event = KeyEvent::from(key);
+        rt.key(event.clone());
+        rt.key_up(event);
+        rt.frame(0.016);
+    }
+
+    #[test]
+    fn point_edit_refuses_stale_enter_after_undo_to_same_arc() -> anyhow::Result<()> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let song = crate::score::Score::load(&path, true)?;
+        let mut rt = Runtime::new(
+            Studio::new(song),
+            |s: &Studio, _: &mut rune::Cx<Studio>| view(s, 1100.0, 430.0),
+            (1100.0, 430.0),
+            Env::new(true, 1.),
+        );
+        let id = rt.state.song.doc().tracks()[0].id();
+        rt.state.mix.cursor = Some(MixerStrip::Track(id));
+        rt.state.mix.control_row = MixerControlRow::Pan;
+        rt.state.position = 120;
+        rt.state.song.ctl.edit_mix_automation(
+            id,
+            Lane::Pan,
+            None,
+            Some(Point {
+                tick: 120,
+                value: -0.5,
+            }),
+        )?;
+        rt.frame(0.);
+        rt.click("mix-point-open");
+        rt.frame(0.016);
+        rt.paste("-0.75");
+        let reset = rt.state.song.doc().clone();
+        rt.state.song.ctl.set_mute(id, true)?;
+        assert!(rt.state.song.ctl.undo()?);
+        key(&mut rt, Key::Enter);
+        assert!(std::sync::Arc::ptr_eq(&reset, rt.state.song.doc()));
+        assert!(rt.find("mix-point-unavailable").is_some());
+        assert!(rt.state.song.ctl.redo()?);
+        Ok(())
+    }
 }
