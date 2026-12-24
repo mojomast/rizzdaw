@@ -404,6 +404,20 @@ mod tests {
         Ok(Studio::new(crate::Score::load(&path, true)?))
     }
 
+    fn settle_recovery_scan(s: &mut Studio) -> anyhow::Result<()> {
+        s.recovery.tick_result(&s.song.ctl)?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while s.recovery.next_wake().is_some() {
+            anyhow::ensure!(
+                std::time::Instant::now() < deadline,
+                "recovery discovery never settled"
+            );
+            std::thread::yield_now();
+            s.recovery.tick_result(&s.song.ctl)?;
+        }
+        Ok(())
+    }
+
     fn status(rt: &Runtime<Studio>, key: &str) -> String {
         let element = rt
             .elements()
@@ -420,6 +434,7 @@ mod tests {
         // Keep asynchronous browser discovery out of the main window poll.
         s.layout.float_browser = true;
         s.ui_zoom = 1.;
+        settle_recovery_scan(&mut s)?;
         let mut rt = Runtime::new(s, crate::view, (1200., 700.), Env::new(true, 1.));
         rt.frame(0.);
         assert!(status(&rt, "footer-status").contains("Transport: Unknown"));
