@@ -37,7 +37,7 @@ fn compressor_params(external: bool) -> ParamBlock {
     params
 }
 
-fn compressor_device() -> rizz_core::DeviceSlot {
+fn compressor_device_with_key(external: bool) -> rizz_core::DeviceSlot {
     builtin(BuiltinKind::Compressor).with_params(
         ParamValues::new()
             .with("threshold_db", THRESHOLD_DB)
@@ -48,7 +48,7 @@ fn compressor_device() -> rizz_core::DeviceSlot {
             .with("makeup_db", 0.0)
             .with("mix", 100.0)
             .with("detector", 0.0)
-            .with("key", 1.0),
+            .with("key", if external { 1.0 } else { 0.0 }),
     )
 }
 
@@ -99,15 +99,16 @@ fn allocation_guard_control_is_sensitive_and_does_not_change_processing() {
     );
 }
 
-fn render_key_case(
+fn render_key_case_mode(
     tap: Option<Tap>,
     frames: usize,
+    external: bool,
 ) -> (Vec<f32>, Vec<f32>, Option<(TrackId, f32)>) {
     let mut p = Proj::new();
     let key_media = p.mono(dc(KEY, 24_000));
     let key_track = p.add_track(track(vec![clip(key_media, 0, BEAT)]).with_mute(true));
     let main_media = p.mono(dc(MAIN, 24_000));
-    let device = Arc::new(compressor_device());
+    let device = Arc::new(compressor_device_with_key(external));
     let device_id = device.id();
     let main =
         hard_left(track(vec![clip(main_media, 0, BEAT)])).with_devices(vec![Arc::clone(&device)]);
@@ -140,6 +141,41 @@ fn render_key_case(
         );
     }
     (l, r, peak)
+}
+
+fn render_key_case(
+    tap: Option<Tap>,
+    frames: usize,
+) -> (Vec<f32>, Vec<f32>, Option<(TrackId, f32)>) {
+    render_key_case_mode(tap, frames, true)
+}
+
+#[test]
+fn internal_key_selection_ignores_the_route_while_its_meter_still_observes() {
+    let (internal_l, internal_r, internal_peak) =
+        render_key_case_mode(Some(Tap::PreFader), FRAMES, false);
+    let (unrouted_l, unrouted_r, unrouted_peak) = render_key_case_mode(None, FRAMES, false);
+    let (external_l, _, _) = render_key_case_mode(Some(Tap::PreFader), FRAMES, true);
+
+    assert_eq!(
+        internal_l, unrouted_l,
+        "internal detector output changed when an external route was present"
+    );
+    assert_eq!(internal_r, unrouted_r);
+    assert!(
+        internal_peak.is_some_and(|(_, peak)| peak > KEY * 0.99),
+        "internal mode did not observe the routed key meter: {internal_peak:?}"
+    );
+    assert_eq!(unrouted_peak, None);
+    let final_internal = internal_l[FRAMES - 1];
+    let final_external = external_l[FRAMES - 1];
+    assert!(
+        final_external < final_internal,
+        "external positive control did not compress more deeply than internal: external {final_external}, internal {final_internal}"
+    );
+    eprintln!(
+        "compressor_engine_internal_key internal={final_internal} external={final_external} internal_peak={internal_peak:?} unrouted_peak={unrouted_peak:?}"
+    );
 }
 
 #[test]
