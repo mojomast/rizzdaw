@@ -3039,3 +3039,161 @@ fn texture_controls_verify_units_endpoints_reset_one_at_a_time_pcm_deltas_monito
     assert!(mon_pos_rms > 1e-3 && mon_pos_max > 1e-2);
     Ok(())
 }
+
+#[test]
+fn failed_print_retry_on_missing_source_preserves_previous_take_and_succeeds_after_restore()
+-> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    let source_path = folder.path().join("Source.wav");
+    let orig_source_bytes = fs::read(&source_path)?;
+    let media_dir = folder
+        .path()
+        .join(format!("Rune Media {}", s.song.doc().meta().id));
+
+    // 1. Print Take 1 cleanly and snapshot its WAV bytes, PCM, document Arc, and media directory entries.
+    let job1 = print_job(&mut s)?;
+    let take1 = finish_print_import(&mut s, job1)?;
+    let take1_media = s
+        .song
+        .doc()
+        .track(take1.track)
+        .unwrap()
+        .clip(take1.clip)
+        .unwrap()
+        .media();
+    let take1_wav_path =
+        std::path::PathBuf::from(s.song.doc().media()[&take1_media].path_absolute());
+    let take1_wav_bytes = fs::read(&take1_wav_path)?;
+    let take1_pcm = s
+        .song
+        .ctl
+        .native_audio(take1_media)
+        .context("take 1 native audio missing")?
+        .channels()
+        .to_vec();
+    assert!(
+        take1_pcm
+            .iter()
+            .flat_map(|ch| ch.iter())
+            .all(|v| v.is_finite())
+    );
+    assert!(
+        take1_pcm
+            .iter()
+            .flat_map(|ch| ch.iter())
+            .any(|v| v.abs() > 1e-4)
+    );
+    let doc_after_take1 = s.song.doc().clone();
+    let list_wavs = |dir: &Path| -> Result<std::collections::BTreeSet<std::ffi::OsString>> {
+        let mut set = std::collections::BTreeSet::new();
+        if dir.exists() {
+            for entry in fs::read_dir(dir)? {
+                set.insert(entry?.file_name());
+            }
+        }
+        Ok(set)
+    };
+    let wavs_after_take1 = list_wavs(&media_dir)?;
+    assert!(!wavs_after_take1.is_empty());
+
+    // Rebind the source capture to the post-Take-1 document revision while Source.wav is still present,
+    // so the subsequent missing-source print retries genuinely launch and fail on missing media.
+    s.select_clip(0, 0);
+    project::request(&mut s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(&mut s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(s.grain_panel.capture.is_some());
+
+    // 2. Remove Source.wav and attempt two consecutive failed print retries.
+    fs::remove_file(&source_path)?;
+    for attempt in 1..=2 {
+        let job_fail = print_job(&mut s)?;
+        assert!(
+            finish(&mut s, job_fail).is_err(),
+            "attempt {attempt}: print finish must fail when source WAV is missing"
+        );
+        assert!(
+            !s.grain_panel.instrument.busy(),
+            "attempt {attempt}: instrument must not remain stuck busy after failed print"
+        );
+        assert!(
+            !s.song.ctl.browser_import_active(),
+            "attempt {attempt}: failed print must not start browser import"
+        );
+        assert!(
+            std::sync::Arc::ptr_eq(&doc_after_take1, s.song.doc()),
+            "attempt {attempt}: failed print must not mutate document"
+        );
+        assert_eq!(
+            list_wavs(&media_dir)?,
+            wavs_after_take1,
+            "attempt {attempt}: failed print must not leave orphan WAVs in Rune Media"
+        );
+        assert_eq!(
+            fs::read(&take1_wav_path)?,
+            take1_wav_bytes,
+            "attempt {attempt}: Take 1 WAV bytes on disk must remain untouched"
+        );
+        assert_eq!(
+            s.song.ctl.native_audio(take1_media).unwrap().channels(),
+            take1_pcm.as_slice(),
+            "attempt {attempt}: Take 1 PCM must remain bit-exact"
+        );
+    }
+
+    // 3. Positive control: restore Source.wav and retry print -> Take 2 succeeds independently while Take 1 stays intact.
+    fs::write(&source_path, &orig_source_bytes)?;
+    let job2 = print_job(&mut s)?;
+    let take2 = finish_print_import(&mut s, job2)?;
+    assert_ne!(take2.clip, take1.clip);
+    let take2_media = s
+        .song
+        .doc()
+        .track(take2.track)
+        .unwrap()
+        .clip(take2.clip)
+        .unwrap()
+        .media();
+    assert_ne!(take2_media, take1_media);
+    let take2_wav_path =
+        std::path::PathBuf::from(s.song.doc().media()[&take2_media].path_absolute());
+    assert_ne!(take2_wav_path, take1_wav_path);
+    assert_eq!(fs::read(&take1_wav_path)?, take1_wav_bytes);
+    assert_eq!(
+        s.song.ctl.native_audio(take1_media).unwrap().channels(),
+        take1_pcm.as_slice()
+    );
+    let take2_pcm = s
+        .song
+        .ctl
+        .native_audio(take2_media)
+        .context("take 2 native audio missing")?
+        .channels()
+        .to_vec();
+    assert!(
+        take2_pcm
+            .iter()
+            .flat_map(|ch| ch.iter())
+            .any(|v| v.abs() > 1e-4)
+    );
+
+    // 4. Cold reopen confirms both Take 1 and Take 2 survive with exact PCM.
+    let saved = folder.path().join("FailedRetryRecovered.rizz");
+    s.song.ctl.save_as(&saved)?;
+    drop(s);
+    let reopened = crate::Score::load(&saved, true)?;
+    assert_eq!(
+        reopened.ctl.native_audio(take1_media).unwrap().channels(),
+        take1_pcm.as_slice()
+    );
+    assert_eq!(
+        reopened.ctl.native_audio(take2_media).unwrap().channels(),
+        take2_pcm.as_slice()
+    );
+    Ok(())
+}
