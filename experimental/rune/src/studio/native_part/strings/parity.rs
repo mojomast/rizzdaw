@@ -1717,3 +1717,121 @@ fn strings_performance_retrigger_release_lanes_reopen_pcm_and_preview_focus_loss
     assert!(!label(&rt, "strings-keys-map").contains("held A"));
     Ok(())
 }
+
+#[test]
+fn pending_strings_draft_owner_removed_and_restored_among_duplicate_names_prevents_wrong_apply()
+-> Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&dir.path().join("I22DupUndo.rizz"))?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    let track_index = |s: &Studio, id: rizz_core::TrackId| {
+        s.song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == id)
+            .expect("track missing")
+    };
+    let score_digest = |s: &Studio, id: rizz_core::TrackId| -> Result<String> {
+        let super::super::Source::Native(part) = super::super::inspect(s.song.doc(), id, true)?
+        else {
+            anyhow::bail!("missing Strings instrument");
+        };
+        Ok(format!("{part:?}"))
+    };
+
+    // Create two identically named Strings tracks ("Strings"): B first, then A (so undo removes A).
+    let snap = s.song.doc().clone();
+    let track_b = s.song.ctl.add_manifold_track(&snap)?;
+    let snap = s.song.doc().clone();
+    let track_a = s.song.ctl.add_manifold_track(&snap)?;
+    s.song.reindex();
+    assert_eq!(
+        s.song.doc().track(track_a).unwrap().name(),
+        s.song.doc().track(track_b).unwrap().name()
+    );
+    let digest_a0 = score_digest(&s, track_a)?;
+    let digest_b0 = score_digest(&s, track_b)?;
+
+    // 1. Create a pending draft on Track A in Compose Strings.
+    let idx_a = track_index(&s, track_a);
+    s.select_track(idx_a);
+    workspace_sync(&mut s);
+    let mut rt = compose(s);
+    let model_key = rt.state.native.strings.model.as_ref().unwrap().key.clone();
+    click(&mut rt, &format!("wui-strings-{model_key}-presets"));
+    click(&mut rt, "strings-preset-1");
+    assert!(draft_pending(&rt.state));
+    let draft_rev = rt.state.native.strings.model.as_ref().unwrap().revision;
+    let bound_owner = rt.state.native.bound.map(|(t, d, _)| (t, d)).unwrap();
+    assert_eq!(bound_owner.0, track_a);
+
+    // 2. Remove owner Track A via undo while identically named Track B remains.
+    rt.update(|s, _| {
+        s.song.ctl.undo().unwrap();
+        s.song.reindex();
+        let idx_b = track_index(s, track_b);
+        s.select_track(idx_b);
+        workspace_sync(s);
+    });
+    rt.frame(0.016);
+    assert!(rt.state.song.doc().track(track_a).is_none());
+    assert!(draft_pending(&rt.state));
+    assert!(rt.find("strings-apply").is_none());
+    let hint_gone = label(&rt, "strings-status-hint");
+    assert!(
+        hint_gone.contains("unavailable in this history"),
+        "expected unavailable owner hint, got: {hint_gone}"
+    );
+    // Negative control: stale Apply while owner is removed must not mutate duplicate-named Track B.
+    perform(&mut rt.state, draft_rev, ui::Action::Apply);
+    assert_eq!(score_digest(&rt.state, track_b)?, digest_b0);
+
+    // 3. Restore owner Track A via redo among the duplicate names.
+    rt.update(|s, _| {
+        s.song.ctl.redo().unwrap();
+        s.song.reindex();
+        let idx_b = track_index(s, track_b);
+        s.select_track(idx_b);
+        workspace_sync(s);
+    });
+    rt.frame(0.016);
+    assert!(rt.state.song.doc().track(track_a).is_some());
+    assert!(draft_pending(&rt.state));
+    assert!(rt.find("strings-apply").is_none());
+    let hint_restored_on_b = label(&rt, "strings-status-hint");
+    let a_pos = track_index(&rt.state, track_a) + 1;
+    let b_pos = track_index(&rt.state, track_b) + 1;
+    assert!(
+        hint_restored_on_b.contains(&format!("(Track {a_pos})"))
+            && hint_restored_on_b.contains(&format!("(Track {b_pos})")),
+        "expected disambiguated duplicate-name hint on B, got: {hint_restored_on_b}"
+    );
+    // Negative control: stale Apply on B after A returns must still not touch B.
+    perform(&mut rt.state, draft_rev, ui::Action::Apply);
+    assert_eq!(score_digest(&rt.state, track_b)?, digest_b0);
+
+    // 4. Return to restored owner Track A -> exact owner recovers and applies ONLY to A, leaving B untouched.
+    let idx_a_now = track_index(&rt.state, track_a);
+    rt.update(|s, _| {
+        s.select_track(idx_a_now);
+        workspace_sync(s);
+    });
+    rt.frame(0.016);
+    assert_eq!(
+        rt.state.native.bound.map(|(t, d, _)| (t, d)),
+        Some(bound_owner)
+    );
+    if rt.find("strings-resolve").is_some() {
+        click(&mut rt, "strings-resolve");
+        let model_key = rt.state.native.strings.model.as_ref().unwrap().key.clone();
+        click(&mut rt, &format!("wui-strings-{model_key}-presets"));
+        click(&mut rt, "strings-preset-1");
+    }
+    assert!(rt.find("strings-apply").is_some());
+    click(&mut rt, "strings-apply");
+    assert!(!draft_pending(&rt.state));
+    assert_ne!(score_digest(&rt.state, track_a)?, digest_a0);
+    assert_eq!(score_digest(&rt.state, track_b)?, digest_b0);
+    Ok(())
+}
