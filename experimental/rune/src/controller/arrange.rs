@@ -1313,6 +1313,55 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_without_representable_free_space_refuses_atomically() -> Result<()> {
+        let (_folder, mut ctl, _) = open(|track| {
+            // The selected clip exactly contacts a blocker whose end leaves
+            // fewer than 100 ticks of representable timeline after it.
+            track["clips"][0]["start_ticks"] = json!(i64::MAX - 20_000);
+            track["clips"][0]["length_ticks"] = json!(100);
+            track["clips"][1]["start_ticks"] = json!(i64::MAX - 19_900);
+            track["clips"][1]["length_ticks"] = json!(19_850);
+        })?;
+        let first = ctl.project().tracks()[0]
+            .clips()
+            .iter()
+            .find(|clip| clip.start() == Ticks(i64::MAX - 20_000))
+            .expect("upper timeline clip")
+            .id();
+        let before = ctl.project().clone();
+        let lane = before.tracks()[0].clone();
+        let clips: Vec<_> = lane.clips().to_vec();
+        let undo = ctl.undo_stack().undo_len();
+        let redo = ctl.undo_stack().redo_len();
+        let revision = ctl.document_revision();
+
+        let error = ctl
+            .duplicate_clip(first)
+            .expect_err("a copy past the representable timeline must refuse");
+        assert!(
+            error
+                .to_string()
+                .contains("duplicating selection has no legal placement"),
+            "{error:#}"
+        );
+        assert!(Arc::ptr_eq(ctl.project(), &before));
+        assert_eq!(ctl.undo_stack().undo_len(), undo);
+        assert_eq!(ctl.undo_stack().redo_len(), redo);
+        assert_eq!(ctl.document_revision(), revision);
+        let after = &ctl.project().tracks()[0];
+        assert!(Arc::ptr_eq(&lane, after));
+        assert_eq!(after.clips().len(), clips.len());
+        for (before, after) in clips.iter().zip(after.clips()) {
+            assert!(Arc::ptr_eq(before, after));
+            assert_eq!(before.id(), after.id());
+            assert_eq!(before.start(), after.start());
+            assert_eq!(before.end(), after.end());
+        }
+        assert!(!ctl.undo()?);
+        Ok(())
+    }
+
+    #[test]
     fn duplicate_preserves_untouched_track_allocations() -> Result<()> {
         let (_folder, mut ctl, first) = open(|_| {})?;
         let empty = ctl.add_track("Strings draft owner")?;
