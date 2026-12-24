@@ -296,6 +296,7 @@ impl Output {
         if now != self.epoch {
             self.epoch = now;
             self.inputs.clear();
+            self.sounding = false;
             if let Some(voice) = &mut self.voice {
                 voice.panic();
             }
@@ -406,7 +407,14 @@ impl Output {
                 break;
             };
             match message {
-                Message::Install(voice, target) => {
+                Message::Install(mut voice, target) => {
+                    #[cfg(feature = "manifold-experimental")]
+                    if epoch != self.epoch && matches!(voice, Player::GrainPhrase(..)) {
+                        voice.panic();
+                        self.pending_return = Some(voice);
+                        self.sounding = false;
+                        continue;
+                    }
                     #[cfg(feature = "manifold-experimental")]
                     let auto_sound = match &voice {
                         Player::GrainPhrase(v, _, done) => {
@@ -433,6 +441,11 @@ impl Output {
                 }
                 _ => {}
             }
+        }
+        if let Some(old) = self.pending_return.take()
+            && let Err(rtrb::PushError::Full(old)) = self.retired.push(old)
+        {
+            self.pending_return = Some(old);
         }
         self.reset_if_requested();
     }
@@ -1149,6 +1162,135 @@ mod tests {
         drop(retired);
         assert_eq!(Arc::strong_count(&meter.0), 1);
         assert_eq!(Arc::strong_count(&done), 1);
+        Ok(())
+    }
+
+    #[cfg(feature = "manifold-experimental")]
+    #[test]
+    fn grain_phrase_stop_before_first_block_stays_silent_retires_stale_and_replays_cleanly()
+    -> Result<()> {
+        use super::super::manifold::grain_voice::{
+            GrainVoice,
+            print::{Note as PhraseNote, render_audition},
+        };
+        let mut src = Vec::with_capacity(4800 * 2);
+        for i in 0..4800 {
+            let s = (std::f32::consts::TAU * 220.0 * (i as f32 / 48_000.0)).sin() * 0.6;
+            src.push(s);
+            src.push(s * 0.8);
+        }
+        let make_audition =
+            || -> Result<Box<super::super::manifold::grain_voice::print::PhraseAudition>> {
+                let voice = GrainVoice::prepare(src.clone(), 48_000, 48_000)?;
+                let notes = [PhraseNote {
+                    pitch: 60,
+                    start: 0,
+                    end: 1024,
+                    velocity: 1.0,
+                }];
+                Ok(Box::new(render_audition(voice, 48_000, &notes)?))
+            };
+
+        let (mut ctl, mut audio) = channel();
+
+        // 1. Ordinary key install + silence() before first block stays silent without NoteOn,
+        //    while preserving normal key install semantics for later NoteOn.
+        let ordinary = Voice::prepare(&rizz_engine::forge_live::factory_patch(), 48000, BLOCK)
+            .map_err(|_| anyhow::anyhow!("prepare"))?;
+        ctl.install(ordinary)?;
+        ctl.silence();
+        let mut l = [0.0_f32; 512];
+        let mut r = [0.0_f32; 512];
+        for _ in 0..3 {
+            l.fill(0.);
+            r.fill(0.);
+            audio.mix(&mut [&mut l, &mut r], 512);
+            assert!(
+                l.iter().chain(&r).all(|&v| v == 0.),
+                "ordinary voice stopped before first block must stay silent"
+            );
+        }
+        ctl.inputs(&[TYPING_ON])?;
+        l.fill(0.);
+        r.fill(0.);
+        audio.mix(&mut [&mut l, &mut r], 512);
+        assert!(
+            l.iter().chain(&r).any(|&v| v.abs() > 1e-6),
+            "ordinary key voice must still respond to later NoteOn"
+        );
+
+        // 2. Publish nonempty GrainPhrase, call silence() BEFORE the first mix, then mix without NoteOn.
+        let stale_meter = GrainCue::new();
+        let stale_done = Arc::new(AtomicBool::new(false));
+        ctl.publish(
+            Player::GrainPhrase(make_audition()?, stale_meter.0.clone(), stale_done.clone()),
+            None,
+        )?;
+        ctl.silence();
+
+        for block_idx in 0..32 {
+            l.fill(0.);
+            r.fill(0.);
+            audio.mix(&mut [&mut l, &mut r], 512);
+            assert!(
+                l.iter().chain(&r).all(|&v| v == 0.),
+                "cancelled GrainPhrase must stay silent on block {block_idx}"
+            );
+        }
+        assert!(
+            stale_done.load(Ordering::Acquire),
+            "cancelled GrainPhrase cue must report done"
+        );
+        assert!(
+            stale_meter.take().is_none(),
+            "cancelled GrainPhrase meter cue must be invalidated"
+        );
+
+        // Stale phrase must be retired off-callback for main-thread reclamation.
+        let retired = ctl
+            .returned
+            .pop()
+            .expect("stale GrainPhrase must be retired off-callback");
+        assert!(matches!(
+            &retired,
+            Player::GrainPhrase(_, m, d)
+                if Arc::ptr_eq(m, &stale_meter.0) && Arc::ptr_eq(d, &stale_done)
+        ));
+        drop(retired);
+        assert_eq!(Arc::strong_count(&stale_meter.0), 1);
+        assert_eq!(Arc::strong_count(&stale_done), 1);
+
+        // 3. Fresh replay WITHOUT any injected NoteOn events must render nonzero PCM and complete.
+        let fresh_meter = GrainCue::new();
+        let fresh_done = Arc::new(AtomicBool::new(false));
+        ctl.publish(
+            Player::GrainPhrase(make_audition()?, fresh_meter.0.clone(), fresh_done.clone()),
+            None,
+        )?;
+        let mut max_pcm = 0.0_f32;
+        let mut blocks = 0_usize;
+        while !fresh_done.load(Ordering::Acquire) && blocks < 512 {
+            l.fill(0.);
+            r.fill(0.);
+            audio.mix(&mut [&mut l, &mut r], 512);
+            for &v in l.iter().chain(&r) {
+                assert!(v.is_finite());
+                max_pcm = max_pcm.max(v.abs());
+            }
+            blocks += 1;
+        }
+        assert!(
+            fresh_done.load(Ordering::Acquire),
+            "fresh GrainPhrase replay must complete within bounded blocks"
+        );
+        assert!(
+            max_pcm > 1e-4,
+            "fresh GrainPhrase replay must produce nonzero PCM without injected events, got {max_pcm}"
+        );
+        l.fill(0.);
+        r.fill(0.);
+        audio.mix(&mut [&mut l, &mut r], 512);
+        assert!(l.iter().chain(&r).all(|&v| v == 0.));
         Ok(())
     }
 }
