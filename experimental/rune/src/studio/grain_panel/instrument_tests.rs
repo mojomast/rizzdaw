@@ -3039,3 +3039,182 @@ fn texture_controls_verify_units_endpoints_reset_one_at_a_time_pcm_deltas_monito
     assert!(mon_pos_rms > 1e-3 && mon_pos_max > 1e-2);
     Ok(())
 }
+
+#[test]
+fn same_length_different_pcm_source_replacement_refuses_recall_preserving_printed_playback_and_history()
+-> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let root = folder.path().join("Original");
+    fs::create_dir(&root)?;
+    let mut s = print_fixture(&root)?;
+    let source = s.selected().unwrap().id();
+    let source_media = s.selected().unwrap().media();
+    let job = print_job(&mut s)?;
+    let take = finish_print_import(&mut s, job)?;
+    let print_media = s
+        .song
+        .doc()
+        .track(take.track)
+        .unwrap()
+        .clip(take.clip)
+        .unwrap()
+        .media();
+    let printed_pcm = s
+        .song
+        .ctl
+        .native_audio(print_media)
+        .context("printed take audio missing")?
+        .channels()
+        .to_vec();
+    assert!(
+        printed_pcm
+            .iter()
+            .flat_map(|ch| ch.iter())
+            .all(|x| x.is_finite())
+    );
+    assert!(
+        printed_pcm
+            .iter()
+            .flat_map(|ch| ch.iter())
+            .any(|x| x.abs() > 1e-4)
+    );
+
+    // Make the source recipe-only and collect into an isolated copy.
+    s.song.ctl.delete_clip(source)?;
+    let copy = s.song.ctl.collect_copy(folder.path())?;
+    drop(s);
+    let moved = folder.path().join("Moved");
+    fs::rename(copy.parent().unwrap(), &moved)?;
+    fs::rename(&root, folder.path().join("Offline"))?;
+    let path = moved.join(copy.file_name().unwrap());
+
+    // Locate the collected source WAV and synthesize a valid WAV with the EXACT same
+    // spec, sample count, and byte length, but different PCM.
+    let rel = {
+        let probe = crate::Score::load(&path, true)?;
+        probe.doc().media()[&source_media]
+            .path_relative()
+            .context("collected source missing relative path")?
+            .to_owned()
+    };
+    let local = moved.join(&rel);
+    let orig_bytes = fs::read(&local)?;
+    let (spec, orig_samples) = {
+        let mut reader = hound::WavReader::open(&local)?;
+        let spec = reader.spec();
+        let samples: Vec<i16> = reader
+            .samples::<i16>()
+            .collect::<std::result::Result<_, _>>()?;
+        (spec, samples)
+    };
+    let replacement_path = moved.join("Replacement.wav");
+    {
+        let mut writer = hound::WavWriter::create(&replacement_path, spec)?;
+        for (i, &sample) in orig_samples.iter().enumerate() {
+            let alt = sample.wrapping_neg().wrapping_add(((i % 17) as i16) * 73);
+            writer.write_sample(alt)?;
+        }
+        writer.finalize()?;
+    }
+    let replacement_bytes = fs::read(&replacement_path)?;
+    assert_eq!(
+        replacement_bytes.len(),
+        orig_bytes.len(),
+        "replacement WAV must have exact same byte length"
+    );
+    assert_ne!(
+        replacement_bytes, orig_bytes,
+        "replacement WAV must contain different PCM"
+    );
+    {
+        let mut check = hound::WavReader::open(&replacement_path)?;
+        assert_eq!(check.spec(), spec);
+        assert_eq!(check.samples::<i16>().count(), orig_samples.len());
+    }
+    fs::write(&local, &replacement_bytes)?;
+
+    // Cold reopen with the same-length different-PCM replacement in place.
+    let mut s = mount(crate::Score::load(&path, true)?)?;
+    assert_eq!(
+        s.song
+            .ctl
+            .native_audio(print_media)
+            .context("printed playback missing after source replacement")?
+            .channels(),
+        printed_pcm.as_slice()
+    );
+
+    // Establish both undo and redo history entries before attempting recall.
+    let base_name = s.song.doc().track(take.track).unwrap().name().to_owned();
+    s.song.ctl.rename_track(take.track, "Take Stage 1")?;
+    s.song.ctl.rename_track(take.track, "Take Stage 2")?;
+    assert!(s.song.ctl.undo()?);
+    assert_eq!(
+        s.song.doc().track(take.track).unwrap().name(),
+        "Take Stage 1"
+    );
+
+    let before_doc = s.song.doc().clone();
+
+    // Attempt recall: must be refused without mutating document, history, or printed playback.
+    recall_take(&mut s, take.clip)?;
+    assert!(
+        s.grain_panel.capture.is_none(),
+        "same-length different-PCM replacement must not enter editable capture"
+    );
+    assert!(
+        s.grain_panel.loader.status().is_some(),
+        "recall refusal must surface a status explanation"
+    );
+    assert!(
+        s.song.ctl.native_audio(source_media).is_none(),
+        "mismatched source PCM must not be admitted to native_audio"
+    );
+    assert!(
+        std::sync::Arc::ptr_eq(&before_doc, s.song.doc()),
+        "recall refusal must not mutate document"
+    );
+    assert_eq!(
+        s.song.ctl.native_audio(print_media).unwrap().channels(),
+        printed_pcm.as_slice(),
+        "printed playback must remain bit-exact after recall refusal"
+    );
+
+    // Verify full undo/redo history survived the refused recall intact.
+    assert!(s.song.ctl.redo()?);
+    assert_eq!(
+        s.song.doc().track(take.track).unwrap().name(),
+        "Take Stage 2"
+    );
+    assert!(s.song.ctl.undo()?);
+    assert_eq!(
+        s.song.doc().track(take.track).unwrap().name(),
+        "Take Stage 1"
+    );
+    assert!(s.song.ctl.undo()?);
+    assert_eq!(s.song.doc().track(take.track).unwrap().name(), base_name);
+    assert_eq!(
+        s.song.ctl.native_audio(print_media).unwrap().channels(),
+        printed_pcm.as_slice()
+    );
+    drop(s);
+
+    // Positive control: restoring the original WAV bytes allows recall to succeed.
+    fs::write(&local, &orig_bytes)?;
+    let mut restored = mount(crate::Score::load(&path, true)?)?;
+    recall_take(&mut restored, take.clip)?;
+    assert!(
+        restored.grain_panel.capture.is_some(),
+        "restoring original WAV bytes must re-enable recall"
+    );
+    assert_eq!(
+        restored
+            .song
+            .ctl
+            .native_audio(print_media)
+            .unwrap()
+            .channels(),
+        printed_pcm.as_slice()
+    );
+    Ok(())
+}
