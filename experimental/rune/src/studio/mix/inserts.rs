@@ -51,12 +51,18 @@ pub(super) fn trigger(s: &Studio, track: &Track, t: Tokens) -> El {
         format!("Add insert to {}", track.name()),
         "+ Insert",
         [76., 24.],
-        format!("Choose a built-in or scanned effect for {}", track.name()),
+        format!(
+            "Choose a built-in or scanned effect for {} · I in Mixer",
+            track.name()
+        ),
         t,
     )
-    .focusable(true)
+    .focusable(false)
     .press_on_return()
-    .on_press(move |s: &mut Studio, tx: &mut Tx| open(s, binding, tx))
+    .on_press(move |s: &mut Studio, tx: &mut Tx| {
+        tx.focus("mix-bank", false);
+        open(s, binding, tx);
+    })
 }
 
 pub(super) fn open(s: &mut Studio, binding: Binding, tx: &mut Tx) {
