@@ -3039,3 +3039,125 @@ fn texture_controls_verify_units_endpoints_reset_one_at_a_time_pcm_deltas_monito
     assert!(mon_pos_rms > 1e-3 && mon_pos_max > 1e-2);
     Ok(())
 }
+
+#[test]
+fn cancel_after_wav_publication_recovers_independent_wav_across_close_reopen_and_second_reopen()
+-> Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(dir.path())?;
+    let saved_v1 = dir.path().join("SongAfterCancel.rizz");
+    let saved_v2 = dir.path().join("SongAfterRecover.rizz");
+    let media_dir = dir
+        .path()
+        .join(format!("Rune Media {}", s.song.doc().meta().id));
+    let list_wavs = |p: &std::path::Path| -> Result<Vec<std::path::PathBuf>> {
+        let mut out = Vec::new();
+        if p.exists() {
+            for entry in fs::read_dir(p)? {
+                let path = entry?.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("wav") {
+                    out.push(path);
+                }
+            }
+        }
+        out.sort();
+        Ok(out)
+    };
+    let read_pcm = |p: &std::path::Path| -> Result<Vec<f32>> {
+        let mut r = hound::WavReader::open(p)?;
+        Ok(r.samples::<f32>().collect::<std::result::Result<_, _>>()?)
+    };
+
+    let initial_clips: usize = s.song.doc().tracks().iter().map(|t| t.clips().len()).sum();
+    let rev = s.grain_panel.revision;
+    start(&mut s, rev, true)?;
+    let until = Instant::now() + Duration::from_secs(15);
+    while !s
+        .grain_panel
+        .instrument
+        .job
+        .as_ref()
+        .is_some_and(|j| j.handle.is_finished())
+    {
+        assert!(Instant::now() < until, "print worker timed out");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let wavs = list_wavs(&media_dir)?;
+    assert_eq!(wavs.len(), 1);
+    let independent_wav = wavs[0].clone();
+    let independent_bytes = fs::read(&independent_wav)?;
+    let independent_pcm = read_pcm(&independent_wav)?;
+    assert!(independent_pcm.iter().all(|v| v.is_finite()));
+    assert!(independent_pcm.iter().any(|v| v.abs() > 1e-4));
+
+    // Cancel after WAV publication, before import.
+    crate::grain_panel::interrupt(&mut s);
+    let job = s
+        .grain_panel
+        .instrument
+        .job
+        .take()
+        .context("cancelled print job missing")?;
+    finish(&mut s, job)?;
+    let notice = s.notice.as_str();
+    assert!(notice.contains("Rune Media"), "notice={notice}");
+    assert!(
+        notice.contains("target changed, import skipped"),
+        "notice={notice}"
+    );
+    assert!(!s.song.ctl.browser_import_active());
+    assert_eq!(
+        s.song
+            .doc()
+            .tracks()
+            .iter()
+            .map(|t| t.clips().len())
+            .sum::<usize>(),
+        initial_clips
+    );
+    s.song.ctl.save_as(&saved_v1)?;
+    drop(s);
+
+    // First cold reopen: negative control (cancelled print was NOT imported) + independent WAV intact.
+    let mut reopened1 = crate::Score::load(&saved_v1, true)?;
+    assert_eq!(
+        reopened1
+            .doc()
+            .tracks()
+            .iter()
+            .map(|t| t.clips().len())
+            .sum::<usize>(),
+        initial_clips,
+        "cancelled print must not appear in project after first reopen"
+    );
+    assert_eq!(fs::read(&independent_wav)?, independent_bytes);
+
+    // Recover the independent WAV into a new track, save, and close.
+    let recover_track = reopened1.ctl.add_track("Recovered Grain")?;
+    let recovered_clip = reopened1
+        .ctl
+        .import_audio(&independent_wav, recover_track, 0)?;
+    reopened1.ctl.save_as(&saved_v2)?;
+    drop(reopened1);
+
+    // Second cold reopen: original independent WAV bytes untouched AND imported clip PCM exact.
+    let reopened2 = crate::Score::load(&saved_v2, true)?;
+    assert_eq!(fs::read(&independent_wav)?, independent_bytes);
+    let clip = reopened2
+        .doc()
+        .track(recover_track)
+        .and_then(|t| t.clip(recovered_clip))
+        .context("recovered clip missing after second reopen")?;
+    let media = reopened2
+        .doc()
+        .media()
+        .get(&clip.media())
+        .context("recovered media entry missing after second reopen")?;
+    let resolved = media
+        .path_relative()
+        .map(|rel| saved_v2.parent().unwrap().join(rel))
+        .unwrap_or_else(|| independent_wav.clone());
+    let reopened_pcm = read_pcm(&resolved)?;
+    assert_eq!(reopened_pcm, independent_pcm);
+    Ok(())
+}
