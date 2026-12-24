@@ -745,3 +745,199 @@ fn frozen_donor_recall_survives_tempo_change_and_donor_removal_with_exact_pcm_re
     assert_ne!(pcm_live, pcm_120);
     Ok(())
 }
+
+#[test]
+fn donor_velocity_zero_refusal_and_note_off_reattack_ties_match_hand_authored_pcm()
+-> anyhow::Result<()> {
+    use super::super::project;
+    use super::Output;
+    use rizzdaw_rune::controller::{MidiNote, manifold::grain_voice::print};
+    use std::time::{Duration, Instant};
+
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&dir.path().join("DonorVelZeroTie.rizz"))?;
+    let mut song = crate::Score::load(&path, true)?;
+    song.ctl.set_tempo(120.0)?;
+
+    // Asymmetric stereo source so both channels are verified.
+    let src_wav = dir.path().join("DonorTieSource.wav");
+    {
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(&src_wav, spec)?;
+        for i in 0..24_000 {
+            let t = i as f32 / 48_000.0;
+            w.write_sample(((std::f32::consts::TAU * 220.0 * t).sin() * 14_000.0) as i16)?;
+            w.write_sample(((std::f32::consts::TAU * 330.0 * t).sin() * 10_000.0) as i16)?;
+        }
+        w.finalize()?;
+    }
+
+    let audio_track = song.ctl.add_track("Audio")?;
+    let _src_clip = song.ctl.import_audio(&src_wav, audio_track, 0)?;
+
+    // 1. Velocity-zero MIDI donor: verify refusal cleanly (either at record_midi or at region_notes/print)
+    //    without mutating document or producing a printed clip.
+    let vel_zero_track = song.ctl.add_track("VelZero")?;
+    let vel_zero_rec = song.ctl.record_midi(
+        vel_zero_track,
+        0,
+        vec![MidiNote {
+            start: 0,
+            duration: 480,
+            key: 60,
+            velocity: 0,
+        }],
+    );
+
+    // 2. Back-to-back same-pitch NoteOff/NoteOn tie at tick 960 (1 beat @ PPQ=960):
+    //    [0, 960) key 60 vel 96 and [960, 1920) key 60 vel 48.
+    let tie_track = song.ctl.add_track("TieDonor")?;
+    let tie_clip = song.ctl.record_midi(
+        tie_track,
+        0,
+        vec![
+            MidiNote {
+                start: 0,
+                duration: 960,
+                key: 60,
+                velocity: 96,
+            },
+            MidiNote {
+                start: 960,
+                duration: 960,
+                key: 60,
+                velocity: 48,
+            },
+        ],
+    )?;
+
+    // 3. Sustained control: single unbroken note [0, 1920), key 60, vel 96 (no tie/re-attack at tick 960).
+    let sustain_track = song.ctl.add_track("SustainDonor")?;
+    let sustain_clip = song.ctl.record_midi(
+        sustain_track,
+        0,
+        vec![MidiNote {
+            start: 0,
+            duration: 1920,
+            key: 60,
+            velocity: 96,
+        }],
+    )?;
+    song.reindex();
+
+    if let Ok(vel_zero_clip) = vel_zero_rec {
+        // If record_midi accepts velocity 0, region_notes must refuse it cleanly.
+        let err = print::region_notes(&song.ctl, vel_zero_track, vel_zero_clip)
+            .expect_err("velocity-zero donor note must be refused by region_notes");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("velocity") || msg.contains("No notes"),
+            "unexpected velocity-zero error: {msg}"
+        );
+    }
+
+    let audio_ti = song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == audio_track)
+        .unwrap();
+    let mut s = Studio::new(song);
+    s.switch(crate::Page::Arrange);
+    s.layout = Default::default();
+    crate::workspace::open(&mut s);
+    crate::workspace::activate_editor(&mut s, crate::workspace::Panel::Grains);
+    s.select_clip(audio_ti, 0);
+    project::request(&mut s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.capture.is_none() {
+        project::poll(&mut s);
+        assert!(Instant::now() < until, "{}", s.notice);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    let select_donor = |s: &mut Studio, rev: u64, target: ClipId| {
+        for _ in 0..8 {
+            if selected(s).is_some_and(|c| c.clip == target) {
+                return;
+            }
+            choose(s, rev);
+        }
+        panic!("could not select donor clip {target:?}");
+    };
+
+    // If velocity-zero clip was recorded, verify Studio submit also refuses it without starting a job.
+    if let Ok(vel_zero_clip) = vel_zero_rec {
+        let rev = s.grain_panel.revision;
+        let doc_before = s.song.doc().clone();
+        if (0..8).any(|_| {
+            choose(&mut s, rev);
+            selected(&s).is_some_and(|c| c.clip == vel_zero_clip)
+        }) {
+            assert!(!selected(&s).unwrap().playable);
+        }
+        submit(&mut s, rev, Some(vel_zero_clip));
+        assert!(
+            s.grain_panel.instrument.job.is_none(),
+            "velocity-zero donor must not launch a print job"
+        );
+        assert!(std::sync::Arc::ptr_eq(&doc_before, s.song.doc()));
+    }
+
+    // Print the NoteOff/NoteOn tie donor clip.
+    let rev = s.grain_panel.revision;
+    select_donor(&mut s, rev, tie_clip);
+    submit(&mut s, rev, Some(tie_clip));
+    let job_tie = s.grain_panel.instrument.job.take().unwrap();
+    let Output::Printed(file_tie, _) = job_tie.handle.join().unwrap()? else {
+        anyhow::bail!("expected printed output for tie donor");
+    };
+    let pcm_tie: Vec<f32> = hound::WavReader::open(file_tie.import_path()?)?
+        .samples::<f32>()
+        .collect::<std::result::Result<_, _>>()?;
+    assert!(pcm_tie.iter().all(|v| v.is_finite()));
+    assert!(pcm_tie.iter().any(|v| v.abs() > 1e-4));
+
+    // Negative control: hand-authored velocity-zero "60:0" is also refused cleanly.
+    s.grain_panel.instrument.phrase.text = "60:0".into();
+    assert!(super::start(&mut s, rev, true).is_err());
+    assert!(s.grain_panel.instrument.job.is_none());
+
+    // Print the equivalent hand-authored phrase "60:96 60:48" at 120 BPM (same 960-tick beats).
+    s.grain_panel.instrument.phrase.text = "60:96 60:48".into();
+    super::start(&mut s, rev, true)?;
+    let job_hand = s.grain_panel.instrument.job.take().unwrap();
+    let Output::Printed(file_hand, _) = job_hand.handle.join().unwrap()? else {
+        anyhow::bail!("expected printed output for hand-authored phrase");
+    };
+    let pcm_hand: Vec<f32> = hound::WavReader::open(file_hand.import_path()?)?
+        .samples::<f32>()
+        .collect::<std::result::Result<_, _>>()?;
+
+    // Donor NoteOff/NoteOn tie PCM must match hand-authored "60:96 60:48" PCM bit-for-bit.
+    assert_eq!(
+        pcm_tie, pcm_hand,
+        "donor note-off/note-on tie PCM must match hand-authored phrase bit-for-bit"
+    );
+
+    // Negative control: single unbroken sustain [0, 960) produces distinct PCM (tie really re-attacked).
+    select_donor(&mut s, rev, sustain_clip);
+    submit(&mut s, rev, Some(sustain_clip));
+    let job_sustain = s.grain_panel.instrument.job.take().unwrap();
+    let Output::Printed(file_sustain, _) = job_sustain.handle.join().unwrap()? else {
+        anyhow::bail!("expected printed output for sustain donor");
+    };
+    let pcm_sustain: Vec<f32> = hound::WavReader::open(file_sustain.import_path()?)?
+        .samples::<f32>()
+        .collect::<std::result::Result<_, _>>()?;
+    assert_ne!(
+        pcm_tie, pcm_sustain,
+        "note-off/note-on tie must differ from unbroken sustain"
+    );
+    Ok(())
+}
