@@ -10,11 +10,17 @@ fn runtime(source: &Path) -> anyhow::Result<Runtime<Studio>> {
     let s = Studio::new(Score::load(source, true)?);
     let mut rt = Runtime::new(
         s,
-        |s: &Studio, _: &mut Cx<Studio>| {
+        |s: &Studio, _cx: &mut Cx<Studio>| {
             let p = Palette::new(s.style, 640., 400., 1.);
             let tree = el()
                 .size(640., 400.)
                 .child(s.project_path.footer(&p).absolute(8., 8.));
+            // Mount Collect beneath the path dialog, as Studio's root does.
+            #[cfg(feature = "workspace-experimental")]
+            let tree = match crate::collect::overlay(s, _cx, &p, 640., 400.) {
+                Some(review) => tree.child(review),
+                None => tree,
+            };
             project_overlay(s, &p, 640., 400., tree)
         },
         (640., 400.),
