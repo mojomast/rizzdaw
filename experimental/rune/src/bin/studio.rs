@@ -1581,6 +1581,7 @@ fn extended_modifier(tx: &Tx) -> bool {
 // same owner, including the gap between opening a field and mounting it.
 fn local_keyboard(s: &Studio, tx: &Tx) -> bool {
     tx.text_focused()
+        || s.welcome.is_some()
         || (s.edit.tempo_entry.is_some()
             && float::Panel::from_window_key(tx.window_key()).is_none())
         || s.project_path.owns_keyboard(tx)

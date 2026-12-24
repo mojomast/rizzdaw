@@ -537,3 +537,62 @@ fn stale_review_refuses_chooser_and_requires_refresh() -> anyhow::Result<()> {
     assert!(!rt.state.collect.reviewing());
     Ok(())
 }
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn review_space_activates_refresh_and_cancel() -> anyhow::Result<()> {
+    let (_scratch, mut rt) = fixture()?;
+    rt.update(start_path);
+    settle(&mut rt);
+    assert!(rt.state.collect.reviewing());
+    rt.update(|_, tx| tx.focus("collect-review-refresh", true));
+    settle(&mut rt);
+    rt.key(KeyEvent::from(Key::Text(" ".into())));
+    settle(&mut rt);
+    assert!(rt.state.collect.reviewing());
+    assert_eq!(rt.presented_focus_key(), Some("wui-collect-choosedest"));
+    rt.update(|_, tx| tx.focus("collect-review-cancel", true));
+    settle(&mut rt);
+    rt.key(KeyEvent::from(Key::Text(" ".into())));
+    settle(&mut rt);
+    assert!(!rt.state.collect.reviewing());
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn review_enter_activates_refresh_and_cancel() -> anyhow::Result<()> {
+    let (_scratch, mut rt) = fixture()?;
+    rt.update(start_path);
+    settle(&mut rt);
+    assert!(rt.state.collect.reviewing());
+    rt.update(|_, tx| tx.focus("collect-review-refresh", true));
+    settle(&mut rt);
+    rt.key(KeyEvent::from(Key::Enter));
+    settle(&mut rt);
+    assert!(rt.state.collect.reviewing());
+    assert_eq!(rt.presented_focus_key(), Some("wui-collect-choosedest"));
+    rt.update(|_, tx| tx.focus("collect-review-cancel", true));
+    settle(&mut rt);
+    rt.key(KeyEvent::from(Key::Enter));
+    settle(&mut rt);
+    assert!(!rt.state.collect.reviewing());
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn review_cancel_restores_pre_modal_focus() -> anyhow::Result<()> {
+    let (_scratch, mut rt) = fixture()?;
+    rt.update(|_, tx| tx.focus("arrangement", true));
+    settle(&mut rt);
+    assert_eq!(rt.presented_focus_key(), Some("arrangement"));
+    rt.update(start_path);
+    settle(&mut rt);
+    assert!(rt.state.collect.reviewing());
+    rt.key(KeyEvent::from(Key::Escape));
+    settle(&mut rt);
+    assert!(!rt.state.collect.reviewing());
+    assert_eq!(rt.presented_focus_key(), Some("arrangement"));
+    Ok(())
+}

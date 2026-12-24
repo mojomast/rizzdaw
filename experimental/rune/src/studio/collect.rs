@@ -426,6 +426,7 @@ pub(crate) fn overlay(
                 false,
                 |_| {},
             )
+            .press_on_return()
             .on_press(|s: &mut Studio, tx: &mut Tx| cancel_review(s, tx))
             .absolute(width - pad - 108. * u, 10. * u),
         )
@@ -450,6 +451,7 @@ pub(crate) fn overlay(
                 false,
                 |_| {},
             )
+            .press_on_return()
             .on_press(|s: &mut Studio, tx: &mut Tx| refresh_review(s, tx))
             .absolute(pad, height - 38. * u),
         );
