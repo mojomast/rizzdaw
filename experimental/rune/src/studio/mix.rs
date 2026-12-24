@@ -7570,6 +7570,17 @@ mod tests {
         // visible rows. The route must survive Enter without a new gesture.
         for _ in 0..17 {
             rt.state.song.ctl.add_return(ReturnKind::Empty)?;
+            // These edits bypass the UI loop. Drain buffered meters, then
+            // wait for fresh null-engine progress before submitting more.
+            let serial = rt.state.song.ctl.telemetry().meter_serial;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while rt.state.song.ctl.telemetry().meter_serial == serial {
+                anyhow::ensure!(
+                    std::time::Instant::now() < deadline,
+                    "null engine stopped producing meters during return setup"
+                );
+                std::thread::yield_now();
+            }
         }
         let last = rt.state.song.ctl.add_return(ReturnKind::Empty)?;
         let strip = routing_strip(&rt.state, source).unwrap();
