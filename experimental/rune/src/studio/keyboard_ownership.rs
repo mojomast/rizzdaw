@@ -104,6 +104,139 @@ fn arrange_ctrl_d_places_copy_at_next_free_space_and_ctrl_z_restores() -> anyhow
     Ok(())
 }
 
+fn genuine_checkpoint(project: &std::path::Path, tempo: f64) -> anyhow::Result<std::path::PathBuf> {
+    use rizzdaw_rune::controller::recovery::Recovery;
+    let mut ctl = Controller::open(project, true)?;
+    ctl.set_tempo(tempo)?;
+    let id = ctl.project().meta().id;
+    let needle = format!(".rune_{id}_");
+    let mut recovery = Recovery::default();
+    anyhow::ensure!(recovery.snapshot(&ctl)?);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        if let Some(message) = recovery.tick(&ctl) {
+            anyhow::ensure!(!message.starts_with("Recovery:"), "{message}");
+        }
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(project.parent().unwrap())? {
+            let path = entry?.path();
+            if path
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().contains(&needle))
+            {
+                found.push(path);
+            }
+        }
+        found.sort();
+        if let Some(path) = found.pop() {
+            return Ok(path);
+        }
+        anyhow::ensure!(
+            std::time::Instant::now() < deadline,
+            "checkpoint writer never produced a file"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn assert_hidden_arrangement_unchanged(rt: &mut Runtime<Studio>) {
+    let before = rt.state.song.doc().clone();
+    let revision = rt.state.song.ctl.document_revision();
+    let history = rt.state.song.ctl.undo_stack().undo_len();
+    let group = rt.state.edit.group.clone();
+    let track = rt.state.track;
+    let clip = rt.state.clip;
+    let selected = rt.state.selected().expect("selected arrangement clip").id();
+
+    press(rt, Key::Command('d'), primary());
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.document_revision(), revision);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history);
+    assert_eq!(rt.state.edit.group, group);
+    assert_eq!((rt.state.track, rt.state.clip), (track, clip));
+    assert_eq!(rt.state.selected().unwrap().id(), selected);
+
+    press(rt, Key::Delete, Mods::NONE);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.document_revision(), revision);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history);
+    assert_eq!(rt.state.edit.group, group);
+    assert_eq!((rt.state.track, rt.state.clip), (track, clip));
+    assert_eq!(rt.state.selected().unwrap().id(), selected);
+
+    select_all(rt);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.document_revision(), revision);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history);
+    assert_eq!(rt.state.edit.group, group);
+    assert_eq!((rt.state.track, rt.state.clip), (track, clip));
+    assert_eq!(rt.state.selected().unwrap().id(), selected);
+
+    press(rt, Key::Command('z'), primary());
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.document_revision(), revision);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history);
+    assert_eq!(rt.state.edit.group, group);
+    assert_eq!((rt.state.track, rt.state.clip), (track, clip));
+    assert_eq!(rt.state.selected().unwrap().id(), selected);
+}
+
+#[test]
+fn welcome_shortcuts_cannot_edit_hidden_arrangement_document() -> anyhow::Result<()> {
+    let (_dir, mut rt) = mount(Page::Arrange)?;
+    rt.update(|s, _| s.welcome = Some(crate::welcome::State::default()));
+    rt.frame(0.016);
+    rt.update(|_, tx| tx.focus("welcome-enter", true));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("welcome-enter"));
+    assert_hidden_arrangement_unchanged(&mut rt);
+    Ok(())
+}
+
+#[test]
+fn recovery_modal_shortcuts_cannot_edit_hidden_arrangement_document() -> anyhow::Result<()> {
+    let (dir, mut rt) = mount(Page::Arrange)?;
+    let source = dir.path().join("Recovered.rizz");
+    Controller::create(&source)?;
+    genuine_checkpoint(&source, 141.)?;
+    let mut start_error = None;
+    rt.update(|s, _| {
+        let mut welcome = crate::welcome::State::default();
+        welcome.start_scan(&[]);
+        if let Err(error) = welcome.find_original(source.clone()) {
+            start_error = Some(error);
+        }
+        s.welcome = Some(welcome);
+    });
+    anyhow::ensure!(start_error.is_none(), "{start_error:?}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let mut collected = false;
+        rt.update(|s, _| {
+            collected = s
+                .welcome
+                .as_mut()
+                .is_some_and(|welcome| welcome.collect_scan());
+        });
+        rt.invalidate();
+        rt.frame(0.016);
+        if rt.find("welcome-recovery-overlay").is_some() {
+            break;
+        }
+        anyhow::ensure!(
+            std::time::Instant::now() < deadline,
+            "recovery offer never mounted: collected={collected}, notice={}",
+            rt.state.notice
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    rt.update(|_, tx| tx.focus("welcome-recover-open", true));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("welcome-recover-open"));
+    assert_hidden_arrangement_unchanged(&mut rt);
+    Ok(())
+}
+
 #[test]
 fn navigation_chord_is_searchable_but_cannot_escape_the_palette() -> anyhow::Result<()> {
     let (_dir, mut rt) = mount(Page::Arrange)?;

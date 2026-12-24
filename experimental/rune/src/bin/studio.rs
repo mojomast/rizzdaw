@@ -1589,6 +1589,7 @@ fn local_keyboard(s: &Studio, tx: &Tx) -> bool {
         || s.forge.replace.is_some()
         || s.commands.is_open()
         || s.dock.modal()
+        || s.welcome.is_some()
         || extended_modifier(tx)
 }
 
