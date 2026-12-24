@@ -78,6 +78,7 @@ struct History {
     // Permission for initial adoption only. Later saves carry their own
     // verified generation in SaveTarget, independently of undo/redo.
     opened_digest: Option<String>,
+    welcome_placeholder: bool,
 }
 
 impl History {
@@ -90,6 +91,7 @@ impl History {
             #[cfg(test)]
             cue_revision: None,
             opened_digest: None,
+            welcome_placeholder: false,
         }
     }
 
@@ -218,7 +220,10 @@ impl DocumentController {
         Ok(Self {
             auto_crossfade: false,
             audio,
-            history: History::new(document),
+            history: History {
+                welcome_placeholder: true,
+                ..History::new(document)
+            },
             source,
             extensions: Extensions::default(),
             warnings,
@@ -260,6 +265,7 @@ impl DocumentController {
         }
         self.source = path;
         self.history.opened_digest = Some(digest);
+        self.history.welcome_placeholder = false;
         self.history.mark_saved();
         Ok(target)
     }

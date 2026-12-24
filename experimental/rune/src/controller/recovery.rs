@@ -378,6 +378,11 @@ impl Recovery {
                     .map_or(cutoff, |(_, t)| t.max(cutoff)),
                 ..Self::default()
             };
+            // Welcome has no original on disk. A missing digest alone cannot
+            // distinguish this placeholder from an opened legacy project.
+            if ctl.history.welcome_placeholder {
+                return Ok(());
+            }
             // The chosen path may have changed since the worker offered it.
             // Check the exact bytes loaded by Open, without any UI-thread I/O.
             verify_checkpoint(&source, doc.meta().id, ctl.history.opened_digest.as_deref())?;
@@ -569,6 +574,25 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(10));
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    #[test]
+    fn welcome_skips_discovery_but_missing_saved_original_still_errors() -> Result<()> {
+        let folder = Folder::new()?;
+        let placeholder = folder.0.join("welcome.rizz");
+        let mut ctl = Controller::welcome_blank(&placeholder, true)?;
+        let mut state = Recovery::default();
+        settle(&mut state, &ctl)?;
+        assert!(!placeholder.exists());
+        let saved = folder.0.join("song.rizz");
+        ctl.save_as(&saved)?;
+        fs::rename(&saved, folder.0.join("moved.rizz"))?;
+        let error = settle(&mut state, &ctl).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        Ok(())
     }
 
     #[test]
