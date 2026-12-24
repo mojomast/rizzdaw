@@ -76,6 +76,35 @@ fn path(rt: &Runtime<Studio>) -> String {
 }
 
 #[test]
+fn arrange_ctrl_d_places_copy_at_next_free_space_and_ctrl_z_restores() -> anyhow::Result<()> {
+    let (_dir, mut rt) = mount(Page::Arrange)?;
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let source = rt.state.selected().expect("first arrangement clip").id();
+    assert_eq!(before.tracks()[0].clips().len(), 2);
+
+    press(&mut rt, Key::Command('d'), primary());
+    assert!(rt.state.notice.is_empty(), "{}", rt.state.notice);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    let lane = rt.state.song.doc().tracks()[0].clone();
+    assert_eq!(lane.clips().len(), 3);
+    let copy = rt.state.selected().expect("duplicated clip selection");
+    assert_ne!(copy.id(), source);
+    assert_eq!(
+        (copy.start(), copy.end()),
+        (rizz_core::Ticks(7680), rizz_core::Ticks(11520)),
+        "Ctrl+D moves past the occupied adjacent clip"
+    );
+    assert_eq!(copy.media(), lane.clip(source).unwrap().media());
+
+    press(&mut rt, Key::Command('z'), primary());
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    assert_eq!(rt.state.song.doc().tracks()[0].clips().len(), 2);
+    Ok(())
+}
+
+#[test]
 fn navigation_chord_is_searchable_but_cannot_escape_the_palette() -> anyhow::Result<()> {
     let (_dir, mut rt) = mount(Page::Arrange)?;
     press(&mut rt, Key::Command('k'), primary());

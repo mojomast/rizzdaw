@@ -7,6 +7,7 @@ use rizz_core::{
     TrackId,
 };
 use serde_json::{Map, Value};
+use std::sync::Arc;
 
 use super::DocumentController;
 
@@ -663,8 +664,8 @@ impl DocumentController {
         Ok(new_id)
     }
 
-    /// Copy immediately after the original when that space is unoccupied,
-    /// sharing its media without linking their later edits.
+    /// Copy after the original span, moving the whole selection forward as
+    /// one group until every lane is clear. Exact contact remains legal.
     pub fn duplicate_clip(&mut self, clip: ClipId) -> Result<ClipId> {
         self.duplicate_selection(&[clip])
     }
@@ -682,6 +683,7 @@ impl DocumentController {
         }
         let mut seen = std::collections::HashSet::new();
         let mut selected = Vec::with_capacity(ids.len());
+        let mut selected_ids = std::collections::HashSet::new();
         let mut min_start = i64::MAX;
         let mut max_end = i64::MIN;
         for &id in ids {
@@ -690,65 +692,130 @@ impl DocumentController {
             self.check_arrange_clip(track, clip, Change::Membership)?;
             min_start = min_start.min(clip.start().get());
             max_end = max_end.max(clip.end().get());
+            selected_ids.insert(id);
             selected.push((lane, clip));
         }
         let span = max_end - min_start;
-        let mut copies = Vec::with_capacity(selected.len());
-        for (lane, clip) in selected {
-            self.check_end(clip, span)?;
-            let copy_start = clip.start().get() + span;
-            let copy_end = clip.end().get() + span;
-            copies.push((lane, clip, copy_start, copy_end));
+
+        let mut lanes: std::collections::BTreeMap<usize, (Vec<&Clip>, Vec<&Clip>)> =
+            std::collections::BTreeMap::new();
+        for &(lane, clip) in &selected {
+            lanes.entry(lane).or_default().0.push(clip);
         }
-        copies.sort_by_key(|(lane, _, start, _)| (*lane, *start));
-        let mut index = 0;
-        while index < copies.len() {
-            let lane = copies[index].0;
-            let group_end =
-                copies[index..].partition_point(|(other_lane, ..)| *other_lane == lane) + index;
-            let lane_copies = &copies[index..group_end];
-            let track = &self.project().tracks()[lane];
-            // Both lanes are start-sorted. For every existing clip, only
-            // copies starting before its end can overlap it. Track the
-            // longest-running copy in that prefix so validation stays
-            // logarithmic in dense arrangements instead of comparing every
-            // copy with every clip. Selected originals cannot overlap their
-            // copies: every copy starts at or after the selection's max end.
-            let mut longest = Vec::with_capacity(lane_copies.len());
-            let mut best = 0;
-            for (i, copy) in lane_copies.iter().enumerate() {
-                if copy.3 >= lane_copies[best].3 {
-                    best = i;
-                }
-                longest.push(best);
+        for (lane, track) in self.project().tracks().iter().enumerate() {
+            if let std::collections::btree_map::Entry::Occupied(mut entry) = lanes.entry(lane) {
+                let first_possible = entry
+                    .get()
+                    .0
+                    .iter()
+                    .map(|clip| clip.start().get())
+                    .min()
+                    .unwrap_or_default()
+                    .saturating_add(span);
+                entry.get_mut().1.extend(
+                    track
+                        .clips()
+                        .iter()
+                        .filter(|clip| {
+                            !selected_ids.contains(&clip.id()) && clip.end().get() > first_possible
+                        })
+                        .map(std::convert::AsRef::as_ref),
+                );
             }
-            for other in track.clips() {
-                let count = lane_copies
-                    .partition_point(|(.., copy_start, _)| *copy_start < other.end().get());
-                if count == 0 {
-                    continue;
-                }
-                let (_, clip, copy_start, copy_end) = lane_copies[longest[count - 1]];
-                if copy_end > other.start().get() {
-                    let overlap =
-                        copy_start.max(other.start().get())..copy_end.min(other.end().get());
-                    ensure!(
-                        overlap.start >= overlap.end,
-                        "duplicating {} would overlap {} at ticks {}..{}",
-                        clip.name(),
-                        other.name(),
-                        overlap.start,
-                        overlap.end
-                    );
+        }
+
+        // Every obstacle in the way imposes a half-open forbidden shift
+        // interval. Jump to the end of the earliest blocking interval and
+        // re-check; exact contact at an obstacle edge is a legal placement.
+        // The jump strictly increases and is bounded by finite clip ends, so
+        // this terminates unless the timeline arithmetic overflows.
+        let mut shift = span;
+        loop {
+            let mut required = shift;
+            for (copies, obstacles) in lanes.values() {
+                for copy in copies {
+                    let copy_start = copy
+                        .start()
+                        .get()
+                        .checked_add(shift)
+                        .context("duplicating selection has no legal placement")?;
+                    let copy_end = copy
+                        .end()
+                        .get()
+                        .checked_add(shift)
+                        .context("duplicating selection has no legal placement")?;
+                    for obstacle in obstacles {
+                        if obstacle.start().get() >= copy_end {
+                            break;
+                        }
+                        if obstacle.end().get() <= copy_start {
+                            continue;
+                        }
+                        required = required.max(obstacle.end().get() - copy.start().get());
+                    }
                 }
             }
-            index = group_end;
+            if required == shift {
+                break;
+            }
+            shift = required;
+        }
+
+        for (_, clip) in &selected {
+            self.check_end(clip, shift)?;
         }
         let new_ids: Vec<_> = ids.iter().map(|_| ClipId::new()).collect();
-        self.edit(EditCommand::DuplicateClips {
-            clips: ids.to_vec(),
-            new_ids: new_ids.clone(),
-        })?;
+        ensure!(
+            new_ids.iter().all(|id| !locations.contains_key(id))
+                && new_ids
+                    .iter()
+                    .collect::<std::collections::HashSet<_>>()
+                    .len()
+                    == new_ids.len(),
+            "generated duplicate id collision"
+        );
+
+        // Core's frozen DuplicateClips command always shifts by exactly the
+        // selection span. Build the same replacement document shape here so
+        // next-free placement remains one atomic undo entry without changing
+        // the integrator-owned public command contract.
+        let mut track_clips: std::collections::BTreeMap<usize, Vec<Arc<Clip>>> = self
+            .project()
+            .tracks()
+            .iter()
+            .enumerate()
+            .map(|(lane, track)| (lane, track.clips().to_vec()))
+            .collect();
+        for ((lane, clip), new_id) in selected.iter().zip(&new_ids) {
+            let start = clip
+                .start()
+                .get()
+                .checked_add(shift)
+                .context("duplicating selection has no legal placement")?;
+            let copy = Clip::clone(*clip)
+                .with_id(*new_id)
+                .with_start(Ticks(start))?;
+            track_clips
+                .get_mut(lane)
+                .context("clip not found")?
+                .push(Arc::new(copy));
+        }
+        let tracks = self
+            .project()
+            .tracks()
+            .iter()
+            .enumerate()
+            .map(|(lane, track)| {
+                Arc::new(
+                    (**track)
+                        .clone()
+                        .with_clips(track_clips.remove(&lane).unwrap_or_default()),
+                )
+            })
+            .collect();
+        let next = Arc::new((**self.project()).clone().with_tracks(tracks));
+        self.audio.rebuild(&next)?;
+        self.history.push("Duplicate", next);
         Ok(new_ids)
     }
 
@@ -812,6 +879,12 @@ mod tests {
     }
 
     fn open(configure: impl FnOnce(&mut Value)) -> Result<(Folder, DocumentController, ClipId)> {
+        open_project(|project| configure(&mut project["tracks"][0]))
+    }
+
+    fn open_project(
+        configure: impl FnOnce(&mut Value),
+    ) -> Result<(Folder, DocumentController, ClipId)> {
         let folder = Folder(std::env::temp_dir().join(format!("arrange-{}", ClipId::new())));
         fs::create_dir(&folder.0)?;
         let mut file: Value = serde_json::from_str(include_str!(
@@ -821,7 +894,7 @@ mod tests {
         project["media"] = json!([project["media"][0]]);
         project["tracks"] = json!([project["tracks"][0]]);
         project["extensions"]["future"] = json!([1, "opaque"]);
-        configure(&mut project["tracks"][0]);
+        configure(project);
         fs::write(
             folder.0.join("break.wav"),
             include_bytes!("../../../../examples/afterglow/break.wav"),
@@ -1056,8 +1129,7 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_trimmed_faded_clip_preserves_source_and_refuses_boundary_collision() -> Result<()>
-    {
+    fn duplicate_trimmed_faded_clip_uses_next_free_space_and_preserves_source() -> Result<()> {
         let (folder, mut ctl, id) = open(|_| {})?;
         let before = ctl.project().clone();
         let undo = ctl.undo_stack().undo_len();
@@ -1070,10 +1142,30 @@ mod tests {
             digest.clone()
         );
 
-        // The untrimmed copy would start exactly on the adjacent clip and
-        // overlap it for the source clip's whole length.
-        let err = ctl.duplicate_clip(id).expect_err("boundary collision");
-        assert!(err.to_string().contains("would overlap"), "{err}");
+        // The untrimmed copy cannot use the normal destination because the
+        // adjacent clip occupies it exactly. It moves beyond that clip as one
+        // atomic edit, then undo restores the fixture for the trimmed-copy
+        // render oracle below.
+        let shifted = ctl.duplicate_clip(id)?;
+        let lane = ctl.project().tracks()[0].clone();
+        let copy = lane.clip(shifted).unwrap();
+        let adjacent = lane
+            .clips()
+            .iter()
+            .find(|clip| clip.id() != id && clip.id() != shifted)
+            .unwrap();
+        assert_eq!(copy.start(), adjacent.end());
+        assert_eq!((copy.start(), copy.end()), (Ticks(15360), Ticks(23040)));
+        assert_eq!(ctl.undo_stack().undo_len(), undo + 1);
+        assert_eq!(ctl.project().tracks()[0].clips().len(), 3);
+        let reopened = DocumentController::open(ctl.save_copy()?, true)?;
+        let reopened_copy = reopened.project().tracks()[0].clip(shifted).unwrap();
+        assert_eq!(
+            (reopened_copy.start(), reopened_copy.end()),
+            (Ticks(15360), Ticks(23040))
+        );
+        assert_eq!(reopened_copy.media(), copy.media());
+        assert!(ctl.undo()?);
         assert!(Arc::ptr_eq(ctl.project(), &before));
         assert_eq!(ctl.undo_stack().undo_len(), undo);
         assert_eq!(ctl.project().tracks()[0].clips().len(), 2);
@@ -1174,7 +1266,7 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_selection_refuses_an_unselected_boundary_overlap_atomically() -> Result<()> {
+    fn duplicate_selection_moves_beyond_an_unselected_boundary_overlap_atomically() -> Result<()> {
         let third = ClipId::new();
         let (_folder, mut ctl, first) = open(move |track| {
             let mut clip = track["clips"][1].clone();
@@ -1185,13 +1277,193 @@ mod tests {
         let before = ctl.project().clone();
         let second = before.tracks()[0].clips()[1].id();
         let undo = ctl.undo_stack().undo_len();
-        let err = ctl
-            .duplicate_selection_ids(&[first, second])
-            .expect_err("selection copy collides with the third clip");
-        assert!(err.to_string().contains("would overlap"), "{err}");
+        let copies = ctl.duplicate_selection_ids(&[first, second])?;
+        assert_eq!(copies.len(), 2);
+        assert_eq!(ctl.undo_stack().undo_len(), undo + 1);
+        let lane = ctl.project().tracks()[0].clone();
+        assert_eq!(lane.clips().len(), 5);
+        assert_eq!(
+            (
+                lane.clip(copies[0]).unwrap().start(),
+                lane.clip(copies[0]).unwrap().end()
+            ),
+            (Ticks(23040), Ticks(30720))
+        );
+        assert_eq!(
+            (
+                lane.clip(copies[1]).unwrap().start(),
+                lane.clip(copies[1]).unwrap().end()
+            ),
+            (Ticks(30720), Ticks(38400))
+        );
+        assert_eq!(lane.clip(third).unwrap().end(), Ticks(23040));
+        assert!(ctl.undo()?);
         assert!(Arc::ptr_eq(ctl.project(), &before));
         assert_eq!(ctl.undo_stack().undo_len(), undo);
         assert_eq!(ctl.project().tracks()[0].clips().len(), 3);
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_multitrack_selection_shifts_as_one_group_to_next_free_space() -> Result<()> {
+        let (_folder, mut ctl, first) = open(|_| {})?;
+        let second = ctl.project().tracks()[0].clips()[1].id();
+        let lane = ctl.add_track("Second")?;
+        ctl.move_clip_to(second, -7680, Some(lane))?;
+        let blocker = ctl.append_midi(lane)?;
+        assert_eq!(
+            ctl.project().tracks()[1].clip(blocker).unwrap().start(),
+            Ticks(7680)
+        );
+
+        let before = ctl.project().clone();
+        let undo = ctl.undo_stack().undo_len();
+        let copies = ctl.duplicate_selection_ids(&[first, second])?;
+        assert_eq!(copies.len(), 2);
+        assert_eq!(ctl.undo_stack().undo_len(), undo + 1);
+        let first_copy = ctl.project().tracks()[0].clip(copies[0]).unwrap();
+        let second_copy = ctl.project().tracks()[1].clip(copies[1]).unwrap();
+        let blocker_end = ctl.project().tracks()[1].clip(blocker).unwrap().end();
+        assert_eq!(first_copy.start(), second_copy.start());
+        assert_eq!(first_copy.start(), blocker_end);
+        assert_eq!(first_copy.end(), first_copy.start() + Ticks(7680));
+        assert_eq!(second_copy.end(), second_copy.start() + Ticks(7680));
+        assert!(ctl.undo()?);
+        assert!(Arc::ptr_eq(ctl.project(), &before));
+        assert_eq!(ctl.undo_stack().undo_len(), undo);
+        assert_eq!(ctl.project().tracks()[0].clips().len(), 1);
+        assert_eq!(ctl.project().tracks()[1].clips().len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_dense_nested_selection_contacts_or_shifts_the_whole_group() -> Result<()> {
+        let (_folder, mut ctl, _) = open_project(|project| {
+            let template_track = project["tracks"][0].clone();
+            let template_clip = template_track["clips"][0].clone();
+            let lengths = [
+                vec![480; 16],
+                vec![960; 8],
+                (0..8).flat_map(|_| [240, 720]).collect::<Vec<_>>(),
+            ];
+            let mut tracks = Vec::new();
+            for (lane, lengths) in lengths.into_iter().enumerate() {
+                let mut track = template_track.clone();
+                track["id"] = json!(TrackId::new().to_string());
+                track["name"] = json!(format!("Dense {lane}"));
+                let mut clips = Vec::new();
+                let mut start = 0;
+                for length in lengths {
+                    let mut clip = template_clip.clone();
+                    clip["id"] = json!(ClipId::new().to_string());
+                    clip["start_ticks"] = json!(start);
+                    clip["length_ticks"] = json!(length);
+                    clips.push(clip);
+                    start += length;
+                }
+                assert_eq!(start, 7680);
+                let mut witness = template_clip.clone();
+                witness["id"] = json!(ClipId::new().to_string());
+                witness["start_ticks"] = json!(15360);
+                witness["length_ticks"] = json!(240);
+                clips.push(witness);
+                track["clips"] = json!(clips);
+                tracks.push(track);
+            }
+            project["tracks"] = json!(tracks);
+        })?;
+        let before = ctl.project().clone();
+        let mut witnesses = Vec::new();
+        let mut ids = Vec::new();
+        let mut original_starts = std::collections::HashMap::new();
+        for track in before.tracks() {
+            let split = track.clips().len() - 1;
+            for clip in &track.clips()[..split] {
+                ids.push(clip.id());
+                original_starts.insert(clip.id(), clip.start().get());
+            }
+            witnesses.push(track.clips()[split].id());
+        }
+        assert_eq!(ids.len(), 40);
+        let undo = ctl.undo_stack().undo_len();
+
+        let copies = ctl.duplicate_selection_ids(&ids)?;
+        assert_eq!(copies.len(), ids.len());
+        assert_eq!(ctl.undo_stack().undo_len(), undo + 1);
+        for (&id, &copy) in ids.iter().zip(&copies) {
+            let clip = ctl
+                .project()
+                .tracks()
+                .iter()
+                .find_map(|track| track.clip(copy))
+                .expect("dense copy");
+            assert_eq!(clip.start().get(), original_starts[&id] + 7680);
+        }
+        for (lane, track) in ctl.project().tracks().iter().enumerate() {
+            let witness = track.clip(witnesses[lane]).unwrap();
+            assert_eq!(witness.start(), Ticks(15360));
+            assert!(
+                track
+                    .clips()
+                    .iter()
+                    .any(|clip| clip.start() >= Ticks(7680) && clip.end() == witness.start()),
+                "lane {lane} copy exactly contacts its witness"
+            );
+        }
+        assert!(ctl.undo()?);
+        assert!(Arc::ptr_eq(ctl.project(), &before));
+
+        ctl.move_clip(witnesses[2], -1)?;
+        let moved = ctl.project().clone();
+        let moved_undo = ctl.undo_stack().undo_len();
+        let copies = ctl.duplicate_selection_ids(&ids)?;
+        assert_eq!(copies.len(), ids.len());
+        assert_eq!(ctl.undo_stack().undo_len(), moved_undo + 1);
+        for (&id, &copy) in ids.iter().zip(&copies) {
+            let clip = ctl
+                .project()
+                .tracks()
+                .iter()
+                .find_map(|track| track.clip(copy))
+                .expect("shifted dense copy");
+            assert_eq!(
+                clip.start().get(),
+                original_starts[&id] + 15600,
+                "one tick on the final lane moves every lane as one group"
+            );
+        }
+        for (lane, track) in ctl.project().tracks().iter().enumerate() {
+            let witness = track.clip(witnesses[lane]).unwrap();
+            for &copy in &copies {
+                if let Some(clip) = track.clip(copy) {
+                    assert!(
+                        clip.end() <= witness.start() || clip.start() >= witness.end(),
+                        "lane {lane} copy {:?} overlaps witness {:?}",
+                        clip.start()..clip.end(),
+                        witness.start()..witness.end()
+                    );
+                }
+            }
+            if lane < 2 {
+                assert!(
+                    track.clips().iter().any(|clip| {
+                        clip.start() >= Ticks(7680) && clip.start() == witness.end()
+                    }),
+                    "unmoved lane {lane} has exact contact at the witness end"
+                );
+            } else {
+                assert!(
+                    track
+                        .clips()
+                        .iter()
+                        .any(|clip| { clip.start() == witness.end() + Ticks(1) }),
+                    "the moved final lane keeps only its one-tick clearance"
+                );
+            }
+        }
+        assert!(ctl.undo()?);
+        assert!(Arc::ptr_eq(ctl.project(), &moved));
+        assert_eq!(ctl.undo_stack().undo_len(), moved_undo);
         Ok(())
     }
 
