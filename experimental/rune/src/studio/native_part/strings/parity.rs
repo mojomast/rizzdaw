@@ -1717,3 +1717,248 @@ fn strings_performance_retrigger_release_lanes_reopen_pcm_and_preview_focus_loss
     assert!(!label(&rt, "strings-keys-map").contains("held A"));
     Ok(())
 }
+
+#[test]
+fn two_identically_named_strings_tracks_recall_distinct_articulations_after_reorder_save_and_reopen()
+-> anyhow::Result<()> {
+    use crate::workspace::{self, Panel};
+    use rizzdaw_rune::controller::manifold::Values;
+
+    let track_index = |s: &Studio, id: rizz_core::TrackId| {
+        s.song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == id)
+            .unwrap()
+    };
+    let render_pcm = |s: &mut Studio,
+                      track: rizz_core::TrackId,
+                      dev: rizz_core::DeviceId|
+     -> anyhow::Result<Vec<f32>> {
+        let req = s.song.ctl.prepare_manifold_print(track, dev, 2880)?;
+        let prepared = req.render_native()?;
+        let clip_id = s.song.ctl.commit_manifold_print(prepared)?;
+        let clip = s
+            .song
+            .doc()
+            .track(track)
+            .unwrap()
+            .clips()
+            .iter()
+            .find(|c| c.id() == clip_id)
+            .unwrap();
+        let media = s.song.doc().media().get(&clip.media()).unwrap();
+        let mut wav = hound::WavReader::open(media.path_absolute())?;
+        assert_eq!(wav.spec().channels, 2);
+        let pcm: Vec<f32> = wav
+            .samples::<f32>()
+            .collect::<std::result::Result<_, _>>()?;
+        assert!(s.song.ctl.undo()?);
+        s.song.reindex();
+        Ok(pcm)
+    };
+    let diff_rms = |a: &[f32], b: &[f32]| -> f32 {
+        let n = a.len().min(b.len()).max(1);
+        let sum_sq: f64 = a
+            .iter()
+            .zip(b.iter())
+            .map(|(&x, &y)| {
+                let d = f64::from(x - y);
+                d * d
+            })
+            .sum();
+        (sum_sq / n as f64).sqrt() as f32
+    };
+
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&dir.path().join("DuplicateArticulation.rizz"))?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    s.song.ctl.set_tempo(120.)?;
+    s.switch(crate::Page::Arrange);
+    s.layout = Default::default();
+    workspace::open(&mut s);
+    workspace::activate_editor(&mut s, Panel::Strings);
+
+    // Create two identically named "Strings" tracks with identical notes but distinct articulations.
+    let snap = s.song.doc().clone();
+    let track_a = s.song.ctl.add_manifold_track(&snap)?;
+    s.song.ctl.rename_track(track_a, "Strings".into())?;
+    let snap = s.song.doc().clone();
+    let track_b = s.song.ctl.add_manifold_track(&snap)?;
+    s.song.ctl.rename_track(track_b, "Strings".into())?;
+    s.song.reindex();
+
+    let idx_a0 = track_index(&s, track_a);
+    let idx_b0 = track_index(&s, track_b);
+    assert_ne!(idx_a0, idx_b0);
+
+    s.select_track(idx_a0);
+    let dev_a = selected(&s).unwrap().1.instance();
+    s.select_track(idx_b0);
+    let dev_b = selected(&s).unwrap().1.instance();
+    assert_ne!(dev_a, dev_b);
+
+    let notes = vec![
+        super::super::Note {
+            occurrence: 1,
+            channel: 0,
+            key: 60,
+            velocity: 100,
+            start: 0,
+            duration: 960,
+        },
+        super::super::Note {
+            occurrence: 2,
+            channel: 0,
+            key: 67,
+            velocity: 96,
+            start: 960,
+            duration: 960,
+        },
+    ];
+    let snap = s.song.doc().clone();
+    s.song
+        .ctl
+        .replace_manifold_notes(&snap, track_a, dev_a, notes.clone())?;
+    let snap = s.song.doc().clone();
+    s.song
+        .ctl
+        .replace_manifold_notes(&snap, track_b, dev_b, notes)?;
+
+    let pluck_vals = Values {
+        decay: 1.8,
+        brightness: 0.72,
+        pick_position: 0.22,
+        stiffness: 0.14,
+        bow_pressure: 0.0,
+        stereo_width: 0.55,
+        level: 0.80,
+    };
+    let bow_vals = Values {
+        decay: 3.4,
+        brightness: 0.42,
+        pick_position: 0.50,
+        stiffness: 0.28,
+        bow_pressure: 0.68,
+        stereo_width: 0.35,
+        level: 0.78,
+    };
+    let snap = s.song.doc().clone();
+    s.song
+        .ctl
+        .apply_string_patch(&snap, track_a, dev_a, pluck_vals, Attack::Pluck)?;
+    let snap = s.song.doc().clone();
+    s.song
+        .ctl
+        .apply_string_patch(&snap, track_b, dev_b, bow_vals, Attack::Bow)?;
+
+    let super::super::Source::Native(part_a_before) =
+        super::super::inspect(s.song.doc(), track_a, true)?
+    else {
+        anyhow::bail!("missing track_a native part");
+    };
+    let super::super::Source::Native(part_b_before) =
+        super::super::inspect(s.song.doc(), track_b, true)?
+    else {
+        anyhow::bail!("missing track_b native part");
+    };
+    assert_eq!(part_a_before.attack(), Attack::Pluck);
+    assert_eq!(part_b_before.attack(), Attack::Bow);
+
+    let pcm_a_before = render_pcm(&mut s, track_a, dev_a)?;
+    let pcm_b_before = render_pcm(&mut s, track_b, dev_b)?;
+    assert!(pcm_a_before.iter().all(|v| v.is_finite()));
+    assert!(pcm_b_before.iter().all(|v| v.is_finite()));
+    assert!(pcm_a_before.iter().any(|v| v.abs() > 1e-3));
+    assert!(pcm_b_before.iter().any(|v| v.abs() > 1e-3));
+    let articulation_delta = diff_rms(&pcm_a_before, &pcm_b_before);
+    assert!(
+        articulation_delta > 1e-2,
+        "Pluck vs Bow PCM must differ significantly, got rms={articulation_delta}"
+    );
+
+    // Reorder the two identically named tracks so their indices swap, then save and cold reopen.
+    s.song.ctl.reorder_track(track_a, idx_b0)?;
+    s.song.reindex();
+    assert_eq!(track_index(&s, track_a), idx_b0);
+    assert_eq!(track_index(&s, track_b), idx_a0);
+
+    let saved = dir.path().join("DuplicateArticulationReordered.rizz");
+    s.song.ctl.save_as(&saved)?;
+    drop(s);
+
+    let mut reopened = Studio::new(crate::Score::load(&saved, true)?);
+    reopened.switch(crate::Page::Arrange);
+    reopened.layout = Default::default();
+    workspace::open(&mut reopened);
+    workspace::activate_editor(&mut reopened, Panel::Strings);
+    reopened.song.reindex();
+
+    // Reordered positions and identical names must survive cold reopen.
+    let idx_a1 = track_index(&reopened, track_a);
+    let idx_b1 = track_index(&reopened, track_b);
+    assert_eq!(idx_a1, idx_b0);
+    assert_eq!(idx_b1, idx_a0);
+    assert_eq!(
+        reopened.song.doc().track(track_a).unwrap().name(),
+        "Strings"
+    );
+    assert_eq!(
+        reopened.song.doc().track(track_b).unwrap().name(),
+        "Strings"
+    );
+
+    // Verify exact articulation & parameter recall by TrackId/DeviceId and UI selection.
+    reopened.select_track(idx_a1);
+    workspace_sync(&mut reopened);
+    let (sel_track_a, sel_part_a) = selected(&reopened).unwrap();
+    assert_eq!(sel_track_a, track_a);
+    assert_eq!(sel_part_a.instance(), dev_a);
+    assert_eq!(sel_part_a.attack(), Attack::Pluck);
+    assert_eq!(sel_part_a, part_a_before);
+
+    reopened.select_track(idx_b1);
+    workspace_sync(&mut reopened);
+    let (sel_track_b, sel_part_b) = selected(&reopened).unwrap();
+    assert_eq!(sel_track_b, track_b);
+    assert_eq!(sel_part_b.instance(), dev_b);
+    assert_eq!(sel_part_b.attack(), Attack::Bow);
+    assert_eq!(sel_part_b, part_b_before);
+
+    // Rendered stereo PCM after reorder + cold reopen must match bit-for-bit on both tracks.
+    let pcm_a_reopened = render_pcm(&mut reopened, track_a, dev_a)?;
+    let pcm_b_reopened = render_pcm(&mut reopened, track_b, dev_b)?;
+    assert_eq!(pcm_a_reopened, pcm_a_before);
+    assert_eq!(pcm_b_reopened, pcm_b_before);
+
+    // Isolation / negative control: edit articulation on track_a via Compose UI Apply and prove
+    // sibling track_b (same name, previously at track_a's index) stays completely untouched.
+    reopened.select_track(idx_a1);
+    workspace_sync(&mut reopened);
+    let mut rt = compose(reopened);
+    let model_key = rt.state.native.strings.model.as_ref().unwrap().key.clone();
+    click(&mut rt, &format!("wui-strings-{model_key}-presets"));
+    click(&mut rt, "strings-preset-1");
+    assert!(draft_pending(&rt.state));
+    click(&mut rt, "strings-apply");
+    assert!(!draft_pending(&rt.state));
+
+    let super::super::Source::Native(part_a_after) =
+        super::super::inspect(rt.state.song.doc(), track_a, true)?
+    else {
+        anyhow::bail!("missing track_a after apply");
+    };
+    let super::super::Source::Native(part_b_after) =
+        super::super::inspect(rt.state.song.doc(), track_b, true)?
+    else {
+        anyhow::bail!("missing track_b after apply");
+    };
+    assert_ne!(part_a_after, part_a_before);
+    assert_eq!(part_b_after, part_b_before);
+    let pcm_a_after = render_pcm(&mut rt.state, track_a, dev_a)?;
+    let pcm_b_after = render_pcm(&mut rt.state, track_b, dev_b)?;
+    assert_ne!(pcm_a_after, pcm_a_before);
+    assert_eq!(pcm_b_after, pcm_b_before);
+    Ok(())
+}
