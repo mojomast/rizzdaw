@@ -496,4 +496,268 @@ mod tests {
         assert!(len_text.starts_with("25 fr ·"), "{len_text}");
         Ok(())
     }
+
+    #[test]
+    fn exact_crop_boundary_at_final_native_frame_survives_crop_undo_print_save_and_cold_reopen()
+    -> anyhow::Result<()> {
+        use rizzdaw_rune::controller::manifold::grain_voice::print::recipe::Recipe;
+
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("CropFinalFrame.rizz"))?;
+        let mut song = crate::Score::load(&path, true)?;
+        let src_wav = dir.path().join("Exact4800.wav");
+        write_wav(&src_wav, 4800, 48_000)?;
+
+        let track = song.ctl.add_track("Crop Final")?;
+        let _src_clip = song.ctl.import_audio(&src_wav, track, 0)?;
+        song.reindex();
+        let ti = song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == track)
+            .unwrap();
+
+        let mut s = Studio::new(song);
+        s.switch(crate::Page::Arrange);
+        s.layout = Default::default();
+        workspace::open(&mut s);
+        workspace::activate_editor(&mut s, Panel::Grains);
+        s.select_clip(ti, 0);
+
+        let mut rt = Runtime::new(
+            s,
+            |s, cx: &mut Cx<Studio>| super::super::view(s, cx, 760., 460.),
+            (760., 460.),
+            Env::new(true, 1.),
+        );
+        rt.poll = Some(crate::poll);
+        rt.frame(0.);
+        rt.click("grain-selected-clip");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while rt.state.grain_panel.capture.is_none() {
+            assert!(Instant::now() < deadline, "{}", rt.state.notice);
+            rt.frame(0.016);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rt.frame(0.016);
+
+        let crop_span = |rt: &Runtime<Studio>| -> Span {
+            match &rt.state.grain_panel.capture.as_ref().unwrap().origin {
+                Origin::Clip { crop, .. } => crop.current,
+                Origin::Reference { .. } => panic!("expected clip origin"),
+            }
+        };
+        let bounds = match &rt.state.grain_panel.capture.as_ref().unwrap().origin {
+            Origin::Clip { crop, .. } => crop.bounds,
+            Origin::Reference { .. } => panic!("expected clip origin"),
+        };
+        assert_eq!(
+            bounds,
+            Span {
+                start: 0,
+                end: 4800
+            }
+        );
+
+        let press_key = |rt: &mut Runtime<Studio>, key: Key| {
+            let ev = KeyEvent::from(key);
+            rt.key(ev.clone());
+            rt.key_up(ev);
+            rt.frame(0.016);
+        };
+
+        // 1. Negative control: 1 frame before final native frame (start = 4799, length = 1) is refused.
+        rt.update(|_, tx| tx.focus("grain-value-start", true));
+        rt.frame(0.016);
+        press_key(&mut rt, Key::Enter);
+        rt.update(|s, tx| {
+            s.grain_panel.entry.as_mut().unwrap().edit.text = (bounds.end - 1).to_string();
+            tx.instant();
+        });
+        rt.frame(0.016);
+        press_key(&mut rt, Key::Enter);
+        assert_eq!(crop_span(&rt), bounds);
+        assert!(rt.find("grain-entry-start").is_some());
+
+        // 2. Commit exact minimum 2-frame boundary right at the final native frame: [4798, 4800).
+        let final_two = Span {
+            start: bounds.end - 2,
+            end: bounds.end,
+        };
+        rt.update(|s, tx| {
+            s.grain_panel.entry.as_mut().unwrap().edit.text = final_two.start.to_string();
+            tx.instant();
+        });
+        rt.frame(0.016);
+        press_key(&mut rt, Key::Enter);
+        assert!(rt.find("grain-entry-start").is_none());
+        assert_eq!(crop_span(&rt), final_two);
+        let len_text = rt
+            .elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some("grain-crop-length"))
+            .and_then(|e| e.text.clone())
+            .unwrap_or_default();
+        assert!(len_text.starts_with("2 fr ·"), "{len_text}");
+
+        // 3. Negative control: End excl. 1 frame past final native frame (4801) is refused.
+        rt.update(|_, tx| tx.focus("grain-value-end", true));
+        rt.frame(0.016);
+        press_key(&mut rt, Key::Enter);
+        rt.update(|s, tx| {
+            s.grain_panel.entry.as_mut().unwrap().edit.text = (bounds.end + 1).to_string();
+            tx.instant();
+        });
+        rt.frame(0.016);
+        press_key(&mut rt, Key::Enter);
+        assert_eq!(crop_span(&rt), final_two);
+        press_key(&mut rt, Key::Escape);
+        assert!(rt.find("grain-entry-end").is_none());
+
+        // 4. Local crop Undo reverts [4798, 4800) back to full bounds [0, 4800).
+        assert!(rt.find("grain-undo").is_some());
+        rt.click("grain-undo");
+        rt.frame(0.016);
+        assert_eq!(crop_span(&rt), bounds);
+        assert!(rt.find("grain-undo").is_none());
+
+        // 5. Commit a printable exact crop ending at the final native frame: [4288, 4800) (512 fr).
+        let final_window = Span {
+            start: bounds.end - 512,
+            end: bounds.end,
+        };
+        rt.update(|_, tx| tx.focus("grain-value-start", true));
+        rt.frame(0.016);
+        press_key(&mut rt, Key::Enter);
+        rt.update(|s, tx| {
+            s.grain_panel.entry.as_mut().unwrap().edit.text = final_window.start.to_string();
+            tx.instant();
+        });
+        rt.frame(0.016);
+        press_key(&mut rt, Key::Enter);
+        assert_eq!(crop_span(&rt), final_window);
+
+        // Print a take from the exact final-frame crop, verify document undo/redo preserves the recipe crop.
+        let clips_before: std::collections::HashSet<_> = rt
+            .state
+            .song
+            .doc()
+            .tracks()
+            .iter()
+            .flat_map(|t| t.clips().iter().map(|c| c.id()))
+            .collect();
+        rt.click("grain-phrase");
+        rt.frame(0.016);
+        for ch in "60:96".chars() {
+            press_key(&mut rt, Key::Text(ch.to_string().into()));
+        }
+        rt.click("grain-print");
+        let until = Instant::now() + Duration::from_secs(15);
+        let take_clip = loop {
+            rt.frame(0.016);
+            if let Some(id) = rt
+                .state
+                .song
+                .doc()
+                .tracks()
+                .iter()
+                .flat_map(|t| t.clips().iter())
+                .find(|c| !clips_before.contains(&c.id()))
+                .map(|c| c.id())
+                && !rt.state.song.ctl.browser_import_active()
+            {
+                break id;
+            }
+            assert!(Instant::now() < until, "{}", rt.state.notice);
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        rt.frame(0.016);
+
+        fn find_clip(doc: &rizz_core::Document, id: rizz_core::ClipId) -> &rizz_core::Clip {
+            doc.tracks()
+                .iter()
+                .find_map(|t| t.clip(id))
+                .expect("printed take clip missing")
+        }
+        let recipe1 = Recipe::recall(
+            rt.state.song.doc(),
+            find_clip(rt.state.song.doc(), take_clip),
+        )?;
+        assert_eq!(recipe1.bounds, bounds.start..bounds.end);
+        assert_eq!(
+            recipe1.source.region(),
+            final_window.start..final_window.end
+        );
+
+        // Document undo removes the printed take; redo restores it with exact [4288, 4800) crop.
+        assert!(rt.state.song.ctl.undo()?);
+        assert!(
+            rt.state
+                .song
+                .doc()
+                .tracks()
+                .iter()
+                .all(|t| t.clip(take_clip).is_none())
+        );
+        assert!(rt.state.song.ctl.redo()?);
+        let recipe2 = Recipe::recall(
+            rt.state.song.doc(),
+            find_clip(rt.state.song.doc(), take_clip),
+        )?;
+        assert_eq!(recipe2.bounds, bounds.start..bounds.end);
+        assert_eq!(
+            recipe2.source.region(),
+            final_window.start..final_window.end
+        );
+
+        // 6. Save, cold reopen, and recall the take via UI `grain-recall`: exact [4288, 4800) crop restored.
+        let saved = dir.path().join("CropFinalFrameSaved.rizz");
+        rt.state.song.ctl.save_as(&saved)?;
+        drop(rt);
+
+        let mut reopened = Studio::new(crate::Score::load(&saved, true)?);
+        reopened.switch(crate::Page::Arrange);
+        reopened.layout = Default::default();
+        workspace::open(&mut reopened);
+        workspace::activate_editor(&mut reopened, Panel::Grains);
+        reopened.song.reindex();
+        let take_ti = reopened
+            .song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.clip(take_clip).is_some())
+            .expect("reopened take track missing");
+        reopened.select_clip(take_ti, 0);
+        assert_eq!(reopened.selected().unwrap().id(), take_clip);
+
+        let mut rt2 = Runtime::new(
+            reopened,
+            |s, cx: &mut Cx<Studio>| super::super::view(s, cx, 760., 460.),
+            (760., 460.),
+            Env::new(true, 1.),
+        );
+        rt2.poll = Some(crate::poll);
+        rt2.frame(0.);
+        assert!(rt2.find("grain-recall").is_some());
+        rt2.click("grain-recall");
+        let until = Instant::now() + Duration::from_secs(10);
+        while rt2.state.grain_panel.capture.is_none() {
+            assert!(Instant::now() < until, "{}", rt2.state.notice);
+            rt2.frame(0.016);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rt2.frame(0.016);
+
+        assert_eq!(crop_span(&rt2), final_window);
+        let len_text2 = rt2
+            .elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some("grain-crop-length"))
+            .and_then(|e| e.text.clone())
+            .unwrap_or_default();
+        assert!(len_text2.starts_with("512 fr ·"), "{len_text2}");
+        Ok(())
+    }
 }
