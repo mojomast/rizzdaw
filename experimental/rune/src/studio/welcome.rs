@@ -3045,6 +3045,15 @@ mod tests {
         keyboard_activation
     );
     fn keyboard_activation() -> anyhow::Result<()> {
+        // Each case owns a full Studio runtime. Keep just one on the test
+        // thread's stack at a time, even in unoptimized builds.
+        keyboard_recover_second()?;
+        keyboard_recover_first()?;
+        keyboard_recover_single()?;
+        keyboard_dismiss()
+    }
+
+    fn recovery_key(rt: &mut Runtime<Studio>, k: rune::Key) {
         // QA defect #3: focus traversal alone is insufficient — the focused
         // Recover and dismiss controls must activate on plain Enter and
         // Space. Covers keyboard selection of a NON-FIRST checkpoint and
@@ -3056,19 +3065,21 @@ mod tests {
         // this is the only wiring whose Space routing matches the live app:
         // if the capture's guard ever drops the welcome surface again, Space
         // is consumed here and this test fails.
-        let key = |rt: &mut Runtime<Studio>, k: rune::Key| {
-            let event = rune::KeyEvent {
-                key: k,
-                mods: rune::Mods::default(),
-            };
-            let mut captured = false;
-            rt.update(|s, tx| captured = crate::studio_key_capture(s, &event.clone(), tx));
-            if !captured {
-                rt.key(event.clone());
-            }
-            rt.key_up(event);
-            rt.frame(0.016);
+        let event = rune::KeyEvent {
+            key: k,
+            mods: rune::Mods::default(),
         };
+        let mut captured = false;
+        rt.update(|s, tx| captured = crate::studio_key_capture(s, &event.clone(), tx));
+        if !captured {
+            rt.key(event.clone());
+        }
+        rt.key_up(event);
+        rt.frame(0.016);
+    }
+
+    #[inline(never)]
+    fn keyboard_recover_second() -> anyhow::Result<()> {
         // Enter on a non-first row recovers exactly that project's autosave:
         // the fixture gives each project a distinct checkpoint tempo so the
         // recovered content itself proves which offer was chosen.
@@ -3091,13 +3102,13 @@ mod tests {
         rt.poll = Some(crate::poll);
         settle_recents(&mut rt);
         // Autofocus lands on row 0; Tab once to row 1's Recover.
-        key(&mut rt, rune::Key::Tab);
+        recovery_key(&mut rt, rune::Key::Tab);
         assert_eq!(
             rt.presented_focus_key(),
             Some("welcome-recover-open-1"),
             "tab reaches the second row's Recover"
         );
-        key(&mut rt, rune::Key::Enter);
+        recovery_key(&mut rt, rune::Key::Enter);
         rt.frame(0.2);
         assert_eq!(
             rt.state.song.doc().tempo().get(),
@@ -3105,14 +3116,18 @@ mod tests {
             "Enter on the second row recovers THAT project's autosave, not the first row's"
         );
         let _ = std::fs::remove_dir_all(root);
+        Ok(())
+    }
 
+    #[inline(never)]
+    fn keyboard_recover_first() -> anyhow::Result<()> {
         // Space activates as well, in a fresh session.
         let (root2, _p2, mut rt) = offers_runtime(
             "modal-keyboard-space",
             &["Alpha", "Beta"],
             (682.6667, 426.6667),
         )?;
-        key(&mut rt, rune::Key::Text(" ".into()));
+        recovery_key(&mut rt, rune::Key::Text(" ".into()));
         rt.frame(0.2);
         assert_eq!(
             rt.state.song.doc().tempo().get(),
@@ -3120,7 +3135,11 @@ mod tests {
             "Space on the autofocused first row activates Recover"
         );
         let _ = std::fs::remove_dir_all(root2);
+        Ok(())
+    }
 
+    #[inline(never)]
+    fn keyboard_recover_single() -> anyhow::Result<()> {
         // Single-offer surfaces activate from the keyboard too — the single
         // presentation wires its own handler, distinct from the row buttons.
         let (root_single, _ps, mut rt) =
@@ -3130,7 +3149,7 @@ mod tests {
             Some("welcome-recover-open"),
             "the single-offer Recover is autofocused"
         );
-        key(&mut rt, rune::Key::Text(" ".into()));
+        recovery_key(&mut rt, rune::Key::Text(" ".into()));
         rt.frame(0.2);
         assert_eq!(
             rt.state.song.doc().tempo().get(),
@@ -3138,7 +3157,11 @@ mod tests {
             "Space activates the single-offer Recover"
         );
         let _ = std::fs::remove_dir_all(root_single);
+        Ok(())
+    }
 
+    #[inline(never)]
+    fn keyboard_dismiss() -> anyhow::Result<()> {
         // Keyboard dismissal: focus the dismiss control and press Enter —
         // session-only, checkpoints preserved.
         let (root3, _p3, mut rt) = offers_runtime(
@@ -3160,7 +3183,7 @@ mod tests {
         assert!(!checkpoint_bytes.is_empty(), "fixture checkpoint exists");
         // Walk the ring until the dismiss control holds focus.
         for _ in 0..10 {
-            key(&mut rt, rune::Key::Tab);
+            recovery_key(&mut rt, rune::Key::Tab);
             if rt.presented_focus_key() == Some("welcome-recovery-dismiss") {
                 break;
             }
@@ -3170,7 +3193,7 @@ mod tests {
             Some("welcome-recovery-dismiss"),
             "the dismiss control is keyboard-reachable"
         );
-        key(&mut rt, rune::Key::Enter);
+        recovery_key(&mut rt, rune::Key::Enter);
         rt.frame(0.2);
         assert!(
             rt.find("welcome-recovery").is_none(),
