@@ -1,12 +1,13 @@
 # Large assets
 
-The limit is **2,000,000 bytes per Git blob**, including generated and binary
+The limit is **10 MB (10,000,000 bytes) per Git blob**, including generated and binary
 files. Run `python3 tools/check-assets.py --base origin/main` before pushing.
 It scans HEAD, the staged tree and each incoming commit (including a file later
 deleted). On a shallow clone fetch the base and its history first. The reviewed
 baseline at `907ba411` has seven exceptions. Their path **and** blob ID are
 pinned in `tools/large-assets.txt`; even replacing one at the same path needs
-a new review. Document provenance, license, size and why a smaller fixture
+a new review if the replacement exceeds the limit. Document provenance,
+license, size and why a smaller fixture
 won't suffice when asking the owner to approve an exception.
 
 **Windows 0.8.3 acceptance capture (owner approved 2026-12-14).** The

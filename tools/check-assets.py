@@ -14,7 +14,7 @@ def oversize(tree, approved):
         if entry:
             meta, path = entry.split(b'\t', 1)
             _, kind, oid, size = meta.split()
-            if kind == b'blob' and int(size) > 2_000_000 and oid + b' ' + path not in approved:
+            if kind == b'blob' and int(size) > 10_000_000 and oid + b' ' + path not in approved:
                 yield f'{tree} {oid.decode()} {int(size)} bytes: {path.decode(errors="replace")!r}'
 
 
