@@ -1295,7 +1295,7 @@ fn shift_selected_drag_previews_cancels_and_moves_together() -> anyhow::Result<(
 }
 
 #[test]
-fn duplicate_action_refuses_boundary_collision_then_copies_trimmed_fades() -> anyhow::Result<()> {
+fn duplicate_action_uses_next_free_space_then_copies_trimmed_fades() -> anyhow::Result<()> {
     use rune::{Env, Runtime};
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/afterglow/Afterglow.rizz.json");
@@ -1313,13 +1313,23 @@ fn duplicate_action_refuses_boundary_collision_then_copies_trimmed_fades() -> an
     let untouched = rt.state.song.doc().clone();
     let undo = rt.state.song.ctl.undo_stack().undo_len();
     rt.state.apply_action("duplicate");
-    assert!(
-        rt.state.notice.contains("would overlap"),
-        "{}",
-        rt.state.notice
+    assert!(rt.state.notice.is_empty(), "{}", rt.state.notice);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo + 1);
+    let shifted = rt.state.selected().unwrap().id();
+    assert_ne!(shifted, source);
+    let lane = rt.state.song.doc().tracks()[0].clone();
+    assert_eq!(lane.clips().len(), 3);
+    assert_eq!(
+        (
+            lane.clip(shifted).unwrap().start(),
+            lane.clip(shifted).unwrap().end()
+        ),
+        (Ticks(15360), Ticks(23040))
     );
+    rt.state.undo();
     assert!(Arc::ptr_eq(&untouched, rt.state.song.doc()));
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+    rt.state.select_clip(0, 0);
     assert_eq!(rt.state.selected().unwrap().id(), source);
 
     rt.state.run(|ctl| {

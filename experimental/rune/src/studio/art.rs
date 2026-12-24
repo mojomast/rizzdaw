@@ -4874,6 +4874,14 @@ mod tests {
             clips + 1,
             "duplicate uses the existing arrangement command"
         );
+        let lane = rt.state.song.doc().tracks()[rt.state.track].clone();
+        let copy = rt.state.selected().expect("duplicated clip selection");
+        assert_eq!(
+            (copy.start(), copy.end()),
+            (rizz_core::Ticks(15360), rizz_core::Ticks(23040)),
+            "pointer duplicate occupies the first free space after the adjacent clip"
+        );
+        assert!(lane.clip(copy.id()).is_some());
         Ok(())
     }
 
