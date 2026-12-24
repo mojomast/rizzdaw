@@ -800,17 +800,25 @@ impl DocumentController {
                 .context("clip not found")?
                 .push(Arc::new(copy));
         }
+        let copied_lanes: std::collections::HashSet<_> =
+            selected.iter().map(|(lane, _)| *lane).collect();
         let tracks = self
             .project()
             .tracks()
             .iter()
             .enumerate()
             .map(|(lane, track)| {
-                Arc::new(
-                    (**track)
-                        .clone()
-                        .with_clips(track_clips.remove(&lane).unwrap_or_default()),
-                )
+                if copied_lanes.contains(&lane) {
+                    Arc::new(
+                        (**track)
+                            .clone()
+                            .with_clips(track_clips.remove(&lane).unwrap_or_default()),
+                    )
+                } else {
+                    // Studio draft ownership depends on unmodified tracks keeping
+                    // the same immutable allocation across unrelated history steps.
+                    Arc::clone(track)
+                }
             })
             .collect();
         let next = Arc::new((**self.project()).clone().with_tracks(tracks));
@@ -1301,6 +1309,26 @@ mod tests {
         assert!(Arc::ptr_eq(ctl.project(), &before));
         assert_eq!(ctl.undo_stack().undo_len(), undo);
         assert_eq!(ctl.project().tracks()[0].clips().len(), 3);
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_preserves_untouched_track_allocations() -> Result<()> {
+        let (_folder, mut ctl, first) = open(|_| {})?;
+        let empty = ctl.add_track("Strings draft owner")?;
+        assert_ne!(empty, ctl.project().tracks()[0].id());
+        let untouched = ctl.project().tracks()[1].clone();
+        let edited = ctl.project().tracks()[0].clone();
+
+        ctl.duplicate_clip(first)?;
+
+        assert!(
+            Arc::ptr_eq(&untouched, &ctl.project().tracks()[1]),
+            "duplicating another track must retain an empty draft owner's track allocation"
+        );
+        assert!(!Arc::ptr_eq(&edited, &ctl.project().tracks()[0]));
+        assert!(ctl.undo()?);
+        assert!(Arc::ptr_eq(&edited, &ctl.project().tracks()[0]));
         Ok(())
     }
 
