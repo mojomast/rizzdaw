@@ -745,3 +745,237 @@ fn frozen_donor_recall_survives_tempo_change_and_donor_removal_with_exact_pcm_re
     assert_ne!(pcm_live, pcm_120);
     Ok(())
 }
+
+#[test]
+fn frozen_donor_reprint_undo_redo_and_cold_reopen_preserves_original_take_and_both_channels()
+-> anyhow::Result<()> {
+    use super::super::project;
+    use anyhow::Context;
+    use rizzdaw_rune::controller::MidiNote;
+    use std::time::{Duration, Instant};
+
+    let read_stereo = |p: &std::path::Path| -> anyhow::Result<(Vec<f32>, Vec<f32>)> {
+        let mut r = hound::WavReader::open(p)?;
+        assert_eq!(r.spec().channels, 2);
+        let samples: Vec<f32> = r.samples::<f32>().collect::<std::result::Result<_, _>>()?;
+        let l: Vec<f32> = samples.iter().step_by(2).copied().collect();
+        let r_ch: Vec<f32> = samples.iter().skip(1).step_by(2).copied().collect();
+        assert_eq!(l.len(), r_ch.len());
+        Ok((l, r_ch))
+    };
+
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&dir.path().join("I23FrozenUndoRedo.rizz"))?;
+    let mut song = crate::Score::load(&path, true)?;
+    let source = dir.path().join("StereoSource.wav");
+    let mut wav = hound::WavWriter::create(
+        &source,
+        hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )?;
+    for i in 0..24_000 {
+        let t = i as f32 / 48_000.0;
+        let left = ((std::f32::consts::TAU * 220.0 * t).sin() * 14_000.0) as i16;
+        let right = ((std::f32::consts::TAU * 330.0 * t).sin() * 10_000.0) as i16;
+        wav.write_sample(left)?;
+        wav.write_sample(right)?;
+    }
+    wav.finalize()?;
+
+    let audio_track = song.doc().tracks()[0].id();
+    song.ctl.import_audio(&source, audio_track, 0)?;
+    let donor_track = song.ctl.add_track("Donor MIDI")?;
+    let donor_clip = song.ctl.record_midi(
+        donor_track,
+        0,
+        vec![
+            MidiNote {
+                start: 0,
+                duration: 240,
+                key: 60,
+                velocity: 96,
+            },
+            MidiNote {
+                start: 480,
+                duration: 240,
+                key: 67,
+                velocity: 112,
+            },
+        ],
+    )?;
+    song.ctl.set_tempo(120.0)?;
+    song.reindex();
+
+    let mut s = Studio::new(song);
+    s.switch(crate::Page::Arrange);
+    s.layout = Default::default();
+    s.select_clip(0, 0);
+    workspace::open(&mut s);
+    workspace::activate_editor(&mut s, workspace::Panel::Grains);
+    project::request(&mut s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(&mut s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    // 1. Print take 1 from donor at 120 BPM.
+    let rev = s.grain_panel.revision;
+    choose(&mut s, rev);
+    submit(&mut s, rev, Some(donor_clip));
+    let job1 = s.grain_panel.instrument.job.take().unwrap();
+    let until = Instant::now() + Duration::from_secs(15);
+    while !job1.handle.is_finished() {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    super::finish(&mut s, job1)?;
+    let until = Instant::now() + Duration::from_secs(15);
+    let take1 = loop {
+        assert!(Instant::now() < until, "take1 import timed out");
+        if let rizzdaw_rune::controller::BrowserImportPoll::Finished(res) =
+            s.song.ctl.poll_browser_import()
+        {
+            break res.map_err(|e| anyhow::anyhow!(e))?;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    s.song.reindex();
+    let (l1, r1) = read_stereo(&take1.path)?;
+    assert!(l1.iter().all(|v| v.is_finite()) && r1.iter().all(|v| v.is_finite()));
+    assert!(l1.iter().any(|v| v.abs() > 1e-4));
+    assert!(r1.iter().any(|v| v.abs() > 1e-4));
+    assert_ne!(l1, r1, "asymmetric stereo channels must remain distinct");
+
+    // 2. Delete donor clip, change tempo to 150 BPM, save & cold reopen.
+    s.song.ctl.set_tempo(150.0)?;
+    s.song.ctl.delete_clip(donor_clip)?;
+    let saved1 = dir.path().join("I23AfterDelete.rizz");
+    s.song.ctl.save_as(&saved1)?;
+    drop(s);
+
+    let reopened1 = crate::Score::load(&saved1, true)?;
+    let take1_ti = reopened1
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == take1.track)
+        .unwrap();
+    let take1_ci = reopened1.doc().tracks()[take1_ti]
+        .clips()
+        .iter()
+        .position(|c| c.id() == take1.clip)
+        .unwrap();
+    let mut s2 = Studio::new(reopened1);
+    s2.switch(crate::Page::Arrange);
+    s2.layout = Default::default();
+    s2.select_clip(take1_ti, take1_ci);
+    workspace::open(&mut s2);
+    workspace::activate_editor(&mut s2, workspace::Panel::Grains);
+
+    // 3. Recall frozen donor and import an independent reprint (take 2).
+    let mut rt = rune::Runtime::new(
+        s2,
+        |s: &Studio, cx: &mut rune::Cx<Studio>| super::super::view(s, cx, 760., 460.),
+        (760., 460.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(0.016);
+    rt.click("grain-recall");
+    let until = Instant::now() + Duration::from_secs(15);
+    while rt.state.grain_panel.loader.waiting() {
+        project::poll(&mut rt.state);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rt.frame(0.016);
+    let choice_clip = {
+        let choice = selected(&rt.state).expect("frozen donor missing");
+        assert!(choice.frozen);
+        choice.clip
+    };
+    let rev2 = rt.state.grain_panel.revision;
+    submit(&mut rt.state, rev2, Some(choice_clip));
+    let job2 = rt.state.grain_panel.instrument.job.take().unwrap();
+    let until = Instant::now() + Duration::from_secs(15);
+    while !job2.handle.is_finished() {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    super::finish(&mut rt.state, job2)?;
+    let until = Instant::now() + Duration::from_secs(15);
+    let take2 = loop {
+        assert!(Instant::now() < until, "take2 import timed out");
+        if let rizzdaw_rune::controller::BrowserImportPoll::Finished(res) =
+            rt.state.song.ctl.poll_browser_import()
+        {
+            break res.map_err(|e| anyhow::anyhow!(e))?;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    rt.state.song.reindex();
+    assert_ne!(take2.clip, take1.clip);
+    assert_ne!(take2.path, take1.path);
+
+    // 4. Undo reprint: negative control (take2 removed, original take1 preserved).
+    rt.state.song.ctl.undo()?;
+    rt.state.song.reindex();
+    assert!(
+        rt.state
+            .song
+            .doc()
+            .track(take2.track)
+            .and_then(|t| t.clip(take2.clip))
+            .is_none(),
+        "undo must remove reprinted take2"
+    );
+    assert!(
+        rt.state
+            .song
+            .doc()
+            .track(take1.track)
+            .and_then(|t| t.clip(take1.clip))
+            .is_some(),
+        "undo must preserve original take1"
+    );
+
+    // 5. Redo reprint, save, and cold reopen -> verify BOTH takes and BOTH stereo channels.
+    rt.state.song.ctl.redo()?;
+    rt.state.song.reindex();
+    let saved2 = dir.path().join("I23AfterRedo.rizz");
+    rt.state.song.ctl.save_as(&saved2)?;
+    drop(rt);
+
+    let reopened2 = crate::Score::load(&saved2, true)?;
+    for (label, track_id, clip_id, fallback) in [
+        ("take1", take1.track, take1.clip, &take1.path),
+        ("take2", take2.track, take2.clip, &take2.path),
+    ] {
+        let clip = reopened2
+            .doc()
+            .track(track_id)
+            .and_then(|t| t.clip(clip_id))
+            .with_context(|| format!("{label} missing after reopen"))?;
+        let media = reopened2
+            .doc()
+            .media()
+            .get(&clip.media())
+            .with_context(|| format!("{label} media missing after reopen"))?;
+        let resolved = media
+            .path_relative()
+            .map(|rel| saved2.parent().unwrap().join(rel))
+            .unwrap_or_else(|| fallback.clone());
+        let (l, r) = read_stereo(&resolved)?;
+        assert_eq!(l, l1, "{label} left channel drifted after undo/redo/reopen");
+        assert_eq!(
+            r, r1,
+            "{label} right channel drifted after undo/redo/reopen"
+        );
+    }
+    Ok(())
+}
