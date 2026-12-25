@@ -947,6 +947,10 @@ impl Palette {
                         true,
                         crate::record::open_here,
                     )
+                    // The Record page already has a navigation stop and Alt+4.
+                    // Keep this timeline shortcut out of the editor's Tab path.
+                    .focusable(false)
+                    .help("Open Record at the selected track and cursor (Alt+4)")
                     .absolute(228. * u, 4. * u),
                 );
             }
