@@ -2480,3 +2480,334 @@ fn u22_create_vs_replace_caption_is_explicit() {
         "replace caption exact: {texts:?}"
     );
 }
+
+// ---------------------------------------------------------------------
+// U23: clip → Granular region editor — verified peak truth, true grain
+// positions, clip binding with stale-identity protection, draft discipline.
+
+use crate::manifold::{ClipIdentity, PeakTruth};
+
+/// Bind the fixture clip and supply verified truth in the documented host
+/// order: clip identity, waveform re-supply (binds the generation), grain
+/// positions, peak certification.
+fn bind_clip(rt: &mut Runtime<Preview>) {
+    let id = InstanceId(1);
+    let _ = reduce(&mut rt.state.manifold, Action::SupplyClipIdentity {
+        instance: id,
+        clip: Some(ClipIdentity { name: "Fixture clip".to_owned(), generation: 1 }),
+    });
+    let _ = reduce(&mut rt.state.manifold, Action::SupplyWaveform {
+        instance: id,
+        sample_count: 48000,
+        peaks: crate::manifold::state::generated_fixture_peaks(96, 48000),
+    });
+    let _ = reduce(&mut rt.state.manifold, Action::SupplyGrainPositions {
+        instance: id,
+        positions: vec![(1200, 400), (3600, 400), (8000, 800), (16000, 900)],
+        computed_for: (0, 48000),
+        stamp: 1,
+    });
+    let _ = reduce(&mut rt.state.manifold, Action::SupplyPeakTruth {
+        instance: id,
+        truth: PeakTruth::Verified,
+    });
+    rt.invalidate();
+    rt.frame(0.016);
+}
+
+#[test]
+fn u23_peaks_unverified_by_default_and_verified_badge() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Fresh waveform truth is honestly unverified.
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(texts.iter().any(|t| t.contains("peaks not verified")), "unverified honesty: {texts:?}");
+    assert!(!texts.iter().any(|t| t.contains("peaks verified")), "never implied");
+    // After host certification the verified badge renders.
+    let _ = reduce(&mut rt.state.manifold, Action::SupplyPeakTruth {
+        instance: InstanceId(1),
+        truth: PeakTruth::Verified,
+    });
+    rt.invalidate();
+    rt.frame(0.016);
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(texts.iter().any(|t| t.contains("peaks verified against content")), "verified badge: {texts:?}");
+}
+
+#[test]
+fn u23_stale_peaks_distinct_from_verified() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    let _ = reduce(&mut rt.state.manifold, Action::SupplyPeakTruth {
+        instance: InstanceId(1),
+        truth: PeakTruth::Stale,
+    });
+    rt.invalidate();
+    rt.frame(0.016);
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(texts.iter().any(|t| t.contains("no longer match the content")), "stale distinct: {texts:?}");
+}
+
+#[test]
+fn u23_grain_positions_render_and_staleness_follows_region() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(texts.iter().any(|t| t.contains("4 true grain positions")), "count caption: {texts:?}");
+    // Exact geometry: positions at true sample coordinates within the view.
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    let wave = editor.waveform.as_ref().unwrap();
+    let grains = editor.grains.as_ref().unwrap();
+    let geom = crate::manifold::panel::grain_marker_geometry(wave, grains, 720.0);
+    assert_eq!(geom.len(), 4, "all four positions intersect the full view");
+    // Position 1200 of 48000 samples → x = 1200/48000 * 720 = 18.0 exactly.
+    assert!((geom[0].0 - 18.0).abs() < 1e-4, "true x coordinate: {}", geom[0].0);
+    assert!((geom[2].0 - 120.0).abs() < 1e-4, "8000/48000*720 = 120: {}", geom[2].0);
+    // Move the region (clip-bound staging then apply) — positions now
+    // predate the current region and the display says so exactly.
+    let _ = reduce(&mut rt.state.manifold, Action::SetRegion { start: 4000, end: 40000 });
+    let _ = reduce(&mut rt.state.manifold, Action::ApplyRegion);
+    rt.invalidate();
+    rt.frame(0.016);
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("not the current one") && t.contains("0..=48000")),
+        "staleness disclosed with the computed region: {texts:?}"
+    );
+}
+
+#[test]
+fn u23_no_grains_honest_empty() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(texts.iter().any(|t| t.contains("No grain positions supplied")), "honest absence: {texts:?}");
+}
+
+#[test]
+fn u23_clip_line_and_standalone_honesty() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Unbound: honest standalone caption.
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(texts.iter().any(|t| t.contains("No clip linked")), "standalone honesty: {texts:?}");
+    bind_clip(&mut rt);
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(texts.iter().any(|t| t.contains("Clip: Fixture clip")), "bound identity: {texts:?}");
+}
+
+#[test]
+fn u23_clip_bound_region_edits_are_draft_until_apply() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    let batches_before = rt.state.batches.len();
+    // Nudging while clip-bound stages only — zero emission.
+    let _ = reduce(&mut rt.state.manifold, Action::NudgeRegion { edge_start: false, delta: -480 });
+    assert_eq!(rt.state.batches.len(), batches_before, "staged edit emits nothing");
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert_eq!(editor.region_draft, Some((0, 47520)), "draft staged exactly");
+    assert_eq!(editor.waveform.as_ref().unwrap().region, (0, 48000), "applied truth unmoved");
+    // Draft row renders with the exact staged range.
+    rt.invalidate();
+    rt.frame(0.016);
+    assert!(rt.find("manifold-region-draft").is_some(), "draft row visible");
+    assert!(rt.find("manifold-region-apply").is_some());
+    assert!(rt.find("manifold-region-cancel").is_some());
+    // Apply emits exactly one SetRegion with the staged bounds.
+    click_scrolled(&mut rt, "manifold-region-apply");
+    rt.invalidate();
+    rt.frame(0.016);
+    let batch = rt.state.batches.last().expect("one batch");
+    assert!(matches!(
+        batch[0],
+        crate::manifold::Intent::SetRegion { instance: InstanceId(1), start: 0, end: 47520 }
+    ), "applied exactly: {:?}", batch);
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert_eq!(editor.waveform.as_ref().unwrap().region, (0, 47520), "applied truth moved");
+    assert_eq!(editor.region_draft, None, "draft consumed");
+}
+
+#[test]
+fn u23_cancel_restores_baseline_exactly_and_never_emits() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    let batches_before = rt.state.batches.len();
+    let _ = reduce(&mut rt.state.manifold, Action::NudgeRegion { edge_start: true, delta: 960 });
+    let _ = reduce(&mut rt.state.manifold, Action::NudgeRegion { edge_start: false, delta: -480 });
+    assert!(rt.state.manifold.editor.as_ref().unwrap().region_draft.is_some());
+    rt.invalidate();
+    rt.frame(0.016);
+    click_scrolled(&mut rt, "manifold-region-cancel");
+    rt.invalidate();
+    rt.frame(0.016);
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert_eq!(editor.region_draft, None, "draft discarded");
+    assert_eq!(editor.waveform.as_ref().unwrap().region, (0, 48000), "baseline restored byte-exactly");
+    assert_eq!(rt.state.batches.len(), batches_before, "cancel never emits");
+}
+
+#[test]
+fn u23_stale_clip_identity_blocks_mutation_until_resupply() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    // Host-side clip edit bumps the generation.
+    let _ = reduce(&mut rt.state.manifold, Action::SupplyClipIdentity {
+        instance: InstanceId(1),
+        clip: Some(ClipIdentity { name: "Fixture clip".to_owned(), generation: 2 }),
+    });
+    // Mutation refuses exactly — nudge, set and apply all blocked.
+    assert!(matches!(
+        reduce(&mut rt.state.manifold, Action::NudgeRegion { edge_start: true, delta: 10 }),
+        Err(crate::manifold::Refusal::StaleClip)
+    ));
+    assert!(matches!(
+        reduce(&mut rt.state.manifold, Action::SetRegion { start: 0, end: 100 }),
+        Err(crate::manifold::Refusal::StaleClip)
+    ));
+    assert!(matches!(
+        reduce(&mut rt.state.manifold, Action::ApplyRegion),
+        Err(crate::manifold::Refusal::StaleClip)
+    ));
+    rt.invalidate();
+    rt.frame(0.016);
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("changed outside this editor") && t.contains("blocked until refreshed")),
+        "blocked state disclosed: {texts:?}"
+    );
+    // Re-supplying the waveform rebinds the generation; editing resumes.
+    let _ = reduce(&mut rt.state.manifold, Action::SupplyWaveform {
+        instance: InstanceId(1),
+        sample_count: 48000,
+        peaks: crate::manifold::state::generated_fixture_peaks(96, 48000),
+    });
+    assert!(reduce(&mut rt.state.manifold, Action::NudgeRegion { edge_start: true, delta: 10 }).is_ok());
+}
+
+#[test]
+fn u23_region_bounds_refuse_exactly_when_clip_bound() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    // End beyond the sample count refuses; no draft staged.
+    assert!(matches!(
+        reduce(&mut rt.state.manifold, Action::SetRegion { start: 0, end: 48001 }),
+        Err(crate::manifold::Refusal::BadRegion)
+    ));
+    assert!(rt.state.manifold.editor.as_ref().unwrap().region_draft.is_none(), "no partial staging");
+    // Inverted region refuses.
+    assert!(matches!(
+        reduce(&mut rt.state.manifold, Action::SetRegion { start: 5000, end: 5000 }),
+        Err(crate::manifold::Refusal::BadRegion)
+    ));
+    // Nudge past the end edge refuses.
+    assert!(matches!(
+        reduce(&mut rt.state.manifold, Action::NudgeRegion { edge_start: false, delta: 1 }),
+        Err(crate::manifold::Refusal::BadRegion)
+    ));
+}
+
+#[test]
+fn u23_out_of_bounds_grain_positions_refused_wholesale() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    // One out-of-bounds position poisons the whole supply.
+    let result = reduce(&mut rt.state.manifold, Action::SupplyGrainPositions {
+        instance: InstanceId(1),
+        positions: vec![(1200, 400), (47900, 200)],
+        computed_for: (0, 48000),
+        stamp: 2,
+    });
+    assert!(matches!(result, Err(crate::manifold::Refusal::BadRegion)), "refused wholesale");
+    // Prior positions remain untouched — no partial truth.
+    assert_eq!(
+        rt.state.manifold.editor.as_ref().unwrap().grains.as_ref().unwrap().positions.len(),
+        4,
+        "original supply intact"
+    );
+}
+
+#[test]
+fn u23_selection_changes_restage_from_latest_effective() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    // Stage a draft, apply, then nudge again — the new draft builds on the
+    // applied truth, not the original baseline.
+    let _ = reduce(&mut rt.state.manifold, Action::SetRegion { start: 4000, end: 40000 });
+    let _ = reduce(&mut rt.state.manifold, Action::ApplyRegion);
+    let _ = reduce(&mut rt.state.manifold, Action::NudgeRegion { edge_start: true, delta: 100 });
+    assert_eq!(
+        rt.state.manifold.editor.as_ref().unwrap().region_draft,
+        Some((4100, 40000)),
+        "draft builds on the applied truth"
+    );
+    // Cancelling a mid-gesture draft then re-editing starts from the
+    // applied baseline again, never from the discarded gesture.
+    let _ = reduce(&mut rt.state.manifold, Action::CancelRegion);
+    let _ = reduce(&mut rt.state.manifold, Action::NudgeRegion { edge_start: false, delta: -100 });
+    assert_eq!(
+        rt.state.manifold.editor.as_ref().unwrap().region_draft,
+        Some((4000, 39900)),
+        "re-edit starts from applied truth after cancel"
+    );
+}
+
+#[test]
+fn u23_unbound_navigation_preserves_immediate_u07_behavior() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // No clip bound: U07's immediate data-only emission is unchanged.
+    let batches_before = rt.state.batches.len();
+    let intents = reduce(&mut rt.state.manifold, Action::NudgeRegion { edge_start: false, delta: -480 }).unwrap();
+    assert_eq!(intents.len(), 1, "immediate emission preserved when unbound");
+    assert!(matches!(intents[0], crate::manifold::Intent::SetRegion { .. }));
+    let _ = batches_before;
+    assert!(rt.state.manifold.editor.as_ref().unwrap().region_draft.is_none(), "no draft machinery when unbound");
+}
+
+#[test]
+fn u23_fresh_waveform_resets_truth_and_clears_positions() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    // Verified truth and positions are in force.
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().peak_truth, PeakTruth::Verified);
+    // Fresh content: certification does not carry over, positions clear.
+    let _ = reduce(&mut rt.state.manifold, Action::SupplyWaveform {
+        instance: InstanceId(1),
+        sample_count: 48000,
+        peaks: crate::manifold::state::generated_fixture_peaks(96, 48000),
+    });
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert_eq!(editor.peak_truth, PeakTruth::Unverified, "fresh peaks need re-certification");
+    assert!(editor.grains.is_none(), "positions against old content cleared");
+    assert!(editor.region_draft.is_none(), "staged draft void");
+}

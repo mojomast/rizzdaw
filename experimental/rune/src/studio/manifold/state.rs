@@ -171,6 +171,45 @@ pub fn generated_fixture_peaks(bins: usize, _sample_count: u64) -> Vec<(f32, f32
         .collect()
 }
 
+/// U23: verification truth for supplied peaks. Peaks are only ever
+/// host-supplied data; this records whether the host has certified them
+/// against the actual sample content. Unverified is the honest default —
+/// never treated as verified by implication.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeakTruth {
+    /// Supplied but not yet certified against the content.
+    Unverified,
+    /// Host-certified to match the sample content exactly.
+    Verified,
+    /// Host reports the peaks no longer match the content.
+    Stale,
+}
+
+/// U23: host-supplied clip identity the granular region editor is bound to.
+/// `generation` advances on any host-side clip change; editing truth
+/// supplied under an older generation is stale and mutation refuses until
+/// the host re-supplies.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClipIdentity {
+    pub name: String,
+    pub generation: u64,
+}
+
+/// U23: true grain positions as reported by the host — actual data, never
+/// synthesized locally. Positions are only meaningful against the region
+/// they were computed for; the display derives staleness by comparison,
+/// never by assumption.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GrainPositions {
+    /// (start, length) in samples, validated within content bounds at
+    /// supply time — out-of-bounds supply is refused wholesale.
+    pub positions: Vec<(u64, u64)>,
+    /// The region these positions were computed for.
+    pub computed_for: (u64, u64),
+    /// Host-supplied sequence stamp for staleness auditing.
+    pub stamp: u64,
+}
+
 /// Host-supplied facts about what a replacement would preserve. Absent
 /// fields mean the host has not said — displayed as unknown, never
 /// fabricated.
@@ -259,6 +298,22 @@ pub struct Editor {
     pub modulation_connected: bool,
     /// Supplied waveform data for region navigation; None until supplied.
     pub waveform: Option<Waveform>,
+    /// U23: verification truth of the supplied peaks; resets to unverified
+    /// on every fresh waveform supply.
+    pub peak_truth: PeakTruth,
+    /// U23: true grain positions, host-supplied only.
+    pub grains: Option<GrainPositions>,
+    /// U23: the host's current statement of the bound clip, if any.
+    pub clip: Option<ClipIdentity>,
+    /// U23: the clip generation the current waveform truth was supplied
+    /// under. Mismatch with `clip` means the clip changed underneath —
+    /// region mutation refuses until re-supply.
+    pub clip_bound_generation: Option<u64>,
+    /// U23: staged region edit while clip-bound. Real clip content follows
+    /// the module's draft discipline: nothing emits until explicit apply,
+    /// cancel restores the supplied baseline exactly. Unbound data-only
+    /// navigation keeps U07's immediate data-only intents.
+    pub region_draft: Option<(u64, u64)>,
     /// Host replacement landed after baseline: further edits are refused
     /// until the musician explicitly reloads or discards the draft.
     pub stale: bool,
@@ -287,6 +342,11 @@ impl Editor {
             modulation: std::collections::HashMap::new(),
             modulation_connected: false,
             waveform: None,
+            peak_truth: PeakTruth::Unverified,
+            grains: None,
+            clip: None,
+            clip_bound_generation: None,
+            region_draft: None,
             stale: false,
             descriptor_mismatch: false,
             pending_switch: None,
@@ -425,6 +485,32 @@ pub enum Action {
         start: u64,
         end: u64,
     },
+    /// U23: host certifies (or decertifies) the supplied peaks.
+    SupplyPeakTruth {
+        instance: InstanceId,
+        truth: PeakTruth,
+    },
+    /// U23: host states the clip the editor is bound to, or None for a
+    /// standalone sample. Generation mismatch against the bound truth
+    /// blocks region mutation until re-supply.
+    SupplyClipIdentity {
+        instance: InstanceId,
+        clip: Option<ClipIdentity>,
+    },
+    /// U23: host reports true grain positions. Refused wholesale if any
+    /// position lies outside the supplied content.
+    SupplyGrainPositions {
+        instance: InstanceId,
+        positions: Vec<(u64, u64)>,
+        computed_for: (u64, u64),
+        stamp: u64,
+    },
+    /// U23: commit the staged clip-bound region draft — the one emission
+    /// point for real clip content.
+    ApplyRegion,
+    /// U23: discard the staged region draft, restoring the supplied
+    /// baseline exactly. Never emits.
+    CancelRegion,
     /// Scroll the visible window by a signed fraction of its width.
     ScrollView(f32),
     /// Zoom the visible window by a factor around its center (< 1 zooms in).
@@ -566,6 +652,10 @@ pub enum Refusal {
     /// The descriptor set in force differs from the draft's: mutation would
     /// reinterpret saved values against the wrong domain.
     DescriptorMismatch,
+    /// U23: the bound clip changed outside this editor; region truth may
+    /// no longer describe the content. Mutation refuses until the host
+    /// re-supplies.
+    StaleClip,
 }
 
 impl Refusal {
@@ -590,6 +680,10 @@ impl Refusal {
             Refusal::BadRegion => "Outside the supplied sample data.".to_owned(),
             Refusal::DescriptorMismatch => {
                 "The instrument's control layout changed; reload the editor to continue."
+                    .to_owned()
+            }
+            Refusal::StaleClip => {
+                "The clip changed outside this editor; region editing is blocked until it is refreshed."
                     .to_owned()
             }
         }
@@ -913,6 +1007,21 @@ impl State {
 /// same source of truth.
 pub fn preset_search_text(edit: &TextEdit) -> &str {
     edit.text.as_str()
+}
+
+/// U23: whether the bound clip has moved past the truth this editor holds.
+/// Only meaningful while a clip is bound at all.
+pub fn clip_stale(editor: &Editor) -> bool {
+    match (editor.clip.as_ref(), editor.clip_bound_generation) {
+        (Some(clip), bound) => bound != Some(clip.generation),
+        (None, _) => false,
+    }
+}
+
+/// U23: the effective region a mutation acts on — the staged draft when one
+/// exists, the applied truth otherwise.
+pub fn editor_region_effective(applied: (u64, u64), draft: Option<(u64, u64)>) -> (u64, u64) {
+    draft.unwrap_or(applied)
 }
 
 fn param_at(index: usize) -> Option<&'static Param> {
@@ -1502,6 +1611,96 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
                     region: (0, sample_count),
                     view: (0, sample_count),
                 });
+                // U23: fresh content invalidates prior truth — peaks need
+                // re-certification, grain positions computed against the
+                // old content are meaningless, any staged draft is void,
+                // and the truth binds to the clip generation in force at
+                // supply time (hosts supply clip identity first).
+                editor.peak_truth = PeakTruth::Unverified;
+                editor.grains = None;
+                editor.region_draft = None;
+                editor.clip_bound_generation =
+                    editor.clip.as_ref().map(|c| c.generation);
+            }
+            Ok(vec![])
+        }
+        SupplyPeakTruth { instance, truth } => {
+            if let Some(editor) = state.editor.as_mut()
+                && editor.instance == instance
+                && editor.waveform.is_some()
+            {
+                editor.peak_truth = truth;
+            }
+            Ok(vec![])
+        }
+        SupplyClipIdentity { instance, clip } => {
+            if let Some(editor) = state.editor.as_mut()
+                && editor.instance == instance
+            {
+                editor.clip = clip;
+                if editor.clip.is_none() {
+                    editor.clip_bound_generation = None;
+                }
+            }
+            Ok(vec![])
+        }
+        SupplyGrainPositions {
+            instance,
+            positions,
+            computed_for,
+            stamp,
+        } => {
+            let Some(editor) = state.editor.as_mut() else {
+                return Ok(vec![]);
+            };
+            if editor.instance != instance {
+                return Ok(vec![]);
+            }
+            let Some(wave) = editor.waveform.as_ref() else {
+                return Ok(vec![]);
+            };
+            // All-or-nothing validation: any position outside the supplied
+            // content — or a malformed computed region — refuses the whole
+            // supply rather than rendering partial untruths.
+            let valid = computed_for.0 < computed_for.1
+                && computed_for.1 <= wave.sample_count
+                && positions.iter().all(|&(start, length)| {
+                    length > 0 && start < wave.sample_count && start + length <= wave.sample_count
+                });
+            if !valid {
+                return Err(Refusal::BadRegion);
+            }
+            editor.grains = Some(GrainPositions {
+                positions,
+                computed_for,
+                stamp,
+            });
+            Ok(vec![])
+        }
+        ApplyRegion => {
+            let Some(editor) = state.editor.as_mut() else {
+                return Err(Refusal::NoEditor);
+            };
+            if clip_stale(editor) {
+                return Err(Refusal::StaleClip);
+            }
+            let Some(draft) = editor.region_draft.take() else {
+                return Ok(vec![]);
+            };
+            if let Some(wave) = editor.waveform.as_mut() {
+                wave.region = draft;
+            }
+            Ok(vec![Intent::SetRegion {
+                instance: editor.instance,
+                start: draft.0,
+                end: draft.1,
+            }])
+        }
+        CancelRegion => {
+            // Never emits: the supplied baseline is restored exactly by
+            // discarding the staged draft.
+            if let Some(editor) = state.editor.as_mut() {
+                editor.region_draft = None;
             }
             Ok(vec![])
         }
@@ -1509,46 +1708,71 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             let Some(editor) = state.editor.as_mut() else {
                 return Err(Refusal::NoEditor);
             };
-            let Some(wave) = editor.waveform.as_mut() else {
-                return Err(Refusal::BadRegion);
-            };
-            let (start, end) = wave.region;
+            if clip_stale(editor) {
+                return Err(Refusal::StaleClip);
+            }
+            let sample_count = editor.waveform.as_ref().ok_or(Refusal::BadRegion)?.sample_count;
+            let clip_bound = editor.clip.is_some();
+            // The nudge acts on the effective region: the staged draft when
+            // one exists, the applied truth otherwise.
+            let effective = editor_region_effective(
+                editor.waveform.as_ref().ok_or(Refusal::BadRegion)?.region,
+                editor.region_draft,
+            );
             let (start, end) = if edge_start {
-                let new_start = start as i64 + delta;
-                if new_start < 0 || new_start as u64 >= end {
+                let new_start = effective.0 as i64 + delta;
+                if new_start < 0 || new_start as u64 >= effective.1 {
                     return Err(Refusal::BadRegion);
                 }
-                (new_start as u64, end)
+                (new_start as u64, effective.1)
             } else {
-                let new_end = end as i64 + delta;
-                if new_end <= start as i64 || new_end as u64 > wave.sample_count {
+                let new_end = effective.1 as i64 + delta;
+                if new_end <= effective.0 as i64 || new_end as u64 > sample_count {
                     return Err(Refusal::BadRegion);
                 }
-                (start, new_end as u64)
+                (effective.0, new_end as u64)
             };
-            wave.region = (start, end);
-            Ok(vec![Intent::SetRegion {
-                instance: editor.instance,
-                start,
-                end,
-            }])
+            if clip_bound {
+                // Real clip content: stage only — nothing emits until the
+                // musician explicitly applies.
+                editor.region_draft = Some((start, end));
+                Ok(vec![])
+            } else {
+                if let Some(wave) = editor.waveform.as_mut() {
+                    wave.region = (start, end);
+                }
+                Ok(vec![Intent::SetRegion {
+                    instance: editor.instance,
+                    start,
+                    end,
+                }])
+            }
         }
         SetRegion { start, end } => {
             let Some(editor) = state.editor.as_mut() else {
                 return Err(Refusal::NoEditor);
             };
-            let Some(wave) = editor.waveform.as_mut() else {
-                return Err(Refusal::BadRegion);
-            };
-            if start >= end || end > wave.sample_count {
+            if clip_stale(editor) {
+                return Err(Refusal::StaleClip);
+            }
+            let sample_count = editor.waveform.as_ref().ok_or(Refusal::BadRegion)?.sample_count;
+            let clip_bound = editor.clip.is_some();
+            if start >= end || end > sample_count {
                 return Err(Refusal::BadRegion);
             }
-            wave.region = (start, end);
-            Ok(vec![Intent::SetRegion {
-                instance: editor.instance,
-                start,
-                end,
-            }])
+            if clip_bound {
+                editor.region_draft = Some((start, end));
+                Ok(vec![])
+            } else {
+                if let Some(wave) = editor.waveform.as_mut() {
+                    wave.region = (start, end);
+                }
+                Ok(vec![Intent::SetRegion {
+                    instance: editor.instance,
+                    start,
+                    end,
+                }])
+            }
         }
         ScrollView(fraction) => {
             let Some(editor) = state.editor.as_mut() else {

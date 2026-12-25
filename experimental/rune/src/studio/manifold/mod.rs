@@ -34,9 +34,9 @@ pub mod browser;
 
 #[allow(unused_imports)] // integration surface: used by the host composition, not the harness
 pub use state::{
-    Action, AddFlow, Browser, BrowserEntry, BrowserTarget, CATEGORIES, Category, DeviceFamily,
-    Editor, Entry, EntryOrigin, Feedback, Health, Instance, InstanceId, Intent, MidiOwnership,
-    Preset, Refusal, State, reduce,
+    Action, AddFlow, Browser, BrowserEntry, BrowserTarget, CATEGORIES, Category, ClipIdentity,
+    DeviceFamily, Editor, Entry, EntryOrigin, Feedback, GrainPositions, Health, Instance,
+    InstanceId, Intent, MidiOwnership, PeakTruth, Preset, Refusal, State, reduce,
 };
 
 /// The composition root's lens into module state. Handlers are generic over

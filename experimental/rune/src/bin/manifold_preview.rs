@@ -14,7 +14,7 @@
 #[path = "../studio/manifold/mod.rs"]
 mod manifold;
 
-use manifold::{Action, BrowserEntry, DeviceFamily, EntryOrigin, Host, Intent, State, addflow, browser, dispatch, panel, replace};
+use manifold::{Action, BrowserEntry, ClipIdentity, DeviceFamily, EntryOrigin, Host, Intent, PeakTruth, State, addflow, browser, dispatch, panel, replace};
 use rizzdaw_rune::design::{CAPTION, Direction, LABEL, Tokens};
 use rune::tok::space::{S2, S3, S6};
 use rune::{Cx, El, col, row, text};
@@ -147,7 +147,8 @@ fn view(s: &Preview, cx: &mut Cx<Preview>) -> El {
         row().center_y().gap(S2).child(
             open_add_button(t),
         )
-        .child(open_browser_button(t)),
+        .child(open_browser_button(t))
+        .child(link_clip_button(t)),
     );
     // U08: the panel is composed with flexible height inside the bounded
     // window, exactly as the host wrapper must bind it — its internal scroll
@@ -204,6 +205,50 @@ fn open_browser_button(t: Tokens) -> El {
     t.interactive(face)
         .press_on_return()
         .on_press(|s: &mut Preview| dispatch(s, Action::OpenBrowser))
+}
+
+/// U23 harness control: binds the fixture clip and supplies verified truth
+/// in the documented host order — clip identity first, waveform re-supply
+/// to bind the generation, then grain positions and peak certification.
+fn link_clip_button(t: Tokens) -> El {
+    let face = row()
+        .key("manifold-link-clip")
+        .role("button")
+        .label("Link fixture clip")
+        .center()
+        .h(28.0)
+        .px(S3)
+        .radius(5.0)
+        .border(1.0, t.stroke)
+        .fill(t.raised)
+        .child(text("Link clip").font(LABEL).color(t.text));
+    t.interactive(face)
+        .press_on_return()
+        .on_press(|s: &mut Preview| {
+            let id = manifold::InstanceId(1);
+            dispatch(s, Action::SupplyClipIdentity {
+                instance: id,
+                clip: Some(ClipIdentity {
+                    name: "Fixture clip".to_owned(),
+                    generation: 1,
+                }),
+            });
+            dispatch(s, Action::SupplyWaveform {
+                instance: id,
+                sample_count: 48000,
+                peaks: manifold::state::generated_fixture_peaks(96, 48000),
+            });
+            dispatch(s, Action::SupplyGrainPositions {
+                instance: id,
+                positions: vec![(1200, 400), (3600, 400), (8000, 800), (16000, 900)],
+                computed_for: (0, 48000),
+                stamp: 1,
+            });
+            dispatch(s, Action::SupplyPeakTruth {
+                instance: id,
+                truth: PeakTruth::Verified,
+            });
+        })
 }
 
 fn main() {

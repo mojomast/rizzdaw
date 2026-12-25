@@ -10,7 +10,7 @@ use rune::{Color, Cx, El, Key, Phase, ScrollSpec, Shape, canvas, col, el, row, s
 use rizzdaw_rune::design::{CAPTION, LABEL, NUMBER, SECTION, Tokens};
 
 use super::descriptor::{self, ControlDescriptor, PARAMS, RowKind};
-use super::state::{Action, Health, State};
+use super::state::{Action, GrainPositions, Health, PeakTruth, State, Waveform, clip_stale, editor_region_effective};
 use super::{Host, dispatch};
 
 /// Panel entry point. `compact` selects the narrow layout (one column,
@@ -913,6 +913,152 @@ fn reading_color(t: Tokens, supplied: bool) -> Color {
 }
 
 
+/// U23: exact geometry of grain position markers within the visible
+/// window — (x, width) pairs in canvas coordinates for positions
+/// intersecting the view, computed from true sample coordinates. Pure and
+/// host-neutral so tests can pin the exact mapping.
+pub fn grain_marker_geometry(
+    wave: &Waveform,
+    grains: &GrainPositions,
+    width: f32,
+) -> Vec<(f32, f32)> {
+    let (vs, ve) = wave.view;
+    let span = (ve - vs).max(1) as f32;
+    grains
+        .positions
+        .iter()
+        .filter(|&&(start, length)| start < ve && start + length > vs)
+        .map(|&(start, length)| {
+            let x = start.saturating_sub(vs) as f32 / span * width;
+            let w = length as f32 / span * width;
+            (x, w)
+        })
+        .collect()
+}
+
+/// U23: verification truth of the peaks — always visible, never implied.
+fn peak_truth_badge(truth: PeakTruth, t: Tokens) -> El {
+    let (label, color) = match truth {
+        PeakTruth::Verified => ("peaks verified against content", t.ok),
+        PeakTruth::Unverified => ("peaks not verified", t.secondary),
+        PeakTruth::Stale => ("peaks no longer match the content", t.warning),
+    };
+    text(label)
+        .font(CAPTION)
+        .color(color)
+        .key(format!("manifold-peak-truth-{label}"))
+        .role("note")
+}
+
+/// U23: the bound clip line — identity plus staleness. Absent binding is an
+/// honest standalone caption.
+fn clip_line(editor: &super::Editor, t: Tokens) -> El {
+    let (content, color) = match editor.clip.as_ref() {
+        Some(clip) if clip_stale(editor) => (
+            format!(
+                "Clip: {} — changed outside this editor; region editing is blocked until refreshed",
+                clip.name
+            ),
+            t.warning,
+        ),
+        Some(clip) => (format!("Clip: {}", clip.name), t.secondary),
+        None => (
+            "No clip linked — data-only navigation, nothing is written to a clip".to_owned(),
+            t.secondary,
+        ),
+    };
+    text(content)
+        .font(CAPTION)
+        .color(color)
+        .key("manifold-clip-line")
+        .role("note")
+        .wrap()
+}
+
+/// U23: grain positions caption — exact count or honest absence, with
+/// staleness disclosed when the positions predate the current region.
+fn grains_line(editor: &super::Editor, effective: (u64, u64), t: Tokens) -> El {
+    let (content, color) = match editor.grains.as_ref() {
+        Some(grains) if grains.computed_for != effective => (
+            format!(
+                "{} grain positions — computed for region {}..={}, not the current one",
+                grains.positions.len(),
+                grains.computed_for.0,
+                grains.computed_for.1,
+            ),
+            t.warning,
+        ),
+        Some(grains) => (
+            format!("{} true grain positions", grains.positions.len()),
+            t.secondary,
+        ),
+        None => ("No grain positions supplied".to_owned(), t.secondary),
+    };
+    text(content)
+        .font(CAPTION)
+        .color(color)
+        .key("manifold-grains-line")
+        .role("note")
+        .wrap()
+}
+
+/// U23: the staged-draft row — visible only while a draft exists, with the
+/// exact apply/cancel pair. Cancel restores the supplied baseline byte
+/// exactly; apply is the one emission point for real clip content.
+fn draft_row<S: Host + 'static>(editor: &super::Editor, t: Tokens) -> El {
+    let Some(draft) = editor.region_draft else {
+        return col().key("manifold-region-draft-none");
+    };
+    let apply = {
+        let face = row()
+            .key("manifold-region-apply")
+            .role("button")
+            .label("Apply region")
+            .center()
+            .h(24.0)
+            .px(S2)
+            .radius(4.0)
+            .border(1.0, t.accent)
+            .fill(t.raised)
+            .child(text("Apply region").font(CAPTION).color(t.accent));
+        t.interactive(face)
+            .press_on_return()
+            .on_press(|s: &mut S| dispatch(s, Action::ApplyRegion))
+    };
+    let cancel = {
+        let face = row()
+            .key("manifold-region-cancel")
+            .role("button")
+            .label("Cancel region edit")
+            .center()
+            .h(24.0)
+            .px(S2)
+            .radius(4.0)
+            .border(1.0, t.stroke)
+            .fill(t.panel)
+            .child(text("Cancel").font(CAPTION).color(t.secondary));
+        t.interactive(face)
+            .press_on_return()
+            .on_press(|s: &mut S| dispatch(s, Action::CancelRegion))
+    };
+    row()
+        .key("manifold-region-draft")
+        .role("group")
+        .label(format!(
+            "Staged region {}..={} — not applied",
+            draft.0, draft.1
+        ))
+        .center_y()
+        .gap(S2)
+        .child(
+            text(format!("staged {}..={} — not applied", draft.0, draft.1))
+                .font(CAPTION)
+                .color(t.warning),
+        )
+        .child(apply)
+        .child(cancel)
+}
+
 /// Data-only waveform/region navigation: renders exactly the supplied peak
 /// data within the visible window, the region as an overlay, and keyboard
 /// navigation — `[`/`]` nudge region edges sample-exactly, arrows scroll,
@@ -954,17 +1100,37 @@ fn waveform_section<S: Host + 'static>(s: &S, state: &State, t: Tokens) -> El {
         let center = mid - (max + min) / 2.0 * mid;
         shape = shape.rect([x, center - half, bw, half * 2.0], t.secondary);
     }
-    // Region overlay, positioned by true sample coordinates.
-    let rx = wave.region.0.saturating_sub(vs) as f32 / span * width;
-    let rw = (wave.region.1 - wave.region.0) as f32 / span * width;
+    // Region overlay, positioned by true sample coordinates. While a
+    // staged draft exists the overlay shows the draft — what the musician
+    // is actually editing — with the applied truth still readable behind it.
+    let effective = editor_region_effective(wave.region, editor.region_draft);
+    let rx = effective.0.saturating_sub(vs) as f32 / span * width;
+    let rw = (effective.1 - effective.0) as f32 / span * width;
     shape = shape.rect(
         [rx.max(0.0), 0.0, rw.min(width), height],
-        t.accent.alpha(0.18),
+        t.accent.alpha(if editor.region_draft.is_some() { 0.30 } else { 0.18 }),
     );
+
+    // U23: true grain position markers — vertical ticks at exact supplied
+    // sample positions, never synthesized. Fresh positions draw in the
+    // accent color; positions computed for a different region than the
+    // current one draw dimmed because they no longer describe what the
+    // musician is looking at.
+    if let Some(grains) = editor.grains.as_ref() {
+        let stale_positions = grains.computed_for != effective;
+        let color = if stale_positions {
+            t.secondary.alpha(0.45)
+        } else {
+            t.accent.alpha(0.85)
+        };
+        for (x, _len_x) in grain_marker_geometry(wave, grains, width) {
+            shape = shape.rect([x, 0.0, 1.5, height], color);
+        }
+    }
 
     let readout = format!(
         "region {}..={} of {} samples · view {}..={}",
-        wave.region.0, wave.region.1, wave.sample_count, wave.view.0, wave.view.1,
+        effective.0, effective.1, wave.sample_count, wave.view.0, wave.view.1,
     );
     let nudge = span as i64 / 100;
     let nudge = nudge.max(1);
@@ -998,6 +1164,10 @@ fn waveform_section<S: Host + 'static>(s: &S, state: &State, t: Tokens) -> El {
                 .key("manifold-waveform-readout")
                 .role("note"),
         )
+        .child(peak_truth_badge(editor.peak_truth, t))
+        .child(clip_line(editor, t))
+        .child(grains_line(editor, effective, t))
+        .child(draft_row::<S>(editor, t))
         .child(
             text("[ / ] trim region edges · { / } extend · arrows scroll · +/- zoom")
                 .font(CAPTION)
