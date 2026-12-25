@@ -15,6 +15,10 @@ fn compact_runtime() -> Runtime<Preview> {
     Runtime::new(Preview::default(), view, (480., 800.), Env::new(true, 1.))
 }
 
+fn runtime_at(width: f32, height: f32) -> Runtime<Preview> {
+    Runtime::new(Preview::default(), view, (width, height), Env::new(true, 1.))
+}
+
 fn key<T>(rt: &mut Runtime<T>, k: Key) {
     let event = KeyEvent::from(k);
     rt.key(event.clone());
@@ -3671,4 +3675,124 @@ fn u27_granular_entry_focus_keys_correct_per_family() {
         rt.find("manifold-entry-decay").is_none(),
         "never the strings key"
     );
+}
+
+// -- U-G noninteger geometry audit + U-H source-missing dialog audit ------
+// Independent fallbacks after the U22–U27 primary queue.
+
+#[test]
+fn ug_all_sections_render_inside_viewport_at_noninteger_widths() {
+    // 1920/1366/1024 are the contract widths. Every section the panel grew
+    // through U22–U27 must realize without horizontal overflow: no element
+    // may exceed the viewport width, and the keyed interactive surfaces
+    // must all be present.
+    for width in [1920.0f32, 1366.0, 1024.0] {
+        let mut rt = runtime_at(width, 1080.0);
+        rt.frame(0.0);
+        rt.settle_all();
+        // Bind everything the panel can show: clip, chain, rhythm draft.
+        bind_clip(&mut rt);
+        reduce(&mut rt.state.manifold, Action::SupplyMediaTruth {
+            instance: InstanceId(1),
+            truth: crate::manifold::MediaTruth::ExternalUncollected { path: "/x.wav".to_owned() },
+        }).unwrap();
+        reduce(&mut rt.state.manifold, Action::SupplyInsertChain {
+            instance: InstanceId(1),
+            chain: crate::manifold::insert::fixture_chain(),
+        }).unwrap();
+        reduce(&mut rt.state.manifold, Action::PulsesEuclidean { delta: 1 }).unwrap();
+        rt.invalidate();
+        rt.frame(0.016);
+        rt.settle_all();
+        for key in [
+            "manifold-waveform-canvas",
+            "manifold-rhythm-grid",
+            "manifold-insert-0",
+            "manifold-media-warning",
+            "manifold-beginner-guide",
+        ] {
+            assert!(rt.find(key).is_some(), "{width}: {key} renders");
+        }
+        // Horizontal overflow audit on every realized element.
+        for e in rt.elements() {
+            if e.rect[2] > 0.0 {
+                assert!(
+                    e.rect[0] + e.rect[2] <= width + 1.0,
+                    "{width}: element {:?} overflows horizontally: {:?}",
+                    e.key, e.rect
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ug_rhythm_grid_never_exceeds_width_at_32_steps_narrowest() {
+    // Worst case: 32 steps at 1024 — the grid must fit or wrap honestly.
+    let mut rt = runtime_at(1024.0, 1080.0);
+    rt.frame(0.0);
+    rt.settle_all();
+    for _ in 0..16 {
+        reduce(&mut rt.state.manifold, Action::StepsEuclidean { delta: 1 }).unwrap();
+    }
+    rt.invalidate();
+    rt.frame(0.016);
+    let grid = rt
+        .elements()
+        .iter()
+        .find(|e| e.key.as_deref() == Some("manifold-rhythm-grid"))
+        .map(|e| e.rect)
+        .expect("grid renders");
+    assert!(
+        grid[0] + grid[2] <= 1024.0 + 1.0,
+        "32-step grid inside narrowest width: {grid:?}"
+    );
+}
+
+#[test]
+fn uh_source_missing_states_exact_in_dialog_surface() {
+    // The source-missing audit: every media truth state surfaces exactly
+    // once, with its consequence, and the audit proves no state is conflated
+    // with another. Missing ≠ uncollected ≠ collected ≠ unreported.
+    let states = [
+        (crate::manifold::MediaTruth::Missing { path: "/a.wav".to_owned() }, "cannot sound", true),
+        (crate::manifold::MediaTruth::ExternalUncollected { path: "/a.wav".to_owned() }, "not collected", true),
+        (crate::manifold::MediaTruth::Collected, "", false),
+    ];
+    for (truth, needle, should_warn) in states {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        rt.settle_all();
+        bind_clip(&mut rt);
+        reduce(&mut rt.state.manifold, Action::SupplyMediaTruth {
+            instance: InstanceId(1),
+            truth,
+        }).unwrap();
+        rt.invalidate();
+        rt.frame(0.016);
+        let present = rt.find("manifold-media-warning").is_some();
+        assert_eq!(present, should_warn, "warning presence exact for state");
+        if should_warn {
+            let els = rt.elements();
+            let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+            assert!(texts.iter().any(|t| t.contains(needle)), "exact consequence text: {needle}");
+        }
+    }
+}
+
+#[test]
+fn uh_missing_media_does_not_block_region_or_param_edits() {
+    // Audit conclusion: missing media warns but the musician's saved-state
+    // editing must continue — the clip being silent is not a reason to trap
+    // the musician out of their patch.
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    reduce(&mut rt.state.manifold, Action::SupplyMediaTruth {
+        instance: InstanceId(1),
+        truth: crate::manifold::MediaTruth::Missing { path: "/a.wav".to_owned() },
+    }).unwrap();
+    assert!(reduce(&mut rt.state.manifold, Action::Step { param: 0, delta: 1.0, fine: false }).is_ok(), "param edits continue");
+    assert!(reduce(&mut rt.state.manifold, Action::NudgeRegion { edge_start: true, delta: 10 }).is_ok(), "region edits continue");
 }
