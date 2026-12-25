@@ -3039,3 +3039,87 @@ fn texture_controls_verify_units_endpoints_reset_one_at_a_time_pcm_deltas_monito
     assert!(mon_pos_rms > 1e-3 && mon_pos_max > 1e-2);
     Ok(())
 }
+
+#[test]
+fn grain_audition_stops_on_window_and_panel_focus_loss_while_keeping_intra_instrument_focus()
+-> Result<()> {
+    use rune::{Cx, Env, Runtime, el};
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let s = print_fixture(folder.path())?;
+    let mut rt = Runtime::new(
+        s,
+        |s, cx: &mut Cx<Studio>| {
+            col()
+                .size(800., 400.)
+                .on_window_focus(|s: &mut Studio, focused, _| crate::typing::focus(s, focused))
+                .child(
+                    el().key("outside-control")
+                        .role("button")
+                        .label("Outside")
+                        .size(80., 28.)
+                        .focusable(true),
+                )
+                .child(super::super::view(s, cx, 800., 360.))
+        },
+        (800., 400.),
+        Env::new(true, 1.),
+    );
+    rt.poll = Some(crate::poll);
+    rt.window_focus(true);
+    rt.frame(0.);
+
+    // 1. Prepare keys and tap C4; moving focus within grain-instrument keeps audition armed.
+    let prepare_and_tap = |rt: &mut Runtime<Studio>| -> Result<()> {
+        rt.click("grain-prepare");
+        let until = Instant::now() + Duration::from_secs(15);
+        while !ready(&rt.state) {
+            assert!(Instant::now() < until, "{}", rt.state.notice);
+            rt.frame(0.016);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rt.update(|_, tx| tx.focus("grain-note-60", true));
+        rt.frame(0.016);
+        let enter = rune::KeyEvent::from(rune::Key::Enter);
+        rt.key(enter.clone());
+        rt.key_up(enter);
+        rt.frame(0.016);
+        assert!(ready(&rt.state));
+        assert!(rt.state.grain_panel.instrument.gate.is_some());
+        Ok(())
+    };
+
+    prepare_and_tap(&mut rt)?;
+    let epoch_before = rt.state.grain_panel.instrument.monitor_epoch;
+    rt.update(|_, tx| tx.focus("grain-note-64", true));
+    rt.frame(0.016);
+    assert!(
+        ready(&rt.state),
+        "intra-instrument focus move must keep audition armed"
+    );
+    assert_eq!(rt.state.grain_panel.instrument.monitor_epoch, epoch_before);
+
+    // 2. Moving focus outside grain-instrument stops audition immediately.
+    rt.update(|_, tx| tx.focus("outside-control", true));
+    rt.frame(0.016);
+    assert!(
+        !ready(&rt.state),
+        "panel focus loss must stop Granular audition"
+    );
+    assert!(rt.state.grain_panel.instrument.gate.is_none());
+    assert!(rt.state.grain_panel.instrument.cue.is_none());
+    assert_ne!(rt.state.grain_panel.instrument.monitor_epoch, epoch_before);
+
+    // 3. Window deactivation stops audition immediately too.
+    prepare_and_tap(&mut rt)?;
+    let epoch_window = rt.state.grain_panel.instrument.monitor_epoch;
+    rt.window_focus(false);
+    rt.frame(0.016);
+    assert!(
+        !ready(&rt.state),
+        "window focus loss must stop Granular audition"
+    );
+    assert!(rt.state.grain_panel.instrument.gate.is_none());
+    assert!(rt.state.grain_panel.instrument.cue.is_none());
+    assert_ne!(rt.state.grain_panel.instrument.monitor_epoch, epoch_window);
+    Ok(())
+}

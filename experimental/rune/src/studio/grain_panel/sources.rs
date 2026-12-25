@@ -29,6 +29,43 @@ impl State {
     }
 }
 
+fn candidates<'a>(
+    s: &'a Studio,
+    selected_id: Option<rizz_core::ClipId>,
+) -> impl Iterator<Item = (usize, usize, &'a rizz_core::Track, &'a rizz_core::Clip)> {
+    s.song
+        .doc()
+        .tracks()
+        .iter()
+        .enumerate()
+        .flat_map(|(ti, track)| {
+            track
+                .clips()
+                .iter()
+                .enumerate()
+                .map(move |(ci, c)| (ti, ci, track.as_ref(), c.as_ref()))
+        })
+        .filter(move |(_, _, _, clip)| {
+            Some(clip.id()) != selected_id
+                && s.song.peaks.contains_key(&clip.media())
+                && project::unavailable(s, clip).is_none()
+        })
+}
+
+pub(super) fn clamp(s: &mut Studio) {
+    let session = s.session_id;
+    let cur = s.grain_panel.sources.page_for(session);
+    if cur == 0 {
+        return;
+    }
+    let selected_id = s.selected().map(|c| c.id());
+    let total = candidates(s, selected_id).count();
+    let last = total.div_ceil(PAGE_SIZE).saturating_sub(1);
+    if cur > last {
+        s.grain_panel.sources.set_page(session, last);
+    }
+}
+
 // A live Strings part needs a clear lane to print. Preserve opaque instrument
 // slots too, including when this build cannot open their editor.
 fn instrument_lane(track: &rizz_core::Track) -> bool {
@@ -185,12 +222,13 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
     let new_track = target.is_none_or(|track| instrument_lane(track));
     let selection = match s.selected() {
         Some(clip) => format!(
-            "Selected clip · {} · {} · #{} · {}",
+            "Selected clip · {} · T{} · {} · #{} · {}",
             if project::generated(clip) {
                 "Pattern"
             } else {
                 "Audio"
             },
+            s.track + 1,
             s.song.doc().tracks()[s.track].name(),
             s.clip + 1,
             clip.name()
@@ -302,63 +340,61 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
     }
     // Every verified project audio clip is reachable via bounded paging;
     // offline and generated clips are excluded and refused at click time too.
-    let all_candidates: Vec<_> = s
-        .song
-        .doc()
-        .tracks()
-        .iter()
-        .enumerate()
-        .flat_map(|(ti, track)| {
-            track
-                .clips()
-                .iter()
-                .enumerate()
-                .map(move |(ci, c)| (ti, ci, track, c))
-        })
-        .filter(|(_, _, _, clip)| {
-            Some(clip.id()) != selected_id
-                && s.song.peaks.contains_key(&clip.media())
-                && project::unavailable(s, clip).is_none()
-        })
-        .collect();
+    let all_candidates: Vec<_> = candidates(s, selected_id).collect();
     let total = all_candidates.len();
     let pages = total.div_ceil(PAGE_SIZE).max(1);
     let page = s.grain_panel.sources.page_for(session).min(pages - 1);
     let start = page * PAGE_SIZE;
     let end = (start + PAGE_SIZE).min(total);
     if total > PAGE_SIZE {
-        let prev = button(
+        let prev = button_tx(
             t,
             "grain-sources-prev",
             "Prev",
             "Previous page of project audio clips",
             64.,
-            move |s| {
+            move |s, tx| {
                 if s.session_id == session && s.song.ctl.document_revision() == revision {
-                    let cur = s.grain_panel.sources.page_for(session);
-                    s.grain_panel
-                        .sources
-                        .set_page(session, cur.saturating_sub(1));
+                    let cur = s.grain_panel.sources.page_for(session).min(pages - 1);
+                    let next_page = cur.saturating_sub(1);
+                    s.grain_panel.sources.set_page(session, next_page);
+                    tx.scroll_into_view_in("grain-panel", "grain-sources-page");
+                    if next_page == 0 && pages > 1 {
+                        tx.focus("grain-sources-next", true);
+                    }
                 }
             },
         )
+        .on_focus_change(|_: &mut Studio, focused, tx| {
+            if focused {
+                tx.scroll_into_view_in("grain-panel", "grain-sources-page");
+            }
+        })
         .press_on_return()
         .disabled(page == 0);
-        let next = button(
+        let next = button_tx(
             t,
             "grain-sources-next",
             "Next",
             "Next page of project audio clips",
             64.,
-            move |s| {
+            move |s, tx| {
                 if s.session_id == session && s.song.ctl.document_revision() == revision {
-                    let cur = s.grain_panel.sources.page_for(session);
-                    s.grain_panel
-                        .sources
-                        .set_page(session, (cur + 1).min(pages - 1));
+                    let cur = s.grain_panel.sources.page_for(session).min(pages - 1);
+                    let next_page = (cur + 1).min(pages - 1);
+                    s.grain_panel.sources.set_page(session, next_page);
+                    tx.scroll_into_view_in("grain-panel", "grain-sources-page");
+                    if next_page + 1 >= pages && pages > 1 {
+                        tx.focus("grain-sources-prev", true);
+                    }
                 }
             },
         )
+        .on_focus_change(|_: &mut Studio, focused, tx| {
+            if focused {
+                tx.scroll_into_view_in("grain-panel", "grain-sources-page");
+            }
+        })
         .press_on_return()
         .disabled(page + 1 >= pages);
         let summary = format!(
@@ -379,37 +415,38 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
     for &(ti, ci, track, clip) in &all_candidates[start..end] {
         let id = clip.id();
         let face = format!(
-            "Load project audio · {} · clip {} · {}",
+            "Load project audio · T{} · {} · clip {} · {}",
+            ti + 1,
             track.name(),
             ci + 1,
             clip.name()
         );
-        let pick = button(
-            t,
-            &format!("grain-project-{ti}-{ci}"),
-            &face,
-            &face,
-            width,
-            move |s| {
-                if session == s.session_id
-                    && revision == s.song.ctl.document_revision()
-                    && s.song
-                        .doc()
-                        .tracks()
-                        .get(ti)
-                        .and_then(|tr| tr.clips().get(ci))
-                        .is_some_and(|c| {
-                            c.id() == id
-                                && s.song.peaks.contains_key(&c.media())
-                                && project::unavailable(s, c).is_none()
-                        })
-                {
-                    s.select_clip(ti, ci);
-                    s.reveal_track();
-                    request_clip(s);
-                }
-            },
-        )
+        let key = format!("grain-project-{ti}-{ci}");
+        let reveal_key = key.clone();
+        let pick = button(t, &key, &face, &face, width, move |s| {
+            if session == s.session_id
+                && revision == s.song.ctl.document_revision()
+                && s.song
+                    .doc()
+                    .tracks()
+                    .get(ti)
+                    .and_then(|tr| tr.clips().get(ci))
+                    .is_some_and(|c| {
+                        c.id() == id
+                            && s.song.peaks.contains_key(&c.media())
+                            && project::unavailable(s, c).is_none()
+                    })
+            {
+                s.select_clip(ti, ci);
+                s.reveal_track();
+                request_clip(s);
+            }
+        })
+        .on_focus_change(move |_: &mut Studio, focused, tx| {
+            if focused {
+                tx.scroll_into_view_in("grain-panel", reveal_key.clone());
+            }
+        })
         .press_on_return()
         .disabled(s.grain_panel.loader.waiting() || s.song.ctl.browser_import_active())
         .help(format!("Select in Arrange and verify · {face}"));
@@ -681,6 +718,185 @@ mod tests {
         );
         assert!(rt.find(&clip_32_key).is_none());
         assert!(rt.find("grain-sources-page").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn grain_sources_keyboard_paging_keeps_selection_visible_hands_off_boundary_focus_and_clamps_last_page_delete()
+    -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("PagingVisibility.rizz"))?;
+        let mut song = crate::Score::load(&path, true)?;
+        let audio =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow/break.wav");
+        let audio_track = song.ctl.add_track("Shared")?;
+        let first_clip = song.ctl.import_audio(&audio, audio_track, 0)?;
+        let mut clip_ids = vec![first_clip];
+        for i in 1..7 {
+            let dup = song.ctl.duplicate_clip(first_clip)?;
+            song.ctl.move_clip(dup, i * 480)?;
+            clip_ids.push(dup);
+            if i % 4 == 0 {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+        let sibling_track = song.ctl.add_track("Shared")?;
+        let _sibling_clip = song.ctl.import_audio(&audio, sibling_track, 0)?;
+        song.reindex();
+        let audio_ti = song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == audio_track)
+            .unwrap();
+        let sibling_ti = song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == sibling_track)
+            .unwrap();
+
+        let mut s = Studio::new(song);
+        s.switch(crate::Page::Arrange);
+        s.layout = Default::default();
+        s.select_track(0);
+        workspace::open(&mut s);
+        workspace::activate_editor(&mut s, Panel::Grains);
+
+        // Compact height forces "grain-panel" to scroll.
+        let mut rt = Runtime::new(
+            s,
+            |s, cx: &mut Cx<Studio>| super::super::view(s, cx, 560., 220.),
+            (560., 220.),
+            Env::new(true, 1.),
+        );
+        rt.poll = Some(crate::poll);
+        rt.frame(0.);
+
+        let focused_key = |rt: &Runtime<Studio>| -> Option<String> {
+            rt.elements()
+                .iter()
+                .find(|e| e.focused)
+                .and_then(|e| e.key.clone())
+        };
+        let visible_in_panel = |rt: &Runtime<Studio>, key: &str| -> bool {
+            let elems = rt.elements();
+            let Some(panel) = elems
+                .iter()
+                .find(|e| e.key.as_deref() == Some("grain-panel"))
+            else {
+                return false;
+            };
+            let Some(item) = elems.iter().find(|e| e.key.as_deref() == Some(key)) else {
+                return false;
+            };
+            item.rect[1] >= panel.rect[1] - 1.0
+                && item.rect[1] + item.rect[3] <= panel.rect[1] + panel.rect[3] + 1.0
+        };
+        let press_enter = |rt: &mut Runtime<Studio>| {
+            let enter = rune::KeyEvent::from(rune::Key::Enter);
+            rt.key(enter.clone());
+            rt.key_up(enter);
+            rt.frame(0.016);
+        };
+
+        // 8 candidates => 3 pages (3, 3, 2). Keyboard-page to the last page.
+        rt.update(|_, tx| tx.focus("grain-sources-next", true));
+        rt.frame(0.016);
+        press_enter(&mut rt);
+        assert_eq!(
+            rt.state.grain_panel.sources.page_for(rt.state.session_id),
+            1
+        );
+        assert!(visible_in_panel(&rt, "grain-sources-page"));
+
+        press_enter(&mut rt);
+        assert_eq!(
+            rt.state.grain_panel.sources.page_for(rt.state.session_id),
+            2
+        );
+        // Reaching the last page disables Next and hands focus to Prev.
+        assert_eq!(focused_key(&rt).as_deref(), Some("grain-sources-prev"));
+        assert!(visible_in_panel(&rt, "grain-sources-page"));
+
+        // Duplicate track names are disambiguated with 1-based T{} prefixes.
+        let last_sibling_key = format!("grain-project-{sibling_ti}-0");
+        let last_audio_key = format!("grain-project-{audio_ti}-6");
+        let sibling_face = rt
+            .elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some(last_sibling_key.as_str()))
+            .and_then(|e| e.label.clone())
+            .unwrap_or_default();
+        let audio_face = rt
+            .elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some(last_audio_key.as_str()))
+            .and_then(|e| e.label.clone())
+            .unwrap_or_default();
+        assert!(
+            sibling_face.contains(&format!("T{}", sibling_ti + 1)),
+            "{sibling_face}"
+        );
+        assert!(
+            audio_face.contains(&format!("T{}", audio_ti + 1)),
+            "{audio_face}"
+        );
+
+        // Focusing a candidate on the last page scrolls it into view inside grain-panel.
+        rt.update(|_, tx| tx.focus(last_sibling_key.as_str(), true));
+        rt.frame(0.016);
+        rt.frame(0.016);
+        let elems = rt.elements();
+        let panel = elems
+            .iter()
+            .find(|e| e.key.as_deref() == Some("grain-panel"))
+            .map(|e| e.rect);
+        let item = elems
+            .iter()
+            .find(|e| e.key.as_deref() == Some(last_sibling_key.as_str()))
+            .map(|e| e.rect);
+        assert!(
+            visible_in_panel(&rt, &last_sibling_key),
+            "panel={panel:?} item={item:?}"
+        );
+
+        // Keyboard-page back to page 1; disabling Prev hands focus to Next.
+        rt.update(|_, tx| tx.focus("grain-sources-prev", true));
+        rt.frame(0.016);
+        press_enter(&mut rt);
+        press_enter(&mut rt);
+        assert_eq!(
+            rt.state.grain_panel.sources.page_for(rt.state.session_id),
+            0
+        );
+        assert_eq!(focused_key(&rt).as_deref(), Some("grain-sources-next"));
+
+        // Jump to page 3, delete the last 2 clips so only 2 pages remain; poll clamps page to 1.
+        press_enter(&mut rt);
+        press_enter(&mut rt);
+        assert_eq!(
+            rt.state.grain_panel.sources.page_for(rt.state.session_id),
+            2
+        );
+        rt.update(|s, _| {
+            let _ = s.song.ctl.delete_clip(clip_ids[6]);
+            let sib_id = s.song.doc().tracks()[sibling_ti].clips()[0].id();
+            let _ = s.song.ctl.delete_clip(sib_id);
+            s.song.reindex();
+        });
+        rt.frame(0.016);
+        assert_eq!(
+            rt.state.grain_panel.sources.page_for(rt.state.session_id),
+            1
+        );
+        // Immediate Prev moves cleanly to page 0 without swallowing a click.
+        rt.click("grain-sources-prev");
+        rt.frame(0.016);
+        assert_eq!(
+            rt.state.grain_panel.sources.page_for(rt.state.session_id),
+            0
+        );
         Ok(())
     }
 }

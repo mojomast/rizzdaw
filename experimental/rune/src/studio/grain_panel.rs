@@ -269,6 +269,18 @@ fn reference(s: &mut Studio) {
     }
 }
 
+/// Stop only the live audition on native window deactivation. Crop edits,
+/// loading and other transient state stay owned by workspace interruption.
+#[cfg(feature = "manifold-experimental")]
+pub(crate) fn window_focus(s: &mut Studio, focused: bool) {
+    if !focused {
+        instrument::interrupt(s);
+    }
+}
+
+#[cfg(not(feature = "manifold-experimental"))]
+pub(crate) fn window_focus(_: &mut Studio, _: bool) {}
+
 /// Call on hide/focus loss. An in-flight read may finish; its result cannot land.
 pub(crate) fn interrupt(s: &mut Studio) {
     #[cfg(feature = "manifold-experimental")]

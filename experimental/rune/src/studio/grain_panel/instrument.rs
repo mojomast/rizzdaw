@@ -779,6 +779,12 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         },
     )
     .help("Prepare reads the verified crop without playing it. Tap a key to hear the dry grains. Prepare again after edits.")
+    .on_focus_change(|s: &mut Studio, focused, tx| {
+        if !focused && !tx.focus_within("grain-instrument") && ready(s) {
+            interrupt(s);
+            tx.instant();
+        }
+    })
     .press_on_return()
     .disabled(!prepare_enabled(s));
     // Rune resolves a held press by path at release. A replacement crop
@@ -816,6 +822,12 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         ))
         // One activation path for pointer, keyboard and accessibility. The
         // 450 ms gate owns release; pointer-up must not trigger another tap.
+        .on_focus_change(|s: &mut Studio, focused, tx| {
+            if !focused && !tx.focus_within("grain-instrument") && ready(s) {
+                interrupt(s);
+                tx.instant();
+            }
+        })
         .press_on_down()
         .press_on_return()
         .disabled(!armed || editing);
