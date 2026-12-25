@@ -395,3 +395,127 @@ fn exact_depth_preserves_shape_and_navigation_never_edits_the_lane() -> anyhow::
     assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
     Ok(())
 }
+
+#[cfg(test)]
+#[test]
+fn focused_exact_depth_text_ignores_paging_without_committing_or_replacing_draft()
+-> anyhow::Result<()> {
+    for docked in [false, true] {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("PrecisionPaging.rizz"))?;
+        let mut score = crate::Score::load(&path, true)?;
+        let track = score.ctl.add_forge_track("Gold Finch")?;
+        let target = Target {
+            track,
+            slot: score
+                .doc()
+                .track(track)
+                .unwrap()
+                .native_instrument()
+                .unwrap()
+                .id,
+            revision: score.ctl.document_revision(),
+        };
+        score.ctl.edit_matrix_depth(
+            target,
+            1,
+            vec![
+                Point {
+                    tick: 0,
+                    value: 0.25,
+                    shape: Shape::Step,
+                },
+                Point {
+                    tick: 960,
+                    value: 0.5,
+                    shape: Shape::Linear,
+                },
+            ],
+        )?;
+        score.reindex();
+        let mut s = Studio::new(score);
+        crate::forge::open_first_editor_matrix(&mut s);
+        if docked {
+            s.switch(crate::Page::Arrange);
+            s.layout.bottom_tab = crate::layout::BottomTab::Devices;
+            s.layout.bottom_open = true;
+        }
+        let mut rt = rune::Runtime::new(
+            s,
+            |s: &Studio, _: &mut rune::Cx<Studio>| crate::forge::view(s, 560., 720.),
+            (560., 720.),
+            rune::Env::new(true, 1.),
+        );
+        rt.frame(0.016);
+        rt.click("forge-deep-matrix.1.depth");
+        rt.frame(0.016);
+        assert_eq!(rt.presented_focus_key(), Some("forge-depth-1-entry"));
+        let ev = rune::KeyEvent::from(Key::Text("-37.5%".into()));
+        rt.key(ev.clone());
+        rt.key_up(ev);
+        rt.frame(0.016);
+        assert_eq!(
+            rt.state
+                .forge
+                .controls
+                .entry
+                .as_ref()
+                .map(|(_, edit)| edit.text.as_str()),
+            Some("-37.5%")
+        );
+
+        let before = rt.state.song.doc().clone();
+        let document_revision = rt.state.song.ctl.document_revision();
+        let undo = rt.state.song.ctl.undo_stack().undo_len();
+        let redo = rt.state.song.ctl.undo_stack().redo_len();
+        let editor = rt.state.forge.editor.as_ref().unwrap();
+        let draft_patch = editor.draft.patch().clone();
+        let draft_revision = editor.draft.edit_revision();
+        let entry_model = editor.depth_entry.clone().unwrap();
+
+        for page in [Key::PageDown, Key::PageUp] {
+            let ev = rune::KeyEvent::from(page);
+            rt.key(ev.clone());
+            rt.key_up(ev);
+            rt.frame(0.016);
+            assert_eq!(rt.presented_focus_key(), Some("forge-depth-1-entry"));
+            assert_eq!(
+                rt.state
+                    .forge
+                    .controls
+                    .entry
+                    .as_ref()
+                    .map(|(_, edit)| edit.text.as_str()),
+                Some("-37.5%")
+            );
+            let editor = rt.state.forge.editor.as_ref().unwrap();
+            assert!(
+                Arc::ptr_eq(&entry_model, editor.depth_entry.as_ref().unwrap()),
+                "paging must not retire or replace the exact-depth session"
+            );
+            assert_eq!(editor.draft.edit_revision(), draft_revision);
+            assert_eq!(editor.draft.patch(), &draft_patch);
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+            assert_eq!(rt.state.song.ctl.document_revision(), document_revision);
+            assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+            assert_eq!(rt.state.song.ctl.undo_stack().redo_len(), redo);
+        }
+
+        let ev = rune::KeyEvent::from(Key::Escape);
+        rt.key(ev.clone());
+        rt.key_up(ev);
+        rt.frame(0.016);
+        assert!(rt.state.forge.controls.entry.is_none());
+        assert!(
+            rt.state
+                .forge
+                .editor
+                .as_ref()
+                .unwrap()
+                .depth_entry
+                .is_none()
+        );
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    }
+    Ok(())
+}

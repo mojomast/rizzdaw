@@ -6,6 +6,8 @@ use std::{
     sync::Arc,
 };
 
+#[path = "frontend_dialog_tests.rs"]
+mod frontend_dialog_tests;
 #[path = "path_select_all_tests.rs"]
 mod path_select_all_tests;
 #[path = "path_tests.rs"]

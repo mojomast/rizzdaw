@@ -120,7 +120,7 @@ pub(super) fn finish(
             return Some((strip, None));
         }
         binding
-            .refreshed(s, &strip, index)
+            .draft_refreshed(s, &strip, index)
             .map(|binding| (strip, Some(binding)))
     })();
     let Some((strip, refresh)) = verified else {

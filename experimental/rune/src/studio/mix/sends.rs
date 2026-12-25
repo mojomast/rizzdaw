@@ -21,6 +21,7 @@ pub(super) struct Binding {
     session: rizz_core::ProjectId,
     restoration: u64,
     address: Address,
+    slot: Option<SendSlot>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -49,6 +50,7 @@ impl Binding {
             session: s.session_id,
             restoration: s.song.ctl.document_restore_revision(),
             address: Address::new(strip, index),
+            slot: strip.sends.get(index).copied(),
         }
     }
 
@@ -74,6 +76,16 @@ impl Binding {
             return None;
         }
         Some(Self::capture(s, strip, index))
+    }
+
+    /// Rebind an open exact-entry draft only while the value it was typed
+    /// against is still live. A same-address gain or tap edit must discard the
+    /// draft rather than letting the older text silently overwrite it.
+    pub fn draft_refreshed(&self, s: &Studio, strip: &RoutingStrip, index: usize) -> Option<Self> {
+        if strip.sends.get(index).copied() != self.slot {
+            return None;
+        }
+        self.refreshed(s, strip, index)
     }
 
     pub fn matches(&self, s: &Studio, strip: &RoutingStrip, index: usize) -> bool {
