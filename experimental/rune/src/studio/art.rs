@@ -3558,6 +3558,61 @@ mod tests {
     }
 
     #[test]
+    fn record_here_keeps_latest_stopped_seek_across_stale_frames() -> anyhow::Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut state = Studio::new(Score::load(&path, true)?);
+        state.page = crate::Page::Arrange;
+        let mut rt = Runtime::new(
+            state,
+            |s: &Studio, _: &mut Cx<Studio>| {
+                Palette::new(s.style, 1000., 620., 1.).header(s, 1000.)
+            },
+            (1000., 620.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        let feedback = |s: &mut Studio, tx: &mut rune::Tx, playing, tick| {
+            let mut info = s.song.ctl.telemetry();
+            info.status.playing = playing;
+            info.position_ticks = tick;
+            crate::publish_transport(s, info, false, tx);
+            assert_eq!(s.frame.as_ref().unwrap().position_ticks, tick);
+        };
+        rt.update(|s, tx| {
+            s.select_track(2);
+            for tick in [3840, 960, 3840] {
+                s.seek(tick);
+                assert_eq!(s.position, tick);
+            }
+            feedback(s, tx, false, 3840);
+            feedback(s, tx, false, 960);
+            assert_eq!(s.position, 3840);
+            s.seek(-1);
+            assert!(!s.notice.is_empty());
+            feedback(s, tx, false, 960);
+            assert_eq!(s.position, 3840);
+        });
+        rt.frame(0.016);
+        rt.click("record-here");
+        rt.frame(0.016);
+        assert!(rt.state.page == crate::Page::Record);
+        assert_eq!((rt.state.track, rt.state.position), (2, 3840));
+        rt.update(|s, tx| {
+            feedback(s, tx, true, 4100);
+            assert_eq!(s.position, 4100);
+            s.toggle();
+            feedback(s, tx, true, 4200);
+            feedback(s, tx, false, 3840);
+            assert_eq!(s.position, 4100);
+            s.stop_transport();
+            feedback(s, tx, false, 4100);
+            assert_eq!(s.position, 0);
+        });
+        Ok(())
+    }
+
+    #[test]
     fn empty_lane_click_places_snapped_cursor_without_editing() -> anyhow::Result<()> {
         let mut rt = arrangement_drag_runtime()?;
         rt.update(|s, _| {

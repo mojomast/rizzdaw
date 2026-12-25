@@ -286,6 +286,17 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     }
 }
 
+pub(crate) fn location(tick: i64) -> String {
+    let tick = tick.max(0);
+    let beat = tick / rizz_core::PPQ;
+    let sub = tick % rizz_core::PPQ;
+    let mut text = format!("Bar {} · Beat {}", beat / 4 + 1, beat % 4 + 1);
+    if sub != 0 {
+        text.push_str(&format!(" + {sub} ticks"));
+    }
+    text
+}
+
 fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let u = p.scale;
     // Stack the waveform and timing controls below the device controls on
@@ -314,16 +325,6 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .unwrap_or_else(|| "No target track".into());
     let cfg = &s.record.settings;
     // Arm locks only the destination. Start samples the cursor or punch range.
-    let location = |tick: i64| {
-        let tick = tick.max(0);
-        let beat = tick / rizz_core::PPQ;
-        let sub = tick % rizz_core::PPQ;
-        let mut text = format!("Bar {} · Beat {}", beat / 4 + 1, beat % 4 + 1);
-        if sub != 0 {
-            text.push_str(&format!(" + {sub} ticks"));
-        }
-        text
-    };
     let punch = cfg.length == Length::PunchLoop;
     let range = s.song.doc().loop_range();
     let position = if let Some(tick) = take.tick() {

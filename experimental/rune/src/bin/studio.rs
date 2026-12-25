@@ -247,6 +247,9 @@ pub struct Studio {
     viewport: Cell<(f32, f32, f32)>,
     playing: bool,
     position: i64,
+    // Telemetry has no command sequence: even a matching tick may be the
+    // first A in A → B → A. Keep the editor target across stopped frames.
+    stopped_seek: Option<i64>,
     follow: bool,
     master: [Live<[f32; 2]>; 2],
     meter_width: Cell<f32>,
@@ -600,6 +603,7 @@ impl Studio {
             viewport: Cell::default(),
             playing: false,
             position: 0,
+            stopped_seek: None,
             follow: true,
             master: std::array::from_fn(|_| Live::new([-512., 0.])),
             meter_width: Cell::default(),
@@ -725,16 +729,37 @@ impl Studio {
 
     fn seek(&mut self, tick: i64) {
         self.run(|ctl| ctl.seek(tick));
+        if self.notice.is_empty() && (!self.playing || self.stopped_seek.is_some()) {
+            self.project_stopped_seek(tick);
+        }
+    }
+
+    fn project_stopped_seek(&mut self, tick: i64) {
+        self.stopped_seek = Some(tick);
+        self.position = tick;
+        self.cursor_position();
+    }
+
+    fn stop_at(&mut self, tick: i64) {
+        let mut stopped = false;
+        self.run(|c| {
+            c.stop()?;
+            stopped = true;
+            c.seek(tick)
+        });
+        if self.notice.is_empty() {
+            self.project_stopped_seek(tick);
+        } else if stopped {
+            // Stop was accepted but the following seek failed: let the
+            // engine report where it rewound instead of projecting a target.
+            self.stopped_seek = None;
+        }
     }
 
     fn toggle(&mut self) {
         if self.playing {
             // Stop alone rewinds to the play start. Pause at the displayed tick.
-            let tick = self.position;
-            self.run(|c| {
-                c.stop()?;
-                c.seek(tick)
-            });
+            self.stop_at(self.position);
         } else {
             self.run(Controller::play);
         }
@@ -742,10 +767,7 @@ impl Studio {
 
     fn stop_transport(&mut self) {
         typing::cancel(self);
-        self.run(|c| {
-            c.stop()?;
-            c.seek(0)
-        });
+        self.stop_at(0);
         browser::stop_preview(self);
         forge::stop_audition(self);
     }
@@ -754,6 +776,9 @@ impl Studio {
         if self.playing {
             typing::cancel(self);
             self.run(Controller::stop);
+            if self.notice.is_empty() {
+                self.stopped_seek = None;
+            }
         } else {
             self.run(Controller::play);
         }
@@ -1038,11 +1063,21 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
         return finished;
     }
     let info = s.song.ctl.telemetry();
+    publish_transport(s, info, finished, tx)
+}
+
+fn publish_transport(
+    s: &mut Studio,
+    info: rizzdaw_rune::controller::Telemetry,
+    mut finished: bool,
+    tx: &mut Tx,
+) -> bool {
     mix::measure(s, Some(&info));
     if info.device_lost || info.status.fault_reset {
         typing::cancel(s);
         automation::cancel(s);
         s.frame = None;
+        s.stopped_seek = None;
         s.lost = true;
         s.playing = false;
         s.notice = "Audio unavailable · Settings → Retry output or use the silent driver".into();
@@ -1053,6 +1088,10 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
     }
     let was = s.playing;
     s.playing = info.status.playing;
+    // A trailing playing frame after Pause/Stop is not a new playback.
+    if !was && s.playing {
+        s.stopped_seek = None;
+    }
     // Resolve the footer's unknown transport once at boot or after a driver
     // change, even if the first valid snapshot takes the stopped idle path.
     finished |= s.frame.is_none();
@@ -1079,7 +1118,7 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
         }
         return finished;
     }
-    s.position = info.position_ticks;
+    s.position = s.stopped_seek.unwrap_or(info.position_ticks);
     finished |= automation::poll(s, tx);
     // Page-style playhead follow: when the playhead leaves the visible
     // arrangement window during playback, re-anchor the scroll so it sits

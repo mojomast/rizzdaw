@@ -144,6 +144,7 @@ mod protocol {
                 Action::Play => s.song.ctl.play(),
                 Action::Stop => s.song.ctl.stop(),
                 Action::Pause => s.song.ctl.stop().and_then(|_| {
+                    s.stopped_seek = None;
                     if engine.playing {
                         s.song.ctl.seek(info.position_ticks)
                     } else {
@@ -157,6 +158,14 @@ mod protocol {
                 return error("rejected", "The session did not accept this command.");
             }
             if accepted {
+                match self.action {
+                    Action::Stop => s.stopped_seek = None,
+                    Action::Pause if engine.playing => s.project_stopped_seek(info.position_ticks),
+                    Action::Seek if !engine.playing || s.stopped_seek.is_some() => {
+                        s.project_stopped_seek(i64::from(self.ticks.unwrap_or_default()));
+                    }
+                    _ => {}
+                }
                 s.pending = 6;
             }
             json!({"version":1,"ok":true,"action":self.action,"accepted":accepted,"status":{
@@ -503,14 +512,17 @@ mod tests {
         drop(server);
         let transport = dir.join("transport.json");
         let mut server = server::Server::start(&s, &transport, true).unwrap();
+        s.project_stopped_seek(960);
         assert_eq!(
             exchange(&mut s, &mut server, &transport, "seek", false)?["error"]["code"],
             "busy"
         );
+        assert_eq!(s.position, 960);
         assert_eq!(
             exchange(&mut s, &mut server, &transport, "seek", true)?["accepted"],
             true
         );
+        assert_eq!((s.position, s.stopped_seek), (240, Some(240)));
         s.session_id = rizz_core::ProjectId::new();
         assert!(!server.active(&s));
         drop(server);

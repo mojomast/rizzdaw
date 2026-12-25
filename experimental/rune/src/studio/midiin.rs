@@ -542,7 +542,11 @@ fn destination(s: &Studio) -> String {
         return "No target track".into();
     };
     let name = track.name().chars().take(16).collect::<String>();
-    format!("Track {} · {name} · Start tick {tick}", i + 1)
+    format!(
+        "Track {} · {name} · {}",
+        i + 1,
+        crate::record::location(tick)
+    )
 }
 
 /// The MIDI input section inside the Record page, laid out below the audio
