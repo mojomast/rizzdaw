@@ -1802,6 +1802,186 @@ fn mounted_grain_pad_down_sounds_and_expires_while_held_without_up_retrigger() -
     Ok(())
 }
 
+fn reload_selected_grain_source(s: &mut Studio) -> Result<()> {
+    s.select_clip(0, 0);
+    project::request(s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    ensure!(
+        s.grain_panel.capture.as_ref().is_some_and(|c| c.current(s)),
+        "Audio source failed to reload: {}",
+        s.notice
+    );
+    Ok(())
+}
+
+fn pump_until(
+    rt: &mut rune::Runtime<Studio>,
+    what: &str,
+    mut done: impl FnMut(&Studio) -> bool,
+) -> Result<()> {
+    let until = Instant::now() + Duration::from_secs(15);
+    while !done(&rt.state) {
+        rt.frame(0.016);
+        assert!(Instant::now() < until, "{what}: {}", rt.state.notice);
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    rt.frame(0.016);
+    Ok(())
+}
+
+#[test]
+fn mounted_empty_phrase_and_forge_instrument_switch_retire_grain_monitor_without_stuck_retrigger()
+-> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    s.grain_panel.instrument.phrase = TextEdit::default();
+    let forge_track = s.song.ctl.add_forge_track("Gold Finch")?;
+    s.song.reindex();
+    reload_selected_grain_source(&mut s)?;
+    let forge_lane = s
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == forge_track)
+        .context("Missing Forge lane")?;
+    let switched_baseline = s.song.doc().clone();
+
+    // Full Studio mount: the Grain pads first, then the playable Forge surface,
+    // use the same null-output monitor callback as production tests.
+    let mut rt = rune::Runtime::new(s, crate::view, (1440., 900.), rune::Env::new(true, 1.));
+    rt.poll = Some(crate::poll);
+    rt.window_focus(true);
+    rt.frame(0.);
+    assert!(
+        rt.find("grain-prepare").is_some(),
+        "Grain panel not mounted"
+    );
+
+    // Empty phrase is a disabled mounted control and a refused stale activation:
+    // no job, browser import, document mutation, or media write can start.
+    let print = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("grain-print"))
+        .context("Missing print button")?;
+    assert!(print.disabled);
+    assert!(
+        print
+            .help
+            .as_deref()
+            .is_some_and(|h| h.contains("Type a phrase or choose Example")),
+        "{:?}",
+        print.help
+    );
+    let revision = rt.state.grain_panel.revision;
+    let before = rt.state.song.doc().clone();
+    let err = start(&mut rt.state, revision, true).unwrap_err();
+    assert!(
+        err.to_string().contains("Enter at least one note"),
+        "{err:#}"
+    );
+    assert!(!rt.state.grain_panel.instrument.busy());
+    assert!(!rt.state.song.ctl.browser_import_active());
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+
+    // Arm Grain and prove a real null-callback peak before switching instruments.
+    rt.click("grain-prepare");
+    pump_until(&mut rt, "Grain preparation", |s| ready(s))?;
+    rt.click("grain-note-60");
+    rt.frame(0.016);
+    assert_eq!(
+        rt.state.grain_panel.instrument.gate.map(|(p, _)| p),
+        Some(60)
+    );
+    pump_until(&mut rt, "Grain null-output peak", |s| {
+        s.grain_panel
+            .instrument
+            .peaks
+            .is_some_and(|(peak, _)| peak[0] > 0.005)
+    })?;
+
+    // Switching to the playable Forge instrument prepares the shared monitor for
+    // its new owner. Grain must retire immediately and must not revive while the
+    // Forge surface is mounted or played.
+    rt.update(|s, tx| {
+        crate::forge::open_first_playable(s);
+        assert_eq!(s.track, forge_lane);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(crate::forge::keybed::eligible(&rt.state));
+    pump_until(&mut rt, "Forge monitor preparation", |s| {
+        crate::typing::ready(s)
+    })?;
+    let state = &rt.state.grain_panel.instrument;
+    assert!(
+        state.ready.is_none(),
+        "Grain monitor survived instrument switch"
+    );
+    assert!(
+        state.gate.is_none(),
+        "Grain key gate stuck after instrument switch"
+    );
+    assert!(state.cue.is_none(), "Grain cue survived instrument switch");
+    assert!(
+        rt.find("forge-keybed-key-60").is_some(),
+        "Forge keybed not mounted"
+    );
+    rt.click("forge-keybed-key-60");
+    for _ in 0..4 {
+        rt.frame(0.016);
+        assert!(rt.state.grain_panel.instrument.ready.is_none());
+        assert!(rt.state.grain_panel.instrument.gate.is_none());
+    }
+    assert!(crate::typing::ready(&rt.state));
+    assert!(std::sync::Arc::ptr_eq(
+        &switched_baseline,
+        rt.state.song.doc()
+    ));
+
+    // Returning to the Grain source requires a fresh verified load and produces a
+    // fresh nonzero null-callback peak; nothing from the retired monitor resumes.
+    rt.update(|s, tx| {
+        s.switch(crate::Page::Arrange);
+        workspace::open(s);
+        workspace::activate_editor(s, workspace::Panel::Grains);
+        s.select_clip(0, 0);
+        project::request(s);
+        tx.instant();
+    });
+    pump_until(&mut rt, "Grain source reload", |s| {
+        !s.grain_panel.loader.waiting()
+            && s.grain_panel.capture.as_ref().is_some_and(|c| c.current(s))
+    })?;
+    pump_until(&mut rt, "Forge monitor retirement", |s| {
+        !crate::typing::ready(s) && !crate::typing::warming(s)
+    })?;
+    assert!(
+        rt.find("grain-prepare").is_some(),
+        "Grain panel did not remount"
+    );
+    rt.click("grain-prepare");
+    pump_until(&mut rt, "Grain re-preparation", |s| ready(s))?;
+    rt.click("grain-note-60");
+    pump_until(&mut rt, "Grain replay null-output peak", |s| {
+        s.grain_panel
+            .instrument
+            .peaks
+            .is_some_and(|(peak, _)| peak[0] > 0.005)
+    })?;
+    assert!(std::sync::Arc::ptr_eq(
+        &switched_baseline,
+        rt.state.song.doc()
+    ));
+    Ok(())
+}
+
 #[test]
 fn mounted_texture_escape_does_not_revive_pending_key_preparation() -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
