@@ -29,11 +29,14 @@ pub mod panel;
 pub mod addflow;
 pub mod replace;
 pub mod grid;
+#[path = "browser.rs"]
+pub mod browser;
 
 #[allow(unused_imports)] // integration surface: used by the host composition, not the harness
 pub use state::{
-    Action, AddFlow, CATEGORIES, Category, Editor, Entry, Feedback, Health, Instance, InstanceId,
-    Intent, Preset, Refusal, State, reduce,
+    Action, AddFlow, Browser, BrowserEntry, BrowserTarget, CATEGORIES, Category, DeviceFamily,
+    Editor, Entry, EntryOrigin, Feedback, Health, Instance, InstanceId, Intent, MidiOwnership,
+    Preset, Refusal, State, reduce,
 };
 
 /// The composition root's lens into module state. Handlers are generic over

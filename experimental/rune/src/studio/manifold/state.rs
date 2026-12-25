@@ -429,6 +429,36 @@ pub enum Action {
     ScrollView(f32),
     /// Zoom the visible window by a factor around its center (< 1 zooms in).
     ZoomView(f32),
+    // U22 unified browser.
+    OpenBrowser,
+    CloseBrowser,
+    /// Host supplies the whole unified catalog wholesale. Positions are
+    /// void across refresh: selection and any armed dirty confirmation
+    /// clear explicitly rather than drifting onto different records.
+    SupplyBrowserCatalog {
+        entries: Vec<BrowserEntry>,
+    },
+    BrowserFamilyFilter {
+        family: Option<DeviceFamily>,
+    },
+    BrowserToggleFavoritesOnly,
+    /// Select a real entry index; invalid indexes are ignored exactly.
+    BrowserSelectEntry(usize),
+    BrowserMoveCursor(isize),
+    /// Keyboard: select the highlighted visible entry.
+    BrowserChooseHighlighted,
+    /// Explicit target choices — never an implicit default path.
+    BrowserTargetCreate,
+    BrowserTargetReplace(InstanceId),
+    /// Toggle favorite for a real entry index: emits the intent only.
+    /// Displayed truth changes when the host re-supplies the catalog.
+    BrowserToggleFavorite(usize),
+    /// Commit the current selection + target.
+    BrowserConfirmSelection,
+    /// Dirty gate resolution: confirm discards unsaved edits and the
+    /// replacement emits; cancel disarms without any emission.
+    BrowserConfirmDirty,
+    BrowserCancelDirty,
     // Replacement preview.
     BeginReplace {
         instance: InstanceId,
@@ -481,6 +511,34 @@ pub enum Intent {
     /// Save a byte-exact copy of the unavailable device's preserved state.
     /// A copy, never a mutation of the original.
     SaveStateCopy { instance: InstanceId },
+    /// U22: create a new instrument instance from a unified-browser record.
+    /// MIDI ownership is contractual and always
+    /// [`MidiOwnership::FreshLane`] here: a fresh empty lane, no existing
+    /// notes affected. The host owns instantiation; this intent never
+    /// claims it happened.
+    CreateInstrument {
+        entry_key: String,
+        family: DeviceFamily,
+        midi: MidiOwnership,
+    },
+    /// U22: replace an existing instance's instrument from a
+    /// unified-browser record. MIDI ownership is contractual and always
+    /// [`MidiOwnership::RetainedByTarget`] here: the lane keeps its notes.
+    /// A host that cannot retain them must refuse rather than silently drop
+    /// musician content. Emitted only after any dirty confirmation.
+    ReplaceInstrument {
+        instance: InstanceId,
+        entry_key: String,
+        family: DeviceFamily,
+        midi: MidiOwnership,
+    },
+    /// U22: the musician asked to change a catalog record's favorite
+    /// marking. Displayed truth is host-supplied; nothing local changes
+    /// until the host re-supplies the catalog.
+    SetBrowserFavorite {
+        entry_key: String,
+        favorite: bool,
+    },
 }
 
 /// Exact refusal reasons — never silent drops.
@@ -577,6 +635,164 @@ pub struct AddFlow {
     pub instrument: usize,
 }
 
+// === U22 unified Forge/Strings/Granular browser ==========================
+//
+// The unified browser is host-neutral catalog state: the host supplies
+// every entry (factory and user records alike), the musician owns search
+// text and filters, and committing a selection emits exactly one typed
+// intent declaring what happens to MIDI content. Nothing here instantiates,
+// replaces or saves anything by itself.
+
+/// The three device families the unified browser spans. The host decides
+/// which entries exist under each; the browser never hardcodes catalog
+/// content.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceFamily {
+    Forge,
+    Strings,
+    Granular,
+}
+
+impl DeviceFamily {
+    pub const ALL: [DeviceFamily; 3] = [
+        DeviceFamily::Forge,
+        DeviceFamily::Strings,
+        DeviceFamily::Granular,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            DeviceFamily::Forge => "Forge",
+            DeviceFamily::Strings => "Strings",
+            DeviceFamily::Granular => "Granular",
+        }
+    }
+}
+
+/// Whether a catalog record ships with the product or was saved by the
+/// musician. User records are identity-stable host records — the browser
+/// displays their origin but never mutates it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryOrigin {
+    Factory,
+    User,
+}
+
+impl EntryOrigin {
+    pub fn name(self) -> &'static str {
+        match self {
+            EntryOrigin::Factory => "Factory",
+            EntryOrigin::User => "User",
+        }
+    }
+}
+
+/// One host-supplied catalog record. `key` is the stable identity the host
+/// instantiates or recalls; it must be unique within a supplied catalog.
+/// `favorite` is a mirror of host truth: toggling emits an intent and the
+/// display changes only when the host re-supplies the catalog.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BrowserEntry {
+    pub key: String,
+    pub name: String,
+    pub family: DeviceFamily,
+    pub origin: EntryOrigin,
+    pub favorite: bool,
+}
+
+/// What happens to MIDI content when a browser action lands. This is a
+/// contractual declaration the host must honor or refuse — never a silent
+/// default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MidiOwnership {
+    /// Creating a new instrument starts a fresh, empty lane. No existing
+    /// notes anywhere are moved, copied or deleted.
+    FreshLane,
+    /// Replacing an instrument keeps the target lane's recorded notes with
+    /// the lane: the replacement inherits whatever MIDI exists there.
+    RetainedByTarget,
+}
+
+impl MidiOwnership {
+    pub fn describe(self) -> &'static str {
+        match self {
+            MidiOwnership::FreshLane => {
+                "starts a fresh empty lane; no existing notes are affected"
+            }
+            MidiOwnership::RetainedByTarget => {
+                "the lane keeps its recorded notes; the replacement inherits them"
+            }
+        }
+    }
+}
+
+/// The explicit, mutually exclusive action target. There is no implicit
+/// default path: the musician sees and chooses create versus replace.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BrowserTarget {
+    #[default]
+    CreateNew,
+    Replace(InstanceId),
+}
+
+/// Unified browser transient. Positions (cursor, selected) are void across
+/// catalog refresh — the reducer clears them explicitly rather than letting
+/// them drift onto different records.
+#[derive(Clone, Debug, Default)]
+pub struct Browser {
+    pub open: bool,
+    pub entries: Vec<BrowserEntry>,
+    pub search: TextEdit,
+    /// None means all families.
+    pub family: Option<DeviceFamily>,
+    pub favorites_only: bool,
+    /// Keyboard cursor over the *visible* entry list.
+    pub cursor: usize,
+    /// Real index into `entries` of the chosen record.
+    pub selected: Option<usize>,
+    pub target: BrowserTarget,
+    /// Dirty confirmation armed: replacing the target would discard unsaved
+    /// draft edits. Set only by the reducer when a confirm hits a dirty
+    /// target; cleared by explicit musician choice.
+    pub dirty_armed: bool,
+}
+
+impl Browser {
+    /// Visible entries after family/favorites/search filtering, as
+    /// (real index, entry) pairs in stable supplied order. Search is a
+    /// case-insensitive Unicode substring match on the entry name.
+    pub fn visible(&self) -> Vec<(usize, &BrowserEntry)> {
+        let query = self.search.text.to_lowercase();
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| self.family.is_none_or(|f| e.family == f))
+            .filter(|(_, e)| !self.favorites_only || e.favorite)
+            .filter(|(_, e)| query.is_empty() || e.name.to_lowercase().contains(&query))
+            .collect()
+    }
+}
+
+/// Whether unsaved draft edits exist for an instance: the open session or
+/// any parked session for it. Browser dirty confirmation keys off exactly
+/// this truth.
+pub fn instance_has_unsaved_edits(state: &State, id: InstanceId) -> bool {
+    let instance = state.instances.iter().find(|i| i.id == id);
+    let Some(instance) = instance else {
+        return false;
+    };
+    if state
+        .editor
+        .as_ref()
+        .is_some_and(|e| e.instance == id && e.dirty(instance))
+    {
+        return true;
+    }
+    state
+        .parked
+        .get(&id)
+        .is_some_and(|e| e.dirty(instance))
+}
+
 /// Module root state. Host-owned instance records plus at most one editor
 /// session, the add-instrument flow and the development preset list.
 #[derive(Clone, Debug)]
@@ -605,6 +821,8 @@ pub struct State {
     pub pending_instance_switch: Option<InstanceId>,
     /// Last refusal, surfaced in the panel instead of dropped.
     pub notice: Option<String>,
+    /// U22 unified browser transient.
+    pub browser: Browser,
 }
 
 impl State {
@@ -664,6 +882,7 @@ impl State {
             parked: std::collections::HashMap::new(),
             pending_instance_switch: None,
             notice: None,
+            browser: Browser::default(),
         }
     }
 
@@ -1364,6 +1583,195 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             let new_start = center.saturating_sub(half);
             let new_start = new_start.min(wave.sample_count.saturating_sub(width));
             wave.view = (new_start, (new_start + width).min(wave.sample_count));
+            Ok(vec![])
+        }
+        OpenBrowser => {
+            state.browser.open = true;
+            state.browser.cursor = 0;
+            state.browser.selected = None;
+            state.browser.target = BrowserTarget::CreateNew;
+            state.browser.dirty_armed = false;
+            Ok(vec![])
+        }
+        CloseBrowser => {
+            state.browser.open = false;
+            state.browser.dirty_armed = false;
+            Ok(vec![])
+        }
+        SupplyBrowserCatalog { entries } => {
+            // Positions are void across refresh: the selection, cursor and
+            // any armed dirty confirmation clear explicitly, mirroring the
+            // preset-catalog handover contract. Duplicate keys are a host
+            // contract violation — the first record wins and the duplicate
+            // never renders, so identity stays unambiguous.
+            let mut seen = std::collections::HashSet::new();
+            state.browser.entries = entries
+                .into_iter()
+                .filter(|e| seen.insert(e.key.clone()))
+                .collect();
+            state.browser.selected = None;
+            let visible = state.browser.visible().len();
+            state.browser.cursor = if visible == 0 {
+                0
+            } else {
+                state.browser.cursor.min(visible - 1)
+            };
+            if state.browser.dirty_armed {
+                state.browser.dirty_armed = false;
+                state.notice = Some(
+                    "The instrument catalog changed; the armed replacement was cancelled."
+                        .to_owned(),
+                );
+            }
+            Ok(vec![])
+        }
+        BrowserFamilyFilter { family } => {
+            state.browser.family = family;
+            state.browser.cursor = 0;
+            Ok(vec![])
+        }
+        BrowserToggleFavoritesOnly => {
+            state.browser.favorites_only = !state.browser.favorites_only;
+            state.browser.cursor = 0;
+            Ok(vec![])
+        }
+        BrowserSelectEntry(index) => {
+            if index < state.browser.entries.len() {
+                state.browser.selected = Some(index);
+                // Changing the chosen record disarms a dirty gate armed for
+                // a different choice — the confirmation never transfers.
+                state.browser.dirty_armed = false;
+            }
+            Ok(vec![])
+        }
+        BrowserMoveCursor(delta) => {
+            let visible = state.browser.visible().len();
+            if visible > 0 {
+                let len = visible as isize;
+                state.browser.cursor =
+                    (state.browser.cursor as isize + delta).rem_euclid(len) as usize;
+            }
+            Ok(vec![])
+        }
+        BrowserChooseHighlighted => {
+            let visible = state.browser.visible();
+            if let Some((real, _)) = visible.get(state.browser.cursor) {
+                let real = *real;
+                state.browser.selected = Some(real);
+                state.browser.dirty_armed = false;
+            }
+            Ok(vec![])
+        }
+        BrowserTargetCreate => {
+            state.browser.target = BrowserTarget::CreateNew;
+            // A create target can never discard drafts: the gate is
+            // meaningless and disarms exactly.
+            state.browser.dirty_armed = false;
+            Ok(vec![])
+        }
+        BrowserTargetReplace(instance) => {
+            if state.instances.iter().any(|i| i.id == instance) {
+                state.browser.target = BrowserTarget::Replace(instance);
+                state.browser.dirty_armed = false;
+            }
+            Ok(vec![])
+        }
+        BrowserToggleFavorite(index) => {
+            if let Some(entry) = state.browser.entries.get(index) {
+                return Ok(vec![Intent::SetBrowserFavorite {
+                    entry_key: entry.key.clone(),
+                    favorite: !entry.favorite,
+                }]);
+            }
+            Ok(vec![])
+        }
+        BrowserConfirmSelection => {
+            if !state.browser.open {
+                return Ok(vec![]);
+            }
+            let Some(selected) = state.browser.selected else {
+                return Ok(vec![]);
+            };
+            let Some(entry) = state.browser.entries.get(selected) else {
+                return Ok(vec![]);
+            };
+            let entry_key = entry.key.clone();
+            let family = entry.family;
+            match state.browser.target {
+                BrowserTarget::CreateNew => {
+                    state.browser.open = false;
+                    Ok(vec![Intent::CreateInstrument {
+                        entry_key,
+                        family,
+                        midi: MidiOwnership::FreshLane,
+                    }])
+                }
+                BrowserTarget::Replace(instance) => {
+                    if !state.instances.iter().any(|i| i.id == instance) {
+                        // The target vanished after being chosen: refuse
+                        // rather than misdirect the replacement, and reset
+                        // to the non-destructive target.
+                        state.browser.target = BrowserTarget::CreateNew;
+                        state.browser.dirty_armed = false;
+                        state.notice = Some(
+                            "The replacement target no longer exists; nothing was replaced."
+                                .to_owned(),
+                        );
+                        return Ok(vec![]);
+                    }
+                    if instance_has_unsaved_edits(state, instance)
+                        && !state.browser.dirty_armed
+                    {
+                        // Dirty gate: arm the explicit confirmation. Nothing
+                        // emits until the musician confirms the discard.
+                        state.browser.dirty_armed = true;
+                        return Ok(vec![]);
+                    }
+                    state.browser.open = false;
+                    state.browser.dirty_armed = false;
+                    Ok(vec![Intent::ReplaceInstrument {
+                        instance,
+                        entry_key,
+                        family,
+                        midi: MidiOwnership::RetainedByTarget,
+                    }])
+                }
+            }
+        }
+        BrowserConfirmDirty => {
+            if !state.browser.dirty_armed {
+                return Ok(vec![]);
+            }
+            let Some(selected) = state.browser.selected else {
+                state.browser.dirty_armed = false;
+                return Ok(vec![]);
+            };
+            let Some(entry) = state.browser.entries.get(selected) else {
+                state.browser.dirty_armed = false;
+                return Ok(vec![]);
+            };
+            let entry_key = entry.key.clone();
+            let family = entry.family;
+            let BrowserTarget::Replace(instance) = state.browser.target else {
+                state.browser.dirty_armed = false;
+                return Ok(vec![]);
+            };
+            if !state.instances.iter().any(|i| i.id == instance) {
+                state.browser.dirty_armed = false;
+                state.browser.target = BrowserTarget::CreateNew;
+                return Ok(vec![]);
+            }
+            state.browser.open = false;
+            state.browser.dirty_armed = false;
+            Ok(vec![Intent::ReplaceInstrument {
+                instance,
+                entry_key,
+                family,
+                midi: MidiOwnership::RetainedByTarget,
+            }])
+        }
+        BrowserCancelDirty => {
+            state.browser.dirty_armed = false;
             Ok(vec![])
         }
         BeginReplace {

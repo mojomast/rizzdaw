@@ -14,7 +14,7 @@
 #[path = "../studio/manifold/mod.rs"]
 mod manifold;
 
-use manifold::{Action, Host, Intent, State, addflow, dispatch, panel, replace};
+use manifold::{Action, BrowserEntry, DeviceFamily, EntryOrigin, Host, Intent, State, addflow, browser, dispatch, panel, replace};
 use rizzdaw_rune::design::{CAPTION, Direction, LABEL, Tokens};
 use rune::tok::space::{S2, S3, S6};
 use rune::{Cx, El, col, row, text};
@@ -45,6 +45,33 @@ impl Default for Preview {
                 instance: manifold::InstanceId(1),
                 sample_count: 48000,
                 peaks: manifold::state::generated_fixture_peaks(96, 48000),
+            },
+        );
+        // U22 fixture catalog: entries across all three families, factory
+        // and user records alike, visibly development content. Supplied
+        // through the same reducer path a host uses.
+        let entry = |key: &str, name: &str, family: DeviceFamily, origin: EntryOrigin, favorite: bool| {
+            BrowserEntry {
+                key: key.to_owned(),
+                name: name.to_owned(),
+                family,
+                origin,
+                favorite,
+            }
+        };
+        let _ = manifold::reduce(
+            &mut manifold,
+            Action::SupplyBrowserCatalog {
+                entries: vec![
+                    entry("rizzdaw/forge", "Forge", DeviceFamily::Forge, EntryOrigin::Factory, false),
+                    entry("forge-preset-night-keys", "Night keys", DeviceFamily::Forge, EntryOrigin::Factory, true),
+                    entry("forge-user-kyle-lead", "Kyle's lead", DeviceFamily::Forge, EntryOrigin::User, false),
+                    entry("manifold/plucked-string", "Plucked String", DeviceFamily::Strings, EntryOrigin::Factory, false),
+                    entry("strings-glass-bow", "Glass Bow", DeviceFamily::Strings, EntryOrigin::Factory, true),
+                    entry("strings-user-cello-fx", "Cello FX", DeviceFamily::Strings, EntryOrigin::User, false),
+                    entry("granular-clouds", "Clouds", DeviceFamily::Granular, EntryOrigin::Factory, false),
+                    entry("granular-user-vox-shimmer", "Vox shimmer", DeviceFamily::Granular, EntryOrigin::User, true),
+                ],
             },
         );
         // U11 fixture grids: decay/brightness ranges from the descriptor
@@ -119,13 +146,15 @@ fn view(s: &Preview, cx: &mut Cx<Preview>) -> El {
     root = root.child(
         row().center_y().gap(S2).child(
             open_add_button(t),
-        ),
+        )
+        .child(open_browser_button(t)),
     );
     // U08: the panel is composed with flexible height inside the bounded
     // window, exactly as the host wrapper must bind it — its internal scroll
     // viewport activates whenever content exceeds the available body.
     root = root.child(panel::view(s, cx, t, compact).grow(1.0));
     root = root.child(addflow::view(s, cx, t));
+    root = root.child(browser::view(s, cx, t));
     root = root.child(replace::view(s, cx, t));
     root = root.child(manifold::grid::grid_view(s, cx, t, "decay"));
     root = root.child(manifold::grid::grid_view(s, cx, t, "brightness"));
@@ -158,6 +187,23 @@ fn open_add_button(t: Tokens) -> El {
     t.interactive(face)
         .press_on_return()
         .on_press(|s: &mut Preview| dispatch(s, Action::OpenAddFlow))
+}
+
+fn open_browser_button(t: Tokens) -> El {
+    let face = row()
+        .key("manifold-open-browser")
+        .role("button")
+        .label("Open instrument browser")
+        .center()
+        .h(28.0)
+        .px(S3)
+        .radius(5.0)
+        .border(1.0, t.stroke)
+        .fill(t.raised)
+        .child(text("Open browser").font(LABEL).color(t.text));
+    t.interactive(face)
+        .press_on_return()
+        .on_press(|s: &mut Preview| dispatch(s, Action::OpenBrowser))
 }
 
 fn main() {

@@ -2141,3 +2141,342 @@ fn uf_fixture_disclosures_present_and_complete() {
         .collect();
     assert!(suspicious.is_empty(), "no false live/connected claims: {suspicious:?}");
 }
+
+// ---------------------------------------------------------------------
+// U22: unified Forge/Strings/Granular browser — supplied catalog, explicit
+// create vs replace, dirty confirmation, declared MIDI ownership.
+
+use crate::manifold::{BrowserTarget, DeviceFamily, MidiOwnership};
+
+fn open_browser(rt: &mut Runtime<Preview>) {
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.click("manifold-open-browser");
+    rt.frame(0.016);
+    assert!(rt.state.manifold.browser.open, "browser opens");
+}
+
+/// Real indexes in the fixture catalog (insertion order):
+/// 0 Forge/Factory, 1 Night keys/Forge/Factory/fav, 2 Kyle's lead/Forge/User,
+/// 3 Plucked String/Strings/Factory, 4 Glass Bow/Strings/Factory/fav,
+/// 5 Cello FX/Strings/User, 6 Clouds/Granular/Factory, 7 Vox shimmer/Granular/User/fav.
+#[test]
+fn u22_browser_opens_with_unified_catalog() {
+    let mut rt = runtime();
+    open_browser(&mut rt);
+    // Entries across all three families render with origin badges.
+    for real in 0..8 {
+        assert!(
+            rt.find(&format!("manifold-browser-entry-{real}")).is_some(),
+            "entry {real} mounted"
+        );
+    }
+    let els = rt.elements();
+    let labels: Vec<String> = els.iter().filter_map(|e| e.label.clone()).collect();
+    assert!(labels.iter().any(|l| l.contains("Forge") && l.contains("Factory")), "forge factory label");
+    assert!(labels.iter().any(|l| l.contains("User")), "user record labeled");
+    // Confirm caption is honest before any selection.
+    assert!(labels.is_empty() || rt.find("manifold-browser-confirm").is_some());
+}
+
+#[test]
+fn u22_family_filter_narrows_exactly() {
+    let mut rt = runtime();
+    open_browser(&mut rt);
+    rt.click("manifold-browser-family-Strings");
+    rt.frame(0.016);
+    // Only the three Strings entries remain visible.
+    for real in [3usize, 4, 5] {
+        assert!(rt.find(&format!("manifold-browser-entry-{real}")).is_some(), "strings entry {real} visible");
+    }
+    rt.settle_all();
+    rt.frame(0.016);
+    for real in [0usize, 1, 2, 6, 7] {
+        assert!(rt.find(&format!("manifold-browser-entry-{real}")).is_none(), "non-strings entry {real} hidden");
+    }
+    // Back to All restores everything.
+    rt.click("manifold-browser-family-all");
+    rt.frame(0.016);
+    assert!(rt.find("manifold-browser-entry-0").is_some());
+    assert!(rt.find("manifold-browser-entry-7").is_some());
+}
+
+#[test]
+fn u22_search_narrows_and_no_match_is_honest() {
+    let mut rt = runtime();
+    open_browser(&mut rt);
+    rt.update(|_, tx| tx.focus("manifold-browser-search", true));
+    rt.frame(0.016);
+    type_text(&mut rt, "bow");
+    rt.frame(0.016);
+    rt.settle_all();
+    rt.frame(0.016);
+    assert!(rt.find("manifold-browser-entry-4").is_some(), "Glass Bow matches");
+    assert!(rt.find("manifold-browser-entry-0").is_none(), "non-match hidden");
+    // No-match state is an honest caption, not a blank list.
+    rt.update(|s, _| s.manifold.browser.search.replace_text("zzzznope"));
+    rt.frame(0.016);
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(texts.iter().any(|t| t.contains("No instruments match")), "honest no-match caption: {texts:?}");
+}
+
+#[test]
+fn u22_favorites_only_uses_supplied_truth() {
+    let mut rt = runtime();
+    open_browser(&mut rt);
+    rt.click("manifold-browser-favorites-only");
+    rt.frame(0.016);
+    rt.settle_all();
+    rt.frame(0.016);
+    // Exactly the three supplied favorites remain.
+    for real in [1usize, 4, 7] {
+        assert!(rt.find(&format!("manifold-browser-entry-{real}")).is_some(), "favorite {real} visible");
+    }
+    for real in [0usize, 2, 3, 5, 6] {
+        assert!(rt.find(&format!("manifold-browser-entry-{real}")).is_none(), "non-favorite {real} hidden");
+    }
+}
+
+#[test]
+fn u22_create_emits_fresh_lane_ownership() {
+    let mut rt = runtime();
+    open_browser(&mut rt);
+    rt.click("manifold-browser-entry-6");
+    rt.frame(0.016);
+    // Target defaults to create — but choose it explicitly as a musician does.
+    rt.click("manifold-browser-target-create");
+    rt.frame(0.016);
+    rt.click("manifold-browser-confirm");
+    rt.frame(0.016);
+    let batch = rt.state.batches.last().expect("one batch emitted");
+    assert_eq!(batch.len(), 1, "exactly one intent in the gesture batch");
+    match &batch[0] {
+        crate::manifold::Intent::CreateInstrument { entry_key, family, midi } => {
+            assert_eq!(entry_key, "granular-clouds");
+            assert_eq!(*family, DeviceFamily::Granular);
+            assert_eq!(*midi, MidiOwnership::FreshLane, "create always declares a fresh empty lane");
+        }
+        other => panic!("expected CreateInstrument, got {other:?}"),
+    }
+    assert!(!rt.state.manifold.browser.open, "browser closes on confirm");
+}
+
+#[test]
+fn u22_clean_replace_emits_retained_ownership_without_gate() {
+    let mut rt = runtime();
+    open_browser(&mut rt);
+    rt.click("manifold-browser-entry-1");
+    rt.frame(0.016);
+    rt.click("manifold-browser-target-replace-1");
+    rt.frame(0.016);
+    rt.click("manifold-browser-confirm");
+    rt.frame(0.016);
+    // Clean target: no dirty gate, one intent immediately.
+    assert!(!rt.state.manifold.browser.dirty_armed, "no dirty gate for a clean target");
+    let batch = rt.state.batches.last().expect("batch emitted");
+    match &batch[0] {
+        crate::manifold::Intent::ReplaceInstrument { instance, entry_key, family, midi } => {
+            assert_eq!(*instance, InstanceId(1));
+            assert_eq!(entry_key, "forge-preset-night-keys");
+            assert_eq!(*family, DeviceFamily::Forge);
+            assert_eq!(*midi, MidiOwnership::RetainedByTarget, "replace always declares the lane keeps its notes");
+        }
+        other => panic!("expected ReplaceInstrument, got {other:?}"),
+    }
+}
+
+#[test]
+fn u22_dirty_replace_gates_then_confirms_exactly_once() {
+    let mut rt = runtime();
+    // Dirty the open editor for instance 1.
+    let _ = reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 5.0 });
+    open_browser(&mut rt);
+    rt.click("manifold-browser-entry-3");
+    rt.frame(0.016);
+    rt.click("manifold-browser-target-replace-1");
+    rt.frame(0.016);
+    let batches_before = rt.state.batches.len();
+    rt.click("manifold-browser-confirm");
+    rt.frame(0.016);
+    // First confirm arms the gate — nothing emits.
+    assert!(rt.state.manifold.browser.dirty_armed, "dirty gate armed");
+    assert_eq!(rt.state.batches.len(), batches_before, "nothing emitted while armed");
+    assert!(rt.find("manifold-browser-dirty-gate").is_some(), "warning interstitial renders");
+    // Cancel disarms without any emission.
+    rt.click("manifold-browser-dirty-keep");
+    rt.frame(0.016);
+    assert!(!rt.state.manifold.browser.dirty_armed);
+    assert_eq!(rt.state.batches.len(), batches_before, "cancel emits nothing");
+    // Re-confirm, then discard: exactly one replacement intent, ever.
+    rt.click("manifold-browser-confirm");
+    rt.frame(0.016);
+    assert!(rt.state.manifold.browser.dirty_armed);
+    rt.click("manifold-browser-dirty-discard");
+    rt.frame(0.016);
+    let new: usize = rt.state.batches.len() - batches_before;
+    assert_eq!(new, 1, "exactly one batch after explicit discard confirmation");
+    assert!(matches!(
+        rt.state.batches.last().unwrap()[0],
+        crate::manifold::Intent::ReplaceInstrument { instance: InstanceId(1), .. }
+    ));
+}
+
+#[test]
+fn u22_favorite_toggle_emits_intent_without_local_truth_change() {
+    let mut rt = runtime();
+    open_browser(&mut rt);
+    rt.click("manifold-browser-star-0");
+    rt.frame(0.016);
+    let batch = rt.state.batches.last().expect("favorite intent emitted");
+    match &batch[0] {
+        crate::manifold::Intent::SetBrowserFavorite { entry_key, favorite } => {
+            assert_eq!(entry_key, "rizzdaw/forge");
+            assert!(*favorite, "unstarred entry asks to become favorite");
+        }
+        other => panic!("expected SetBrowserFavorite, got {other:?}"),
+    }
+    // Displayed truth is host-supplied: the star does not self-confirm.
+    assert!(
+        !rt.state.manifold.browser.entries[0].favorite,
+        "local mirror unchanged until the host re-supplies"
+    );
+    // After the host re-supplies with the favorite set, the display follows.
+    let mut entries: Vec<_> = rt.state.manifold.browser.entries.clone();
+    entries[0].favorite = true;
+    let _ = reduce(&mut rt.state.manifold, Action::SupplyBrowserCatalog { entries });
+    rt.frame(0.016);
+    assert!(rt.state.manifold.browser.entries[0].favorite);
+}
+
+#[test]
+fn u22_catalog_refresh_disarms_positions_and_gate() {
+    let mut rt = runtime();
+    let _ = reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 5.0 });
+    open_browser(&mut rt);
+    rt.click("manifold-browser-entry-3");
+    rt.frame(0.016);
+    rt.click("manifold-browser-target-replace-1");
+    rt.frame(0.016);
+    rt.click("manifold-browser-confirm");
+    rt.frame(0.016);
+    assert!(rt.state.manifold.browser.dirty_armed);
+    // Refresh voids positions: selection clears, the gate disarms with a notice.
+    let entries = rt.state.manifold.browser.entries.clone();
+    let _ = reduce(&mut rt.state.manifold, Action::SupplyBrowserCatalog { entries });
+    assert!(rt.state.manifold.browser.selected.is_none(), "selection void across refresh");
+    assert!(!rt.state.manifold.browser.dirty_armed, "gate disarmed across refresh");
+    assert!(
+        rt.state.manifold.notice.as_deref().unwrap_or("").contains("cancelled"),
+        "disarm is surfaced: {:?}",
+        rt.state.manifold.notice
+    );
+}
+
+#[test]
+fn u22_vanished_target_refuses_without_misdirection() {
+    let mut rt = runtime();
+    open_browser(&mut rt);
+    rt.click("manifold-browser-entry-3");
+    rt.frame(0.016);
+    rt.click("manifold-browser-target-replace-1");
+    rt.frame(0.016);
+    // The target vanishes before confirm.
+    let _ = reduce(&mut rt.state.manifold, Action::RemoveInstance(InstanceId(1)));
+    rt.frame(0.016);
+    let batches_before = rt.state.batches.len();
+    rt.click("manifold-browser-confirm");
+    rt.frame(0.016);
+    assert_eq!(rt.state.batches.len(), batches_before, "no misdirected replacement");
+    assert_eq!(rt.state.manifold.browser.target, BrowserTarget::CreateNew, "target resets to non-destructive");
+    assert!(
+        rt.state.manifold.notice.as_deref().unwrap_or("").contains("no longer exists"),
+        "refusal is surfaced: {:?}",
+        rt.state.manifold.notice
+    );
+}
+
+#[test]
+fn u22_keyboard_cursor_through_search_field() {
+    let mut rt = runtime();
+    open_browser(&mut rt);
+    rt.update(|_, tx| tx.focus("manifold-browser-search", true));
+    rt.frame(0.016);
+    // Cursor starts at the top; Down/Down/Enter chooses the third visible entry.
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    assert_eq!(rt.state.manifold.browser.selected, Some(2), "keyboard selection lands on the highlighted entry");
+    // Narrowing the search resets the cursor exactly as the real input
+    // path does, and Enter picks the first filtered match.
+    rt.update(|s, _| {
+        s.manifold.browser.search.replace_text("bow");
+        s.manifold.browser.cursor = 0;
+    });
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    assert_eq!(rt.state.manifold.browser.selected, Some(4));
+}
+
+#[test]
+fn u22_empty_catalog_is_honest_and_inert() {
+    let mut rt = runtime();
+    let _ = reduce(&mut rt.state.manifold, Action::SupplyBrowserCatalog { entries: vec![] });
+    open_browser(&mut rt);
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("has not supplied any instruments")),
+        "honest empty-supply caption: {texts:?}"
+    );
+    // Confirm with nothing selectable emits nothing.
+    let batches_before = rt.state.batches.len();
+    rt.click("manifold-browser-confirm");
+    rt.frame(0.016);
+    assert_eq!(rt.state.batches.len(), batches_before, "inert confirm emits nothing");
+}
+
+#[test]
+fn u22_duplicate_keys_never_render_twice() {
+    let mut rt = runtime();
+    let mut entries = rt.state.manifold.browser.entries.clone();
+    let dup = entries[0].clone();
+    entries.push(dup);
+    let count_before = entries.len();
+    let _ = reduce(&mut rt.state.manifold, Action::SupplyBrowserCatalog { entries });
+    assert_eq!(
+        rt.state.manifold.browser.entries.len(),
+        count_before - 1,
+        "duplicate identity collapses — the first record wins"
+    );
+    assert_eq!(
+        rt.state.manifold.browser.entries.iter().filter(|e| e.key == "rizzdaw/forge").count(),
+        1,
+        "identity stays unambiguous"
+    );
+}
+
+#[test]
+fn u22_create_vs_replace_caption_is_explicit() {
+    let mut rt = runtime();
+    open_browser(&mut rt);
+    rt.click("manifold-browser-entry-4");
+    rt.frame(0.016);
+    // Create target: the caption declares creation and fresh-lane ownership.
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("Create Glass Bow") && t.contains("fresh empty lane")),
+        "create caption exact: {texts:?}"
+    );
+    rt.click("manifold-browser-target-replace-1");
+    rt.frame(0.016);
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("Replace") && t.contains("keeps its recorded notes")),
+        "replace caption exact: {texts:?}"
+    );
+}
