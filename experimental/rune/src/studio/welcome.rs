@@ -787,6 +787,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
         tooltip_keys(
             p.control("welcome-enter", "Enter Studio  →", 170. * u, true, |s| {
                 s.welcome = None;
+            })
+            .on_key(|s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx| {
+                if !recovery_activation_key(event, tx) {
+                    return false;
+                }
+                s.welcome = None;
+                true
             }),
             "Close this screen and explore the loaded demo project",
             ["Esc"],
@@ -1520,6 +1527,64 @@ mod tests {
         );
         assert!(rt.find("studio").is_some(), "studio chrome returns");
         Ok(())
+    }
+    #[test]
+    fn no_demo_enter_studio_center_and_keyboard() -> anyhow::Result<()> {
+        isolated_scan("no_demo_enter_studio_center_and_keyboard", |root| {
+            let placeholder = root.join("New Project.rizz");
+            for resized in [false, true] {
+                for keyboard in [false, true] {
+                    let mut studio = Studio::new(Score::welcome_blank(&placeholder)?);
+                    studio.welcome = Some(crate::welcome::State::default());
+                    let mut rt = Runtime::new(studio, view, (1280., 800.), Env::new(true, 1.));
+                    rt.poll = Some(crate::poll);
+                    settle_recents(&mut rt);
+                    if resized {
+                        rt.set_viewport((1024., 720.), 1.25);
+                    }
+                    rt.frame(0.016);
+                    rt.settle_all();
+                    rt.frame(0.016);
+                    assert!(rt.find("welcome-screen").is_some());
+                    assert!(rt.find("welcome-recovery").is_none());
+                    let rect = rt
+                        .elements()
+                        .iter()
+                        .find(|e| e.key.as_deref() == Some("welcome-enter"))
+                        .expect("presented Enter Studio button")
+                        .rect;
+                    let [left, top, width, height] = rect;
+                    assert!(width > 0. && height > 0.);
+                    let (x, y) = (left + width / 2., top + height / 2.);
+                    let (w, h) = rt.viewport();
+                    assert!((0.0..w).contains(&x) && (0.0..h).contains(&y));
+                    if keyboard {
+                        rt.update(|_, tx| tx.focus("welcome-enter", true));
+                        rt.frame(0.016);
+                        assert_eq!(rt.presented_focus_key(), Some("welcome-enter"));
+                        press_key(&mut rt, rune::Key::Enter);
+                    } else {
+                        // Use the full button center, even if clipping changes the click helper's point.
+                        rt.pointer_move(x, y);
+                        rt.frame(0.016);
+                        rt.pointer_down(x, y);
+                        rt.frame(0.016);
+                        rt.pointer_up(x, y);
+                        rt.frame(0.016);
+                    }
+                    assert!(
+                        rt.state.welcome.is_none(),
+                        "keyboard={keyboard} resized={resized} {rect:?}"
+                    );
+                    assert!(rt.find("welcome-screen").is_none());
+                    assert!(rt.find("studio").is_some());
+                    assert_eq!(rt.state.song.ctl.source(), placeholder.as_path());
+                    assert!(!rt.state.song.ctl.undo_stack().is_dirty());
+                    assert!(!placeholder.try_exists()?);
+                }
+            }
+            Ok(())
+        })
     }
 
     /// Produce a checkpoint through the real writer: open the project, edit,
