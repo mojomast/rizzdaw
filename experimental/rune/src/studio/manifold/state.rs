@@ -361,6 +361,9 @@ pub struct Editor {
     /// typed, and the panel renders an honest indication, never a fake
     /// control.
     pub control_support: Option<std::collections::BTreeSet<&'static str>>,
+    /// U26: rhythm generator state — committed truth plus optional staged
+    /// draft. Nothing emits until explicit commit.
+    pub rhythm: super::rhythm::RhythmState,
 }
 
 impl Editor {
@@ -389,6 +392,7 @@ impl Editor {
             pending_switch: None,
             family: instance.family,
             control_support: None,
+            rhythm: super::rhythm::RhythmState::default(),
         }
     }
 
@@ -563,6 +567,25 @@ pub enum Action {
     ResetInsertParam { slot: u32, param: usize },
     /// U25: musician toggles one insert's bypass.
     ToggleInsertBypass { slot: u32 },
+    /// U26: adjust the Euclidean steps count by a signed delta, staged.
+    StepsEuclidean { delta: i32 },
+    /// U26: adjust the Euclidean pulses count by a signed delta, staged.
+    PulsesEuclidean { delta: i32 },
+    /// U26: rotate the Euclidean pattern by a signed delta, staged.
+    RotateEuclidean { delta: i32 },
+    /// U26: toggle one step's musician-authored override, staged. Cycling:
+    /// none → forced on → forced off → none.
+    ToggleRhythmStep { index: usize },
+    /// U26: set the arp rate division, staged.
+    SetArpRate(super::rhythm::ArpRate),
+    /// U26: set the arp direction, staged.
+    SetArpDirection(super::rhythm::ArpDirection),
+    /// U26: adjust the arp octave span by a signed delta, staged.
+    OctavesArp { delta: i32 },
+    /// U26: commit the staged rhythm draft — emits exactly once.
+    CommitRhythm,
+    /// U26: discard the staged rhythm draft; baseline restored exactly.
+    CancelRhythm,
     /// U23: host states the clip the editor is bound to, or None for a
     /// standalone sample. Generation mismatch against the bound truth
     /// blocks region mutation until re-supply.
@@ -675,6 +698,15 @@ pub enum Intent {
         instance: InstanceId,
         slot: u32,
         bypassed: bool,
+    },
+    /// U26: the musician committed the rhythm generator — exactly once per
+    /// explicit commit, carrying the full effective configuration so the
+    /// host never reconstructs anything.
+    CommitRhythm {
+        instance: InstanceId,
+        euclidean: super::rhythm::EuclideanConfig,
+        arp: super::rhythm::ArpConfig,
+        overrides: Vec<Option<bool>>,
     },
     /// From an unavailable device: navigate to its MIDI content, which
     /// stays editable regardless of device state. Navigation only — the
@@ -2359,6 +2391,106 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
                 slot,
                 bypassed: insert.bypassed,
             }])
+        }
+        StepsEuclidean { delta } => {
+            let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
+            editor.rhythm.ensure_draft();
+            let Some((euclidean, _, overrides)) = editor.rhythm.draft.as_mut() else {
+                return Ok(vec![]);
+            };
+            let next = (euclidean.steps as i32 + delta).clamp(1, 32) as u32;
+            euclidean.steps = next;
+            // Pulses can never exceed steps; overrides resize to the step
+            // count — padding empty, never fabricating musician input.
+            if euclidean.pulses > next {
+                euclidean.pulses = next;
+            }
+            overrides.resize(next as usize, None);
+            overrides.truncate(next as usize);
+            Ok(vec![])
+        }
+        PulsesEuclidean { delta } => {
+            let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
+            editor.rhythm.ensure_draft();
+            let Some((euclidean, _, _)) = editor.rhythm.draft.as_mut() else {
+                return Ok(vec![]);
+            };
+            let next = (euclidean.pulses as i32 + delta).clamp(0, euclidean.steps as i32);
+            euclidean.pulses = next as u32;
+            Ok(vec![])
+        }
+        RotateEuclidean { delta } => {
+            let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
+            editor.rhythm.ensure_draft();
+            let Some((euclidean, _, _)) = editor.rhythm.draft.as_mut() else {
+                return Ok(vec![]);
+            };
+            euclidean.rotation += delta;
+            Ok(vec![])
+        }
+        ToggleRhythmStep { index } => {
+            let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
+            editor.rhythm.ensure_draft();
+            let Some((_, _, overrides)) = editor.rhythm.draft.as_mut() else {
+                return Ok(vec![]);
+            };
+            let Some(slot) = overrides.get_mut(index) else {
+                return Err(Refusal::BadRegion);
+            };
+            // Cycle: none → forced on → forced off → none. Three states are
+            // the honest contract — generated truth stays visible underneath.
+            *slot = match slot {
+                None => Some(true),
+                Some(true) => Some(false),
+                Some(false) => None,
+            };
+            Ok(vec![])
+        }
+        SetArpRate(rate) => {
+            let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
+            editor.rhythm.ensure_draft();
+            if let Some((_, arp, _)) = editor.rhythm.draft.as_mut() {
+                arp.rate = rate;
+            }
+            Ok(vec![])
+        }
+        SetArpDirection(direction) => {
+            let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
+            editor.rhythm.ensure_draft();
+            if let Some((_, arp, _)) = editor.rhythm.draft.as_mut() {
+                arp.direction = direction;
+            }
+            Ok(vec![])
+        }
+        OctavesArp { delta } => {
+            let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
+            editor.rhythm.ensure_draft();
+            if let Some((_, arp, _)) = editor.rhythm.draft.as_mut() {
+                let next = (arp.octaves as i32 + delta).clamp(1, 4);
+                arp.octaves = next as u8;
+            }
+            Ok(vec![])
+        }
+        CommitRhythm => {
+            let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
+            // Exactly one typed commit carrying the full effective
+            // configuration; a missing draft is an honest no-op.
+            match editor.rhythm.commit() {
+                Some((euclidean, arp, overrides)) => Ok(vec![Intent::CommitRhythm {
+                    instance: editor.instance,
+                    euclidean,
+                    arp,
+                    overrides,
+                }]),
+                None => Ok(vec![]),
+            }
+        }
+        CancelRhythm => {
+            // Cancel never emits; the committed baseline is untouched by
+            // construction because edits only ever lived in the draft.
+            let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
+            editor.rhythm.cancel();
+            Ok(vec![])
         }
     }
 }

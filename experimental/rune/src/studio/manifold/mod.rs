@@ -33,6 +33,8 @@ pub mod grid;
 pub mod browser;
 #[path = "insert.rs"]
 pub mod insert;
+#[path = "rhythm.rs"]
+pub mod rhythm;
 
 #[allow(unused_imports)] // integration surface: used by the host composition, not the harness
 pub use state::{

@@ -1834,6 +1834,7 @@ mod u19 {
             .map(|e| e.rect)
     }
 
+
     #[test]
     fn exact_geometry_at_1024_and_1366_bodies() {
         // Report-only measurements asserted for sanity; the exact numbers go
@@ -1899,18 +1900,21 @@ mod u19 {
 
     #[test]
     fn no_overflow_at_1366_wheel_inert_positions_exact() {
-        // At 1366x516 the whole content fits: all seven rows plus commit
-        // row are inside the viewport. The honest behavior is that wheel
-        // input is inert — there is nothing to scroll — and hit-tested
-        // positions never drift.
-        let mut rt = rt_at(1366.0, 516.0);
+        // At 1366x900 the whole content fits: all seven rows plus commit
+        // row are inside the viewport. (The panel grew honest sections
+        // through U23–U26 — waveform truth, inserts, rhythm — so the fitting
+        // height moved from 516 to 900; the measured minimum is between 700
+        // and 900, and 900 keeps slack for future honest growth.) The
+        // honest behavior is that wheel input is inert — there is nothing
+        // to scroll — and hit-tested positions never drift.
+        let mut rt = rt_at(1366.0, 900.0);
         rt.frame(0.016);
         rt.settle_all();
         for param in PARAMS.iter() {
             let key = format!("manifold-param-{}", param.key);
             let rect = rect_of(&rt, &key).expect("row realized when content fits");
             assert!(
-                rect[1] >= 0.0 && rect[1] + rect[3] <= 516.0,
+                rect[1] >= 0.0 && rect[1] + rect[3] <= 900.0,
                 "{} fully inside viewport: {rect:?}",
                 param.key
             );
@@ -3311,4 +3315,210 @@ fn u25_setinsertparam_out_of_range_refuses() {
         reduce(&mut rt.state.manifold, Action::SetInsertParam { slot: 9, param: 0, value: 100.0 }),
         Err(crate::manifold::Refusal::NoInsert)
     ));
+}
+
+// -- U26 Euclidean + arp preview with editable commit ---------------------
+
+fn pattern_string(pattern: &[bool]) -> String {
+    pattern.iter().map(|b| if *b { 'x' } else { '.' }).collect()
+}
+
+#[test]
+fn u26_bjorklund_exact_canonical_patterns() {
+    use crate::manifold::rhythm::bjorklund;
+    // Canonical references, pinned exactly — every implementing host must
+    // produce these same patterns.
+    assert_eq!(pattern_string(&bjorklund(8, 3, 0)), "x..x..x.", "E(3,8) canonical");
+    assert_eq!(pattern_string(&bjorklund(16, 4, 0)), "x...x...x...x...", "E(4,16) canonical");
+    assert_eq!(pattern_string(&bjorklund(8, 5, 0)), "x.x.xx.x", "E(5,8) exact");
+    // Rotation wraps and shifts exactly.
+    assert_eq!(pattern_string(&bjorklund(8, 2, 1)), ".x...x..", "rotation by one");
+    assert_eq!(pattern_string(&bjorklund(8, 3, 8)), "x..x..x.", "rotation wraps modulo steps");
+    // Edge truths: zero pulses all-rest, full pulses all-active, zero steps empty.
+    assert_eq!(pattern_string(&bjorklund(8, 0, 0)), "........", "zero pulses honest");
+    assert_eq!(pattern_string(&bjorklund(8, 8, 0)), "xxxxxxxx", "full density");
+    assert!(bjorklund(0, 3, 0).is_empty(), "zero steps empty");
+    // Pulses above steps clamp, never panic.
+    assert_eq!(pattern_string(&bjorklund(4, 9, 0)), "xxxx", "pulses clamped to steps");
+}
+
+#[test]
+fn u26_pattern_preview_text_is_exact() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Default fixture: 16 steps, 4 pulses, no rotation — E(4,16).
+    rt.invalidate();
+    rt.frame(0.016);
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("pattern x...x...x...x...")),
+        "exact default pattern text: {texts:?}"
+    );
+    // One keyed cell per step, all sixteen present.
+    for i in 0..16 {
+        assert!(rt.find(&format!("manifold-rhythm-step-{i}")).is_some(), "step cell {i}");
+    }
+}
+
+#[test]
+fn u26_edits_stage_zero_emission_until_commit() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    let batches_before = rt.state.batches.len();
+    reduce(&mut rt.state.manifold, Action::PulsesEuclidean { delta: 2 }).unwrap();
+    reduce(&mut rt.state.manifold, Action::RotateEuclidean { delta: 1 }).unwrap();
+    reduce(&mut rt.state.manifold, Action::SetArpRate(crate::manifold::rhythm::ArpRate::Eighth)).unwrap();
+    assert_eq!(rt.state.batches.len(), batches_before, "staged edits emit nothing");
+    assert!(rt.state.manifold.editor.as_ref().unwrap().rhythm.draft.is_some(), "draft staged");
+    // The preview already shows the draft truth — what the musician is editing.
+    rt.invalidate();
+    rt.frame(0.016);
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    let expected = pattern_string(&editor.rhythm.effective_pattern());
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains(&format!("pattern {expected}"))),
+        "preview tracks draft exactly: {expected}"
+    );
+    assert!(rt.find("manifold-rhythm-commit").is_some(), "commit row appears while drafting");
+    // The committed truth is untouched.
+    assert_eq!(editor.rhythm.committed_euclidean.pulses, 4, "committed baseline unmoved");
+}
+
+#[test]
+fn u26_commit_emits_exactly_once_with_full_config() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    reduce(&mut rt.state.manifold, Action::PulsesEuclidean { delta: 1 }).unwrap();
+    reduce(&mut rt.state.manifold, Action::ToggleRhythmStep { index: 0 }).unwrap();
+    reduce(&mut rt.state.manifold, Action::SetArpDirection(crate::manifold::rhythm::ArpDirection::Down)).unwrap();
+    click_scrolled(&mut rt, "manifold-rhythm-commit");
+    let rhythm_batches: Vec<_> = rt.state.batches.iter()
+        .flatten()
+        .filter(|i| matches!(i, crate::manifold::Intent::CommitRhythm { .. }))
+        .collect();
+    assert_eq!(rhythm_batches.len(), 1, "exactly one commit intent");
+    let crate::manifold::Intent::CommitRhythm { euclidean, arp, overrides, .. } = rhythm_batches[0] else {
+        panic!("typed commit");
+    };
+    assert_eq!(euclidean.pulses, 5, "committed pulses exact");
+    assert_eq!(arp.direction, crate::manifold::rhythm::ArpDirection::Down, "arp direction carried");
+    assert_eq!(overrides[0], Some(true), "step override carried exactly");
+    // Draft consumed; committed truth is now the draft's content.
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert!(editor.rhythm.draft.is_none(), "draft consumed");
+    assert_eq!(editor.rhythm.committed_euclidean.pulses, 5, "committed truth updated");
+    // A second commit without edits is an honest no-op — no second emission.
+    let before = rt.state.batches.len();
+    reduce(&mut rt.state.manifold, Action::CommitRhythm).unwrap();
+    assert_eq!(rt.state.batches.len(), before, "no double emission");
+}
+
+#[test]
+fn u26_cancel_restores_baseline_byte_exactly_and_never_emits() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    let batches_before = rt.state.batches.len();
+    reduce(&mut rt.state.manifold, Action::PulsesEuclidean { delta: 3 }).unwrap();
+    reduce(&mut rt.state.manifold, Action::ToggleRhythmStep { index: 2 }).unwrap();
+    reduce(&mut rt.state.manifold, Action::StepsEuclidean { delta: -4 }).unwrap();
+    click_scrolled(&mut rt, "manifold-rhythm-cancel");
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert!(editor.rhythm.draft.is_none(), "draft discarded");
+    assert_eq!(editor.rhythm.committed_euclidean.steps, 16, "baseline steps intact");
+    assert_eq!(editor.rhythm.committed_euclidean.pulses, 4, "baseline pulses intact");
+    assert!(editor.rhythm.committed_overrides.iter().all(|o| o.is_none()), "baseline overrides intact");
+    let rhythm_emissions: Vec<_> = rt.state.batches.iter()
+        .flatten()
+        .filter(|i| matches!(i, crate::manifold::Intent::CommitRhythm { .. }))
+        .collect();
+    assert!(rhythm_emissions.is_empty(), "cancel never emits");
+    let _ = batches_before;
+}
+
+#[test]
+fn u26_step_override_cycles_three_states() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Step 0 is active in E(4,16) — cycling starts at none.
+    reduce(&mut rt.state.manifold, Action::ToggleRhythmStep { index: 1 }).unwrap();
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().rhythm.overrides()[1], Some(true), "none → forced on");
+    reduce(&mut rt.state.manifold, Action::ToggleRhythmStep { index: 1 }).unwrap();
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().rhythm.overrides()[1], Some(false), "on → forced off");
+    reduce(&mut rt.state.manifold, Action::ToggleRhythmStep { index: 1 }).unwrap();
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().rhythm.overrides()[1], None, "off → back to generated");
+    // Effective pattern honors overrides exactly: force step 1 on, force
+    // step 0 (generated active) off.
+    reduce(&mut rt.state.manifold, Action::ToggleRhythmStep { index: 1 }).unwrap();
+    reduce(&mut rt.state.manifold, Action::ToggleRhythmStep { index: 0 }).unwrap();
+    reduce(&mut rt.state.manifold, Action::ToggleRhythmStep { index: 0 }).unwrap();
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    let pattern = editor.rhythm.effective_pattern();
+    assert!(pattern[1], "forced-on step active in effective pattern");
+    assert!(!pattern[0], "forced-off step silent despite generation");
+}
+
+#[test]
+fn u26_steps_resize_reclamps_pulses_and_overrides() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    reduce(&mut rt.state.manifold, Action::PulsesEuclidean { delta: 4 }).unwrap();
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().rhythm.euclidean().pulses, 8);
+    // Shrinking steps below pulses reclamps honestly — never an invalid config.
+    for _ in 0..11 {
+        reduce(&mut rt.state.manifold, Action::StepsEuclidean { delta: -1 }).unwrap();
+    }
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert_eq!(editor.rhythm.euclidean().steps, 5, "steps exact");
+    assert_eq!(editor.rhythm.euclidean().pulses, 5, "pulses clamped to steps");
+    assert_eq!(editor.rhythm.overrides().len(), 5, "overrides resized");
+    assert!(editor.rhythm.euclidean().valid(), "configuration always valid");
+}
+
+#[test]
+fn u26_arp_honest_dependency_disclosure() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.invalidate();
+    rt.frame(0.016);
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("arp output depends on the notes held")),
+        "dependency disclosed: {texts:?}"
+    );
+    // No fabricated arp note preview exists anywhere.
+    assert!(!texts.iter().any(|t| t.contains("arp preview") || t.contains("C3") || t.contains("note 60")), "no fabricated preview");
+}
+
+#[test]
+fn u26_bounds_enforced_exactly() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    for _ in 0..40 {
+        reduce(&mut rt.state.manifold, Action::StepsEuclidean { delta: 1 }).unwrap();
+    }
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().rhythm.euclidean().steps, 32, "steps ceiling");
+    for _ in 0..40 {
+        reduce(&mut rt.state.manifold, Action::StepsEuclidean { delta: -1 }).unwrap();
+    }
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().rhythm.euclidean().steps, 1, "steps floor");
+    for _ in 0..10 {
+        reduce(&mut rt.state.manifold, Action::OctavesArp { delta: 1 }).unwrap();
+    }
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().rhythm.arp().octaves, 4, "octaves ceiling");
+    for _ in 0..10 {
+        reduce(&mut rt.state.manifold, Action::OctavesArp { delta: -1 }).unwrap();
+    }
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().rhythm.arp().octaves, 1, "octaves floor");
 }

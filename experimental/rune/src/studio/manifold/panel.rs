@@ -68,6 +68,7 @@ pub fn view<S: Host + 'static>(s: &S, cx: &mut Cx<S>, t: Tokens, compact: bool) 
                         root = root.child(commit_row::<S>(state, t));
                         root = root.child(waveform_section::<S>(s, state, t));
                         root = root.child(inserts_section::<S>(state, t));
+                        root = root.child(rhythm_section::<S>(state, t));
                         root = root.child(feedback_strip(state, t));
                     } else {
                         root = root.child(inert_panel::<S>(state, t, instance.health.clone()));
@@ -1450,6 +1451,245 @@ fn inserts_section<S: Host + 'static>(state: &State, t: Tokens) -> El {
             card = card.child(param_row);
         }
         section = section.child(card);
+    }
+    section
+}
+
+
+// === U26 Euclidean + arp preview with editable commit ====================
+
+/// The rhythm generator section. The Euclidean preview is exact — the
+/// pattern rendered is precisely what the effective configuration produces
+/// under the shared Bjorklund contract, with musician overrides visible
+/// distinctly. The arp surface honestly discloses its input dependency
+/// instead of fabricating a preview. Everything stages in the draft;
+/// nothing emits until the musician commits explicitly.
+fn rhythm_section<S: Host + 'static>(state: &State, t: Tokens) -> El {
+    use super::rhythm::{ArpDirection, ArpRate};
+    let editor = state.editor.as_ref().expect("rhythm needs a session");
+    let rhythm = &editor.rhythm;
+    let euclidean = rhythm.euclidean();
+    let arp = rhythm.arp();
+    let pattern = rhythm.effective_pattern();
+    let drafting = rhythm.draft.is_some();
+
+    let mut section = col()
+        .key("manifold-rhythm")
+        .role("group")
+        .label("Rhythm generator")
+        .gap(S2);
+
+    // --- Euclidean controls: steps/pulses/rotation steppers with exact
+    // readouts. Everything stages; readouts show the effective draft truth.
+    let stepper_row = |label: &str, value: String, key: &str, down: super::Action, up: super::Action| {
+        let mut r = row()
+            .key(format!("manifold-rhythm-{key}"))
+            .center_y()
+            .gap(S2)
+            .child(text(label).font(LABEL).color(t.secondary).w(110.0))
+            .child(text(value).font(NUMBER).color(t.accent).w(90.0));
+        for (sign, glyph, suffix, action) in [
+            ("down", "−", "down", down),
+            ("up", "+", "up", up),
+        ] {
+            let _ = sign;
+            let face = row()
+                .key(format!("manifold-rhythm-{key}-{suffix}"))
+                .role("button")
+                .label(format!("{label} {suffix}"))
+                .center()
+                .h(24.0)
+                .w(24.0)
+                .radius(4.0)
+                .border(1.0, t.stroke)
+                .fill(t.raised)
+                .child(text(glyph).font(CAPTION).color(t.text));
+            r = r.child(
+                t.interactive(face)
+                    .press_on_return()
+                    .on_press(move |s: &mut S| dispatch(s, action.clone())),
+            );
+        }
+        r
+    };
+
+    section = section
+        .child(stepper_row(
+            "Steps",
+            format!("{}", euclidean.steps),
+            "steps",
+            super::Action::StepsEuclidean { delta: -1 },
+            super::Action::StepsEuclidean { delta: 1 },
+        ))
+        .child(stepper_row(
+            "Pulses",
+            format!("{}", euclidean.pulses),
+            "pulses",
+            super::Action::PulsesEuclidean { delta: -1 },
+            super::Action::PulsesEuclidean { delta: 1 },
+        ))
+        .child(stepper_row(
+            "Rotation",
+            format!("{}", euclidean.rotation),
+            "rotate",
+            super::Action::RotateEuclidean { delta: -1 },
+            super::Action::RotateEuclidean { delta: 1 },
+        ));
+
+    // --- The exact pattern preview: one keyed cell per step. Active cells
+    // accent-filled; forced-on overrides accent-bordered; forced-off shown
+    // explicitly. Clicking cycles the override. Cells are buttons because
+    // they are the editing surface, not just a display.
+    let overrides = rhythm.overrides().to_vec();
+    let mut grid_row = row()
+        .key("manifold-rhythm-grid")
+        .gap(2.0)
+        .center_y();
+    for (i, active) in pattern.iter().enumerate() {
+        let override_state = overrides.get(i).copied().flatten();
+        let cell_key = format!("manifold-rhythm-step-{i}");
+        let (fill, border) = match (active, override_state) {
+            (true, None) => (t.accent.alpha(0.8), t.accent),
+            (false, None) => (t.raised, t.stroke),
+            (_, Some(true)) => (t.accent.alpha(0.8), t.warning),
+            (_, Some(false)) => (t.raised, t.warning),
+        };
+        let label = match override_state {
+            Some(true) => format!("step {} — forced on", i + 1),
+            Some(false) => format!("step {} — forced off", i + 1),
+            None => format!("step {} — {}", i + 1, if *active { "on" } else { "off" }),
+        };
+        let face = row()
+            .key(cell_key)
+            .role("button")
+            .label(label)
+            .center()
+            .h(28.0)
+            .w(24.0)
+            .radius(3.0)
+            .border(1.0, border)
+            .fill(fill)
+            .child(
+                text(if *active { "●" } else { "·" })
+                    .font(CAPTION)
+                    .color(if *active { t.background } else { t.secondary }),
+            );
+        grid_row = grid_row.child(
+            t.interactive(face)
+                .press_on_return()
+                .on_press(move |s: &mut S| dispatch(s, super::Action::ToggleRhythmStep { index: i })),
+        );
+    }
+    section = section.child(grid_row);
+
+    // Exact textual truth of the pattern for accessibility — the cells are
+    // visual, the text is exact.
+    let pattern_text: String = pattern.iter().map(|b| if *b { 'x' } else { '.' }).collect();
+    section = section.child(
+        text(format!("pattern {pattern_text}"))
+            .font(CAPTION)
+            .color(t.secondary)
+            .key("manifold-rhythm-pattern-text")
+            .role("note"),
+    );
+
+    // --- Arp surface: rate/direction/octaves with the honest dependency
+    // disclosure. No fake preview — the sounding result needs held notes.
+    let mut arp_row = row()
+        .key("manifold-rhythm-arp")
+        .center_y()
+        .gap(S2)
+        .child(text("Arp").font(LABEL).color(t.secondary).w(110.0));
+    for rate in ArpRate::ALL {
+        let selected = arp.rate == rate;
+        let face = row()
+            .key(format!("manifold-rhythm-arp-rate-{}", rate.label().replace('/', "_")))
+            .role("button")
+            .label(format!("arp rate {}", rate.label()))
+            .center()
+            .h(24.0)
+            .px(S2)
+            .radius(4.0)
+            .border(1.0, if selected { t.accent } else { t.stroke })
+            .fill(if selected { t.accent.alpha(0.25) } else { t.raised })
+            .child(text(rate.label()).font(CAPTION).color(t.text));
+        arp_row = arp_row.child(
+            t.interactive(face)
+                .press_on_return()
+                .checked(selected)
+                .on_press(move |s: &mut S| dispatch(s, super::Action::SetArpRate(rate))),
+        );
+    }
+    section = section.child(arp_row);
+
+    let mut dir_row = row()
+        .key("manifold-rhythm-arp-dir")
+        .center_y()
+        .gap(S2)
+        .child(text("Direction").font(LABEL).color(t.secondary).w(110.0));
+    for direction in ArpDirection::ALL {
+        let selected = arp.direction == direction;
+        let face = row()
+            .key(format!("manifold-rhythm-arp-dir-{}", direction.label()))
+            .role("button")
+            .label(format!("arp direction {}", direction.label()))
+            .center()
+            .h(24.0)
+            .px(S2)
+            .radius(4.0)
+            .border(1.0, if selected { t.accent } else { t.stroke })
+            .fill(if selected { t.accent.alpha(0.25) } else { t.raised })
+            .child(text(direction.label()).font(CAPTION).color(t.text));
+        dir_row = dir_row.child(
+            t.interactive(face)
+                .press_on_return()
+                .checked(selected)
+                .on_press(move |s: &mut S| dispatch(s, super::Action::SetArpDirection(direction))),
+        );
+    }
+    section = section.child(dir_row);
+    section = section.child(stepper_row(
+        "Octaves",
+        format!("{}", arp.octaves),
+        "octaves",
+        super::Action::OctavesArp { delta: -1 },
+        super::Action::OctavesArp { delta: 1 },
+    ));
+    section = section.child(
+        text("arp output depends on the notes held — no preview without input")
+            .font(CAPTION)
+            .color(t.secondary)
+            .key("manifold-rhythm-arp-honest")
+            .role("note"),
+    );
+
+    // --- Commit row: visible only while a draft exists. Commit emits
+    // exactly once; cancel restores the committed baseline byte-exactly.
+    if drafting {
+        section = section.child(
+            row()
+                .key("manifold-rhythm-draft")
+                .center_y()
+                .gap(S2)
+                .child(
+                    text("Staged — not committed")
+                        .font(CAPTION)
+                        .color(t.warning)
+                        .key("manifold-rhythm-staged-note")
+                        .role("status"),
+                )
+                .child(spacer())
+                .child(
+                    button::<S>(t, "Commit rhythm", true)
+                        .key("manifold-rhythm-commit")
+                        .on_press(|s: &mut S| dispatch(s, super::Action::CommitRhythm)),
+                )
+                .child(
+                    button::<S>(t, "Cancel", true)
+                        .key("manifold-rhythm-cancel")
+                        .on_press(|s: &mut S| dispatch(s, super::Action::CancelRhythm)),
+                ),
+        );
     }
     section
 }
