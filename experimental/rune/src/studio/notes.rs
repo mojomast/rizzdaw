@@ -6544,8 +6544,11 @@ mod tests {
 
     #[test]
     fn direct_step_options_rove_without_writing_and_compact_still_cycles() -> anyhow::Result<()> {
-        let mut rt = step_runtime()?;
+        // At 1920×1080 the automatic UI scale leaves only 1529 logical points.
+        // Exercise the direct controls above their 1700-point breakpoint.
+        let mut rt = studio_runtime_sized(2560., 1080.)?;
         rt.frame(0.);
+        assert!(rt.state.notes.tiers.get().direct_step);
         let before = rt.state.song.doc().clone();
         rt.click("notes-pick-minor");
         rt.frame(0.016);
