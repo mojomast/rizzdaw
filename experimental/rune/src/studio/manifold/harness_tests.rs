@@ -3796,3 +3796,422 @@ fn uh_missing_media_does_not_block_region_or_param_edits() {
     assert!(reduce(&mut rt.state.manifold, Action::Step { param: 0, delta: 1.0, fine: false }).is_ok(), "param edits continue");
     assert!(reduce(&mut rt.state.manifold, Action::NudgeRegion { edge_start: true, delta: 10 }).is_ok(), "region edits continue");
 }
+
+// -- U28 exact numeric entry for insert controls --------------------------
+
+fn focused_key(rt: &Runtime<Preview>) -> Option<String> {
+    rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
+}
+
+#[test]
+fn u28_insert_entry_commits_exact_value_with_keyed_intent() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular_with_chain(&mut rt);
+    // Focus the cutoff row and open entry with Enter.
+    rt.update(|_s, tx| tx.focus("manifold-insert-0-param-cutoff".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    rt.settle_all();
+    assert!(rt.find("manifold-insert-entry-0-cutoff").is_some(), "entry field mounts");
+    assert_eq!(focused_key(&rt).as_deref(), Some("manifold-insert-entry-0-cutoff"), "field owns focus");
+    type_text(&mut rt, "4800");
+    key(&mut rt, Key::Enter);
+    rt.settle_all();
+    // Live-processing: the value is written and exactly one keyed intent emitted.
+    let chain = rt.state.manifold.insert_chains.get(&InstanceId(2)).unwrap();
+    assert_eq!(chain.inserts[0].values[0], 4800.0, "exact value written");
+    let batch = rt.state.batches.last().expect("one batch emitted");
+    assert!(batch.iter().any(|i| matches!(
+        i,
+        manifold::Intent::SetInsertParam { instance: InstanceId(2), slot: 0, key: "cutoff", value }
+            if *value == 4800.0
+    )), "keyed intent exact: {batch:?}");
+    // Entry closed, focus returned to the row — keyboard flow never strands.
+    assert!(rt.find("manifold-insert-entry-0-cutoff").is_none(), "entry closed after commit");
+    rt.frame(0.016);
+    assert_eq!(focused_key(&rt).as_deref(), Some("manifold-insert-0-param-cutoff"), "focus returns to row");
+}
+
+#[test]
+fn u28_insert_entry_unit_suffix_parses() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular_with_chain(&mut rt);
+    rt.update(|_s, tx| tx.focus("manifold-insert-0-param-cutoff".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    type_text(&mut rt, "5100 Hz");
+    key(&mut rt, Key::Enter);
+    let chain = rt.state.manifold.insert_chains.get(&InstanceId(2)).unwrap();
+    assert_eq!(chain.inserts[0].values[0], 5100.0, "unit suffix accepted exactly");
+}
+
+#[test]
+fn u28_insert_entry_out_of_range_refuses_with_exact_bounds() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular_with_chain(&mut rt);
+    rt.update(|_s, tx| tx.focus("manifold-insert-0-param-cutoff".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    type_text(&mut rt, "99000");
+    key(&mut rt, Key::Enter);
+    rt.settle_all();
+    let chain = rt.state.manifold.insert_chains.get(&InstanceId(2)).unwrap();
+    assert_eq!(chain.inserts[0].values[0], 3200.0, "out of range never writes");
+    // Exact refusal visible inline: bounds named, entry still open.
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("20") && t.contains("20000") && t.contains("99000")),
+        "exact bounds refusal visible: {texts:?}"
+    );
+    assert!(rt.find("manifold-insert-entry-0-cutoff").is_some(), "entry stays open for correction");
+}
+
+#[test]
+fn u28_insert_entry_invalid_text_refuses_without_writing() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular_with_chain(&mut rt);
+    rt.update(|_s, tx| tx.focus("manifold-insert-2-param-threshold".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    type_text(&mut rt, "loud");
+    key(&mut rt, Key::Enter);
+    rt.settle_all();
+    let chain = rt.state.manifold.insert_chains.get(&InstanceId(2)).unwrap();
+    assert_eq!(chain.inserts[2].values[0], -12.0, "invalid text never writes");
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(texts.iter().any(|t| t.contains("Not a number")), "parse refusal visible: {texts:?}");
+}
+
+#[test]
+fn u28_insert_entry_escape_cancels_without_writing_or_emitting() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular_with_chain(&mut rt);
+    let batches_before = rt.state.batches.len();
+    rt.update(|_s, tx| tx.focus("manifold-insert-3-param-mix".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    type_text(&mut rt, "0.9");
+    key(&mut rt, Key::Escape);
+    rt.settle_all();
+    let chain = rt.state.manifold.insert_chains.get(&InstanceId(2)).unwrap();
+    assert_eq!(chain.inserts[3].values[1], 0.25, "escape never writes");
+    assert_eq!(rt.state.batches.len(), batches_before, "escape never emits");
+    assert!(rt.find("manifold-insert-entry-3-mix").is_none(), "entry closed");
+    rt.frame(0.016);
+    assert_eq!(focused_key(&rt).as_deref(), Some("manifold-insert-3-param-mix"), "focus returns to row after escape");
+}
+
+#[test]
+fn u28_insert_entry_printable_char_seeds_and_steppers_survive_row_press() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular_with_chain(&mut rt);
+    // Printable character on the focused row seeds the entry.
+    rt.update(|_s, tx| tx.focus("manifold-insert-0-param-resonance".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Text("0".to_owned()));
+    rt.settle_all();
+    assert!(rt.find("manifold-insert-entry-0-resonance").is_some(), "printable seed opens entry");
+    key(&mut rt, Key::Escape);
+    rt.settle_all();
+    // The stepper buttons still receive their own presses through the
+    // interactive row: nested hit-testing must reach them.
+    click_scrolled(&mut rt, "manifold-insert-0-param-cutoff-up");
+    let chain = rt.state.manifold.insert_chains.get(&InstanceId(2)).unwrap();
+    assert_eq!(chain.inserts[0].values[0], 3300.0, "stepper steps by exact descriptor step");
+}
+
+// -- U29 focus retention across refresh + stale commit rejection ----------
+
+#[test]
+fn u29_keyboard_position_retained_across_parameter_refresh() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Walk the cursor down three controls and focus the row.
+    for _ in 0..3 {
+        rt.update(|_s, tx| {
+            manifold::reduce(&mut _s.manifold, Action::MoveCursor(1)).unwrap();
+            tx.focus("manifold-param-sustain".to_owned(), true);
+        });
+    }
+    rt.frame(0.016);
+    let cursor_before = rt.state.manifold.editor.as_ref().unwrap().cursor;
+    assert_eq!(cursor_before, 3, "cursor walked");
+    // Host refresh: replacement of the parameter state (same instance).
+    let applied = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(1),
+        revision: 8,
+        applied,
+    })
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert_eq!(editor.cursor, cursor_before, "keyboard position retained exactly across refresh");
+    // The cursor row still mounts — the keyboard stop survives.
+    let params = crate::manifold::params_for(editor.family);
+    let key = format!("manifold-param-{}", params[cursor_before].key);
+    assert!(rt.find(&key).is_some(), "cursor row still mounted after refresh");
+}
+
+#[test]
+fn u29_stale_commits_rejected_after_instance_replacement() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Dirty the draft at the current revision.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    // Host replaces the instance state — the draft is now older than truth.
+    let mut applied = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    applied[0] = 9.0;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(1),
+        revision: 42,
+        applied,
+    })
+    .unwrap();
+    assert!(rt.state.manifold.editor.as_ref().unwrap().stale, "replacement marks the draft stale");
+    // Every commit path refuses — nothing silently overwrites newer host state.
+    let err = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap_err();
+    assert!(matches!(err, manifold::Refusal::StaleDraft), "apply refused: {err:?}");
+    // Numeric-entry commit refuses too.
+    manifold::reduce(&mut rt.state.manifold, Action::BeginEntry { param: 0, seed: "3".into() }).unwrap();
+    let err = manifold::reduce(&mut rt.state.manifold, Action::CommitEntry).unwrap_err();
+    assert!(matches!(err, manifold::Refusal::StaleDraft), "entry commit refused: {err:?}");
+    assert_eq!(
+        rt.state.manifold.instance(InstanceId(1)).unwrap().applied[0], 9.0,
+        "host state never overwritten by the stale draft"
+    );
+}
+
+// -- U30 duplicate instance names + dirty-target refusal ------------------
+
+#[test]
+fn u30_duplicate_instance_names_keep_identity_exact() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Mount a second instance with the SAME display name as the first.
+    let name = rt.state.manifold.instance(InstanceId(1)).unwrap().name.clone();
+    rt.update(|s, _| {
+        s.manifold
+            .instances
+            .push(crate::manifold::Instance::fixture(InstanceId(2), &name));
+    });
+    // Edit instance 1, apply: the keyed intent carries the instance id —
+    // duplicate names can never misroute the write.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 6.5 }).unwrap();
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert!(!intents.is_empty(), "apply emits keyed intents");
+    assert!(intents.iter().all(|i| matches!(
+        i, manifold::Intent::SetParam { instance: InstanceId(1), .. }
+    )), "every intent keyed by id, never name: {intents:?}");
+    assert_eq!(rt.state.manifold.instance(InstanceId(1)).unwrap().applied[0], 6.5);
+    assert_ne!(
+        rt.state.manifold.instance(InstanceId(2)).unwrap().applied[0], 6.5,
+        "the same-named instance is untouched"
+    );
+}
+
+#[test]
+fn u30_dirty_target_switch_refuses_silent_discard_with_two_mounted() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.update(|s, _| {
+        s.manifold
+            .instances
+            .push(crate::manifold::Instance::fixture(InstanceId(2), "Second"));
+    });
+    // Dirty instance 1's draft, then target instance 2.
+    rt.update(|s, _| {
+        manifold::reduce(&mut s.manifold, Action::SetExact { param: 0, value: 5.0 }).unwrap();
+        manifold::reduce(&mut s.manifold, Action::OpenEditor(InstanceId(2))).unwrap();
+    });
+    rt.frame(0.016);
+    // The switch did not happen silently: the editor is still on instance 1
+    // and the dirty guard is armed, modal-visible.
+    assert_eq!(
+        rt.state.manifold.editor.as_ref().unwrap().instance,
+        InstanceId(1),
+        "dirty target switch never silently discards"
+    );
+    assert!(rt.find("manifold-instance-switch-guard").is_some(), "guard surfaces");
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft[0], 5.0, "dirty draft intact");
+    // Discard resolution explicitly drops and switches; keep resolution
+    // parks. Both are musician choices, never defaults.
+    rt.click("manifold-btn-Discard draft");
+    rt.frame(0.016);
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().instance, InstanceId(2), "explicit discard completes the switch");
+}
+
+// -- U31 stale media certification after clip swaps -----------------------
+
+#[test]
+fn u31_clip_swap_invalidates_media_certification() {
+    use crate::manifold::MediaTruth;
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    // Host certifies the media as missing — the exact warning surfaces.
+    manifold::reduce(&mut rt.state.manifold, Action::SupplyMediaTruth {
+        instance: InstanceId(1),
+        truth: MediaTruth::Missing { path: "/samples/old.wav".into() },
+    })
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    let texts: Vec<String> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+    assert!(texts.iter().any(|t| t.contains("Media is missing")), "certified warning surfaces: {texts:?}");
+    // Clip swap: the old clip's certification must never surface for the
+    // new clip — the state returns to uncertified.
+    manifold::reduce(&mut rt.state.manifold, Action::SupplyClipIdentity {
+        instance: InstanceId(1),
+        clip: Some(ClipIdentity { name: "Replacement clip".to_owned(), generation: 2 }),
+    })
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    assert!(
+        rt.state.manifold.editor.as_ref().unwrap().media_truth.is_none(),
+        "stale certification invalidated on swap"
+    );
+    let texts: Vec<String> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        !texts.iter().any(|t| t.contains("Media is missing") && t.contains("old.wav")),
+        "old clip truth never surfaces for the new clip: {texts:?}"
+    );
+    // Re-certification of the new clip surfaces its own exact truth.
+    manifold::reduce(&mut rt.state.manifold, Action::SupplyMediaTruth {
+        instance: InstanceId(1),
+        truth: MediaTruth::ExternalUncollected { path: "/samples/new.wav".into() },
+    })
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    let texts: Vec<String> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+    assert!(texts.iter().any(|t| t.contains("linked externally") && t.contains("new.wav")), "fresh certification exact: {texts:?}");
+}
+
+#[test]
+fn u31_same_clip_resupply_keeps_certification() {
+    use crate::manifold::MediaTruth;
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SupplyMediaTruth {
+        instance: InstanceId(1),
+        truth: MediaTruth::Collected,
+    })
+    .unwrap();
+    // Identical re-supply (same name + generation) is not a swap: the
+    // certification survives, so a host refresh loop never flickers truth.
+    manifold::reduce(&mut rt.state.manifold, Action::SupplyClipIdentity {
+        instance: InstanceId(1),
+        clip: Some(ClipIdentity { name: "Fixture clip".to_owned(), generation: 1 }),
+    })
+    .unwrap();
+    assert_eq!(
+        rt.state.manifold.editor.as_ref().unwrap().media_truth,
+        Some(MediaTruth::Collected),
+        "identical resupply keeps certification"
+    );
+}
+
+// -- U32 compact keyboard-only traversal audit ----------------------------
+
+#[test]
+fn u32_compact_keyboard_traversal_audit_including_unsupported() {
+    let mut rt = compact_runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    supply_partial_support(&mut rt);
+    // Audit result, pinned honestly: the roving cursor walks every
+    // SUPPORTED primary control in descriptor order at compact width.
+    // Unsupported rows are deliberately skipped — they carry no interaction
+    // — but they remain mounted, visible and exact in the compact layout,
+    // so the keyboard musician's traversal never strands on an inert stop
+    // while the unsupported truth stays inspectable. The gap this leaves
+    // (keyboard-only focus cannot land on the unsupported row itself) is
+    // disclosed in the wave receipt.
+    let params = crate::manifold::descriptor::GRANULAR_PARAMS;
+    let supported_order: Vec<usize> = (0..params.len()).filter(|i| ![5usize, 6].contains(i)).collect();
+    for (step, expected) in supported_order.iter().enumerate() {
+        let editor = rt.state.manifold.editor.as_ref().unwrap();
+        assert_eq!(editor.cursor, *expected, "cursor lands on supported control {expected} at step {step}");
+        let key = format!("manifold-param-{}", params[*expected].key);
+        assert!(rt.find(&key).is_some(), "supported stop mounted compact: {}", params[*expected].key);
+        manifold::reduce(&mut rt.state.manifold, Action::MoveCursor(1)).unwrap();
+        rt.invalidate();
+        rt.frame(0.016);
+    }
+    // Traversal is bounded — no wrap onto phantom stops.
+    let cursor = rt.state.manifold.editor.as_ref().unwrap().cursor;
+    assert!(cursor < params.len(), "cursor bounded: {cursor}");
+    // Unsupported rows render their explicit indication in compact layout.
+    for index in [5usize, 6] {
+        let key = format!("manifold-unsupported-{}", params[index].key);
+        assert!(rt.find(&key).is_some(), "unsupported indication mounted compact: {}", params[index].key);
+    }
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("not supported")),
+        "unsupported truth legible in compact layout: {texts:?}"
+    );
+}
+
+#[test]
+fn u32_unsupported_controls_never_mutate_through_any_keyboard_path() {
+    let mut rt = compact_runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    supply_partial_support(&mut rt);
+    // grainEnvelope (index 5) and gateRelease (index 6) are unsupported.
+    for index in [5usize, 6] {
+        let before = rt.state.manifold.editor.as_ref().unwrap().draft[index];
+        let refused = manifold::reduce(&mut rt.state.manifold, Action::BeginEntry {
+            param: index,
+            seed: "1".into(),
+        });
+        assert!(refused.is_err(), "entry on an unsupported control refuses");
+        for action in [
+            Action::Step { param: index, delta: 1.0, fine: false },
+            Action::SetExact { param: index, value: 0.9 },
+        ] {
+            assert!(
+                manifold::reduce(&mut rt.state.manifold, action).is_err(),
+                "mutation path refuses for index {index}"
+            );
+        }
+        assert_eq!(
+            rt.state.manifold.editor.as_ref().unwrap().draft[index], before,
+            "unsupported value bit-exact"
+        );
+        // The unsupported indication renders explicitly in compact layout.
+        let key = format!("manifold-unsupported-{}", crate::manifold::descriptor::GRANULAR_PARAMS[index].key);
+        assert!(rt.find(&key).is_some(), "explicit unsupported indication for index {index}");
+    }
+}
+
+
+

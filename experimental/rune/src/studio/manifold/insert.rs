@@ -180,6 +180,21 @@ pub const INSERT_EFFECTS: [EffectDescriptor; 4] = [
     },
 ];
 
+/// Parse exact typed text for one insert parameter: a plain physical
+/// value, optionally carrying the descriptor's exact unit suffix. Out-of-
+/// range handling is the caller's — this is representation only.
+pub fn parse_entry(p: &InsertParam, text: &str) -> Result<f32, ()> {
+    let trimmed = text.trim();
+    let body = match p.unit {
+        Some(unit) => trimmed
+            .strip_suffix(unit)
+            .map(str::trim_end)
+            .unwrap_or(trimmed),
+        None => trimmed,
+    };
+    body.parse::<f32>().map_err(|_| ())
+}
+
 /// Look up an effect descriptor by stable type key.
 pub fn effect(type_key: &str) -> Option<&'static EffectDescriptor> {
     INSERT_EFFECTS.iter().find(|e| e.type_key == type_key)

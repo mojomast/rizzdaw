@@ -287,11 +287,22 @@ pub struct Preset {
     pub favorite: bool,
 }
 
+/// U28: which control an exact-entry session belongs to. Primary rows are
+/// indexed by the editor cursor; insert rows carry their chain identity so
+/// a commit can never land on the wrong control after focus moves.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum EntryTarget {
+    #[default]
+    Primary,
+    Insert { slot: u32, param: usize },
+}
+
 /// Numeric-entry transient: text being typed at one parameter plus the last
 /// exact refusal, so the musician sees why a value did not commit.
 #[derive(Clone, Debug, Default)]
 pub struct Entry {
     pub error: Option<String>,
+    pub target: EntryTarget,
 }
 
 /// U27: media collection truth of the clip's underlying media, exactly as
@@ -471,6 +482,14 @@ pub enum Action {
     MoveCursor(isize),
     // Numeric entry.
     BeginEntry {
+        param: usize,
+        seed: String,
+    },
+    /// U28: open exact entry on one insert parameter. Insert edits are
+    /// live-processing adjustments — the commit emits per gesture like the
+    /// steppers, never draft-gated.
+    BeginInsertEntry {
+        slot: u32,
         param: usize,
         seed: String,
     },
@@ -1495,8 +1514,34 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
                 editor.cursor = param;
                 editor.entry_edit = TextEdit::default();
                 editor.entry_edit.replace_text(&seed);
-                editor.entry = Some(Entry { error: None });
+                editor.entry = Some(Entry {
+                    error: None,
+                    target: EntryTarget::Primary,
+                });
             }
+            Ok(vec![])
+        }
+        BeginInsertEntry { slot, param, seed } => {
+            let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
+            let chain = state
+                .insert_chains
+                .get(&editor.instance)
+                .ok_or(Refusal::NoInsert)?;
+            let insert = chain
+                .inserts
+                .iter()
+                .find(|i| i.slot == slot)
+                .ok_or(Refusal::NoInsert)?;
+            let desc = super::insert::effect(&insert.type_key).ok_or(Refusal::BadInsertChain)?;
+            if desc.params.get(param).is_none() {
+                return Err(Refusal::NoInsert);
+            }
+            editor.entry_edit = TextEdit::default();
+            editor.entry_edit.replace_text(&seed);
+            editor.entry = Some(Entry {
+                error: None,
+                target: EntryTarget::Insert { slot, param },
+            });
             Ok(vec![])
         }
         CancelEntry => {
@@ -1520,10 +1565,62 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             if !instance.health.ready() {
                 return Err(Refusal::Inert);
             }
-            let (index, text) = match editor.entry.as_ref() {
-                Some(_entry) => (editor.cursor, editor.entry_edit.text.clone()),
+            let (target, text) = match editor.entry.as_ref() {
+                Some(entry) => (entry.target.clone(), editor.entry_edit.text.clone()),
                 None => return Ok(vec![]),
             };
+            if let EntryTarget::Insert { slot, param } = target {
+                // U28: insert entry commit — live-processing adjustment,
+                // exact same validation truth as the steppers. The entry
+                // stays open with the exact refusal visible on invalid or
+                // out-of-range text; Escape or a valid commit closes it.
+                let chain = state
+                    .insert_chains
+                    .get_mut(&editor.instance)
+                    .ok_or(Refusal::NoInsert)?;
+                let insert = chain
+                    .inserts
+                    .iter_mut()
+                    .find(|i| i.slot == slot)
+                    .ok_or(Refusal::NoInsert)?;
+                let desc = super::insert::effect(&insert.type_key).ok_or(Refusal::BadInsertChain)?;
+                let p = desc.params.get(param).ok_or(Refusal::NoInsert)?;
+                let key = p.key;
+                let min = p.min;
+                let max = p.max;
+                return match super::insert::parse_entry(p, &text) {
+                    Ok(value) if p.in_range(value) => {
+                        insert.values[param] = value;
+                        editor.entry = None;
+                        Ok(vec![Intent::SetInsertParam {
+                            instance: editor.instance,
+                            slot,
+                            key,
+                            value,
+                        }])
+                    }
+                    Ok(value) => {
+                        let refusal = Refusal::OutOfRange {
+                            key,
+                            value,
+                            min,
+                            max,
+                        };
+                        if let Some(entry) = editor.entry.as_mut() {
+                            entry.error = Some(refusal.describe());
+                        }
+                        Err(refusal)
+                    }
+                    Err(_) => {
+                        let refusal = Refusal::BadEntry { param: key };
+                        if let Some(entry) = editor.entry.as_mut() {
+                            entry.error = Some(refusal.describe());
+                        }
+                        Err(refusal)
+                    }
+                };
+            }
+            let index = editor.cursor;
             let params = params_for(editor.family);
             let p = params.get(index).ok_or(Refusal::NoEditor)?;
             if !control_supported(editor, p.key) {
@@ -1891,6 +1988,14 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             if let Some(editor) = state.editor.as_mut()
                 && editor.instance == instance
             {
+                // U31: media certification is truth about one specific
+                // clip's media. A clip swap invalidates it wholesale — the
+                // old clip's truth must never surface for the new clip, so
+                // the state returns to uncertified until the host certifies
+                // the new clip's media explicitly.
+                if editor.clip != clip {
+                    editor.media_truth = None;
+                }
                 editor.clip = clip;
                 if editor.clip.is_none() {
                     editor.clip_bound_generation = None;

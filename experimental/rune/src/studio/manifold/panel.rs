@@ -292,7 +292,14 @@ fn controls_section<S: Host + 'static>(state: &State, t: Tokens, compact: bool) 
         );
     }
     for slot in 0..params.len() {
-        let entering = editor.entry.is_some() && editor.cursor == slot;
+        // U28: the entry target is exact — an insert entry session must
+        // never morph the primary row at the cursor into its entry field:
+        // two fields sharing one buffer wage an autofocus war and steal
+        // keystrokes from each other.
+        let entering = matches!(
+            editor.entry.as_ref().map(|e| &e.target),
+            Some(super::state::EntryTarget::Primary)
+        ) && editor.cursor == slot;
         // U24: support truth is exact. A control the connected device does
         // not support renders an explicit unsupported indication — present,
         // labeled, honest — never a control that merely pretends to write.
@@ -1413,6 +1420,20 @@ fn inserts_section<S: Host + 'static>(state: &State, t: Tokens) -> El {
             let value = insert.values.get(param_index).copied().unwrap_or(p.default);
             let automatable = insert.automatable.contains(p.key);
             let row_key = format!("manifold-insert-{slot}-param-{}", p.key);
+            // U28: exact numeric entry — when this row owns the entry
+            // session it morphs into the entry field, exactly like the
+            // primary controls. Insert commits are live-processing
+            // adjustments: they emit per commit, never draft-gated.
+            let entering = matches!(
+                editor.entry.as_ref().map(|e| &e.target),
+                Some(super::state::EntryTarget::Insert { slot: s, param: pi })
+                    if *s == slot && *pi == param_index
+            );
+            if entering {
+                card = card.child(insert_entry_row::<S>(state, t, slot, param_index, p, &row_key));
+                continue;
+            }
+            let entry_focus_key = format!("manifold-insert-entry-{slot}-{}", p.key);
             let mut param_row = row()
                 .key(row_key.clone())
                 .center_y()
@@ -1462,11 +1483,170 @@ fn inserts_section<S: Host + 'static>(state: &State, t: Tokens) -> El {
                         }),
                 );
             }
-            card = card.child(param_row);
+            // U28: the row itself is the exact-entry surface — click or
+            // Enter opens entry, a printable character seeds it, arrows
+            // step (shift fine), Delete resets, exactly like the primary
+            // control contract. The steppers keep their own presses.
+            card = card.child(
+                t.interactive(
+                    param_row
+                        .role("slider")
+                        .label(format!("{} insert {}", desc.name, p.label))
+                        .a11y_value(p.readout(value))
+                        .range_value(value as f64, p.min as f64, p.max as f64)
+                        .range_step(p.step as f64),
+                )
+                .instant_changes()
+                .on_press(move |s: &mut S| {
+                    // Press-to-type: pointer musicians open exact entry by
+                    // pressing the row body; the stepper buttons keep their
+                    // own presses because they hit-test above the row. The
+                    // entry field autofocuses when it mounts.
+                    dispatch(s, Action::BeginInsertEntry {
+                        slot,
+                        param: param_index,
+                        seed: String::new(),
+                    });
+                })
+                .on_key_preview(move |s: &mut S, ev, tx| {
+                    if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo {
+                        return false;
+                    }
+                    match ev.key {
+                        Key::Enter => {
+                            dispatch(s, Action::BeginInsertEntry {
+                                slot,
+                                param: param_index,
+                                seed: String::new(),
+                            });
+                            tx.focus(entry_focus_key.clone(), true);
+                            tx.instant();
+                            true
+                        }
+                        Key::Delete | Key::Backspace => {
+                            dispatch(s, Action::ResetInsertParam {
+                                slot,
+                                param: param_index,
+                            });
+                            true
+                        }
+                        Key::Up => {
+                            dispatch(s, Action::StepInsertParam {
+                                slot,
+                                param: param_index,
+                                delta: 1.0,
+                                fine: ev.mods.shift,
+                            });
+                            true
+                        }
+                        Key::Down => {
+                            dispatch(s, Action::StepInsertParam {
+                                slot,
+                                param: param_index,
+                                delta: -1.0,
+                                fine: ev.mods.shift,
+                            });
+                            true
+                        }
+                        Key::Text(ref typed)
+                            if typed.chars().count() == 1 && !typed.contains(char::is_control) =>
+                        {
+                            dispatch(s, Action::BeginInsertEntry {
+                                slot,
+                                param: param_index,
+                                seed: typed.clone(),
+                            });
+                            tx.focus(entry_focus_key.clone(), true);
+                            tx.instant();
+                            true
+                        }
+                        _ => false,
+                    }
+                }),
+            );
         }
         section = section.child(card);
     }
     section
+}
+
+
+/// U28: the exact-entry row for one insert parameter — same contract as
+/// the primary entry row: the field owns focus, Enter commits with exact
+/// refusals shown inline, Escape cancels, focus returns to the row either
+/// way so keyboard flow never strands.
+fn insert_entry_row<S: Host + 'static>(
+    state: &State,
+    t: Tokens,
+    slot: u32,
+    _param: usize,
+    p: &super::insert::InsertParam,
+    row_key: &str,
+) -> El {
+    let editor = state.editor.as_ref().expect("entry needs a session");
+    let entry = editor.entry.as_ref().expect("entry row needs an entry");
+    let error = entry.error.clone();
+    let row_focus_key = row_key.to_owned();
+    let row_focus_key_escape = row_key.to_owned();
+    let field = text_input(&editor.entry_edit, NUMBER)
+        .key(format!("manifold-insert-entry-{slot}-{}", p.key))
+        .label(format!("{} exact value", p.label))
+        .single_line()
+        .autofocus()
+        .max_len(24)
+        .h(28.0)
+        .grow(1.0)
+        .padding(6.0)
+        .fill(t.background)
+        .border(1.0, t.accent)
+        .radius(4.0)
+        .color(t.text)
+        .caret_color(t.accent)
+        .placeholder(
+            match p.unit {
+                Some(unit) => format!("{}..={} {}", p.min, p.max, unit),
+                None => format!("{}..={}", p.min, p.max),
+            },
+            t.secondary,
+        )
+        .on_edit(move |s: &mut S| {
+            &mut s
+                .manifold_mut()
+                .editor
+                .as_mut()
+                .expect("entry editor")
+                .entry_edit
+        })
+        .on_submit(move |s: &mut S, tx| {
+            dispatch(s, Action::CommitEntry);
+            tx.focus(row_focus_key.clone(), true);
+        })
+        .on_input_key(move |s: &mut S, event, tx| match event.key {
+            Key::Escape => {
+                dispatch(s, Action::CancelEntry);
+                tx.focus(row_focus_key_escape.clone(), true);
+                true
+            }
+            _ => false,
+        });
+    let mut rowface = col()
+        .key(format!("manifold-insert-entry-row-{slot}-{}", p.key))
+        .gap(S1)
+        .padding(S2)
+        .fill(t.raised)
+        .radius(6.0)
+        .border(1.0, t.accent)
+        .child(
+            row()
+                .center_y()
+                .gap(S2)
+                .child(text(p.label).font(LABEL).color(t.text).w(110.0))
+                .child(field),
+        );
+    if let Some(error) = error {
+        rowface = rowface.child(text(error).font(CAPTION).color(t.danger));
+    }
+    rowface
 }
 
 
