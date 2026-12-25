@@ -1320,7 +1320,7 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     {
         let refreshed = match entry.target {
             RoutingTarget::SendLevel { track, index } => {
-                routing_strip(s, track).and_then(|strip| binding.refreshed(s, &strip, index))
+                routing_strip(s, track).and_then(|strip| binding.draft_refreshed(s, &strip, index))
             }
             _ => None,
         };
@@ -1459,7 +1459,7 @@ fn submit_routing_entry(s: &mut Studio, target: RoutingTarget, tx: &mut Tx) {
     {
         let refreshed = match target {
             RoutingTarget::SendLevel { track, index } => {
-                routing_strip(s, track).and_then(|strip| binding.refreshed(s, &strip, index))
+                routing_strip(s, track).and_then(|strip| binding.draft_refreshed(s, &strip, index))
             }
             _ => None,
         };
@@ -8766,6 +8766,151 @@ mod tests {
         assert_ne!(patch.sends[0].db, -12.0);
         assert!((-60.0..=6.0).contains(&patch.sends[0].db));
         assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), before_undo + 1);
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[derive(Clone, Copy)]
+    enum LiveSendEdit {
+        Gain,
+        Tap,
+        Retarget,
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    fn open_send_exact_draft(rt: &mut Runtime<Studio>, track: TrackId) -> RoutingTarget {
+        let target = RoutingTarget::SendLevel { track, index: 0 };
+        rt.frame(0.);
+        rt.click(&target.control_key());
+        key(rt, Key::Enter);
+        assert_eq!(focused_key(rt), Some(routing_entry_key(target)));
+        rt.paste("2.5");
+        rt.frame(0.016);
+        assert_eq!(rt.state.mix.send_entry.ui.draft.text, "2.5");
+        target
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    fn apply_send_slot(
+        rt: &mut Runtime<Studio>,
+        track: TrackId,
+        index: usize,
+        slot: SendSlot,
+    ) -> anyhow::Result<()> {
+        let strips = rt.state.song.ctl.mixer_strips();
+        let owner = strips
+            .iter()
+            .find(|strip| strip.track == track)
+            .expect("source projection");
+        let intent = owner
+            .intent(Action::Send {
+                index,
+                value: Some(slot),
+            })
+            .expect("send mutation intent");
+        rt.state.song.ctl.apply_mixer_intent(intent)
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    fn send_exact_entry_rejects_live_edit(
+        edit: LiveSendEdit,
+        after_poll: bool,
+    ) -> anyhow::Result<()> {
+        let (mut rt, track, returns) = routing_runtime(2)?;
+        open_send_exact_draft(&mut rt, track);
+        let original = routing_strip(&rt.state, track).unwrap().sends[0];
+        let mut changed = original;
+        match edit {
+            LiveSendEdit::Gain => changed.db = -6.0,
+            LiveSendEdit::Tap => changed.pre = !changed.pre,
+            LiveSendEdit::Retarget => changed.target = returns[2],
+        }
+        assert_ne!(changed, original);
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        apply_send_slot(&mut rt, track, 0, changed)?;
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        if after_poll {
+            rt.update(|s, tx| {
+                let _ = poll(s, tx);
+            });
+            rt.frame(0.016);
+        } else {
+            key(&mut rt, Key::Enter);
+        }
+        assert!(rt.state.mix.routing_entry.is_none());
+        assert!(!rt.state.mix.send_entry.ui.active);
+        assert_eq!(rt.state.notice, sends::STALE);
+        assert_eq!(focused_key(&rt).as_deref(), Some("mix-bank"));
+        assert_eq!(routing_strip(&rt.state, track).unwrap().sends[0], changed);
+        assert_eq!(
+            rt.state.song.ctl.undo_stack().undo_len(),
+            depth + 1,
+            "a stale draft must be discarded without overwriting the live edit"
+        );
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn send_exact_entry_rejects_live_gain_before_submit() -> anyhow::Result<()> {
+        send_exact_entry_rejects_live_edit(LiveSendEdit::Gain, false)
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn send_exact_entry_rejects_live_gain_on_poll() -> anyhow::Result<()> {
+        send_exact_entry_rejects_live_edit(LiveSendEdit::Gain, true)
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn send_exact_entry_rejects_live_tap_before_submit() -> anyhow::Result<()> {
+        send_exact_entry_rejects_live_edit(LiveSendEdit::Tap, false)
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn send_exact_entry_rejects_live_tap_on_poll() -> anyhow::Result<()> {
+        send_exact_entry_rejects_live_edit(LiveSendEdit::Tap, true)
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn send_exact_entry_rejects_retarget_before_submit_and_on_poll() -> anyhow::Result<()> {
+        send_exact_entry_rejects_live_edit(LiveSendEdit::Retarget, false)?;
+        send_exact_entry_rejects_live_edit(LiveSendEdit::Retarget, true)
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn send_exact_entry_follows_track_reorder_to_the_original_send() -> anyhow::Result<()> {
+        let (mut rt, track, _) = routing_runtime(1)?;
+        let displaced = rt.state.song.doc().tracks()[1].id();
+        let destination = routing_strip(&rt.state, track).unwrap().sends[0].target;
+        open_send_exact_draft(&mut rt, track);
+        rt.state.song.ctl.reorder_track(track, 1)?;
+        assert_eq!(rt.state.song.doc().tracks()[0].id(), displaced);
+        assert_eq!(rt.state.song.doc().tracks()[1].id(), track);
+        rt.update(|s, tx| {
+            let _ = poll(s, tx);
+        });
+        rt.frame(0.016);
+        assert!(
+            rt.state.mix.routing_entry.is_some() && rt.state.mix.send_entry.ui.active,
+            "an ordinary reorder must rebind the entry to the same source TrackId"
+        );
+        key(&mut rt, Key::Enter);
+        assert!(rt.state.mix.routing_entry.is_none());
+        let strip = routing_strip(&rt.state, track).unwrap();
+        assert_eq!(strip.sends[0].target, destination);
+        assert_eq!(strip.sends[0].db, 2.5);
+        assert!(
+            routing_strip(&rt.state, displaced)
+                .unwrap()
+                .sends
+                .is_empty(),
+            "the track moved into the original position must not receive the send edit"
+        );
         Ok(())
     }
 
