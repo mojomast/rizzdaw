@@ -4617,3 +4617,107 @@ fn u41_envelope_and_release_stay_unavailable() {
     }
 }
 
+// -- U42-44 browser-to-native trace + typed strings adapter ----------------
+
+use crate::manifold::adapter::{HostIdentity, StringsWrite, AdapterRefusal, adapt_strings_batch};
+
+#[test]
+fn u42_browser_preset_selection_traces_to_native_dispatch_exactly() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // The full trace in one mounted flow: preset row click loads the
+    // preset into the draft → Apply diffs and emits one keyed batch →
+    // the adapter routes every key to its typed native write.
+    let before = rt.state.manifold.editor.as_ref().unwrap().draft;
+    manifold::reduce(&mut rt.state.manifold, Action::SelectPreset(1)).unwrap();
+    let draft = rt.state.manifold.editor.as_ref().unwrap().draft;
+    assert_ne!(draft, before, "selection loads the preset values into the draft");
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert!(!intents.is_empty(), "apply emits one keyed batch");
+    // Every emitted intent is a SetParam keyed to instance 1 — the exact
+    // surface the host adapter consumes.
+    assert!(intents.iter().all(|i| matches!(
+        i, manifold::Intent::SetParam { instance: InstanceId(1), .. }
+    )), "batch shape exact: {intents:?}");
+    // Adapter: same identity → typed writes in batch order.
+    let id = HostIdentity { track: 1, owner: 1, revision: 5 };
+    let writes = adapt_strings_batch(&intents, id, id).expect("adapted");
+    assert_eq!(writes.len(), intents.len(), "one typed write per intent, batch order");
+    // The seven strings keys route to their exact typed fields.
+    for write in &writes {
+        match write {
+            StringsWrite::Decay(v) => assert!(v.is_finite()),
+            StringsWrite::Brightness(v) | StringsWrite::PickPosition(v)
+            | StringsWrite::Stiffness(v) | StringsWrite::BowPressure(v)
+            | StringsWrite::StereoWidth(v) | StringsWrite::Level(v) => assert!(v.is_finite()),
+        }
+    }
+}
+
+#[test]
+fn u42_adapter_routes_all_seven_strings_keys_to_exact_fields() {
+    use crate::manifold::Intent;
+    let intents: Vec<Intent> = [
+        ("decay", 2.5f32), ("brightness", 3.0), ("pickPosition", 0.4), ("stiffness", 0.6),
+        ("bowPressure", 0.7), ("stereoWidth", 0.8), ("level", 0.9),
+    ]
+    .iter()
+    .map(|(key, value)| Intent::SetParam { instance: InstanceId(1), key, value: *value })
+    .collect();
+    let id = HostIdentity { track: 0, owner: 0, revision: 0 };
+    let writes = adapt_strings_batch(&intents, id, id).unwrap();
+    assert_eq!(writes, vec![
+        StringsWrite::Decay(2.5),
+        StringsWrite::Brightness(3.0),
+        StringsWrite::PickPosition(0.4),
+        StringsWrite::Stiffness(0.6),
+        StringsWrite::BowPressure(0.7),
+        StringsWrite::StereoWidth(0.8),
+        StringsWrite::Level(0.9),
+    ], "every key routes to its exact typed field, batch order");
+}
+
+#[test]
+fn u44_stale_identity_refuses_without_any_mutation() {
+    use crate::manifold::Intent;
+    let intents = vec![Intent::SetParam { instance: InstanceId(1), key: "decay", value: 4.0 }];
+    let prepared = HostIdentity { track: 1, owner: 1, revision: 5 };
+    // The host's revision moved after the batch was prepared — the
+    // production binding's "Selection changed" truth, typed.
+    let moved = HostIdentity { track: 1, owner: 1, revision: 6 };
+    let result = adapt_strings_batch(&intents, prepared, moved);
+    assert_eq!(result, Err(AdapterRefusal::StaleIdentity), "stale identity refuses typed");
+    // Track or owner movement is equally stale.
+    let retargeted = HostIdentity { track: 2, owner: 1, revision: 5 };
+    assert_eq!(adapt_strings_batch(&intents, prepared, retargeted), Err(AdapterRefusal::StaleIdentity));
+}
+
+#[test]
+fn u44_unsupported_key_refuses_atomically_no_partial_writes() {
+    use crate::manifold::Intent;
+    // The production hazard, inverted: [decay, brightness, unknownKey]
+    // would write two fields and silently drop the third at 4k6. The
+    // adapter validates wholesale — NOTHING writes, and the refusal names
+    // the offending key exactly.
+    let intents = vec![
+        Intent::SetParam { instance: InstanceId(1), key: "decay", value: 4.0 },
+        Intent::SetParam { instance: InstanceId(1), key: "brightness", value: 3.0 },
+        Intent::SetParam { instance: InstanceId(1), key: "grainSize", value: 120.0 },
+    ];
+    let id = HostIdentity { track: 1, owner: 1, revision: 5 };
+    let result = adapt_strings_batch(&intents, id, id);
+    assert_eq!(result, Err(AdapterRefusal::UnsupportedKey { key: "grainSize" }), "named exactly");
+    // Non-parameter intents and mixed instances refuse the same disciplined way.
+    let mixed = vec![
+        Intent::SetParam { instance: InstanceId(1), key: "decay", value: 4.0 },
+        Intent::SetParam { instance: InstanceId(2), key: "decay", value: 4.0 },
+    ];
+    assert_eq!(adapt_strings_batch(&mixed, id, id), Err(AdapterRefusal::NotAParamBatch));
+    let nonparam = vec![Intent::AddInstrument { type_id: "manifold/strings" }];
+    assert_eq!(adapt_strings_batch(&nonparam, id, id), Err(AdapterRefusal::NotAParamBatch));
+    // Non-finite values never cross into native state.
+    let nan = vec![Intent::SetParam { instance: InstanceId(1), key: "decay", value: f32::NAN }];
+    assert_eq!(adapt_strings_batch(&nan, id, id), Err(AdapterRefusal::NotAParamBatch));
+}
+

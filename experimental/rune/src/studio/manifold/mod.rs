@@ -35,6 +35,8 @@ pub mod browser;
 pub mod insert;
 #[path = "mapping.rs"]
 pub mod mapping;
+#[path = "adapter.rs"]
+pub mod adapter;
 #[path = "rhythm.rs"]
 pub mod rhythm;
 
