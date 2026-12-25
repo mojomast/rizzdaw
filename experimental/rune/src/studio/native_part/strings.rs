@@ -538,7 +538,7 @@ pub(crate) fn workspace_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) ->
         if s.native.audition == Some((editor.draft, true)) && crate::typing::ready(s) {
             "Dry draft · Apply to save".into()
         } else {
-            format!("{sound} saved · Apply to commit")
+            "Apply to hear the draft in a print".into()
         }
     } else {
         format!("{sound} · Print for playback + track FX")
