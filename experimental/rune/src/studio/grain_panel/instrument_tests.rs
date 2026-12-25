@@ -108,6 +108,36 @@ fn fixture_frames<const N: usize>(root: &Path, frame: impl Fn(i32) -> [i16; N]) 
     Ok(s)
 }
 
+fn fixture_at_rate(
+    root: &Path,
+    frames: usize,
+    rate: u32,
+    sample: impl Fn(usize) -> i16,
+) -> Result<Studio> {
+    let path = crate::Controller::create(&root.join("Song.rizz"))?;
+    let mut song = crate::Score::load(&path, true)?;
+    let source = root.join("Source.wav");
+    let mut wav = hound::WavWriter::create(
+        &source,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: rate,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )?;
+    for i in 0..frames {
+        wav.write_sample(sample(i))?;
+    }
+    wav.finalize()?;
+    let track = song.doc().tracks()[0].id();
+    song.ctl.import_audio(&source, track, 0)?;
+    song.reindex();
+    let mut s = mount(song)?;
+    s.grain_panel.instrument.phrase.text = "60".into();
+    Ok(s)
+}
+
 fn print_job(s: &mut Studio) -> Result<Job> {
     let revision = s.grain_panel.revision;
     start(s, revision, true)?;
@@ -3532,6 +3562,196 @@ fn grain_audition_stops_on_window_and_panel_focus_loss_while_keeping_intra_instr
     assert!(rt.state.grain_panel.instrument.gate.is_none());
     assert!(rt.state.grain_panel.instrument.cue.is_none());
     assert_ne!(rt.state.grain_panel.instrument.monitor_epoch, epoch_window);
+    Ok(())
+}
+
+#[test]
+fn mounted_44k1_trimmed_crop_prints_with_exact_native_region_and_render_rate() -> Result<()> {
+    use rizzdaw_rune::controller::manifold::grain_voice::print::recipe::Recipe;
+
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = fixture_at_rate(folder.path(), 44_100, 44_100, |i| {
+        if i < 22_050 { -10_000 } else { 10_000 }
+    })?;
+    let source_clip = s.selected().context("missing 44.1 kHz source")?.id();
+    s.song
+        .ctl
+        .trim_clip(source_clip, rizz_core::edit::TrimEdge::Start, 960)?;
+    s.song.reindex();
+
+    let mut rt = reload_grain_panel(s)?;
+    rt.poll = Some(crate::poll);
+    let crop_of = |s: &Studio| match &s.grain_panel.capture.as_ref().unwrap().origin {
+        Origin::Clip { crop, .. } => (crop.bounds, crop.current),
+        Origin::Reference { .. } => panic!("expected clip origin"),
+    };
+    let (bounds, _) = crop_of(&rt.state);
+    assert_eq!(
+        bounds,
+        Span {
+            start: 22_050,
+            end: 44_100
+        }
+    );
+    let exact = Span {
+        start: 23_111,
+        end: 35_777,
+    };
+    rt.update(|s, tx| {
+        let capture = s.grain_panel.capture.as_mut().unwrap();
+        let Origin::Clip { crop, .. } = &mut capture.origin else {
+            panic!("expected clip origin")
+        };
+        assert!(crop.set(exact));
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert_eq!(crop_of(&rt.state).1, exact);
+
+    let clips_before: std::collections::HashSet<_> = rt
+        .state
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .flat_map(|t| t.clips().iter().map(|c| c.id()))
+        .collect();
+    rt.click("grain-print");
+    pump_until(&mut rt, "44.1 kHz trimmed crop print", |s| {
+        !s.song.ctl.browser_import_active()
+            && s.song
+                .doc()
+                .tracks()
+                .iter()
+                .flat_map(|t| t.clips().iter())
+                .any(|c| !clips_before.contains(&c.id()))
+    })?;
+    let printed = rt
+        .state
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .flat_map(|t| t.clips().iter())
+        .find(|c| !clips_before.contains(&c.id()))
+        .context("missing printed 44.1 kHz take")?;
+    let recipe = Recipe::recall(rt.state.song.doc(), printed)?;
+    assert_eq!(recipe.rate, rt.state.song.ctl.render_rate());
+    assert_eq!(recipe.source.rate(), 44_100);
+    assert_eq!(recipe.bounds, bounds.start..bounds.end);
+    assert_eq!(recipe.source.region(), exact.start..exact.end);
+
+    let audio = rt
+        .state
+        .song
+        .ctl
+        .native_audio(printed.media())
+        .context("printed WAV is offline")?;
+    assert_eq!(audio.sample_rate(), rt.state.song.ctl.render_rate());
+    assert_eq!(audio.num_channels(), 2);
+    assert!(audio.frames() > 0);
+    assert!(
+        audio
+            .channels()
+            .iter()
+            .any(|ch| ch.iter().any(|x| x.abs() > 1e-4))
+    );
+    Ok(())
+}
+
+#[test]
+fn grain_44k1_final_frame_tick_rounding_is_deterministic_on_reload() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&folder.path().join("Rounding.rizz"))?;
+    let mut song = crate::Score::load(&path, true)?;
+    for (name, frames) in [("Exact4410.wav", 4_410), ("Rounded4411.wav", 4_411)] {
+        let source = folder.path().join(name);
+        let mut wav = hound::WavWriter::create(
+            &source,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 44_100,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )?;
+        for i in 0..frames {
+            wav.write_sample((8_000 + i as i16 % 128).min(12_000))?;
+        }
+        wav.finalize()?;
+        let track = if frames == 4_410 {
+            song.doc().tracks()[0].id()
+        } else {
+            song.ctl.add_track("Rounded tail")?
+        };
+        song.ctl.import_audio(&source, track, 0)?;
+    }
+    song.reindex();
+    let exact_clip = song.doc().tracks()[0].clips()[0].id();
+    let rounded_clip = song.doc().tracks()[1].clips()[0].id();
+    for clip in [exact_clip, rounded_clip] {
+        let (_, region) = song.ctl.sampler_region(clip)?;
+        assert_eq!(region, 0..4_410);
+    }
+    assert_eq!(
+        song.doc().tracks()[0].clips()[0].length(),
+        song.doc().tracks()[1].clips()[0].length()
+    );
+    assert_eq!(
+        song.doc().media()[&song.doc().tracks()[1].clips()[0].media()].length_frames(),
+        4_411
+    );
+
+    let saved = folder.path().join("RoundingSaved.rizz");
+    song.ctl.save_as(&saved)?;
+    drop(song);
+    let reopened = crate::Score::load(&saved, true)?;
+    for clip in [exact_clip, rounded_clip] {
+        let (_, region) = reopened.ctl.sampler_region(clip)?;
+        assert_eq!(region, 0..4_410);
+    }
+
+    let mut s = mount(reopened)?;
+    let bounds = match &s.grain_panel.capture.as_ref().unwrap().origin {
+        Origin::Clip { crop, .. } => crop.bounds,
+        Origin::Reference { .. } => panic!("expected clip origin"),
+    };
+    assert_eq!(
+        bounds,
+        Span {
+            start: 0,
+            end: 4_410
+        }
+    );
+
+    s.select_clip(1, 0);
+    project::request(&mut s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(&mut s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let capture = s
+        .grain_panel
+        .capture
+        .as_ref()
+        .context("rounded 44.1 kHz source failed to load")?;
+    assert_eq!(capture.sample_rate, 44_100);
+    match &capture.origin {
+        Origin::Clip { crop, .. } => assert_eq!(
+            crop.bounds,
+            Span {
+                start: 0,
+                end: 4_410
+            }
+        ),
+        Origin::Reference { .. } => panic!("expected clip origin"),
+    }
+    assert_eq!(
+        s.song.doc().media()[&s.selected().unwrap().media()].length_frames(),
+        4_411
+    );
     Ok(())
 }
 
