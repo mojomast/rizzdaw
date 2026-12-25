@@ -607,8 +607,13 @@ fn control_row_static(t: Tokens, p: &super::descriptor::Param, _slot: usize, val
 /// exactly why. Reducer-level refusal backs this up even if input were
 /// synthesized against it.
 fn control_row_unsupported(t: Tokens, p: &super::descriptor::Param, value: f32) -> El {
+    // U33: keyboard/screen-reader inspection happens through the accessible
+    // group description — the row is never a tab stop (inert), but browsing
+    // assistive technology hears the exact current value and range, so the
+    // unsupported truth is fully inspectable without focus.
     col()
         .key(format!("manifold-unsupported-{}", p.key))
+        .role("group")
         .gap(S1)
         .padding(S2)
         .fill(t.panel)
@@ -616,6 +621,12 @@ fn control_row_unsupported(t: Tokens, p: &super::descriptor::Param, value: f32) 
         .border(1.0, t.stroke)
         .disabled(true)
         .label(format!("{} — not supported by this device", p.label))
+        .description(format!(
+            "current value {}, range {}..={}, control unavailable because the connected device does not support it",
+            p.readout(value),
+            p.min,
+            p.max,
+        ))
         .child(
             row()
                 .center_y()

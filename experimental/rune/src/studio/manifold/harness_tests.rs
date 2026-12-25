@@ -4213,5 +4213,128 @@ fn u32_unsupported_controls_never_mutate_through_any_keyboard_path() {
     }
 }
 
+// -- U33 keyboard inspection of unsupported controls ----------------------
 
+#[test]
+fn u33_unsupported_controls_inspectable_through_accessible_description() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    supply_partial_support(&mut rt);
+    // The unsupported rows are in the accessibility tree with their exact
+    // current value and range in the description — fully inspectable to
+    // browsing assistive technology without ever being a focus stop.
+    let tree = rt.accessibility_tree();
+    for (key, value_text) in [("grainEnvelope", "0.5"), ("gateRelease", "100")] {
+        let node_key = format!("manifold-unsupported-{key}");
+        let node = tree
+            .nodes
+            .iter()
+            .find_map(|(_, node)| (node.author_id() == Some(node_key.as_str())).then_some(node))
+            .unwrap_or_else(|| panic!("{node_key} in the accessibility tree"));
+        let json = format!("{node:?}").to_lowercase();
+        assert!(
+            json.contains("not supported"),
+            "{key}: unsupported status announced: {json}"
+        );
+        assert!(
+            json.contains(value_text),
+            "{key}: exact current value inspectable ({value_text}): {json}"
+        );
+        assert!(
+            json.contains("unavailable") || json.contains("disabled"),
+            "{key}: unavailability exact: {json}"
+        );
+    }
+}
+
+#[test]
+fn u33_unsupported_rows_are_never_focus_stops() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    supply_partial_support(&mut rt);
+    // Even an explicit focus request must not make an inert row a keyboard
+    // stop — inspection is through the accessible description, not focus.
+    for key in ["grainEnvelope", "gateRelease"] {
+        let node_key = format!("manifold-unsupported-{key}");
+        rt.update(|_s, tx| tx.focus(node_key.clone(), true));
+        rt.frame(0.016);
+        assert_ne!(
+            focused_key(&rt).as_deref(),
+            Some(node_key.as_str()),
+            "{key}: inert row never takes focus"
+        );
+    }
+}
+
+// -- U34 click-to-edit value preservation ---------------------------------
+
+#[test]
+fn u34_click_to_edit_immediate_enter_preserves_value_exactly() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular_with_chain(&mut rt);
+    let batches_before = rt.state.batches.len();
+    // Click the insert row body: entry opens empty.
+    click_scrolled(&mut rt, "manifold-insert-0-param-cutoff");
+    rt.settle_all();
+    assert!(rt.find("manifold-insert-entry-0-cutoff").is_some(), "click-to-edit opens entry");
+    // Immediate Enter: the musician changed their mind — exact preservation,
+    // no refusal for text never typed, nothing emitted.
+    key(&mut rt, Key::Enter);
+    rt.settle_all();
+    let chain = rt.state.manifold.insert_chains.get(&InstanceId(2)).unwrap();
+    assert_eq!(chain.inserts[0].values[0], 3200.0, "current value preserved exactly");
+    assert_eq!(rt.state.batches.len(), batches_before, "immediate Enter emits nothing");
+    assert!(rt.find("manifold-insert-entry-0-cutoff").is_none(), "entry closes as a clean no-op");
+    let texts: Vec<String> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        !texts.iter().any(|t| t.contains("Not a number")),
+        "no refusal for text the musician never typed: {texts:?}"
+    );
+}
+
+#[test]
+fn u34_primary_entry_immediate_enter_preserves_draft_exactly() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    let before = rt.state.manifold.editor.as_ref().unwrap().draft[0];
+    manifold::reduce(&mut rt.state.manifold, Action::BeginEntry { param: 0, seed: String::new() }).unwrap();
+    // No typing — immediate commit is a silent no-op.
+    manifold::reduce(&mut rt.state.manifold, Action::CommitEntry).unwrap();
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert_eq!(editor.draft[0], before, "draft preserved exactly");
+    assert!(editor.entry.is_none(), "entry closed cleanly");
+    assert!(editor.entry.as_ref().and_then(|e| e.error.clone()).is_none(), "no error recorded");
+}
+
+#[test]
+fn u34_invalid_input_and_escape_both_preserve_value() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular_with_chain(&mut rt);
+    // Invalid input: value preserved, refusal visible, entry open.
+    rt.update(|_s, tx| tx.focus("manifold-insert-0-param-cutoff".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    type_text(&mut rt, "zzz");
+    key(&mut rt, Key::Enter);
+    rt.settle_all();
+    let chain = rt.state.manifold.insert_chains.get(&InstanceId(2)).unwrap();
+    assert_eq!(chain.inserts[0].values[0], 3200.0, "invalid input preserves value");
+    // Then Escape: still preserved, entry closed, nothing emitted.
+    let batches_before = rt.state.batches.len();
+    type_text(&mut rt, "999");
+    key(&mut rt, Key::Escape);
+    rt.settle_all();
+    let chain = rt.state.manifold.insert_chains.get(&InstanceId(2)).unwrap();
+    assert_eq!(chain.inserts[0].values[0], 3200.0, "escape preserves value even with valid text staged");
+    assert_eq!(rt.state.batches.len(), batches_before, "escape emits nothing");
+}
 

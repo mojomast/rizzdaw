@@ -1569,6 +1569,15 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
                 Some(entry) => (entry.target.clone(), editor.entry_edit.text.clone()),
                 None => return Ok(vec![]),
             };
+            // U34: click-to-edit opens an empty entry; pressing Enter
+            // without typing is the musician saying "never mind", not an
+            // invalid value. Empty text cancels silently — the current
+            // value is preserved exactly and nothing emits — instead of
+            // showing a refusal for text the musician never typed.
+            if text.trim().is_empty() {
+                editor.entry = None;
+                return Ok(vec![]);
+            }
             if let EntryTarget::Insert { slot, param } = target {
                 // U28: insert entry commit — live-processing adjustment,
                 // exact same validation truth as the steppers. The entry
