@@ -7157,6 +7157,52 @@ mod tests {
 
     #[cfg(feature = "workspace-experimental")]
     #[test]
+    fn compact_send_names_follow_the_routed_return_after_renumbering() -> anyhow::Result<()> {
+        let (mut rt, source, returns) = routing_runtime(1)?;
+        let name = "長い残響ホール · Cafe\u{301} · 🎛️ · Salle de répétition";
+        for &id in &returns {
+            rt.state.song.ctl.rename_track(id, name)?;
+        }
+        rt.set_viewport((254., 360.), 1.);
+        rt.frame(0.);
+        let target = returns[0];
+        // Keep the source first; move its connected return into channel 02.
+        // Notify the mounted view of the reorder before reading its summary.
+        rt.update(|s, _| {
+            s.song.ctl.reorder_track(target, 1).unwrap();
+            s.song.reindex();
+        });
+        rt.frame(0.016);
+        let label = |rt: &Runtime<Studio>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .and_then(|e| e.label.as_deref().map(str::to_owned))
+                .unwrap()
+        };
+        let summary = label(&rt, "mix-route-open");
+        rt.click("mix-route-open");
+        rt.frame(0.016);
+        let edit = label(&rt, "mix-route-edit-0");
+        rt.click("mix-route-edit-0");
+        rt.frame(0.016);
+        let option = label(&rt, &format!("mix-send-choice-{source}-0-{target}"));
+        assert_eq!(
+            routing_strip(&rt.state, source).unwrap().sends[0].target,
+            target
+        );
+        let expected = format!("02  {name}");
+        for actual in [option, edit, summary] {
+            assert!(
+                actual.contains(&expected),
+                "expected {expected:?} in {actual:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
     fn r11_wet_return_reviews_the_new_destination_before_a_separate_send() -> anyhow::Result<()> {
         let (mut rt, source, _) = routing_runtime(1)?;
         rt.set_viewport((680., 220.), 1.);

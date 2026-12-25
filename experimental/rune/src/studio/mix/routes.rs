@@ -67,8 +67,11 @@ fn tap(slot: SendSlot) -> String {
     )
 }
 
-fn destination(strip: &RoutingStrip, slot: SendSlot) -> String {
-    let bus = track_label(&strip.destinations, slot.target).unwrap_or("Missing bus");
+fn destination(s: &Studio, strip: &RoutingStrip, slot: SendSlot) -> String {
+    let bus = track_label(&strip.destinations, slot.target).map_or_else(
+        || "Missing bus".to_owned(),
+        |name| send_choice_label(s, strip, slot.target, name),
+    );
     format!("{} → {bus}", tap(slot))
 }
 
@@ -172,7 +175,7 @@ pub(super) fn trigger(
             .incoming
             .get(&strip.track)
             .map_or_else(String::new, |feeds| format!(" · {} in", feeds.len()));
-        format!("{count} {noun}{incoming} · {}", destination(strip, slot))
+        format!("{count} {noun}{incoming} · {}", destination(s, strip, slot))
     } else if let Some(feed) = incoming(strip, bank) {
         feed
     } else if track_label(&strip.destinations, strip.track).is_some() {
@@ -355,7 +358,7 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
     }
     if !owner.picking {
         for (i, &slot) in strip.sends.iter().enumerate() {
-            let label = format!("{}. {}", i + 1, destination(strip, slot));
+            let label = format!("{}. {}", i + 1, destination(s, strip, slot));
             let face = el()
                 .key(format!("mix-route-edit-{i}"))
                 .role("button")
