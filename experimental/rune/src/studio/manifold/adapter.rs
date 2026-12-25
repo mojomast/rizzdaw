@@ -6,15 +6,17 @@
 //! production binding. Two deliberate divergences from the 4k6 binding are
 //! documented honestly:
 //!
-//! 1. The production binding writes incrementally and returns early on an
-//!    unknown key — a batch like [decay, brightness, unknownKey] applies
-//!    the first two writes and drops the third silently, splitting one
-//!    musician gesture into a partial patch. This adapter validates the
-//!    whole batch first and refuses atomically: no partial writes, and the
-//!    refusal names the offending key.
-//! 2. The production binding drops stale-identity batches silently except
-//!    for a notice string. This adapter surfaces a typed refusal the host
-//!    can route exactly.
+//! 1. CORRECTED (U45, per Astra): the production binding stages edits in a
+//!    local base and calls `apply_string_patch` only after the loop — an
+//!    unknown key returns BEFORE any document mutation, so production is
+//!    atomic too. The accurate difference is refusal *quality*, not
+//!    atomicity: production drops the whole batch silently, while this
+//!    adapter's refusal names the offending key exactly so the musician
+//!    surface can say what happened. An earlier version of this comment
+//!    claimed a partial-patch hazard; that claim was wrong.
+//! 2. The production binding drops stale-identity batches with only a
+//!    notice string. This adapter surfaces a typed refusal the host can
+//!    route exactly.
 
 use super::state::{InstanceId, Intent};
 

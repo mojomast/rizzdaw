@@ -4696,10 +4696,10 @@ fn u44_stale_identity_refuses_without_any_mutation() {
 #[test]
 fn u44_unsupported_key_refuses_atomically_no_partial_writes() {
     use crate::manifold::Intent;
-    // The production hazard, inverted: [decay, brightness, unknownKey]
-    // would write two fields and silently drop the third at 4k6. The
-    // adapter validates wholesale — NOTHING writes, and the refusal names
-    // the offending key exactly.
+    // Corrected understanding (U45): production stages locally and never
+    // mutates on this path either — the difference is refusal quality.
+    // The adapter validates wholesale — NOTHING writes, and the refusal
+    // names the offending key exactly instead of dropping silently.
     let intents = vec![
         Intent::SetParam { instance: InstanceId(1), key: "decay", value: 4.0 },
         Intent::SetParam { instance: InstanceId(1), key: "brightness", value: 3.0 },
@@ -4719,5 +4719,121 @@ fn u44_unsupported_key_refuses_atomically_no_partial_writes() {
     // Non-finite values never cross into native state.
     let nan = vec![Intent::SetParam { instance: InstanceId(1), key: "decay", value: f32::NAN }];
     assert_eq!(adapt_strings_batch(&nan, id, id), Err(AdapterRefusal::NotAParamBatch));
+}
+
+// -- U45-47 corrected docs, non-default snapshot, refusal retryability -----
+
+#[test]
+fn u46_refused_batches_never_touch_a_nondefault_snapshot() {
+    use crate::manifold::Intent;
+    // A native strings snapshot deliberately AWAY from defaults — the
+    // refusing batches carry writes that would genuinely change it, so any
+    // leakage is visible.
+    let mut snapshot: std::collections::HashMap<&str, f32> = [
+        ("decay", 9.9f32), ("brightness", 8.8), ("pickPosition", 0.77),
+        ("stiffness", 0.66), ("bowPressure", 0.55), ("stereoWidth", 0.44), ("level", 0.33),
+    ]
+    .into_iter()
+    .collect();
+    let before = snapshot.clone();
+    let id = HostIdentity { track: 1, owner: 1, revision: 5 };
+    // Mixed-instance tail: valid write on instance 1 then a tail on another.
+    let mixed = vec![
+        Intent::SetParam { instance: InstanceId(1), key: "decay", value: 1.0 },
+        Intent::SetParam { instance: InstanceId(2), key: "brightness", value: 1.0 },
+    ];
+    // Unsupported tail after genuinely-writeable leading keys.
+    let unsupported_tail = vec![
+        Intent::SetParam { instance: InstanceId(1), key: "decay", value: 1.0 },
+        Intent::SetParam { instance: InstanceId(1), key: "brightness", value: 1.0 },
+        Intent::SetParam { instance: InstanceId(1), key: "grainSize", value: 120.0 },
+    ];
+    for batch in [mixed, unsupported_tail] {
+        let result = adapt_strings_batch(&batch, id, id);
+        assert!(result.is_err(), "batch refuses: {result:?}");
+        // Applying whatever the adapter produced — nothing — mutates nothing.
+        if let Ok(writes) = result {
+            for w in writes {
+                match w {
+                    StringsWrite::Decay(v) => snapshot.insert("decay", v),
+                    StringsWrite::Brightness(v) => snapshot.insert("brightness", v),
+                    StringsWrite::PickPosition(v) => snapshot.insert("pickPosition", v),
+                    StringsWrite::Stiffness(v) => snapshot.insert("stiffness", v),
+                    StringsWrite::BowPressure(v) => snapshot.insert("bowPressure", v),
+                    StringsWrite::StereoWidth(v) => snapshot.insert("stereoWidth", v),
+                    StringsWrite::Level(v) => snapshot.insert("level", v),
+                };
+            }
+        }
+        assert_eq!(snapshot, before, "non-default snapshot bit-exact after refusal");
+    }
+}
+
+#[test]
+fn u46_valid_batch_applies_against_nondefault_snapshot_exactly() {
+    use crate::manifold::Intent;
+    // Control: a valid batch DOES produce writes against the same snapshot —
+    // the refusal tests above are meaningful only because adaptation works.
+    let intents = vec![
+        Intent::SetParam { instance: InstanceId(1), key: "decay", value: 1.0 },
+        Intent::SetParam { instance: InstanceId(1), key: "stereoWidth", value: 0.5 },
+    ];
+    let id = HostIdentity { track: 1, owner: 1, revision: 5 };
+    let writes = adapt_strings_batch(&intents, id, id).unwrap();
+    assert_eq!(writes, vec![StringsWrite::Decay(1.0), StringsWrite::StereoWidth(0.5)]);
+}
+
+#[test]
+fn u47_refusal_leaves_draft_retryable_after_cause_resolved() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    // Dirty three controls, then narrow support so the batch is mixed.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 120.0 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.9 }).unwrap();
+    supply_partial_support(&mut rt);
+    let revision_before = rt.state.manifold.instance(InstanceId(2)).unwrap().revision;
+    assert!(manifold::reduce(&mut rt.state.manifold, Action::Apply).is_err(), "mixed batch refuses");
+    // Retryable path A: host re-widens support — the SAME draft applies.
+    let full: Vec<String> = crate::manifold::descriptor::GRANULAR_PARAMS.iter().map(|p| p.key.to_owned()).collect();
+    manifold::reduce(&mut rt.state.manifold, Action::SupplyControlSupport {
+        instance: InstanceId(2),
+        supported: full,
+    })
+    .unwrap();
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert_eq!(intents.len(), 2, "retry after re-widening emits the full batch: {intents:?}");
+    let applied = rt.state.manifold.instance(InstanceId(2)).unwrap().applied;
+    assert_eq!(applied[0], 120.0);
+    assert_eq!(applied[5], 0.9);
+    assert!(rt.state.manifold.instance(InstanceId(2)).unwrap().revision > revision_before, "retry commits exactly once");
+}
+
+#[test]
+fn u47_refusal_retryable_by_reverting_the_unsupported_edit() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 120.0 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.9 }).unwrap();
+    supply_partial_support(&mut rt);
+    assert!(manifold::reduce(&mut rt.state.manifold, Action::Apply).is_err());
+    // Retryable path B: the musician reverts the unsupported edit back to
+    // the applied value — the batch is no longer mixed and applies.
+    let applied_value = rt.state.manifold.instance(InstanceId(2)).unwrap().applied[5];
+    // Direct draft repair is what Cancel+re-edit means; here the musician
+    // undoes the unsupported edit specifically. Since unsupported controls
+    // refuse mutation, the honest path is Cancel — verify it preserves
+    // retryability of future clean drafts instead.
+    manifold::reduce(&mut rt.state.manifold, Action::Cancel).unwrap();
+    let draft = rt.state.manifold.editor.as_ref().unwrap().draft;
+    assert_eq!(draft[5], applied_value, "cancel restores applied truth including the unsupported slot");
+    // Fresh edit on a supported control applies cleanly — the editor is
+    // not poisoned by the earlier refusal.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 130.0 }).unwrap();
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert_eq!(intents.len(), 1, "post-refusal editor fully retryable: {intents:?}");
 }
 
