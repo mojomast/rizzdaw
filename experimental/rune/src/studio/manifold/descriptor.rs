@@ -137,6 +137,107 @@ pub const PARAMS: [Param; 7] = [
     },
 ];
 
+
+// === U24 granular primary surface ========================================
+//
+// `manifold/granular` primary controls — the interface proposal keyed by
+// stable parameter key, shared as the type contract before host integration
+// (the upstream device is still landing in issue #14). Provenance where the
+// upstream workspace pins it: the granulator node's seeded initial values
+// (size 80, density 50) match the defaults below. Ranges are the interface
+// contract proposal, not measurements of the device; hosts implementing a
+// subset of this surface MUST supply control-support truth, and unsupported
+// keys render explicit indications — never fake controls.
+
+/// The seven primary controls of the granular editor surface, in contract
+/// order. Identity is always the stable `key`; presentation order may vary.
+pub const GRANULAR_PARAMS: [Param; 7] = [
+    Param {
+        index: 1,
+        key: "grainSize",
+        label: "Size",
+        unit: Some("ms"),
+        min: 1.0,
+        max: 500.0,
+        default: 80.0,
+        step: 5.0,
+        help: "Grain duration in milliseconds. The upstream workspace seeds 80.",
+    },
+    Param {
+        index: 2,
+        key: "density",
+        label: "Density",
+        unit: Some("/s"),
+        min: 0.1,
+        max: 100.0,
+        default: 50.0,
+        step: 1.0,
+        help: "Grain emission rate per second. The upstream workspace seeds 50.",
+    },
+    Param {
+        index: 3,
+        key: "position",
+        label: "Position",
+        unit: None,
+        min: 0.0,
+        max: 1.0,
+        default: 0.5,
+        step: 0.02,
+        help: "Playback position within the source region, as a fraction.",
+    },
+    Param {
+        index: 4,
+        key: "pitch",
+        label: "Pitch",
+        unit: Some("st"),
+        min: -24.0,
+        max: 24.0,
+        default: 0.0,
+        step: 1.0,
+        help: "Grain pitch offset in semitones; zero is the source pitch.",
+    },
+    Param {
+        index: 5,
+        key: "spray",
+        label: "Spray",
+        unit: None,
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        step: 0.02,
+        help: "Position randomization spread around the playback position.",
+    },
+    Param {
+        index: 6,
+        key: "grainEnvelope",
+        label: "Grain envelope",
+        unit: None,
+        min: 0.0,
+        max: 1.0,
+        default: 0.5,
+        step: 0.02,
+        help: "Grain window shape: 0 is sharp-edged, 1 is fully smooth.",
+    },
+    Param {
+        index: 7,
+        key: "gateRelease",
+        label: "Gate release",
+        unit: Some("ms"),
+        min: 5.0,
+        max: 1000.0,
+        default: 100.0,
+        step: 5.0,
+        help: "Release time of the grain gate in milliseconds after note-off.",
+    },
+];
+
+pub const GRANULAR_TYPE_ID: &str = "manifold/granular";
+
+/// All keys of one descriptor table, for support-truth validation.
+pub fn keys_of(params: &'static [Param]) -> Vec<&'static str> {
+    params.iter().map(|p| p.key).collect()
+}
+
 pub const TYPE_ID: &str = "manifold/plucked-string";
 pub const VERSION: &str = "0.1.0";
 pub const SCHEMA: u32 = 1;
@@ -490,6 +591,11 @@ pub enum SetError {
 /// The certified plucked-string descriptor set as runtime descriptors.
 pub fn plucked_string_set() -> Vec<ControlDescriptor> {
     PARAMS.iter().map(ControlDescriptor::from_static).collect()
+}
+
+/// U24: the granular primary surface as runtime descriptors.
+pub fn granular_set() -> Vec<ControlDescriptor> {
+    GRANULAR_PARAMS.iter().map(ControlDescriptor::from_static).collect()
 }
 
 /// Stable identity of a descriptor set: a deterministic digest over keys,

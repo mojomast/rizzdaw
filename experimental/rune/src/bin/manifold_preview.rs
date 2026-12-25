@@ -148,7 +148,8 @@ fn view(s: &Preview, cx: &mut Cx<Preview>) -> El {
             open_add_button(t),
         )
         .child(open_browser_button(t))
-        .child(link_clip_button(t)),
+        .child(link_clip_button(t))
+        .child(open_granular_button(t)),
     );
     // U08: the panel is composed with flexible height inside the bounded
     // window, exactly as the host wrapper must bind it — its internal scroll
@@ -208,6 +209,46 @@ fn open_browser_button(t: Tokens) -> El {
 }
 
 /// U23 harness control: binds the fixture clip and supplies verified truth
+/// U24: open the granular development-fixture editor the way a host would
+/// supply it — the Clouds instance appears and its editor opens, with the
+/// partial support truth of the connected fixture device certified through
+/// the same reducer path: five primaries supported, grain envelope and gate
+/// release explicitly unsupported.
+fn open_granular_button(t: Tokens) -> El {
+    let face = row()
+        .key("manifold-open-granular")
+        .role("button")
+        .label("Open granular fixture")
+        .center()
+        .h(28.0)
+        .px(S3)
+        .radius(5.0)
+        .border(1.0, t.stroke)
+        .fill(t.raised)
+        .child(text("Open granular").font(LABEL).color(t.text));
+    t.interactive(face)
+        .press_on_return()
+        .on_press(|s: &mut Preview| {
+            let id = manifold::InstanceId(2);
+            if !s.manifold.instances.iter().any(|i| i.id == id) {
+                s.manifold
+                    .instances
+                    .push(manifold::Instance::fixture_granular(id, "Clouds"));
+            }
+            dispatch(s, Action::OpenEditor(id));
+            dispatch(s, Action::SupplyControlSupport {
+                instance: id,
+                supported: vec![
+                    "grainSize".to_owned(),
+                    "density".to_owned(),
+                    "position".to_owned(),
+                    "pitch".to_owned(),
+                    "spray".to_owned(),
+                ],
+            });
+        })
+}
+
 /// in the documented host order — clip identity first, waveform re-supply
 /// to bind the generation, then grain positions and peak certification.
 fn link_clip_button(t: Tokens) -> El {

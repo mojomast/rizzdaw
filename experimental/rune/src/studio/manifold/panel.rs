@@ -10,7 +10,7 @@ use rune::{Color, Cx, El, Key, Phase, ScrollSpec, Shape, canvas, col, el, row, s
 use rizzdaw_rune::design::{CAPTION, LABEL, NUMBER, SECTION, Tokens};
 
 use super::descriptor::{self, ControlDescriptor, PARAMS, RowKind};
-use super::state::{Action, GrainPositions, Health, PeakTruth, State, Waveform, clip_stale, editor_region_effective};
+use super::state::{Action, DeviceFamily, GrainPositions, Health, PeakTruth, State, Waveform, clip_stale, control_supported, editor_region_effective, params_for};
 use super::{Host, dispatch};
 
 /// Panel entry point. `compact` selects the narrow layout (one column,
@@ -167,8 +167,11 @@ fn inert_panel<S: Host + 'static>(state: &State, t: Tokens, health: Health) -> E
     if let Some(editor) = editor {
         // The controls stay visible but disabled, so the state is inspectable
         // without any mutation path.
+        let params = params_for(editor.family);
         for (slot, value) in editor.draft.iter().enumerate() {
-            list = list.child(control_row_static(t, slot, *value, true));
+            if let Some(p) = params.get(slot) {
+                list = list.child(control_row_static(t, p, slot, *value, true));
+            }
         }
     }
     list
@@ -245,12 +248,22 @@ fn controls_section<S: Host + 'static>(state: &State, t: Tokens, compact: bool) 
     // certified set is fully known; should a host ever supply one that is
     // not, rows degrade exactly per the lab fallback rules instead of
     // fabricating mutation paths.
-    let set = descriptor::plucked_string_set();
+    let set = match editor.family {
+        DeviceFamily::Strings => descriptor::plucked_string_set(),
+        DeviceFamily::Granular => descriptor::granular_set(),
+        DeviceFamily::Forge => Vec::new(),
+    };
+    let params = params_for(editor.family);
     let set_valid = descriptor::validate_set(&set).is_ok();
+    let surface_name = match editor.family {
+        DeviceFamily::Strings => "Plucked String controls",
+        DeviceFamily::Granular => "Granular controls",
+        DeviceFamily::Forge => "Instrument controls",
+    };
     let mut list = col()
         .key("manifold-controls")
         .role("group")
-        .label("Plucked String controls")
+        .label(surface_name)
         .gap(if compact { S1 } else { S2 })
         .focus_group();
     if !editor.modulation.is_empty() && !editor.modulation_connected {
@@ -264,13 +277,24 @@ fn controls_section<S: Host + 'static>(state: &State, t: Tokens, compact: bool) 
                 .role("status"),
         );
     }
-    for slot in 0..PARAMS.len() {
-        let control = &set[slot];
+    for slot in 0..params.len() {
         let entering = editor.entry.is_some() && editor.cursor == slot;
+        // U24: support truth is exact. A control the connected device does
+        // not support renders an explicit unsupported indication — present,
+        // labeled, honest — never a control that merely pretends to write.
+        if !control_supported(editor, params[slot].key) {
+            list = list.child(control_row_unsupported(t, &params[slot], editor.draft[slot]));
+            continue;
+        }
+        if set.len() != params.len() {
+            list = list.child(control_row_static(t, &params[slot], slot, editor.draft[slot], true));
+            continue;
+        }
+        let control = &set[slot];
         if !set_valid || descriptor::row_kind(control) == RowKind::InertText {
             // Invalid or unknown-metadata controls are inspection-only text
             // in key order — no mutation path exists for them.
-            list = list.child(control_row_static(t, slot, editor.draft[slot], true));
+            list = list.child(control_row_static(t, &params[slot], slot, editor.draft[slot], true));
         } else if entering {
             list = list.child(entry_row::<S>(state, t, slot));
         } else {
@@ -286,7 +310,7 @@ fn controls_section<S: Host + 'static>(state: &State, t: Tokens, compact: bool) 
 /// value is the exact physical readout.
 fn control_row<S: Host + 'static>(state: &State, t: Tokens, slot: usize, control: &ControlDescriptor) -> El {
     let editor = state.editor.as_ref().expect("row needs a session");
-    let p = &PARAMS[slot];
+    let p = &params_for(editor.family)[slot];
     let value = editor.draft[slot];
     let readout = control.readout(value);
     let fraction = control.fraction(value);
@@ -525,15 +549,17 @@ fn control_row<S: Host + 'static>(state: &State, t: Tokens, slot: usize, control
 /// the roving stop and focus can never diverge.
 fn focus_cursor<S: Host + 'static>(s: &mut S, tx: &mut rune::Tx) {
     if let Some(editor) = s.manifold().editor.as_ref() {
-        let key = format!("manifold-param-{}", PARAMS[editor.cursor].key);
-        tx.focus(key, true);
+        let params = params_for(editor.family);
+        if let Some(p) = params.get(editor.cursor) {
+            let key = format!("manifold-param-{}", p.key);
+            tx.focus(key, true);
+        }
     }
 }
 
 /// Inert presentation of one control: exact value visible, every mutation
 /// path disabled.
-fn control_row_static(t: Tokens, slot: usize, value: f32, disabled: bool) -> El {
-    let p = &PARAMS[slot];
+fn control_row_static(t: Tokens, p: &super::descriptor::Param, _slot: usize, value: f32, disabled: bool) -> El {
     let readout = p.readout(value);
     col()
         .key(format!("manifold-inert-{}", p.key))
@@ -553,11 +579,43 @@ fn control_row_static(t: Tokens, slot: usize, value: f32, disabled: bool) -> El 
         )
 }
 
+/// U24: explicit unsupported indication. The control is visible with its
+/// label and last applied value — nothing is hidden — but it is inert by
+/// construction: no focus stop, no mutation path, and the caption says
+/// exactly why. Reducer-level refusal backs this up even if input were
+/// synthesized against it.
+fn control_row_unsupported(t: Tokens, p: &super::descriptor::Param, value: f32) -> El {
+    col()
+        .key(format!("manifold-unsupported-{}", p.key))
+        .gap(S1)
+        .padding(S2)
+        .fill(t.panel)
+        .radius(6.0)
+        .border(1.0, t.stroke)
+        .disabled(true)
+        .label(format!("{} — not supported by this device", p.label))
+        .child(
+            row()
+                .center_y()
+                .gap(S2)
+                .child(text(p.label).font(LABEL).color(t.secondary).w(110.0))
+                .child(track(t, p.fraction(value)).grow(1.0))
+                .child(text(p.readout(value)).font(NUMBER).color(t.secondary).w(76.0)),
+        )
+        .child(
+            text(format!("{} is not supported by this device", p.key))
+                .font(CAPTION)
+                .color(t.secondary)
+                .key(format!("manifold-unsupported-caption-{}", p.key))
+                .role("note"),
+        )
+}
+
 /// The exact-entry row replaces the slider while typing: the field owns
 /// focus, Enter commits (exact refusal shows inline), Escape cancels.
 fn entry_row<S: Host + 'static>(state: &State, t: Tokens, slot: usize) -> El {
     let editor = state.editor.as_ref().expect("entry needs a session");
-    let p = &PARAMS[slot];
+    let p = &params_for(editor.family)[slot];
     let entry = editor.entry.as_ref().expect("entry row needs an entry");
     let error = entry.error.clone();
     let field = text_input(&editor.entry_edit, NUMBER)

@@ -68,6 +68,10 @@ impl PrintAvailability {
 pub struct Instance {
     pub id: InstanceId,
     pub name: String,
+    /// U24: the device family this instance belongs to. The editor's saved
+    /// control surface is keyed by it — values are never reinterpreted
+    /// against another device's descriptor.
+    pub family: DeviceFamily,
     pub health: Health,
     /// Last applied physical values in PARAMS order.
     pub applied: [f32; 7],
@@ -90,10 +94,33 @@ impl Instance {
         Self {
             id,
             name: name.to_owned(),
+            family: DeviceFamily::Strings,
             health: Health::Ready,
             applied: values,
             revision: 0,
             original_bytes: Some(descriptor::CORE_FIXTURE.as_bytes().to_vec()),
+            print_availability: PrintAvailability::Unavailable {
+                reason: "print pipeline not connected in the development fixture".to_owned(),
+            },
+        }
+    }
+
+    /// U24 granular development-fixture instance at the descriptor defaults.
+    /// Visibly development content; state bytes are generated, never a real
+    /// device serialization.
+    pub fn fixture_granular(id: InstanceId, name: &str) -> Self {
+        let mut values = [0.0f32; 7];
+        for (slot, p) in descriptor::GRANULAR_PARAMS.iter().enumerate() {
+            values[slot] = p.default;
+        }
+        Self {
+            id,
+            name: name.to_owned(),
+            family: DeviceFamily::Granular,
+            health: Health::Ready,
+            applied: values,
+            revision: 0,
+            original_bytes: None,
             print_availability: PrintAvailability::Unavailable {
                 reason: "print pipeline not connected in the development fixture".to_owned(),
             },
@@ -324,6 +351,16 @@ pub struct Editor {
     /// Dirty-switch protection: a preset choice is armed and modal until the
     /// musician confirms discarding the dirty draft.
     pub pending_switch: Option<usize>,
+    /// U24: device family copied from the instance at open — the saved
+    /// control surface keys off it for the session's lifetime.
+    pub family: DeviceFamily,
+    /// U24: host-supplied control-support truth. `None` means the host has
+    /// not restricted anything: the descriptor is the contract and every
+    /// key is supported. `Some` is the exact set of supported keys — every
+    /// other descriptor key is explicitly unsupported: mutation refuses
+    /// typed, and the panel renders an honest indication, never a fake
+    /// control.
+    pub control_support: Option<std::collections::BTreeSet<&'static str>>,
 }
 
 impl Editor {
@@ -350,6 +387,8 @@ impl Editor {
             stale: false,
             descriptor_mismatch: false,
             pending_switch: None,
+            family: instance.family,
+            control_support: None,
         }
     }
 
@@ -489,6 +528,14 @@ pub enum Action {
     SupplyPeakTruth {
         instance: InstanceId,
         truth: PeakTruth,
+    },
+    /// U24: host certifies exactly which descriptor keys the connected
+    /// device supports. Keys outside the device's descriptor are refused
+    /// wholesale; keys absent from the set render explicit unsupported
+    /// indications and refuse mutation typed.
+    SupplyControlSupport {
+        instance: InstanceId,
+        supported: Vec<String>,
     },
     /// U23: host states the clip the editor is bound to, or None for a
     /// standalone sample. Generation mismatch against the bound truth
@@ -656,6 +703,13 @@ pub enum Refusal {
     /// no longer describe the content. Mutation refuses until the host
     /// re-supplies.
     StaleClip,
+    /// U24: the connected device does not support this control. The
+    /// indication is explicit — the control is never a fake write.
+    UnsupportedControl { key: &'static str },
+    /// U24: control-support supply carrying keys outside the device's
+    /// descriptor — contract skew, refused wholesale so partial truth can
+    /// never silently mislabel controls.
+    BadSupportKeys,
 }
 
 impl Refusal {
@@ -685,6 +739,12 @@ impl Refusal {
             Refusal::StaleClip => {
                 "The clip changed outside this editor; region editing is blocked until it is refreshed."
                     .to_owned()
+            }
+            Refusal::UnsupportedControl { key } => {
+                format!("{key} is not supported by this device")
+            }
+            Refusal::BadSupportKeys => {
+                "Control support names keys outside the device contract.".to_owned()
             }
         }
     }
@@ -1028,6 +1088,28 @@ fn param_at(index: usize) -> Option<&'static Param> {
     PARAMS.get(index)
 }
 
+/// U24: the saved primary control surface for one device family. Strings is
+/// the pinned plucked-string contract; Granular is the interface proposal
+/// shared as the type contract before host integration. Forge is not a
+/// Manifold device — it surfaces through its own UI lane, so this module
+/// honestly offers no saved-controls table for it.
+pub fn params_for(family: DeviceFamily) -> &'static [Param] {
+    match family {
+        DeviceFamily::Strings => &descriptor::PARAMS,
+        DeviceFamily::Granular => &descriptor::GRANULAR_PARAMS,
+        DeviceFamily::Forge => &[],
+    }
+}
+
+/// U24: whether one control key is supported under the editor's current
+/// support truth. Unsupplied truth means the full descriptor is supported.
+pub fn control_supported(editor: &Editor, key: &str) -> bool {
+    match editor.control_support.as_ref() {
+        Some(set) => set.contains(key),
+        None => true,
+    }
+}
+
 /// The single writer of editor truth. Returns emitted intents on success or
 /// one exact refusal. Intents are only emitted for committed truth (Apply,
 /// preset loads after protection, add confirmations); draft gestures never
@@ -1202,8 +1284,12 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
         }
 
         Step { param, delta, fine } => {
-            mutate_draft(state, |_editor, draft| {
-                let p = param_at(param).ok_or(Refusal::NoEditor)?;
+            mutate_draft(state, |editor, draft| {
+                let params = params_for(editor.family);
+                let p = params.get(param).ok_or(Refusal::NoEditor)?;
+                if !control_supported(editor, p.key) {
+                    return Err(Refusal::UnsupportedControl { key: p.key });
+                }
                 let step = if fine { p.step / 10.0 } else { p.step };
                 draft[param] = p.clamp(draft[param] + step * delta);
                 Ok(())
@@ -1211,8 +1297,12 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             Ok(vec![])
         }
         SetExact { param, value } => {
-            mutate_draft(state, |_editor, draft| {
-                let p = param_at(param).ok_or(Refusal::NoEditor)?;
+            mutate_draft(state, |editor, draft| {
+                let params = params_for(editor.family);
+                let p = params.get(param).ok_or(Refusal::NoEditor)?;
+                if !control_supported(editor, p.key) {
+                    return Err(Refusal::UnsupportedControl { key: p.key });
+                }
                 if !p.in_range(value) {
                     return Err(Refusal::OutOfRange {
                         key: p.key,
@@ -1227,8 +1317,12 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             Ok(vec![])
         }
         ResetParam(param) => {
-            mutate_draft(state, |_editor, draft| {
-                let p = param_at(param).ok_or(Refusal::NoEditor)?;
+            mutate_draft(state, |editor, draft| {
+                let params = params_for(editor.family);
+                let p = params.get(param).ok_or(Refusal::NoEditor)?;
+                if !control_supported(editor, p.key) {
+                    return Err(Refusal::UnsupportedControl { key: p.key });
+                }
                 draft[param] = p.default;
                 Ok(())
             })?;
@@ -1236,14 +1330,36 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
         }
         MoveCursor(delta) => {
             let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
-            let len = PARAMS.len() as isize;
-            editor.cursor = (editor.cursor as isize + delta).rem_euclid(len) as usize;
+            let params = params_for(editor.family);
+            let len = params.len() as isize;
+            if len == 0 {
+                return Ok(vec![]);
+            }
+            // U24: the roving stop never lands on an unsupported control —
+            // a stop the musician cannot use is a trap, not a destination.
+            // Steps keep wrapping in the requested direction; when nothing
+            // is supported the cursor simply stays where it was.
+            let mut next = editor.cursor as isize;
+            for _ in 0..len {
+                next = (next + delta.signum()).rem_euclid(len);
+                let key = params[next as usize].key;
+                if control_supported(editor, key) {
+                    break;
+                }
+            }
+            if control_supported(editor, params[next as usize].key) {
+                editor.cursor = next as usize;
+            }
             Ok(vec![])
         }
 
         BeginEntry { param, seed } => {
             let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
-            if param < PARAMS.len() {
+            let params = params_for(editor.family);
+            if let Some(p) = params.get(param) {
+                if !control_supported(editor, p.key) {
+                    return Err(Refusal::UnsupportedControl { key: p.key });
+                }
                 editor.cursor = param;
                 editor.entry_edit = TextEdit::default();
                 editor.entry_edit.replace_text(&seed);
@@ -1276,7 +1392,11 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
                 Some(_entry) => (editor.cursor, editor.entry_edit.text.clone()),
                 None => return Ok(vec![]),
             };
-            let p = param_at(index).ok_or(Refusal::NoEditor)?;
+            let params = params_for(editor.family);
+            let p = params.get(index).ok_or(Refusal::NoEditor)?;
+            if !control_supported(editor, p.key) {
+                return Err(Refusal::UnsupportedControl { key: p.key });
+            }
             match descriptor::parse_entry(p, &text) {
                 Ok(value) if p.in_range(value) => {
                     editor.draft[index] = value;
@@ -1323,7 +1443,7 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             }
             let instance_id = instance.id;
             let previous = instance.applied;
-            let changed: Vec<Intent> = PARAMS
+            let changed: Vec<Intent> = params_for(editor.family)
                 .iter()
                 .enumerate()
                 .filter(|(slot, _)| draft[*slot] != previous[*slot])
@@ -1368,12 +1488,13 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             }
             let previous = editor.undo.pop().ok_or(Refusal::EmptyHistory)?;
             let instance_id = editor.instance;
+            let family = editor.family;
             let instance = instances
                 .iter_mut()
                 .find(|i| i.id == instance_id)
                 .ok_or(Refusal::NoEditor)?;
             let current = instance.applied;
-            let changed: Vec<Intent> = PARAMS
+            let changed: Vec<Intent> = params_for(family)
                 .iter()
                 .enumerate()
                 .filter(|(slot, _)| previous[*slot] != current[*slot])
@@ -1400,12 +1521,13 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             }
             let next = editor.redo.pop().ok_or(Refusal::EmptyHistory)?;
             let instance_id = editor.instance;
+            let family = editor.family;
             let instance = instances
                 .iter_mut()
                 .find(|i| i.id == instance_id)
                 .ok_or(Refusal::NoEditor)?;
             let current = instance.applied;
-            let changed: Vec<Intent> = PARAMS
+            let changed: Vec<Intent> = params_for(family)
                 .iter()
                 .enumerate()
                 .filter(|(slot, _)| next[*slot] != current[*slot])
@@ -1563,7 +1685,7 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             if let Some(editor) = state.editor.as_mut()
                 && editor.instance == instance
                 && value.is_finite()
-                && PARAMS.iter().any(|p| p.key == key)
+                && params_for(editor.family).iter().any(|p| p.key == key)
             {
                 editor.modulation.insert(key, Modulation { value, stamp });
             }
@@ -2058,10 +2180,30 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             // not exist.
             if let Some(editor) = state.editor.as_mut()
                 && editor.instance == instance
-                && PARAMS.iter().any(|p| p.key == key)
+                && params_for(editor.family).iter().any(|p| p.key == key)
             {
                 editor.lanes.insert(key, lane);
             }
+            Ok(vec![])
+        }
+        SupplyControlSupport { instance, supported } => {
+            // U24: wholesale validation — a single key outside the device's
+            // descriptor means contract skew between host and interface;
+            // accepting it partially could mislabel controls, so nothing
+            // changes until the host supplies a clean set.
+            let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
+            if editor.instance != instance {
+                return Ok(vec![]);
+            }
+            let params = params_for(editor.family);
+            let mut set = std::collections::BTreeSet::new();
+            for key in &supported {
+                let Some(p) = params.iter().find(|p| p.key == key.as_str()) else {
+                    return Err(Refusal::BadSupportKeys);
+                };
+                set.insert(p.key);
+            }
+            editor.control_support = Some(set);
             Ok(vec![])
         }
     }

@@ -2811,3 +2811,268 @@ fn u23_fresh_waveform_resets_truth_and_clears_positions() {
     assert!(editor.grains.is_none(), "positions against old content cleared");
     assert!(editor.region_draft.is_none(), "staged draft void");
 }
+
+// -- U24 keyed seven primary granular controls + unsupported indications --
+
+/// Open a granular editor session: the host supplies a Clouds instance and
+/// the musician opens it. Returns once mounted.
+fn open_granular(rt: &mut Runtime<Preview>) {
+    rt.state
+        .manifold
+        .instances
+        .push(crate::manifold::Instance::fixture_granular(InstanceId(2), "Clouds"));
+    manifold::reduce(&mut rt.state.manifold, Action::OpenEditor(InstanceId(2))).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+}
+
+/// Supply partial support truth the way the host does: grain envelope and
+/// gate release unsupported on the connected device.
+fn supply_partial_support(rt: &mut Runtime<Preview>) {
+    let supported = vec![
+        "grainSize".to_owned(),
+        "density".to_owned(),
+        "position".to_owned(),
+        "pitch".to_owned(),
+        "spray".to_owned(),
+    ];
+    manifold::reduce(
+        &mut rt.state.manifold,
+        Action::SupplyControlSupport {
+            instance: InstanceId(2),
+            supported,
+        },
+    )
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+}
+
+#[test]
+fn u24_granular_editor_renders_seven_keyed_primary_controls() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    // Every primary control is present under its stable contract key.
+    for key in ["grainSize", "density", "position", "pitch", "spray", "grainEnvelope", "gateRelease"] {
+        assert!(
+            rt.find(&format!("manifold-param-{key}")).is_some(),
+            "keyed control present: {key}"
+        );
+    }
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    for label in ["Size", "Density", "Position", "Pitch", "Spray", "Grain envelope", "Gate release"] {
+        assert!(texts.iter().any(|t| t.trim() == label), "musician label: {label}");
+    }
+    // Units render exactly: ms on size, semitones on pitch.
+    assert!(texts.iter().any(|t| t.contains("80.00 ms")), "size default readout with unit: {texts:?}");
+    assert!(texts.iter().any(|t| t.contains("0.00 st")), "pitch readout with unit: {texts:?}");
+}
+
+#[test]
+fn u24_unsupported_controls_explicit_and_inert() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    supply_partial_support(&mut rt);
+    // Supported keys keep their interactive rows.
+    for key in ["grainSize", "density", "position", "pitch", "spray"] {
+        assert!(rt.find(&format!("manifold-param-{key}")).is_some(), "still interactive: {key}");
+    }
+    // Unsupported keys render explicit indications, never interactive rows.
+    for key in ["grainEnvelope", "gateRelease"] {
+        assert!(
+            rt.find(&format!("manifold-param-{key}")).is_none(),
+            "no fake interactive control: {key}"
+        );
+        assert!(
+            rt.find(&format!("manifold-unsupported-{key}")).is_some(),
+            "explicit indication: {key}"
+        );
+    }
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("grainEnvelope is not supported by this device")),
+        "exact unsupported caption: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t.contains("gateRelease is not supported by this device")),
+        "both unsupported captioned: {texts:?}"
+    );
+}
+
+#[test]
+fn u24_mutation_on_unsupported_refuses_typed() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    supply_partial_support(&mut rt);
+    // Index 5 = grainEnvelope, 6 = gateRelease in contract order.
+    for (index, key) in [(5usize, "grainEnvelope"), (6usize, "gateRelease")] {
+        assert!(
+            matches!(
+                reduce(&mut rt.state.manifold, Action::Step { param: index, delta: 1.0, fine: false }),
+                Err(crate::manifold::Refusal::UnsupportedControl { key: k }) if k == key
+            ),
+            "step refuses typed: {key}"
+        );
+        assert!(
+            matches!(
+                reduce(&mut rt.state.manifold, Action::SetExact { param: index, value: 0.5 }),
+                Err(crate::manifold::Refusal::UnsupportedControl { .. })
+            ),
+            "setexact refuses: {key}"
+        );
+        assert!(
+            matches!(
+                reduce(&mut rt.state.manifold, Action::ResetParam(index)),
+                Err(crate::manifold::Refusal::UnsupportedControl { .. })
+            ),
+            "reset refuses: {key}"
+        );
+        assert!(
+            matches!(
+                reduce(&mut rt.state.manifold, Action::BeginEntry { param: index, seed: "1".to_owned() }),
+                Err(crate::manifold::Refusal::UnsupportedControl { .. })
+            ),
+            "entry refuses: {key}"
+        );
+    }
+    // Nothing ever wrote: the draft is untouched at defaults.
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert_eq!(editor.draft[5], 0.5, "envelope draft unmoved");
+    assert_eq!(editor.draft[6], 100.0, "release draft unmoved");
+}
+
+#[test]
+fn u24_supported_controls_emit_keyed_intents() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    supply_partial_support(&mut rt);
+    // Supported edit (grainSize index 0) writes the draft and Apply emits
+    // keyed by the stable contract key.
+    reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 120.0 }).unwrap();
+    let intents = reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert!(
+        intents.iter().any(|i| matches!(
+            i,
+            crate::manifold::Intent::SetParam { instance, key, value }
+                if *instance == InstanceId(2) && *key == "grainSize" && *value == 120.0
+        )),
+        "keyed exact intent: {intents:?}"
+    );
+}
+
+#[test]
+fn u24_unsupplied_support_means_full_descriptor() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    // Documented contract: no support supply — the descriptor is the device
+    // contract and every primary control is functional.
+    for index in 0..7 {
+        assert!(
+            reduce(&mut rt.state.manifold, Action::Step { param: index, delta: 1.0, fine: false }).is_ok(),
+            "control {index} functional without supply"
+        );
+    }
+    assert!(rt.find("manifold-param-grainEnvelope").is_some(), "interactive row present");
+}
+
+#[test]
+fn u24_support_refresh_narrows_mid_session() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    // Initially everything works.
+    reduce(&mut rt.state.manifold, Action::Step { param: 5, delta: 1.0, fine: false }).unwrap();
+    // The host re-certifies narrower support: envelope is now unsupported.
+    supply_partial_support(&mut rt);
+    assert!(
+        matches!(
+            reduce(&mut rt.state.manifold, Action::Step { param: 5, delta: 1.0, fine: false }),
+            Err(crate::manifold::Refusal::UnsupportedControl { key: "grainEnvelope" })
+        ),
+        "narrowed support enforced immediately"
+    );
+    assert!(rt.find("manifold-unsupported-grainEnvelope").is_some(), "indication appears");
+}
+
+#[test]
+fn u24_unknown_keys_in_support_supply_refused_wholesale() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    let result = reduce(
+        &mut rt.state.manifold,
+        Action::SupplyControlSupport {
+            instance: InstanceId(2),
+            supported: vec!["grainSize".to_owned(), "notARealKey".to_owned()],
+        },
+    );
+    assert!(matches!(result, Err(crate::manifold::Refusal::BadSupportKeys)), "skew refused wholesale");
+    // Prior truth untouched: no partial mislabeling — everything still functional.
+    assert!(rt.state.manifold.editor.as_ref().unwrap().control_support.is_none(), "no partial truth");
+    assert!(reduce(&mut rt.state.manifold, Action::Step { param: 5, delta: 1.0, fine: false }).is_ok());
+}
+
+#[test]
+fn u24_cursor_never_lands_on_unsupported() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    supply_partial_support(&mut rt);
+    // Walk the cursor through every position: it must never rest on index 5
+    // or 6 (grainEnvelope, gateRelease).
+    for _ in 0..14 {
+        reduce(&mut rt.state.manifold, Action::MoveCursor(1)).unwrap();
+        let cursor = rt.state.manifold.editor.as_ref().unwrap().cursor;
+        assert!(cursor != 5 && cursor != 6, "cursor never on unsupported, at {cursor}");
+    }
+}
+
+#[test]
+fn u24_granular_exact_entry_units_and_ranges() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    // Exact entry on grainSize commits the physical value.
+    reduce(&mut rt.state.manifold, Action::BeginEntry { param: 0, seed: String::new() }).unwrap();
+    rt.state.manifold.editor.as_mut().unwrap().entry_edit.replace_text("120");
+    reduce(&mut rt.state.manifold, Action::CommitEntry).unwrap();
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft[0], 120.0, "exact ms committed");
+    // Out of range refuses with exact bounds.
+    reduce(&mut rt.state.manifold, Action::BeginEntry { param: 0, seed: String::new() }).unwrap();
+    rt.state.manifold.editor.as_mut().unwrap().entry_edit.replace_text("600");
+    let result = reduce(&mut rt.state.manifold, Action::CommitEntry);
+    assert!(
+        matches!(result, Err(crate::manifold::Refusal::OutOfRange { key: "grainSize", .. })),
+        "range enforced against the granular contract"
+    );
+}
+
+#[test]
+fn u24_descriptor_table_keys_are_the_contract() {
+    // The seven primary keys in contract order — the shared type contract.
+    let keys: Vec<&str> = crate::manifold::descriptor::GRANULAR_PARAMS.iter().map(|p| p.key).collect();
+    assert_eq!(
+        keys,
+        vec!["grainSize", "density", "position", "pitch", "spray", "grainEnvelope", "gateRelease"],
+        "stable keyed identity"
+    );
+    // Defaults match the upstream workspace seeds where pinned: size 80, density 50.
+    assert_eq!(crate::manifold::descriptor::GRANULAR_PARAMS[0].default, 80.0);
+    assert_eq!(crate::manifold::descriptor::GRANULAR_PARAMS[1].default, 50.0);
+}
