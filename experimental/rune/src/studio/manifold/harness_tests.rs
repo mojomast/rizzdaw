@@ -5518,3 +5518,151 @@ fn u62_portable_apply_after_reload_commits_exactly_once() {
     // The pre-stale draft value 4.0 never appears anywhere in the outcome.
     assert_ne!(instance.applied[0], 4.0, "stale draft value never resurrected");
 }
+
+// -- U63–65 mounted stale-owner keyboard recovery --------------------------
+
+#[test]
+fn u63_armed_preset_cannot_confirm_after_replacement_mounted() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Dirty the draft, then arm a preset switch through the real mounted
+    // click path — the guard appears.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    click_scrolled(&mut rt, "manifold-preset-1");
+    rt.settle_all();
+    assert!(
+        rt.find("manifold-switch-guard").is_some() || rt.state.manifold.editor.as_ref().unwrap().pending_switch.is_some(),
+        "switch armed through the mounted path"
+    );
+    // Host replacement arrives: the guard must disappear — the confirm
+    // surface unmounts — and the stale banner takes its place.
+    let mut host_truth = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    host_truth[0] = 9.0;
+    let revision = rt.state.manifold.editor.as_ref().unwrap().baseline_revision + 1;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(1),
+        revision,
+        applied: host_truth,
+    })
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    assert!(rt.find("manifold-stale").is_some(), "stale banner mounted");
+    assert!(
+        rt.state.manifold.editor.as_ref().unwrap().pending_switch.is_none(),
+        "armed switch cleared — no confirm surface remains"
+    );
+    assert!(
+        rt.find("manifold-switch-guard").is_none() || !rt.state.manifold.editor.as_ref().unwrap().pending_switch.is_some(),
+        "switch guard unmounted"
+    );
+    // Draft survives bit-exact for the musician's explicit decision.
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft[0], 4.0, "stale draft intact");
+}
+
+#[test]
+fn u64_keyboard_reload_restores_host_values_and_focus() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    let mut host_truth = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    host_truth[0] = 9.0;
+    host_truth[3] = 0.31;
+    let revision = rt.state.manifold.editor.as_ref().unwrap().baseline_revision + 1;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(1),
+        revision,
+        applied: host_truth,
+    })
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    // Keyboard path: focus the reload button, activate with Enter.
+    rt.update(|_s, tx| tx.focus("manifold-btn-Reload current".to_owned(), true));
+    rt.frame(0.016);
+    assert_eq!(
+        focused_key(&rt).as_deref(),
+        Some("manifold-btn-Reload current"),
+        "reload button keyboard-focusable"
+    );
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    rt.settle_all();
+    // Host values restored bit-exact.
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert!(!editor.stale, "reload cleared the stale mark");
+    assert_eq!(editor.draft, host_truth, "draft IS host truth bit-exact");
+    assert!(rt.find("manifold-stale").is_none(), "banner unmounted");
+    // Focus never strands on the unmounted button — it lands on an
+    // operable control row.
+    let focus = focused_key(&rt);
+    assert!(
+        focus.as_deref().is_some_and(|k| k.starts_with("manifold-param-")),
+        "focus on an operable control after reload: {focus:?}"
+    );
+    assert_ne!(
+        focus.as_deref(),
+        Some("manifold-btn-Reload current"),
+        "focus never strands on the unmounted reload button"
+    );
+}
+
+#[test]
+fn u65_first_post_reload_apply_through_mounted_surface_emits_only_new_changes() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    let mut host_truth = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    host_truth[0] = 9.0;
+    let revision = rt.state.manifold.editor.as_ref().unwrap().baseline_revision + 1;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(1),
+        revision,
+        applied: host_truth,
+    })
+    .unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::ReloadStale).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    // Re-edit through the mounted keyboard path: focus decay row, open
+    // entry, type, commit.
+    rt.update(|_s, tx| tx.focus("manifold-param-decay".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    type_text(&mut rt, "5.5");
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    rt.settle_all();
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft[0], 5.5, "mounted entry edited the draft");
+    // Apply through the mounted button — only the new change emits.
+    let before = rt.state.manifold.instance(InstanceId(1)).unwrap().revision;
+    click_scrolled(&mut rt, "manifold-btn-Apply");
+    rt.settle_all();
+    let instance = rt.state.manifold.instance(InstanceId(1)).unwrap();
+    assert_eq!(instance.revision, before + 1, "exactly one commit");
+    assert_eq!(instance.applied[0], 5.5, "the new edit landed");
+    // The host channel carries exactly one batch with exactly the new
+    // change — nothing stale, nothing extra.
+    assert_eq!(rt.state.batches.len(), 1, "one gesture batch total: {:?}", rt.state.batches);
+    let batch = &rt.state.batches[0];
+    assert_eq!(batch.len(), 1, "only the new change in the batch: {batch:?}");
+    assert!(
+        matches!(batch[0], manifold::Intent::SetParam { key: "decay", value, instance, .. } if value == 5.5 && instance == InstanceId(1)),
+        "keyed instance-bound decay intent exactly: {:?}",
+        batch[0]
+    );
+    // Host truth elsewhere preserved — no stale resurrection, no extra writes.
+    assert_eq!(instance.applied[3], host_truth[3], "untouched slots stay at host truth");
+    assert_ne!(instance.applied[0], 4.0, "stale pre-replacement value never resurrected");
+    assert!(!rt.state.manifold.editor.as_ref().unwrap().dirty(instance), "clean after apply");
+}

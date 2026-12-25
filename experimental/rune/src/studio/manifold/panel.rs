@@ -210,7 +210,13 @@ fn stale_banner<S: Host + 'static>(t: Tokens) -> El {
         .child(
             button::<S>(t, "Reload current", true)
                 .help("Discard the paused draft and reload the instrument's current state")
-                .on_press(|s: &mut S| dispatch(s, Action::ReloadStale)),
+                .on_press(|s: &mut S, tx: &mut rune::Tx| {
+                    dispatch(s, Action::ReloadStale);
+                    // U64: the banner unmounts with the reload — focus must
+                    // land on an operable control, never strand on the
+                    // unmounted button. Same target chain as post-repair.
+                    focus_after_repair::<S>(s, tx);
+                }),
         )
         .child(
             button::<S>(t, "Close editor", true)
