@@ -5277,3 +5277,132 @@ fn u56_stale_owner_refuses_even_when_everything_is_unsupported() {
         "stale owner: mounted repair mutated nothing"
     );
 }
+
+// -- U57–59 production Strings draft-handling parity (9d3b1fdd8) ----------
+// Production integrates this same module in the Studio Notes page and
+// evolves inside the integrator lane. These tests pin the parity contract
+// point by point so drift in either direction fails loudly.
+
+#[test]
+fn u57_apply_parity_with_production_strings() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Production semantics at 9d3b1fdd8, strings editor: only changed slots
+    // emit, in slot order, one batch per gesture, exactly one revision
+    // increment, undo receives the pre-apply values, redo clears.
+    let before = rt.state.manifold.instance(InstanceId(1)).unwrap();
+    let revision_before = before.revision;
+    let applied_before = before.applied;
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 2, value: 0.42 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert_eq!(intents.len(), 2, "exactly the changed slots emit: {intents:?}");
+    // Slot order, not edit order — production emits its batch in param order.
+    assert!(
+        matches!(intents[0], manifold::Intent::SetParam { key: "decay", value, instance, .. } if value == 4.0 && instance == InstanceId(1)),
+        "slot 0 first, keyed and instance-bound: {:?}",
+        intents[0]
+    );
+    assert!(
+        matches!(intents[1], manifold::Intent::SetParam { key: "pickPosition", value, .. } if value == 0.42),
+        "slot 2 second: {:?}",
+        intents[1]
+    );
+    let after = rt.state.manifold.instance(InstanceId(1)).unwrap();
+    assert_eq!(after.revision, revision_before + 1, "exactly one commit");
+    assert_eq!(after.applied[0], 4.0);
+    assert_eq!(after.applied[2], 0.42);
+    // Undo restores the exact pre-apply state; redo cleared on apply.
+    assert!(rt.state.manifold.editor.as_ref().unwrap().redo.is_empty(), "apply clears redo");
+    manifold::reduce(&mut rt.state.manifold, Action::Undo).unwrap();
+    assert_eq!(
+        rt.state.manifold.instance(InstanceId(1)).unwrap().applied,
+        applied_before,
+        "undo restores pre-apply truth bit-exact"
+    );
+    // A no-change apply emits nothing — production never writes a gesture
+    // that changes nothing.
+    let r2 = rt.state.manifold.instance(InstanceId(1)).unwrap().revision;
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    // After undo the draft differs again — re-apply honestly: cancel first.
+    manifold::reduce(&mut rt.state.manifold, Action::Cancel).unwrap();
+    let intents2 = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert!(intents2.is_empty(), "clean apply emits zero intents: {intents2:?}");
+    let _ = (intents, r2);
+}
+
+#[test]
+fn u58_cancel_parity_with_production_strings() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Production semantics: cancel drops the draft — nothing was ever
+    // written — the session STAYS OPEN against current host state, and
+    // entry plus pending switch are cleared with it.
+    let applied_before = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    let revision_before = rt.state.manifold.instance(InstanceId(1)).unwrap().revision;
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    // Arm a preset switch and open an entry so the clearing is observable.
+    manifold::reduce(&mut rt.state.manifold, Action::SelectPreset(0)).ok();
+    rt.state.manifold.editor.as_mut().unwrap().pending_switch = Some(0);
+    manifold::reduce(&mut rt.state.manifold, Action::BeginEntry { param: 1, seed: "2".into() }).unwrap();
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::Cancel).unwrap();
+    assert!(intents.is_empty(), "cancel never emits — nothing was written");
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert_eq!(editor.draft, applied_before, "draft restored to applied truth bit-exact");
+    assert!(editor.entry.is_none(), "entry session cleared");
+    assert!(editor.pending_switch.is_none(), "armed switch cleared");
+    let instance = rt.state.manifold.instance(InstanceId(1)).unwrap();
+    assert_eq!(instance.revision, revision_before, "no commit, revision untouched");
+    assert_eq!(instance.applied, applied_before, "applied truth untouched");
+}
+
+#[test]
+fn u59_owner_change_parity_and_armed_switch_cannot_overwrite_stale_draft() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Dirty the draft and arm a preset switch — the exact production
+    // sequence that must not survive replacement.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    rt.state.manifold.editor.as_mut().unwrap().pending_switch = Some(0);
+    // An echo replacement at the SAME baseline revision is not an owner
+    // change: production stales only when the revision actually moves.
+    let applied = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    let baseline = rt.state.manifold.editor.as_ref().unwrap().baseline_revision;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(1),
+        revision: baseline,
+        applied,
+    })
+    .unwrap();
+    assert!(!rt.state.manifold.editor.as_ref().unwrap().stale, "echo replacement never stales");
+    // A real owner change: revision moves underneath the draft.
+    let mut applied2 = applied;
+    applied2[0] = 9.0;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(1),
+        revision: baseline + 1,
+        applied: applied2,
+    })
+    .unwrap();
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert!(editor.stale, "owner change marks the draft stale");
+    // Production parity (9d3b1fdd8): the armed switch is cleared with the
+    // replacement — confirming it would overwrite the stale draft with
+    // preset values, bypassing the reload-or-close decision.
+    assert!(
+        editor.pending_switch.is_none(),
+        "armed switch never survives an owner change"
+    );
+    // Confirm-as-sequenced is now impossible: nothing is armed, and the
+    // stale draft survives bit-exact for the musician's explicit decision.
+    let err = manifold::reduce(&mut rt.state.manifold, Action::ConfirmSwitch).unwrap_err();
+    assert!(matches!(err, manifold::Refusal::NoEditor), "nothing armed to confirm: {err:?}");
+    assert_eq!(
+        rt.state.manifold.editor.as_ref().unwrap().draft[0],
+        4.0,
+        "stale draft preserved — the musician decides, not the preset"
+    );
+}

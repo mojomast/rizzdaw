@@ -1995,8 +1995,14 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
                 && editor.baseline_revision != revision
             {
                 // Never overwrite the draft silently: mark it stale and let
-                // the musician decide.
+                // the musician decide. An armed preset switch must not
+                // survive the replacement either (U57–59, production parity
+                // at 9d3b1fdd8): confirming it would overwrite the stale
+                // draft with preset values, bypassing the reload-or-close
+                // decision the stale contract promises. The stale decision
+                // supersedes the switch decision.
                 editor.stale = true;
+                editor.pending_switch = None;
             }
             if let Some(parked) = state.parked.get_mut(&instance)
                 && parked.baseline_revision != revision
