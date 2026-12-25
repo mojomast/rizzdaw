@@ -489,7 +489,8 @@ pub(super) fn view(
         }
         let reason = ep.unsupported_reason.as_deref();
         let suffix = reason.unwrap_or(if active { "Routed" } else { "" });
-        let mut full = format!("{} → {}", model.sources[0].label, ep.label);
+        let destination = send_choice_label(s, strip, target, &ep.label);
+        let mut full = format!("{} → {destination}", model.sources[0].label);
         if !suffix.is_empty() {
             full.push_str(" · ");
             full.push_str(suffix);
@@ -519,7 +520,7 @@ pub(super) fn view(
                 },
             )
             .child(
-                text(ep.label.clone())
+                text(destination)
                     .font(CAPTION)
                     .color(if reason.is_some() {
                         t.secondary

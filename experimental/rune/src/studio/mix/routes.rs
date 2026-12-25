@@ -178,9 +178,9 @@ pub(super) fn trigger(
     } else if track_label(&strip.destinations, strip.track).is_some() {
         "No sends in · Send here → choose a source".into()
     } else if strip.destinations.is_empty() {
-        "+ Send · add a reverb or delay return".into()
+        "+ Send · create a new return".into()
     } else {
-        "+ Send · choose a bus or add a wet return".into()
+        "+ Send · existing bus or new return".into()
     };
     let label = format!("Open sends and returns (R) · {name} · {summary}");
     let (action, name_x) = if width >= 258. {
@@ -392,10 +392,10 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
                 body = body.child(
                     route_action(
                         "mix-route-add".into(),
-                        format!("Choose a bus for {name}"),
-                        "+ Send · choose a bus",
+                        format!("Send from {name} to an existing return or bus"),
+                        if inner < 260. { "Send to existing bus" } else { "Send to existing return or bus" },
                         [inner, 24.],
-                        "Choose a tap, then confirm a destination.".into(),
+                        "Choose an existing destination and confirm the send. No new return is created.".into(),
                         t,
                     )
                     .on_press(move |s: &mut Studio, tx: &mut Tx| review(s, owner, index, None, tx))
@@ -403,7 +403,11 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
                 );
                 y += 29.;
             }
-            let hint = "Add a 100% wet return, then confirm the send";
+            let hint = if inner < 260. {
+                "Create a new wet return"
+            } else {
+                "Create a new return, then confirm the send"
+            };
             body = body.child(
                 text(hint)
                     .font(CAPTION)
@@ -415,16 +419,21 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
             );
             y += 19.;
             let half = (inner - 6.) / 2.;
-            for (kind, key, label, x) in [
-                (ReturnKind::Reverb, "reverb", "+ Reverb", 0.),
-                (ReturnKind::Delay, "delay", "+ Delay", half + 6.),
+            for (kind, key, effect, x) in [
+                (ReturnKind::Reverb, "reverb", "Reverb", 0.),
+                (ReturnKind::Delay, "delay", "Delay", half + 6.),
             ] {
-                let help = "Creates a return now. Review Post-fader at -12 dB next; cancel to leave the return unconnected.";
+                let label = if half < 145. {
+                    format!("New {effect}")
+                } else {
+                    format!("New {effect} return")
+                };
+                let help = "Creates a 100% wet return now. Review the post-fader send at -12 dB next. Cancelling the send leaves the new return unconnected.";
                 body = body.child(
                     route_action(
                         format!("mix-route-{key}"),
-                        format!("{label} · {hint}"),
-                        label,
+                        format!("Create a new {effect} return, then review the send from {name}"),
+                        &label,
                         [half, 24.],
                         help.into(),
                         t,

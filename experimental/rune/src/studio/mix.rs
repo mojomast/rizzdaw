@@ -1630,6 +1630,25 @@ fn track_label(entries: &[(TrackId, String)], id: TrackId) -> Option<&str> {
         .map(|(_, name)| name.as_str())
 }
 
+// Keep duplicate destinations distinct even when the end of the name fades.
+// Use the mixer channel number, never the search result or scroll position.
+fn send_choice_label(s: &Studio, strip: &RoutingStrip, target: TrackId, name: &str) -> String {
+    if strip
+        .destinations
+        .iter()
+        .any(|(id, other)| *id != target && other == name)
+        && let Some(index) = s
+            .song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|track| track.id() == target)
+    {
+        return format!("{:02}  {name}", index + 1);
+    }
+    name.to_owned()
+}
+
 fn fader_position(db: f32) -> f32 {
     Control::new(Parameter::Volume, db).position()
 }
@@ -2512,7 +2531,7 @@ fn send_add_button(strip: &RoutingStrip, index: usize, width: f32, height: f32, 
     let revision = strip.revision;
     route_text_button(
         send_target_key(track, index),
-        format!("Add send {} · Post-fader by default", index + 1),
+        format!("Add send {} to an existing bus · Post-fader by default", index + 1),
         if width >= 90.0 { "+ Send · Post" } else { "+ Send" },
         false,
         [width, height],
@@ -3023,7 +3042,7 @@ fn send_popup(s: &Studio, strip: &RoutingStrip, index: usize, w: f32, h: f32, t:
         .destinations
         .iter()
         .filter(|(target, _)| strip.permits_send(index, *target))
-        .map(|(target, name)| (*target, name.clone()))
+        .map(|(target, name)| (*target, send_choice_label(s, strip, *target, name)))
         .collect();
     #[cfg(not(feature = "workspace-experimental"))]
     let (row_h, row_step, list_content_h, list_h) = {
@@ -3037,7 +3056,12 @@ fn send_popup(s: &Studio, strip: &RoutingStrip, index: usize, w: f32, h: f32, t:
     let heading = match old {
         Some(slot) => format!(
             "{own}  →  {}",
-            track_label(&strip.destinations, slot.target).unwrap_or("Missing destination")
+            send_choice_label(
+                s,
+                strip,
+                slot.target,
+                track_label(&strip.destinations, slot.target).unwrap_or("Missing destination")
+            )
         ),
         None => format!(
             "{} · {} dB · {own}",
@@ -3479,7 +3503,7 @@ fn add_return_popup(t: Tokens) -> El {
         .anchored_fit("mix-add-return", Side::Bottom, Align::Start, 3.)
         .anchored_margin(6.)
         .child(
-            text("Add return")
+            text("Create a new return or group")
                 .font(MICRO)
                 .color(t.secondary)
                 .absolute(10.0, 9.0)
@@ -3522,7 +3546,7 @@ fn add_return_popup(t: Tokens) -> El {
         popup = popup.child(
             route_action(
                 key,
-                format!("Add {label}"),
+                format!("Create a new {label} without connecting a send"),
                 label,
                 [inner, row_h],
                 help.into(),
@@ -4867,7 +4891,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         s,
         route_action(
             "mix-add-return".into(),
-            "Add a return or group".into(),
+            "Create a new return or group without connecting a send".into(),
             "+ Return",
             [76.0, if WORKSPACE { 24. } else { 22. }],
             if WORKSPACE {
@@ -7084,6 +7108,50 @@ mod tests {
             assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
             assert!(rt.state.song.ctl.redo()?);
         }
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn compact_send_menu_distinguishes_creation_and_duplicate_existing_returns()
+    -> anyhow::Result<()> {
+        let (mut rt, source, returns) = routing_runtime(1)?;
+        for &id in &returns {
+            rt.state
+                .song
+                .ctl
+                .rename_track(id, "Long shared reverb return")?;
+        }
+        rt.set_viewport((254., 360.), 1.);
+        rt.frame(0.);
+        rt.click("mix-route-open");
+        rt.frame(0.016);
+        let label = |rt: &Runtime<Studio>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .and_then(|e| e.label.as_deref().map(str::to_owned))
+                .unwrap()
+        };
+        assert!(label(&rt, "mix-route-add").contains("existing return"));
+        assert!(label(&rt, "mix-route-reverb").contains("new Reverb return"));
+        assert!(label(&rt, "mix-route-delay").contains("new Delay return"));
+        let before = rt.state.song.doc().clone();
+        rt.click("mix-route-add");
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        for &id in &returns {
+            let number = before.tracks().iter().position(|t| t.id() == id).unwrap() + 1;
+            let choice = label(&rt, &format!("mix-send-choice-{source}-1-{id}"));
+            assert!(choice.contains(&format!("{number:02}  Long shared reverb return")));
+        }
+        rt.click(&format!("mix-send-choice-{source}-1-{}", returns[1]));
+        rt.frame(0.016);
+        assert_eq!(
+            routing_strip(&rt.state, source).unwrap().sends[1].target,
+            returns[1]
+        );
+        assert_eq!(rt.state.song.doc().tracks().len(), before.tracks().len());
         Ok(())
     }
 
