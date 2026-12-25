@@ -578,6 +578,77 @@ impl Grid {
         Ok(result)
     }
 
+    /// Mirror selected notes in time within explicit half-open clip source
+    /// bounds `[bounds.start, bounds.end)` using note ends:
+    /// `start' = from + to - (start + duration)`.
+    /// Strict symmetric checks guarantee every accepted edit is invertible by
+    /// running retrograde a second time with the same bounds and selection.
+    pub fn retrograde_plan(
+        &self,
+        indices: &[usize],
+        window: std::ops::Range<i64>,
+        bounds: std::ops::Range<i64>,
+    ) -> Result<Vec<Note>> {
+        let selected = self.selection_mask(indices)?;
+        let pattern_end = self.bars * BAR;
+        ensure!(
+            bounds.start >= 0 && bounds.start < bounds.end && bounds.end <= pattern_end,
+            "Bounds must be half-open source ticks within 0–{pattern_end}"
+        );
+        let playable_end = window.end.min(pattern_end);
+        let mut originals = Vec::with_capacity(indices.len());
+        let mut mirrored = Vec::with_capacity(indices.len());
+        let mut starts: HashMap<(u8, i64), i64> = HashMap::with_capacity(indices.len());
+        let mut ends: HashMap<(u8, i64), i64> = HashMap::with_capacity(indices.len());
+        for &index in indices {
+            let note = self.notes[index];
+            ensure!(note.fits(pattern_end), "Invalid selected note");
+            let release = note
+                .start
+                .checked_add(note.duration)
+                .context("Note release overflow")?;
+            ensure!(
+                note.start >= window.start && release <= playable_end,
+                "Reveal all selected notes before retrograding"
+            );
+            ensure!(
+                note.start >= bounds.start && release <= bounds.end,
+                "Selected note at tick {}–{} crosses or lies outside bounds {}–{}",
+                note.start,
+                release,
+                bounds.start,
+                bounds.end
+            );
+            if let Some(prev_end) = starts.insert((note.key, note.start), release) {
+                ensure!(
+                    prev_end == release,
+                    "Selected same-pitch notes share an attack with different releases"
+                );
+            }
+            if let Some(prev_start) = ends.insert((note.key, release), note.start) {
+                ensure!(
+                    prev_start == note.start,
+                    "Selected same-pitch notes share a release with different attacks"
+                );
+            }
+            let mirrored_start = bounds.start + (bounds.end - release);
+            let next = Note {
+                start: mirrored_start,
+                ..note
+            };
+            let next_release = next.start + next.duration;
+            ensure!(
+                next.start >= window.start && next_release <= playable_end,
+                "Retrograde would move a note outside the playable clip"
+            );
+            originals.push(note);
+            mirrored.push(next);
+        }
+        self.check_stationary(selected.clone(), &originals)?;
+        self.check_stationary(selected, &mirrored)?;
+        Ok(mirrored)
+    }
+
     /// Shorten each playable sustain independently. Match the caller's index
     /// order even for unsorted chords and doubles. Round down so every gate
     /// below 100% shortens a multi-tick note; retain one tick at minimum.
@@ -596,6 +667,42 @@ impl Grid {
             let playable = note.duration.min(end - note.start);
             note.duration = (playable * i64::from(percent) / 100).max(1);
             notes.push(note);
+        }
+        Ok(notes)
+    }
+
+    /// Reflect selected MIDI pitches about `pivot`: `2 * pivot - key`.
+    /// Rejects out-of-range pitches and new same-onset unisons with unselected
+    /// notes atomically; timing, velocity, order, and selected doubles stay intact.
+    pub fn invert_plan(&self, indices: &[usize], pivot: u8) -> Result<Vec<Note>> {
+        ensure!(pivot <= 127, "Pivot must be a MIDI pitch in 0–127");
+        let selected = self.selection_mask(indices)?;
+        let mut stationary = HashSet::new();
+        for (note, is_selected) in self.notes.iter().zip(selected) {
+            if !is_selected {
+                stationary.insert((note.start, note.key));
+            }
+        }
+        let mut notes = Vec::with_capacity(indices.len());
+        for &index in indices {
+            let before = self.notes[index];
+            let reflected = 2 * i32::from(pivot) - i32::from(before.key);
+            ensure!(
+                (0..=127).contains(&reflected),
+                "Inversion about MIDI {pivot} would move key {} to {reflected} (outside 0–127)",
+                before.key
+            );
+            let after = Note {
+                key: reflected as u8,
+                ..before
+            };
+            ensure!(
+                after.key == before.key || !stationary.contains(&(after.start, after.key)),
+                "Inversion would collide with an unselected note at tick {} key {}",
+                after.start,
+                after.key
+            );
+            notes.push(after);
         }
         Ok(notes)
     }
@@ -1463,6 +1570,28 @@ impl DocumentController {
         Ok(added)
     }
 
+    pub fn retrograde_notes(
+        &mut self,
+        source: &Arc<Clip>,
+        indices: &[usize],
+        bounds: std::ops::Range<i64>,
+    ) -> Result<usize> {
+        self.ensure_midi_batch_ready()?;
+        let window = self.midi_window(source);
+        let mut changed = 0;
+        self.change_midi(source, "Retrograde notes", |grid| {
+            let notes = grid.retrograde_plan(indices, window, bounds)?;
+            for (&index, note) in indices.iter().zip(notes) {
+                if grid.notes[index] != note {
+                    grid.notes[index] = note;
+                    changed += 1;
+                }
+            }
+            Ok(changed > 0)
+        })?;
+        Ok(changed)
+    }
+
     pub fn staccato_notes(
         &mut self,
         source: &Arc<Clip>,
@@ -1477,6 +1606,27 @@ impl DocumentController {
             for (&index, note) in indices.iter().zip(notes) {
                 if grid.notes[index].duration != note.duration {
                     grid.notes[index].duration = note.duration;
+                    changed += 1;
+                }
+            }
+            Ok(changed > 0)
+        })?;
+        Ok(changed)
+    }
+
+    pub fn invert_notes(
+        &mut self,
+        source: &Arc<Clip>,
+        indices: &[usize],
+        pivot: u8,
+    ) -> Result<usize> {
+        self.ensure_midi_batch_ready()?;
+        let mut changed = 0;
+        self.change_midi(source, "Invert notes", |grid| {
+            let notes = grid.invert_plan(indices, pivot)?;
+            for (&index, note) in indices.iter().zip(notes) {
+                if grid.notes[index].key != note.key {
+                    grid.notes[index].key = note.key;
                     changed += 1;
                 }
             }

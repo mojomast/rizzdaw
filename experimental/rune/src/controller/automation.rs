@@ -222,6 +222,85 @@ impl DocumentController {
         self.store_lane(target, owner, lane, "Edit effect automation range")
     }
 
+    /// Copy only the points in `source` to an empty, disjoint half-open interval.
+    /// Preserve offsets, values and shapes without synthesizing boundary points.
+    /// Neighboring points still determine interpolation at the edges.
+    #[allow(clippy::too_many_arguments)]
+    pub fn copy_automation_segment(
+        &mut self,
+        snapshot: &std::sync::Arc<Document>,
+        revision: u64,
+        target: DeviceTarget,
+        device: DeviceId,
+        key: &str,
+        source: std::ops::Range<i64>,
+        destination: i64,
+    ) -> Result<usize> {
+        ensure!(
+            std::sync::Arc::ptr_eq(snapshot, self.project())
+                && revision == self.document_revision(),
+            "Project changed · select again"
+        );
+        ensure!(
+            !self.history.in_gesture(),
+            "Finish the current gesture first"
+        );
+        ensure!(source.start >= 0 && destination >= 0, "Ticks start at zero");
+        ensure!(source.start < source.end, "End tick must follow start");
+        let len = source
+            .end
+            .checked_sub(source.start)
+            .context("Invalid automation range")?;
+        let dest_end = destination
+            .checked_add(len)
+            .context("Point exceeds timeline")?;
+        ensure!(
+            source.end <= destination || dest_end <= source.start,
+            "Destination overlaps the source range"
+        );
+        let Resolved {
+            owner,
+            desc,
+            mut lane,
+            ..
+        } = self.resolve_automation(target, device, key)?;
+        let lower = |tick| lane.points.partition_point(|p| p.tick < tick);
+        ensure!(
+            lower(destination) == lower(dest_end),
+            "Destination range occupied · choose an empty range"
+        );
+        let mut copied: Vec<Point> = lane
+            .points
+            .iter()
+            .filter(|p| source.contains(&p.tick))
+            .map(|p| {
+                let offset = p.tick - source.start;
+                let tick = destination
+                    .checked_add(offset)
+                    .context("Point exceeds timeline")?;
+                ensure!(
+                    (f64::from(desc.min)..=f64::from(desc.max)).contains(&p.value),
+                    "Invalid automation value"
+                );
+                Ok(Point { tick, ..*p })
+            })
+            .collect::<Result<_>>()?;
+        ensure!(!copied.is_empty(), "No points in this range");
+        let count = copied.len();
+        ensure!(
+            lane.points.len() + count <= rizz_engine::automation::MAX_POINTS,
+            "Lane point limit reached"
+        );
+        lane.points.append(&mut copied);
+        lane.points.sort_unstable_by_key(|p| p.tick);
+        ensure!(
+            lane.points.windows(2).all(|w| w[0].tick < w[1].tick),
+            "Destination tick occupied · choose a clear position"
+        );
+        self.store_lane(target, owner, lane, "Copy effect automation points")?;
+        Ok(count)
+    }
+
     /// Renew the engine's short monitoring lease without editing the base
     /// parameter or compiling a plan for each sample.
     pub fn monitor_automation(&self, lane: &Lane, value: Option<f64>) {
@@ -541,6 +620,543 @@ mod tests {
             assert!(c.edit_automation(t, id, "freq_hz", None, Some(A)).is_err());
             assert!(Arc::ptr_eq(&doc, c.project()));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn copy_segment_preserves_curve_shape_timing_manual_base_unrelated_lanes_and_reopen()
+    -> Result<()> {
+        let (_dir, mut c) = session()?;
+        let t0_id = c.project().tracks()[0].id();
+        let t0 = DeviceTarget::Track(t0_id);
+        let t1_id = c.add_track("Unrelated track")?;
+        let t1 = DeviceTarget::Track(t1_id);
+        let master = DeviceTarget::Master;
+
+        let gain = c.insert_builtin(t0, 0, BuiltinKind::GainPan)?;
+        let filter = c.insert_builtin(t0, 1, BuiltinKind::Filter)?;
+        let t1_filter = c.insert_builtin(t1, 0, BuiltinKind::Filter)?;
+        let master_filter = c.insert_builtin(master, 0, BuiltinKind::Filter)?;
+
+        c.set_builtin_param(t0, gain, "gain_db", -9.0)?;
+        c.set_builtin_param(t0, gain, "pan", -0.25)?;
+        c.set_builtin_param(t0, filter, "freq_hz", 1200.0)?;
+
+        let source_points = [
+            Point {
+                tick: 120,
+                value: 400.0,
+                shape: Shape::Curved,
+            },
+            Point {
+                tick: 480,
+                value: 1600.0,
+                shape: Shape::Linear,
+            },
+            Point {
+                tick: 960,
+                value: 800.0,
+                shape: Shape::Step,
+            },
+        ];
+        for pt in source_points {
+            c.edit_automation(t0, filter, "freq_hz", None, Some(pt))?;
+        }
+
+        // Unrelated lanes on same track, another track, and master.
+        let pan_points = [
+            Point {
+                tick: 0,
+                value: -0.5,
+                shape: Shape::Linear,
+            },
+            Point {
+                tick: 960,
+                value: 0.5,
+                shape: Shape::Step,
+            },
+        ];
+        for pt in pan_points {
+            c.edit_automation(t0, gain, "pan", None, Some(pt))?;
+        }
+        c.edit_automation(t1, t1_filter, "freq_hz", None, Some(A))?;
+        c.edit_automation(master, master_filter, "freq_hz", None, Some(B))?;
+
+        let before = c.project().clone();
+        let before_rev = c.document_revision();
+        let depth = c.undo_stack().undo_len();
+
+        // Copy half-open [0, 960) to disjoint [1920, 2880); tick 960 is excluded.
+        let copied =
+            c.copy_automation_segment(&before, before_rev, t0, filter, "freq_hz", 0..960, 1920)?;
+        assert_eq!(copied, 2);
+        assert_eq!(c.undo_stack().undo_len(), depth + 1);
+        assert_ne!(c.document_revision(), before_rev);
+
+        let expected = vec![
+            source_points[0],
+            source_points[1],
+            source_points[2],
+            Point {
+                tick: 2040,
+                value: 400.0,
+                shape: Shape::Curved,
+            },
+            Point {
+                tick: 2400,
+                value: 1600.0,
+                shape: Shape::Linear,
+            },
+        ];
+        assert_eq!(c.automation_lane(t0, filter, "freq_hz")?.points, expected);
+
+        // Manual base values and unrelated lanes remain untouched.
+        let track0 = c.project().track(t0_id).context("missing track 0")?;
+        let gain_slot = track0.devices().iter().find(|d| d.id() == gain).unwrap();
+        let filter_slot = track0.devices().iter().find(|d| d.id() == filter).unwrap();
+        assert_eq!(gain_slot.params().get("gain_db"), Some(-9.0));
+        assert_eq!(gain_slot.params().get("pan"), Some(-0.25));
+        assert_eq!(filter_slot.params().get("freq_hz"), Some(1200.0));
+        assert_eq!(c.automation_lane(t0, gain, "pan")?.points, pan_points);
+        assert_eq!(c.automation_lane(t1, t1_filter, "freq_hz")?.points, [A]);
+        assert_eq!(
+            c.automation_lane(master, master_filter, "freq_hz")?.points,
+            [B]
+        );
+
+        // Single undo restores the exact prior document Arc; redo restores the copied segment.
+        assert!(c.undo()?);
+        assert!(Arc::ptr_eq(&before, c.project()));
+        assert_eq!(
+            c.automation_lane(t0, filter, "freq_hz")?.points,
+            source_points
+        );
+        assert!(c.redo()?);
+        assert_eq!(c.automation_lane(t0, filter, "freq_hz")?.points, expected);
+
+        // Cold reopen via save_copy preserves copied curve, manual base, and unrelated lanes.
+        let saved = c.save_copy()?;
+        let reopened = DocumentController::open(saved, true)?;
+        assert_eq!(
+            reopened.automation_lane(t0, filter, "freq_hz")?.points,
+            expected
+        );
+        let reopened_t0 = reopened.project().track(t0_id).context("missing track 0")?;
+        assert_eq!(
+            reopened_t0
+                .devices()
+                .iter()
+                .find(|d| d.id() == filter)
+                .unwrap()
+                .params()
+                .get("freq_hz"),
+            Some(1200.0)
+        );
+        assert_eq!(
+            reopened_t0
+                .devices()
+                .iter()
+                .find(|d| d.id() == gain)
+                .unwrap()
+                .params()
+                .get("gain_db"),
+            Some(-9.0)
+        );
+        assert_eq!(
+            reopened.automation_lane(t0, gain, "pan")?.points,
+            pan_points
+        );
+        assert_eq!(
+            reopened.automation_lane(t1, t1_filter, "freq_hz")?.points,
+            [A]
+        );
+        assert_eq!(
+            reopened
+                .automation_lane(master, master_filter, "freq_hz")?
+                .points,
+            [B]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn copy_segment_rejects_stale_owners_revisions_overlaps_and_duplicate_ticks_preserving_redo()
+    -> Result<()> {
+        let (_dir, mut c) = session()?;
+        let t0_id = c.project().tracks()[0].id();
+        let t0 = DeviceTarget::Track(t0_id);
+        let filter = c.insert_builtin(t0, 0, BuiltinKind::Filter)?;
+        for pt in [
+            Point {
+                tick: 120,
+                value: 400.0,
+                shape: Shape::Curved,
+            },
+            Point {
+                tick: 480,
+                value: 1600.0,
+                shape: Shape::Linear,
+            },
+            Point {
+                tick: 960,
+                value: 800.0,
+                shape: Shape::Step,
+            },
+            Point {
+                tick: 2040,
+                value: 1000.0,
+                shape: Shape::Linear,
+            },
+        ] {
+            c.edit_automation(t0, filter, "freq_hz", None, Some(pt))?;
+        }
+        // Populate redo stack so refusals must preserve both undo and redo history.
+        let older_snapshot = c.project().clone();
+        c.set_pan(t0_id, 0.25)?;
+        assert!(c.undo()?);
+        let before = c.project().clone();
+        assert!(Arc::ptr_eq(&older_snapshot, &before));
+        let rev = c.document_revision();
+        let undo_len = c.undo_stack().undo_len();
+        let redo_len = c.undo_stack().redo_len();
+        assert!(undo_len > 0 && redo_len > 0);
+
+        let assert_unchanged = |c: &DocumentController| {
+            assert!(Arc::ptr_eq(&before, c.project()));
+            assert_eq!(c.document_revision(), rev);
+            assert_eq!(c.undo_stack().undo_len(), undo_len);
+            assert_eq!(c.undo_stack().redo_len(), redo_len);
+        };
+
+        // Overlapping destination intervals.
+        for (range, dest) in [(0..960, 0), (0..960, 480), (960..1920, 480)] {
+            let err = c
+                .copy_automation_segment(&before, rev, t0, filter, "freq_hz", range, dest)
+                .unwrap_err();
+            assert!(err.to_string().contains("overlaps"), "{err}");
+            assert_unchanged(&c);
+        }
+
+        // Occupied start, leading gap, interleaved point, and last included tick.
+        for dest in [2040, 2000, 1800, 1081] {
+            let err = c
+                .copy_automation_segment(&before, rev, t0, filter, "freq_hz", 0..960, dest)
+                .unwrap_err();
+            assert!(err.to_string().contains("occupied"), "{err}");
+            assert_unchanged(&c);
+        }
+
+        // Duplicate destination tick (120 + 1920 == 2040, already occupied).
+        let err = c
+            .copy_automation_segment(&before, rev, t0, filter, "freq_hz", 0..960, 1920)
+            .unwrap_err();
+        assert!(err.to_string().contains("occupied"), "{err}");
+        assert_unchanged(&c);
+
+        // Empty selection and invalid bounds.
+        for (range, dest) in [
+            (500..900, 3000),
+            (960..960, 3000),
+            (-1..960, 3000),
+            (0..960, -1),
+        ] {
+            assert!(
+                c.copy_automation_segment(&before, rev, t0, filter, "freq_hz", range, dest)
+                    .is_err()
+            );
+            assert_unchanged(&c);
+        }
+
+        // Stale revision even when Arc pointer matches.
+        assert!(
+            c.copy_automation_segment(
+                &before,
+                rev.saturating_sub(1),
+                t0,
+                filter,
+                "freq_hz",
+                0..960,
+                3000
+            )
+            .is_err()
+        );
+        assert_unchanged(&c);
+
+        // Stale owner: wrong target and nonexistent device.
+        assert!(
+            c.copy_automation_segment(
+                &before,
+                rev,
+                DeviceTarget::Master,
+                filter,
+                "freq_hz",
+                0..960,
+                3000,
+            )
+            .is_err()
+        );
+        assert_unchanged(&c);
+        assert!(
+            c.copy_automation_segment(&before, rev, t0, DeviceId::new(), "freq_hz", 0..960, 3000,)
+                .is_err()
+        );
+        assert_unchanged(&c);
+
+        // Redo entry survived all atomic refusals intact.
+        assert!(c.redo()?);
+        assert_eq!(c.project().track(t0_id).unwrap().pan(), 0.25);
+        Ok(())
+    }
+
+    #[test]
+    fn copy_points_preserves_excluded_end_and_uses_destination_interpolation() -> Result<()> {
+        let (_dir, mut c) = session()?;
+        let target = DeviceTarget::Track(c.project().tracks()[0].id());
+        let filter = c.insert_builtin(target, 0, BuiltinKind::Filter)?;
+        let points =
+            [(120, 400.), (480, 1600.), (960, 800.), (2040, 2000.)].map(|(tick, value)| Point {
+                tick,
+                value,
+                shape: Shape::Linear,
+            });
+        for point in points {
+            c.edit_automation(target, filter, "freq_hz", None, Some(point))?;
+        }
+        let before = c.project().clone();
+        let revision = c.document_revision();
+        let count =
+            c.copy_automation_segment(&before, revision, target, filter, "freq_hz", 0..960, 1080)?;
+        assert_eq!(count, 2);
+        let lane = c.automation_lane(target, filter, "freq_hz")?;
+        assert_eq!(
+            lane.points,
+            vec![
+                points[0],
+                points[1],
+                points[2],
+                Point {
+                    tick: 1200,
+                    ..points[0]
+                },
+                Point {
+                    tick: 1560,
+                    ..points[1]
+                },
+                points[3]
+            ]
+        );
+        // The two linear tails meet different endpoints. No boundary guards are added.
+        assert_eq!(lane.at(720), Some(1200.));
+        assert_eq!(lane.at(1800), Some(1800.));
+        assert_eq!(lane.at(2040), Some(2000.));
+        Ok(())
+    }
+
+    #[test]
+    fn copy_segment_rendered_curve_matches_source_and_cold_reopen_numerically() -> Result<()> {
+        use rizz_core::{ConstantTempoMap, Ticks, TimeMap};
+        use rizz_engine::{
+            DspProcessorFactory, EngineConfig, MediaCacheProvider, NoPlugins, OfflineRenderer,
+            compile,
+        };
+
+        let (dir, mut c) = session()?;
+        let rate = 48_000_u32;
+        let wav_path = dir.0.join("dc_half.wav");
+        {
+            let spec = hound::WavSpec {
+                channels: 2,
+                sample_rate: rate,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            };
+            let mut writer = hound::WavWriter::create(&wav_path, spec)?;
+            for _ in 0..(rate * 3) {
+                writer.write_sample(0.5_f32)?;
+                writer.write_sample(0.5_f32)?;
+            }
+            writer.finalize()?;
+        }
+
+        let t0_id = c.project().tracks()[0].id();
+        let t0 = DeviceTarget::Track(t0_id);
+        c.import_audio(&wav_path, t0_id, 0)?;
+
+        // Automated GainPan (gain_db) with non-default manual base (-12 dB),
+        // plus an unrelated Filter lane to verify isolation during render.
+        let gain = c.insert_builtin(t0, 0, BuiltinKind::GainPan)?;
+        let filter = c.insert_builtin(t0, 1, BuiltinKind::Filter)?;
+        c.set_builtin_param(t0, gain, "gain_db", -12.0)?;
+        c.set_builtin_param(t0, filter, "freq_hz", 18_000.0)?;
+        c.edit_automation(
+            t0,
+            filter,
+            "freq_hz",
+            None,
+            Some(Point {
+                tick: 0,
+                value: 18_000.0,
+                shape: Shape::Step,
+            }),
+        )?;
+
+        let source_curve = [
+            Point {
+                tick: 0,
+                value: -18.0,
+                shape: Shape::Curved,
+            },
+            Point {
+                tick: 480,
+                value: -6.0,
+                shape: Shape::Linear,
+            },
+            Point {
+                tick: 960,
+                value: 0.0,
+                shape: Shape::Step,
+            },
+            Point {
+                tick: 1440,
+                value: -18.0,
+                shape: Shape::Step,
+            },
+        ];
+        for pt in source_curve {
+            c.edit_automation(t0, gain, "gain_db", None, Some(pt))?;
+        }
+
+        let total_frames = 96_000_usize; // 2.0 s = 3840 ticks at 120 BPM
+        let render = |ctl: &DocumentController| -> Result<(Vec<f32>, blake3::Hash)> {
+            let plan = compile(
+                ctl.project(),
+                &MediaCacheProvider::new(ctl.audio.cache.clone()),
+                &DspProcessorFactory::new(),
+                &NoPlugins,
+                EngineConfig::new(rate, 256),
+            )
+            .map_err(|r| anyhow::anyhow!("compile failed: {:?}", r.errors))?;
+            let mut offline = OfflineRenderer::new(Arc::new(plan), 256)?;
+            let (left, right) = offline.render(total_frames);
+            assert_eq!(left.len(), total_frames);
+            assert_eq!(right.len(), total_frames);
+            let mut hasher = blake3::Hasher::new();
+            for (&l, &r) in left.iter().zip(&right) {
+                hasher.update(&l.to_le_bytes());
+                hasher.update(&r.to_le_bytes());
+            }
+            Ok((left, hasher.finalize()))
+        };
+
+        let (before_pcm, before_hash) = render(&c)?;
+        let snapshot = c.project().clone();
+        let rev = c.document_revision();
+        // Copy [0, 1440) (Curved, Linear, Step) to disjoint [1920, 3360).
+        let copied =
+            c.copy_automation_segment(&snapshot, rev, t0, gain, "gain_db", 0..1440, 1920)?;
+        assert_eq!(copied, 3);
+
+        let (after_pcm, after_hash) = render(&c)?;
+        assert_ne!(before_hash, after_hash);
+
+        let saved = c.save_copy()?;
+        let reopened = DocumentController::open(saved, true)?;
+        let (reopened_pcm, reopened_hash) = render(&reopened)?;
+
+        // Bit-for-bit parity between pre-save post-copy and cold-reopened render.
+        assert_eq!(after_hash, reopened_hash);
+        let max_reopen_diff = after_pcm
+            .iter()
+            .zip(&reopened_pcm)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert_eq!(max_reopen_diff, 0.0);
+
+        let map = ConstantTempoMap::new(c.project().tempo(), rate)?;
+        let sample_at = |tick: i64| map.ticks_to_samples(Ticks(tick)).get() as usize;
+
+        // Source region [0, 1440) is unchanged by the disjoint copy.
+        let src_end = sample_at(1440);
+        let max_src_diff = before_pcm[..src_end]
+            .iter()
+            .zip(&after_pcm[..src_end])
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert_eq!(max_src_diff, 0.0);
+
+        // Disjoint destination [1920, 3360) reproduces the exact source curve
+        // (sample-accurate after initial filter/DC settle at tick >= 120).
+        let settle = sample_at(120);
+        let dst_start = sample_at(1920);
+        let segment_len = sample_at(1440) - settle;
+        let max_curve_diff = after_pcm[settle..settle + segment_len]
+            .iter()
+            .zip(&after_pcm[dst_start + settle..dst_start + settle + segment_len])
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            max_curve_diff < 1e-4,
+            "copied curve PCM diverged from source by {max_curve_diff}"
+        );
+        println!(
+            "render_evidence before_blake3={} after_blake3={} reopened_blake3={} max_reopen_diff={} max_src_diff={} max_curve_diff={:.6e}",
+            before_hash.to_hex(),
+            after_hash.to_hex(),
+            reopened_hash.to_hex(),
+            max_reopen_diff,
+            max_src_diff,
+            max_curve_diff,
+        );
+
+        // Check concrete probe points on Curved (240 / 2160), Linear (720 / 2640),
+        // and Step (1200 / 3120) against expected dB-to-linear ratios.
+        let lane = reopened.automation_lane(t0, gain, "gain_db")?;
+        for (src_tick, dst_tick, expected_db) in [
+            (240, 2160, -12.0), // Curved smoothstep midpoint of -18..-6 is -12 dB
+            (720, 2640, -3.0),  // Linear midpoint of -6..0 is -3 dB
+            (1200, 3120, 0.0),  // Step hold at 0 dB
+        ] {
+            assert!((lane.at(src_tick).unwrap() - expected_db).abs() < 1e-9);
+            assert!((lane.at(dst_tick).unwrap() - expected_db).abs() < 1e-9);
+            let s_src = after_pcm[sample_at(src_tick)];
+            let s_dst = reopened_pcm[sample_at(dst_tick)];
+            let s_before_dst = before_pcm[sample_at(dst_tick)];
+            assert!((s_src - s_dst).abs() < 1e-4);
+            assert!(
+                s_dst > s_before_dst * 1.5,
+                "tick {dst_tick}: expected copied curve ({s_dst}) well above pre-copy hold ({s_before_dst})"
+            );
+        }
+
+        // Manual base value on GainPan and unrelated Filter lane survived cold reopen.
+        let t0_reopened = reopened.project().track(t0_id).context("missing track 0")?;
+        assert_eq!(
+            t0_reopened
+                .devices()
+                .iter()
+                .find(|d| d.id() == gain)
+                .unwrap()
+                .params()
+                .get("gain_db"),
+            Some(-12.0)
+        );
+        assert_eq!(
+            reopened.automation_lane(t0, filter, "freq_hz")?.points,
+            [Point {
+                tick: 0,
+                value: 18_000.0,
+                shape: Shape::Step,
+            }]
+        );
+        eprintln!(
+            "P7_RENDER_EVIDENCE before_blake3={} after_blake3={} reopened_blake3={} max_reopen_diff={} max_src_diff={} max_curve_diff={:.6e}",
+            before_hash.to_hex(),
+            after_hash.to_hex(),
+            reopened_hash.to_hex(),
+            max_reopen_diff,
+            max_src_diff,
+            max_curve_diff,
+        );
         Ok(())
     }
 }

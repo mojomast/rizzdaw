@@ -351,6 +351,7 @@ pub(super) fn view(s: &Studio, p: &Palette, grid: &Grid, w: f32, h: f32) -> Opti
             stops.extend([
                 "wui-ntb-selection-quantize-strength-entry",
                 "wui-ntb-selection-quantize-strength-reset",
+                "notes-retrograde",
                 "wui-ntb-selection-cancel",
             ]);
             let i = stops.iter().position(|&k| tx.focus_within(k)).unwrap_or(0);
@@ -402,14 +403,36 @@ pub(super) fn view(s: &Studio, p: &Palette, grid: &Grid, w: f32, h: f32) -> Opti
         );
         x += 84.;
     }
+    let retro_w = 78.;
+    let retro_x = (width - retro_w * p.scale - 10.).max(x + 4.);
+    let hint_w = (retro_x - x - 6.).max(0.);
+    let retro_btn = p
+        .control("notes-retrograde", "Retrograde", retro_w, false, |_| {})
+        .label("Retrograde selected notes within half-open clip source ticks [from, to) · Grid: X")
+        .help("Mirror selected notes in time within explicit half-open clip source tick bounds")
+        .on_press(move |s: &mut Studio, tx: &mut Tx| {
+            let valid = s
+                .notes
+                .tools
+                .as_ref()
+                .is_some_and(|d| d.region.id() == session && d.resolve(s).is_some());
+            if valid {
+                s.notes.tools = None;
+                length::retrograde_entry(s, tx);
+                tx.instant();
+            }
+        })
+        .absolute(retro_x, 8.);
     Some(
-        panel.child(
-            p.label(&hint, 12., 600., p.ink)
-                .key("notes-transform-hint")
-                .help(hint)
-                .size(width - x - 10., 22.)
-                .truncate()
-                .absolute(x, 12.),
-        ),
+        panel
+            .child(
+                p.label(&hint, 12., 600., p.ink)
+                    .key("notes-transform-hint")
+                    .help(hint)
+                    .size(hint_w, 22.)
+                    .truncate()
+                    .absolute(x, 12.),
+            )
+            .child(retro_btn),
     )
 }

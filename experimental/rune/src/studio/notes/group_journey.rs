@@ -3282,3 +3282,508 @@ fn zoom_falls_back_to_primary_when_no_aligned_window_fits_the_group() -> anyhow:
     );
     Ok(())
 }
+
+#[test]
+fn transform_entries_keep_octave_and_other_transform_shortcuts_local() -> anyhow::Result<()> {
+    use rune::{Key, KeyEvent};
+    let mut rt = selected_pair()?;
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let invert = KeyEvent {
+        key: Key::Command('i'),
+        mods: Mods {
+            ctrl: true,
+            cmd: true,
+            shift: true,
+            ..Default::default()
+        },
+    };
+    let octave = KeyEvent {
+        key: Key::Up,
+        mods: Mods {
+            alt: true,
+            shift: true,
+            ..Default::default()
+        },
+    };
+    let send = |rt: &mut Runtime<Studio>, event: KeyEvent| {
+        rt.key(event.clone());
+        rt.key_up(event);
+        rt.frame(0.016);
+    };
+    rt.update(|_, tx| tx.focus("notes-grid", true));
+    rt.frame(0.016);
+    send(&mut rt, invert.clone());
+    rt.update(|_, tx| assert!(tx.text_focused()));
+    send(&mut rt, octave.clone());
+    key(&mut rt, Key::Text("x".into()));
+    assert!(rt.find("notes-invert-entry").is_some());
+    assert!(rt.find("notes-retrograde-entry").is_none());
+    key(&mut rt, Key::Escape);
+    key(&mut rt, Key::Text("x".into()));
+    rt.update(|_, tx| assert!(tx.text_focused()));
+    send(&mut rt, invert);
+    send(&mut rt, octave.clone());
+    assert!(rt.find("notes-retrograde-entry").is_some());
+    assert!(rt.find("notes-invert-entry").is_none());
+    key(&mut rt, Key::Escape);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+
+    // Escape returns ownership to the grid, including the octave chord.
+    send(&mut rt, octave);
+    let notes = published(&rt.state);
+    assert_eq!((notes[0].0, notes[1].0), (76, 78));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    assert_pair_selected(&rt.state);
+    Ok(())
+}
+
+#[test]
+fn invert_shortcut_previews_commits_recovers_on_double_apply_and_restores_selection()
+-> anyhow::Result<()> {
+    let mut rt = selected_pair()?;
+    let original = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let grid = Controller::midi_grid(current(&rt.state).unwrap())?;
+    let before = published(&rt.state);
+    // selected_pair selects indices [0, 1] with primary = 1 (F#4 = 66) and partner = 0 (E4 = 64).
+    assert_eq!(
+        selected_note_index(&rt.state, current(&rt.state).unwrap()),
+        Some(1)
+    );
+    let shortcut = rune::KeyEvent {
+        key: rune::Key::Command('i'),
+        mods: Mods {
+            ctrl: true,
+            cmd: true,
+            shift: true,
+            ..Default::default()
+        },
+    };
+    rt.update(|_, tx| tx.focus("notes-grid", true));
+    rt.frame(0.016);
+    rt.key(shortcut.clone());
+    rt.key_up(shortcut.clone());
+    rt.frame(0.016);
+
+    // Entry opens with primary pitch disclosed as both pitch name and MIDI number.
+    assert!(rt.find("notes-invert-entry").is_some());
+    assert!(rt.state.notice.contains("F#4 (66)"), "{}", rt.state.notice);
+    assert!(rt.find("roll-repeat-ghost-0").is_some());
+    assert!(rt.find("roll-repeat-ghost-1").is_some());
+    let default_preview = super::length::preview(&rt.state, &grid).unwrap();
+    // About pivot 66: 64 -> 68, 66 -> 66.
+    assert_eq!((default_preview[0].key, default_preview[1].key), (68, 66));
+
+    // While text is focused, piano/transport/clip/note shortcuts must not fire.
+    let playing_before = rt.state.playing;
+    let position_before = rt.state.position;
+    let clip_before = current(&rt.state).unwrap().id();
+    for ch in ["c", "r", "i", " ", "a"] {
+        key(&mut rt, rune::Key::Text(ch.into()));
+    }
+    assert_eq!(rt.state.playing, playing_before);
+    assert_eq!(rt.state.position, position_before);
+    assert_eq!(current(&rt.state).unwrap().id(), clip_before);
+    assert!(rt.find("notes-invert-entry").is_some());
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+
+    // Invalid and overflowing pivots show refusal error state and leave document untouched.
+    for bad in ["128", "-1", "H4", "0", "127"] {
+        key(&mut rt, rune::Key::Command('a'));
+        rt.paste(bad);
+        rt.frame(0.016);
+        assert!(
+            super::length::preview(&rt.state, &grid).is_none(),
+            "bad={bad}"
+        );
+        key(&mut rt, rune::Key::Enter);
+        assert!(rt.find("notes-invert-entry").is_some(), "bad={bad}");
+        assert!(Arc::ptr_eq(&original, rt.state.song.doc()), "bad={bad}");
+    }
+
+    // Pitch-name entry "C4" previews about MIDI 60: 64 -> 56, 66 -> 54.
+    key(&mut rt, rune::Key::Command('a'));
+    rt.paste("C4");
+    rt.frame(0.016);
+    assert!(
+        rt.state.notice.contains("pivot C4 (60)") && !rt.state.notice.contains("F#4 (66)"),
+        "{}",
+        rt.state.notice
+    );
+    let preview = super::length::preview(&rt.state, &grid).unwrap();
+    assert_eq!((preview[0].key, preview[1].key), (56, 54));
+    assert_eq!(
+        super::length::preview_caption(&rt.state, &preview)
+            .unwrap()
+            .0,
+        "Inv C4 (60) · F#3–G#3"
+    );
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+
+    // Enter commits in one undo entry and restores both selection and primary index.
+    key(&mut rt, rune::Key::Enter);
+    assert!(rt.find("notes-invert-entry").is_none());
+    let mut expected = before.clone();
+    expected[0].0 = 56;
+    expected[1].0 = 54;
+    assert_eq!(published(&rt.state), expected);
+    assert_pair_selected(&rt.state);
+    assert_eq!(
+        selected_note_index(&rt.state, current(&rt.state).unwrap()),
+        Some(1)
+    );
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+
+    // Second inversion about integer MIDI pivot "60" recovers exact pitches.
+    rt.key(shortcut.clone());
+    rt.key_up(shortcut);
+    rt.frame(0.016);
+    assert!(rt.find("notes-invert-entry").is_some());
+    key(&mut rt, rune::Key::Command('a'));
+    rt.paste("60");
+    rt.frame(0.016);
+    key(&mut rt, rune::Key::Enter);
+    assert_eq!(published(&rt.state), before);
+    assert_pair_selected(&rt.state);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 2);
+
+    assert!(rt.state.song.ctl.undo()?);
+    assert_eq!(published(&rt.state), expected);
+    assert!(rt.state.song.ctl.undo()? && Arc::ptr_eq(&original, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn invert_button_cancels_and_rejects_stale_selection_or_revision() -> anyhow::Result<()> {
+    let mut rt = select_pair_in(super::tests::studio_runtime_sized(1440., 620.)?)?;
+    let original = rt.state.song.doc().clone();
+    let clip = current(&rt.state).unwrap().clone();
+    let open = |rt: &mut Runtime<Studio>| {
+        rt.click("notes-invert");
+        rt.frame(0.016);
+        assert!(rt.find("notes-invert-entry").is_some());
+    };
+
+    // Real pointer toolbar path + Escape cancel.
+    open(&mut rt);
+    key(&mut rt, rune::Key::Escape);
+    assert!(rt.find("notes-invert-entry").is_none());
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+
+    // Blur cancel.
+    open(&mut rt);
+    rt.update(|_, tx| tx.focus("notes-toolbar", false));
+    rt.frame(0.016);
+    assert!(rt.find("notes-invert-entry").is_none());
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+
+    // Stale selection guard.
+    open(&mut rt);
+    rt.state.notes.batch.clear();
+    key(&mut rt, rune::Key::Enter);
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+
+    // Restore pair selection and test stale revision guard preserving redo.
+    rt.update(|s, _| {
+        super::select(s, 0);
+        batch::toggle(s, &clip, 1);
+    });
+    rt.frame(0.016);
+    open(&mut rt);
+    rt.state.song.ctl.insert_note(&clip, 0, 41, 12, 100)?;
+    assert!(rt.state.song.ctl.undo()?);
+    key(&mut rt, rune::Key::Enter);
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().redo_len(), 1);
+
+    // Collision refusal via UI: insert unselected note at tick 240 key 56, then invert about 60.
+    rt.update(|s, _| {
+        s.song.ctl.insert_note(&clip, 240, 56, 120, 80).unwrap();
+    });
+    rt.frame(0.016);
+    let after_insert = rt.state.song.doc().clone();
+    let clip2 = current(&rt.state).unwrap().clone();
+    rt.update(|s, _| {
+        super::select(s, 0);
+        batch::toggle(s, &clip2, 1);
+    });
+    rt.frame(0.016);
+    open(&mut rt);
+    key(&mut rt, rune::Key::Command('a'));
+    rt.paste("60");
+    rt.frame(0.016);
+    key(&mut rt, rune::Key::Enter);
+    assert!(rt.find("notes-invert-entry").is_some());
+    assert!(rt.state.notice.contains("collide"), "{}", rt.state.notice);
+    assert!(Arc::ptr_eq(&after_insert, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn invert_toolbar_hides_in_compact_tiers_and_roves_by_keyboard() -> anyhow::Result<()> {
+    fn check_compact(w: f32, h: f32) -> anyhow::Result<()> {
+        let mut rt = select_pair_in(super::tests::studio_runtime_sized(w, h)?)?;
+        assert!(rt.find("notes-invert").is_none(), "{w}x{h}");
+        assert!(
+            !super::toolbar_model(&rt.state)
+                .iter()
+                .any(|(k, _)| k == "notes-invert"),
+            "{w}x{h}"
+        );
+        let shortcut = rune::KeyEvent {
+            key: rune::Key::Command('i'),
+            mods: Mods {
+                ctrl: true,
+                cmd: true,
+                shift: true,
+                ..Default::default()
+            },
+        };
+        rt.update(|_, tx| tx.focus("notes-grid", true));
+        rt.frame(0.016);
+        rt.key(shortcut.clone());
+        rt.key_up(shortcut);
+        rt.frame(0.016);
+        assert!(rt.find("notes-invert-entry").is_some(), "{w}x{h}");
+        key(&mut rt, rune::Key::Escape);
+        assert!(rt.find("notes-invert-entry").is_none(), "{w}x{h}");
+        Ok(())
+    }
+    check_compact(1280., 620.)?;
+    check_compact(850., 480.)?;
+
+    // Keyboard toolbar roving stop at 1440x620 activates notes-invert via Enter.
+    let mut rt = select_pair_in(super::tests::studio_runtime_sized(1440., 620.)?)?;
+    rt.update(|s, tx| {
+        s.notes.toolbar_cursor = Some("notes-invert".to_owned());
+        tx.focus("notes-toolbar", true);
+    });
+    rt.frame(0.016);
+    key(&mut rt, rune::Key::Enter);
+    assert!(rt.find("notes-invert-entry").is_some());
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn mounted_retrograde_pointer_and_keyboard_preview_matches_published_and_inverts()
+-> anyhow::Result<()> {
+    let mut rt = selected_pair()?;
+    let original = published(&rt.state);
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+
+    // Pointer path: Tools -> Retrograde -> prefilled bounds -> Escape cancel.
+    rt.click("notes-transforms");
+    rt.settle_all();
+    let panel_el = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("notes-transform-panel"))
+        .expect("notes-transform-panel mounted");
+    let retro_el = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("notes-retrograde"))
+        .expect("notes-retrograde button in Tools panel");
+    assert!(
+        retro_el.rect[0] + retro_el.rect[2] <= panel_el.rect[0] + panel_el.rect[2] + 0.5,
+        "notes-retrograde button ({:?}) must fit inside notes-transform-panel ({:?})",
+        retro_el.rect,
+        panel_el.rect
+    );
+    assert!(
+        retro_el
+            .label
+            .as_deref()
+            .is_some_and(|l| l.contains("half-open") && l.contains("clip source ticks"))
+    );
+    rt.click("notes-retrograde");
+    rt.settle_all();
+    assert!(rt.find("notes-transform-panel").is_none());
+    assert!(rt.find("notes-retrograde-entry").is_some());
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| { !e.exiting && e.text.as_deref().is_some_and(|t| t.contains("[240, 914)")) }),
+        "preview caption must disclose half-open clip source bounds"
+    );
+    key(&mut rt, rune::Key::Escape);
+    rt.settle_all();
+    assert!(rt.find("notes-retrograde-entry").is_none());
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+
+    // Keyboard path: grid-local 'x' -> explicit bounds -> preview equals published -> Enter commit.
+    key(&mut rt, rune::Key::Text("x".into()));
+    rt.settle_all();
+    assert!(rt.find("notes-retrograde-entry").is_some());
+    rt.paste("240 1200");
+    rt.frame(0.016);
+    let grid = Controller::midi_grid(current(&rt.state).unwrap())?;
+    let preview_notes = super::length::preview(&rt.state, &grid)
+        .expect("retrograde preview")
+        .into_owned();
+    assert_eq!(preview_notes.len(), 2);
+    let (short, full) = super::length::preview_caption(&rt.state, &preview_notes)
+        .expect("live retrograde preview caption");
+    assert_eq!(short, "Rev [240, 1200)");
+    assert!(
+        full.starts_with("Retrograde [240, 1200)") && full.contains("half-open clip source ticks"),
+        "live bounds must lead caption before truncation: {full}"
+    );
+    assert!(
+        rt.state.notice.contains("[240, 1200)") && !rt.state.notice.contains("[240, 914)"),
+        "footer notice must track live bounds, got: {}",
+        rt.state.notice
+    );
+    key(&mut rt, rune::Key::Enter);
+    rt.settle_all();
+    assert!(rt.find("notes-retrograde-entry").is_none());
+    assert_pair_selected(&rt.state);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+
+    let after = published(&rt.state);
+    let preview_tuples: Vec<_> = preview_notes
+        .iter()
+        .map(|n| (n.key, n.start, n.duration, n.velocity))
+        .collect();
+    assert_eq!(after[..2], preview_tuples[..]);
+    assert_eq!(after[2..], original[2..]);
+
+    // Double-inverse via keyboard restores exact original notes.
+    key(&mut rt, rune::Key::Text("x".into()));
+    rt.settle_all();
+    rt.paste("240 1200");
+    rt.frame(0.016);
+    key(&mut rt, rune::Key::Enter);
+    rt.settle_all();
+    assert_eq!(published(&rt.state), original);
+    assert_pair_selected(&rt.state);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 2);
+
+    assert!(rt.state.song.ctl.undo()?);
+    assert!(rt.state.song.ctl.undo()?);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn mounted_retrograde_guards_stale_selection_revision_errors_and_input_precedence()
+-> anyhow::Result<()> {
+    let mut rt = selected_pair()?;
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+
+    // Open via 'x' and verify accessible label.
+    key(&mut rt, rune::Key::Text("x".into()));
+    rt.settle_all();
+    let entry_el = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("notes-retrograde-entry"))
+        .expect("notes-retrograde-entry mounted");
+    assert!(
+        entry_el
+            .label
+            .as_deref()
+            .is_some_and(|l| l.contains("half-open") && l.contains("clip source ticks"))
+    );
+
+    // Invalid syntax and partial bound crossing keep the entry open with an error notice and no history.
+    for bad in ["960 960", "300 914"] {
+        rt.update(|_, tx| tx.select_all_text("notes-retrograde-entry"));
+        rt.frame(0.016);
+        rt.paste(bad);
+        rt.frame(0.016);
+        key(&mut rt, rune::Key::Enter);
+        rt.settle_all();
+        assert!(rt.find("notes-retrograde-entry").is_some(), "bad={bad}");
+        assert!(!rt.state.notice.is_empty(), "error notice for {bad}");
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    }
+
+    // Input precedence: while text input is focused, space/piano/grid shortcuts do not fire.
+    for ch in [" ", "a", "x", "r", "p", "."] {
+        key(&mut rt, rune::Key::Text(ch.into()));
+        rt.frame(0.016);
+    }
+    assert!(
+        !rt.state.playing,
+        "Space must not start transport while typing bounds"
+    );
+    assert!(
+        rt.find("notes-retrograde-entry").is_some(),
+        "Grid shortcuts must not steal focus from retrograde entry"
+    );
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+
+    // Selection change while open cancels/unmounts the draft.
+    rt.click(&cell_key(&rt.state, 64, 240));
+    rt.settle_all();
+    assert!(rt.find("notes-retrograde-entry").is_none());
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+
+    // Revision change while open invalidates the pinned target so Enter cannot apply stale edit.
+    let mut rt = selected_pair()?;
+    let original = published(&rt.state);
+    key(&mut rt, rune::Key::Text("x".into()));
+    rt.settle_all();
+    assert!(rt.find("notes-retrograde-entry").is_some());
+    let clip = current(&rt.state).unwrap().clone();
+    rt.state.song.ctl.set_note_velocity(&clip, 2, 101)?;
+    rt.frame(0.016);
+    // Entry unmounts automatically once target.resolve(s) returns None on revision mismatch.
+    assert!(rt.find("notes-retrograde-entry").is_none());
+    assert_eq!(published(&rt.state)[..2], original[..2]);
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn mounted_compact_retrograde_works_via_tools_and_keyboard() -> anyhow::Result<()> {
+    let mut rt = super::tests::studio_runtime_sized(740., 220.)?;
+    rt.frame(0.);
+    rt.click(&cell_key(&rt.state, 64, 240));
+    rt.frame(0.016);
+    let before = rt.state.song.doc().clone();
+
+    rt.click("notes-transforms");
+    rt.settle_all();
+    assert!(rt.find("notes-retrograde").is_some());
+    rt.click("notes-retrograde");
+    rt.settle_all();
+    assert!(rt.find("notes-retrograde-entry").is_some());
+    rt.paste("240 960");
+    rt.frame(0.016);
+    let grid = Controller::midi_grid(current(&rt.state).unwrap())?;
+    let preview_notes = super::length::preview(&rt.state, &grid)
+        .expect("compact retrograde preview")
+        .into_owned();
+    let (short, full) = super::length::preview_caption(&rt.state, &preview_notes)
+        .expect("compact retrograde preview caption");
+    assert_eq!(short, "Rev [240, 960)");
+    assert!(
+        full.starts_with("Retrograde [240, 960)") && full.contains("half-open clip source ticks"),
+        "compact caption: {full}"
+    );
+    key(&mut rt, rune::Key::Enter);
+    rt.settle_all();
+    assert!(rt.find("notes-retrograde-entry").is_none());
+    // Note 0 was (64, 240, 360, 87). In [240, 960), start' = 240 + 960 - (240 + 360) = 600.
+    assert_eq!(published(&rt.state)[0], (64, 600, 360, 87));
+    // Keyboard 'x' also works in compact layout and Escape cancels without history.
+    key(&mut rt, rune::Key::Text("x".into()));
+    rt.settle_all();
+    assert!(rt.find("notes-retrograde-entry").is_some());
+    key(&mut rt, rune::Key::Escape);
+    rt.settle_all();
+    assert!(rt.find("notes-retrograde-entry").is_none());
+    assert!(rt.state.song.ctl.undo()?);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
