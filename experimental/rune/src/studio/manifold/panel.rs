@@ -274,9 +274,15 @@ fn controls_section<S: Host + 'static>(state: &State, t: Tokens, compact: bool) 
         DeviceFamily::Granular => "Granular controls",
         DeviceFamily::Forge => "Instrument controls",
     };
+    let any_supported = params.iter().any(|p| control_supported(editor, p.key));
     let mut list = col()
         .key("manifold-controls")
         .role("group")
+        // U54: when every control is unsupported there is no cursor row for
+        // focus to land on — the labeled group itself becomes the stable
+        // fallback stop, present exactly in that state and never adding a
+        // tab stop to the normal contract.
+        .focusable(!any_supported)
         .label(surface_name)
         .gap(if compact { S1 } else { S2 })
         .focus_group();
@@ -587,6 +593,28 @@ fn focus_cursor<S: Host + 'static>(s: &mut S, tx: &mut rune::Tx) {
     }
 }
 
+/// U51/U54: focus target after a repair unmounts its button. The cursor
+/// row is the target when the cursor rests on a supported control; when it
+/// does not (support can narrow underneath a parked cursor), the first
+/// supported row; and when NO control is supported at all, the labeled
+/// controls group — focusable exactly in that state, so keyboard focus
+/// always lands on a real mounted element with a meaningful accessible
+/// name, never on a key that no longer exists.
+fn focus_after_repair<S: Host + 'static>(s: &mut S, tx: &mut rune::Tx) {
+    if let Some(editor) = s.manifold().editor.as_ref() {
+        let params = params_for(editor.family);
+        if let Some(p) = params.get(editor.cursor).filter(|p| control_supported(editor, p.key)) {
+            tx.focus(format!("manifold-param-{}", p.key), true);
+            return;
+        }
+        if let Some(p) = params.iter().find(|q| control_supported(editor, q.key)) {
+            tx.focus(format!("manifold-param-{}", p.key), true);
+            return;
+        }
+        tx.focus("manifold-controls".to_owned(), true);
+    }
+}
+
 /// Inert presentation of one control: exact value visible, every mutation
 /// path disabled.
 fn control_row_static(t: Tokens, p: &super::descriptor::Param, _slot: usize, value: f32, disabled: bool) -> El {
@@ -670,11 +698,7 @@ fn control_row_unsupported<S: Host + 'static>(t: Tokens, p: &super::descriptor::
                 .label(caption)
                 .on_press(move |s: &mut S, tx: &mut rune::Tx| {
                     dispatch(s, Action::RevertDraftEdit(slot));
-                    // U51: the button unmounts with the repair — focus must
-                    // never strand on it. The control cursor row always
-                    // exists and is always focusable (the cursor never rests
-                    // on an unsupported control), so it is the exact target.
-                    focus_cursor::<S>(s, tx);
+                    focus_after_repair::<S>(s, tx);
                 }),
         );
     }

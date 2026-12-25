@@ -5112,3 +5112,168 @@ fn u51_stale_owner_refusal_through_the_mounted_button_writes_nothing() {
         "no write, no commit"
     );
 }
+
+/// U54–56 setup: narrow support to NOTHING — every control unsupported.
+fn supply_zero_support(rt: &mut Runtime<Preview>) {
+    manifold::reduce(
+        &mut rt.state.manifold,
+        Action::SupplyControlSupport {
+            instance: InstanceId(2),
+            supported: vec![],
+        },
+    )
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+}
+
+#[test]
+fn u54_repair_operates_when_every_control_is_unsupported() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.7 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 120.0 }).unwrap();
+    supply_zero_support(&mut rt);
+    assert!(
+        rt.find("manifold-revert-grainEnvelope").is_some(),
+        "repair affordance exists even when nothing is supported"
+    );
+    let revision_before = rt.state.manifold.instance(InstanceId(2)).unwrap().revision;
+    click_scrolled(&mut rt, "manifold-revert-grainEnvelope");
+    rt.settle_all();
+    let draft = rt.state.manifold.editor.as_ref().unwrap().draft;
+    let applied = rt.state.manifold.instance(InstanceId(2)).unwrap().applied;
+    assert_eq!(draft[5], applied[5], "repair works with zero supported controls");
+    assert_eq!(draft[0], 120.0, "unrelated edit preserved");
+    assert_eq!(
+        rt.state.manifold.instance(InstanceId(2)).unwrap().revision,
+        revision_before,
+        "still no device write"
+    );
+}
+
+#[test]
+fn u54_focus_falls_back_to_the_controls_group_when_no_cursor_row_remains() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.7 }).unwrap();
+    supply_zero_support(&mut rt);
+    rt.update(|_s, tx| tx.focus("manifold-revert-grainEnvelope".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    rt.settle_all();
+    let focus = focused_key(&rt);
+    assert_eq!(
+        focus.as_deref(),
+        Some("manifold-controls"),
+        "no cursor row exists — focus lands on the labeled controls group: {focus:?}"
+    );
+    // And the group is genuinely focusable only in this state: re-widen
+    // support and it leaves the tab order again.
+    let full: Vec<String> = crate::manifold::descriptor::GRANULAR_PARAMS.iter().map(|p| p.key.to_owned()).collect();
+    manifold::reduce(&mut rt.state.manifold, Action::SupplyControlSupport {
+        instance: InstanceId(2),
+        supported: full,
+    }).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    // supported rows exist again — normal contract restored
+    assert!(rt.find("manifold-param-grainSize").is_some(), "supported rows return");
+}
+
+#[test]
+fn u54_focus_lands_on_first_supported_row_when_cursor_parked_on_narrowed_control() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    // Park the cursor on grainEnvelope (slot 5), edit it, then narrow so
+    // exactly that control becomes unsupported: the cursor row no longer
+    // exists as a focusable param row.
+    for _ in 0..5 {
+        manifold::reduce(&mut rt.state.manifold, Action::MoveCursor(1)).unwrap();
+    }
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().cursor, 5, "cursor parked on grainEnvelope");
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.7 }).unwrap();
+    supply_partial_support(&mut rt);
+    // Keyboard repair through the mounted button: focus must NOT target
+    // the phantom cursor row — the first supported row is the fallback.
+    rt.update(|_s, tx| tx.focus("manifold-revert-grainEnvelope".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    rt.settle_all();
+    let focus = focused_key(&rt);
+    assert_eq!(
+        focus.as_deref(),
+        Some("manifold-param-grainSize"),
+        "cursor row is phantom — focus lands on the first supported row: {focus:?}"
+    );
+}
+
+#[test]
+fn u55_capability_restoration_writes_nothing_automatically_and_preserves_edits() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.7 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 120.0 }).unwrap();
+    supply_zero_support(&mut rt);
+    // Repair the envelope edit, keep the grainSize edit pending.
+    manifold::reduce(&mut rt.state.manifold, Action::RevertDraftEdit(5)).unwrap();
+    let applied_before = rt.state.manifold.instance(InstanceId(2)).unwrap().applied;
+    let revision_before = rt.state.manifold.instance(InstanceId(2)).unwrap().revision;
+    // Host re-widens support fully — capability restoration must never
+    // write on its own.
+    let full: Vec<String> = crate::manifold::descriptor::GRANULAR_PARAMS.iter().map(|p| p.key.to_owned()).collect();
+    manifold::reduce(&mut rt.state.manifold, Action::SupplyControlSupport {
+        instance: InstanceId(2),
+        supported: full,
+    }).unwrap();
+    let instance = rt.state.manifold.instance(InstanceId(2)).unwrap();
+    assert_eq!(instance.applied, applied_before, "restoration wrote nothing — applied truth bit-exact");
+    assert_eq!(instance.revision, revision_before, "restoration is not a commit");
+    assert_eq!(
+        rt.state.manifold.editor.as_ref().unwrap().draft[0],
+        120.0,
+        "unrelated edit survived the whole narrow/repair/restore cycle"
+    );
+    // And the surviving draft applies explicitly, exactly once.
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert_eq!(intents.len(), 1, "only the surviving edit emits: {intents:?}");
+    assert_eq!(
+        rt.state.manifold.instance(InstanceId(2)).unwrap().revision,
+        revision_before + 1,
+        "exactly one explicit commit"
+    );
+}
+
+#[test]
+fn u56_stale_owner_refuses_even_when_everything_is_unsupported() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.7 }).unwrap();
+    supply_zero_support(&mut rt);
+    rt.state.manifold.editor.as_mut().unwrap().stale = true;
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    let draft_before = rt.state.manifold.editor.as_ref().unwrap().draft;
+    click_scrolled(&mut rt, "manifold-revert-grainEnvelope");
+    rt.settle_all();
+    assert_eq!(
+        rt.state.manifold.editor.as_ref().unwrap().draft,
+        draft_before,
+        "stale owner: mounted repair mutated nothing"
+    );
+}
