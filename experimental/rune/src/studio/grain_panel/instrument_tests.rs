@@ -3534,3 +3534,458 @@ fn grain_audition_stops_on_window_and_panel_focus_loss_while_keeping_intra_instr
     assert_ne!(rt.state.grain_panel.instrument.monitor_epoch, epoch_window);
     Ok(())
 }
+
+fn write_test_wav(
+    path: &Path,
+    frames: usize,
+    rate: u32,
+    sample: impl Fn(usize) -> i16,
+) -> Result<()> {
+    let mut wav = hound::WavWriter::create(
+        path,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: rate,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )?;
+    for i in 0..frames {
+        wav.write_sample(sample(i))?;
+    }
+    wav.finalize()?;
+    Ok(())
+}
+
+fn mounted_grain_runtime(s: Studio) -> rune::Runtime<Studio> {
+    let mut rt = rune::Runtime::new(
+        s,
+        |s, cx: &mut rune::Cx<Studio>| super::super::view(s, cx, 760., 460.),
+        (760., 460.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(0.);
+    rt
+}
+
+fn crop_bounds(s: &Studio) -> (Span, Span) {
+    match &s.grain_panel.capture.as_ref().unwrap().origin {
+        Origin::Clip { crop, .. } => (crop.bounds, crop.current),
+        Origin::Reference { .. } => panic!("expected clip origin"),
+    }
+}
+
+#[test]
+fn mounted_captured_audio_trim_undo_during_decode_refuses_stale_result_and_requires_reload()
+-> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    let original_doc = s.song.doc().clone();
+    let original_bounds = crop_bounds(&s).0;
+    let source_clip = s.selected().context("missing source clip")?.id();
+
+    // Start a fresh asynchronous verification, then trim the same clip before
+    // the worker result can be consumed.
+    project::request(&mut s);
+    assert!(s.grain_panel.capture.is_none());
+    project::poll(&mut s);
+    assert!(s.grain_panel.loader.waiting());
+    let undo_before = s.song.ctl.undo_stack().undo_len();
+    s.song
+        .ctl
+        .trim_clip(source_clip, rizz_core::edit::TrimEdge::Start, 960)?;
+    assert!(!std::sync::Arc::ptr_eq(&original_doc, s.song.doc()));
+    assert_eq!(s.song.ctl.undo_stack().undo_len(), undo_before + 1);
+
+    let mut rt = mounted_grain_runtime(s);
+    rt.poll = None;
+    rt.frame(0.016);
+    assert!(rt.state.grain_panel.loader.waiting());
+
+    // The first service after the trim refuses the pending selection. No
+    // capture from the old revision may land, and the only document edit is
+    // the explicit trim itself.
+    assert!(project::poll(&mut rt.state));
+    assert!(!rt.state.grain_panel.loader.waiting());
+    assert!(rt.state.grain_panel.capture.is_none());
+    assert_eq!(
+        rt.state.grain_panel.loader.status(),
+        Some("Project or selection changed. Load a clip to start again.")
+    );
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo_before + 1);
+
+    // Undo restores the original document bytes/identity, but not the stale
+    // Grain capture or worker authorization. Give the detached worker time to
+    // finish; it still cannot land or mutate the document.
+    rt.update(|s, tx| {
+        assert!(s.song.ctl.undo().unwrap());
+        s.song.reindex();
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(std::sync::Arc::ptr_eq(&original_doc, rt.state.song.doc()));
+    rt.poll = Some(crate::poll);
+    for _ in 0..8 {
+        rt.frame(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(rt.state.grain_panel.capture.is_none());
+    assert!(std::sync::Arc::ptr_eq(&original_doc, rt.state.song.doc()));
+    assert!(!rt.state.song.ctl.browser_import_active());
+
+    // Explicitly loading the now-current clip is the only recovery path.
+    rt.click("grain-selected-clip");
+    pump_until(&mut rt, "reload after trim undo", |s| {
+        s.grain_panel.capture.as_ref().is_some_and(|c| c.current(s))
+    })?;
+    assert_eq!(crop_bounds(&rt.state).0, original_bounds);
+    assert!(std::sync::Arc::ptr_eq(&original_doc, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn mounted_nonzero_source_offset_uses_absolute_crop_frames_through_prepare_and_print() -> Result<()>
+{
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&folder.path().join("NonzeroOffset.rizz"))?;
+    let mut song = crate::Score::load(&path, true)?;
+    let source = folder.path().join("OffsetStep.wav");
+    write_test_wav(&source, 48_000, 48_000, |i| {
+        if i < 24_000 { -12_000 } else { 12_000 }
+    })?;
+    let track = song.ctl.add_track("Offset Source")?;
+    let clip = song.ctl.import_audio(&source, track, 0)?;
+    song.ctl
+        .trim_clip(clip, rizz_core::edit::TrimEdge::Start, 960)?;
+    song.reindex();
+    let lane = song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == track)
+        .context("missing offset lane")?;
+    assert_eq!(
+        song.doc().track(track).unwrap().clips()[0]
+            .source_offset()
+            .get(),
+        24_000
+    );
+
+    let mut s = Studio::new(song);
+    s.switch(crate::Page::Arrange);
+    s.layout = Default::default();
+    workspace::open(&mut s);
+    workspace::activate_editor(&mut s, crate::workspace::Panel::Grains);
+    s.select_clip(lane, 0);
+    s.grain_panel.instrument.phrase.text = "60".into();
+    let before = s.song.doc().clone();
+    let mut rt = mounted_grain_runtime(s);
+    rt.poll = Some(crate::poll);
+    rt.click("grain-selected-clip");
+    pump_until(&mut rt, "nonzero source load", |s| {
+        s.grain_panel.capture.as_ref().is_some_and(|c| c.current(s))
+    })?;
+
+    let (bounds, current) = crop_bounds(&rt.state);
+    assert_eq!(
+        bounds,
+        Span {
+            start: 24_000,
+            end: 48_000
+        }
+    );
+    assert_eq!(current, bounds);
+    let capture = rt.state.grain_panel.capture.as_ref().unwrap();
+    assert!(
+        capture
+            .original
+            .peaks
+            .iter()
+            .all(|(low, high)| *low > 0. && *high > 0.),
+        "nonzero-offset waveform included pre-offset negative PCM"
+    );
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+
+    // Exact entry remains absolute native frames, not zero-based crop frames.
+    rt.update(|_, tx| tx.focus("grain-value-start", true));
+    rt.frame(0.016);
+    let enter = rune::KeyEvent::from(rune::Key::Enter);
+    rt.key(enter.clone());
+    rt.key_up(enter);
+    rt.frame(0.016);
+    rt.paste("24040");
+    rt.frame(0.016);
+    let enter = rune::KeyEvent::from(rune::Key::Enter);
+    rt.key(enter.clone());
+    rt.key_up(enter);
+    rt.frame(0.016);
+    assert_eq!(crop_bounds(&rt.state).1.start, 24_040);
+
+    // Prepare and print the cropped nonzero-offset window; the stored recipe
+    // must retain exactly that absolute native-frame region.
+    rt.click("grain-prepare");
+    pump_until(&mut rt, "nonzero source prepare", |s| ready(s))?;
+    let printed_span = crop_bounds(&rt.state).1;
+    let clips_before: std::collections::HashSet<_> = rt
+        .state
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .flat_map(|t| t.clips().iter().map(|c| c.id()))
+        .collect();
+    rt.click("grain-print");
+    pump_until(&mut rt, "nonzero source print", |s| {
+        !s.song.ctl.browser_import_active()
+            && s.song
+                .doc()
+                .tracks()
+                .iter()
+                .flat_map(|t| t.clips().iter())
+                .any(|c| !clips_before.contains(&c.id()))
+    })?;
+    let take = rt
+        .state
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .find_map(|t| t.clips().iter().find(|c| !clips_before.contains(&c.id())))
+        .context("missing printed take")?;
+    let recipe = Recipe::recall(rt.state.song.doc(), take)?;
+    assert_eq!(recipe.source.region(), printed_span.start..printed_span.end);
+    Ok(())
+}
+
+#[test]
+fn mounted_exact_sixteen_frame_source_loads_and_fifteen_frame_source_refuses() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = crate::Controller::create(&folder.path().join("ShortBoundary.rizz"))?;
+    let mut song = crate::Score::load(&path, true)?;
+    let fifteen = folder.path().join("Fifteen.wav");
+    let sixteen = folder.path().join("Sixteen.wav");
+    write_test_wav(&fifteen, 15, 8_000, |_| 8_000)?;
+    write_test_wav(&sixteen, 16, 8_000, |_| 8_000)?;
+    let fifteen_track = song.ctl.add_track("Fifteen")?;
+    let sixteen_track = song.ctl.add_track("Sixteen")?;
+    song.ctl.import_audio(&fifteen, fifteen_track, 0)?;
+    song.ctl.import_audio(&sixteen, sixteen_track, 0)?;
+    song.reindex();
+    let lane = |song: &crate::Score, track| {
+        song.doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == track)
+            .unwrap()
+    };
+    let fifteen_lane = lane(&song, fifteen_track);
+    let sixteen_lane = lane(&song, sixteen_track);
+
+    let mut s = Studio::new(song);
+    s.switch(crate::Page::Arrange);
+    s.layout = Default::default();
+    workspace::open(&mut s);
+    workspace::activate_editor(&mut s, crate::workspace::Panel::Grains);
+    let before = s.song.doc().clone();
+    let before_depth = s.song.ctl.undo_stack().undo_len();
+    let mut rt = mounted_grain_runtime(s);
+    rt.poll = Some(crate::poll);
+
+    // Fifteen native frames is below the inclusive admission floor. The
+    // mounted control is disabled as the safe refusal; a direct request also
+    // fails cleanly in the loader without capture or document mutation.
+    rt.update(|s, tx| {
+        s.select_clip(fifteen_lane, 0);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.key.as_deref() == Some("grain-selected-clip") && e.disabled)
+    );
+    rt.update(|s, tx| {
+        project::request(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    pump_until(&mut rt, "fifteen-frame refusal", |s| {
+        !s.grain_panel.loader.waiting()
+    })?;
+    assert!(rt.state.grain_panel.capture.is_none());
+    assert_eq!(
+        rt.state.grain_panel.loader.status(),
+        Some("Choose unlocked audio at 8–192 kHz trimmed to 16–1,440,000 frames.")
+    );
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), before_depth);
+
+    // Exactly sixteen native frames is admitted and becomes a 0..16 absolute
+    // crop without changing the project document.
+    rt.update(|s, tx| {
+        s.select_clip(sixteen_lane, 0);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    rt.click("grain-selected-clip");
+    pump_until(&mut rt, "sixteen-frame load", |s| {
+        s.grain_panel.capture.as_ref().is_some_and(|c| c.current(s))
+    })?;
+    assert_eq!(crop_bounds(&rt.state).0, Span { start: 0, end: 16 });
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), before_depth);
+    Ok(())
+}
+
+#[test]
+fn mounted_delete_undo_and_project_replacement_refuse_held_print_without_document_mutation()
+-> Result<()> {
+    // Deletion → undo while Print is held: undo may restore the same clip ID,
+    // but the held activation remains stale and cannot print or mutate.
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut rt = prepared_panel(folder.path())?;
+    rt.poll = None;
+    let original_doc = rt.state.song.doc().clone();
+    let undo_before = rt.state.song.ctl.undo_stack().undo_len();
+    let source_clip = rt.state.selected().context("missing source clip")?.id();
+    let (x, y) = rt.find("grain-print").context("missing grain-print")?;
+    rt.pointer_down(x, y);
+    rt.frame(0.016);
+    assert!(!rt.state.grain_panel.instrument.busy());
+    rt.update(|s, tx| {
+        s.song.ctl.delete_clip(source_clip).unwrap();
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(rt.find("grain-print").is_none());
+    rt.update(|s, tx| {
+        assert!(s.song.ctl.undo().unwrap());
+        s.song.reindex();
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(std::sync::Arc::ptr_eq(&original_doc, rt.state.song.doc()));
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    assert!(!rt.state.grain_panel.instrument.busy());
+    assert!(!rt.state.song.ctl.browser_import_active());
+    assert!(!rt.state.song.ctl.grain_import_active());
+    assert!(std::sync::Arc::ptr_eq(&original_doc, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo_before);
+    rt.poll = Some(crate::poll);
+    rt.frame(0.016);
+    assert!(rt.state.grain_panel.capture.is_none());
+    assert_eq!(
+        rt.state.grain_panel.loader.status(),
+        Some("Project or selection changed. Load a clip to start again.")
+    );
+
+    // Replacement project while Print is held: even a deliberately minimal
+    // same-state swap cannot transfer the activation or mutate the new song.
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut rt = prepared_panel(folder.path())?;
+    rt.poll = None;
+    let other_path = crate::Controller::create(&folder.path().join("Other.rizz"))?;
+    let other_song = crate::Score::load(&other_path, true)?;
+    let other_doc = other_song.doc().clone();
+    let (x, y) = rt.find("grain-print").context("missing grain-print")?;
+    rt.pointer_down(x, y);
+    rt.frame(0.016);
+    rt.update(|s, tx| {
+        s.song = other_song;
+        s.session_id = rizz_core::ProjectId::new();
+        crate::workspace::interrupt(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(rt.find("grain-print").is_none());
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    assert!(std::sync::Arc::ptr_eq(&other_doc, rt.state.song.doc()));
+    assert!(!rt.state.grain_panel.instrument.busy());
+    assert!(!rt.state.song.ctl.browser_import_active());
+    assert!(!rt.state.song.ctl.grain_import_active());
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), 0);
+    rt.poll = Some(crate::poll);
+    rt.frame(0.016);
+    assert!(rt.state.grain_panel.capture.is_none());
+    Ok(())
+}
+
+#[test]
+fn mounted_delete_undo_and_project_replacement_refuse_held_selected_clip_activation() -> Result<()>
+{
+    // Deletion → undo while the selected-clip load button is held: restoring
+    // the same clip ID must not make the stale activation eligible again.
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    let original_doc = s.song.doc().clone();
+    let undo_before = s.song.ctl.undo_stack().undo_len();
+    let source_clip = s.selected().context("missing source clip")?.id();
+    s.grain_panel.capture = None;
+    let mut rt = mounted_grain_runtime(s);
+    rt.poll = None;
+    let (x, y) = rt
+        .find("grain-selected-clip")
+        .context("missing grain-selected-clip")?;
+    rt.pointer_down(x, y);
+    rt.frame(0.016);
+    rt.update(|s, tx| {
+        s.song.ctl.delete_clip(source_clip).unwrap();
+        tx.instant();
+    });
+    rt.frame(0.016);
+    rt.update(|s, tx| {
+        assert!(s.song.ctl.undo().unwrap());
+        s.song.reindex();
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(std::sync::Arc::ptr_eq(&original_doc, rt.state.song.doc()));
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    rt.poll = Some(crate::poll);
+    for _ in 0..10 {
+        rt.frame(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(rt.state.grain_panel.capture.is_none());
+    assert!(!rt.state.grain_panel.loader.waiting());
+    assert!(std::sync::Arc::ptr_eq(&original_doc, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo_before);
+
+    // Replacement while the same control is held: the new project's document
+    // and empty loader remain untouched after release.
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    s.grain_panel.capture = None;
+    let other_path = crate::Controller::create(&folder.path().join("Other.rizz"))?;
+    let other_song = crate::Score::load(&other_path, true)?;
+    let other_doc = other_song.doc().clone();
+    let mut rt = mounted_grain_runtime(s);
+    rt.poll = None;
+    let (x, y) = rt
+        .find("grain-selected-clip")
+        .context("missing grain-selected-clip")?;
+    rt.pointer_down(x, y);
+    rt.frame(0.016);
+    rt.update(|s, tx| {
+        s.song = other_song;
+        s.session_id = rizz_core::ProjectId::new();
+        crate::workspace::interrupt(s);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    rt.poll = Some(crate::poll);
+    for _ in 0..10 {
+        rt.frame(0.016);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(rt.state.grain_panel.capture.is_none());
+    assert!(!rt.state.grain_panel.loader.waiting());
+    assert!(std::sync::Arc::ptr_eq(&other_doc, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), 0);
+    Ok(())
+}
