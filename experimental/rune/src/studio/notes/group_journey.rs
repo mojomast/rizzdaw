@@ -2745,6 +2745,13 @@ fn mounted_shift_pitch_stops_the_whole_pair_at_both_midi_limits() -> anyhow::Res
         rt.key(step.clone());
         rt.key_up(step);
         rt.frame(0.016);
+        assert!(
+            rt.state
+                .notice
+                .contains("Transpose would exceed MIDI pitch range"),
+            "blocked octave={octave} must be musician-visible, got {:?}",
+            rt.state.notice
+        );
         assert!(Arc::ptr_eq(&edge, rt.state.song.doc()));
         assert_eq!(published(&rt.state), notes);
         assert_pair_selected(&rt.state);
@@ -2753,6 +2760,55 @@ fn mounted_shift_pitch_stops_the_whole_pair_at_both_midi_limits() -> anyhow::Res
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         assert_eq!(published(&rt.state), original);
         assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    }
+    Ok(())
+}
+
+#[test]
+fn pitch_boundary_toolbar_disables_only_the_blocked_group_direction() -> anyhow::Result<()> {
+    for (outer, inner, blocked, open) in [
+        (127, 125, "notes-edit-5", "notes-edit-4"),
+        (0, 2, "notes-edit-4", "notes-edit-5"),
+        (127, 115, "notes-edit-7", "notes-edit-6"),
+        (0, 12, "notes-edit-6", "notes-edit-7"),
+    ] {
+        let mut rt = super::tests::studio_runtime_sized(1600., 620.)?;
+        for (index, tick, pitch) in [(0, 240, outer), (1, 720, inner)] {
+            let clip = current(&rt.state).unwrap().clone();
+            rt.state.song.ctl.move_note(&clip, index, tick, pitch)?;
+        }
+        let clip = current(&rt.state).unwrap().clone();
+        rt.update(|s, _| {
+            super::select(s, 0);
+            batch::toggle(s, &clip, 1);
+        });
+        rt.frame(0.016);
+        assert_pair_selected(&rt.state);
+        let items = super::toolbar_model(&rt.state);
+        for (id, enabled) in [(blocked, false), (open, true)] {
+            assert!(
+                items.iter().any(|(key, on)| key == id && *on == enabled),
+                "{id} enabled={enabled} outer={outer} inner={inner}"
+            );
+            let elements = rt.elements();
+            let element = elements
+                .iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(id))
+                .unwrap_or_else(|| panic!("{id} mounted"));
+            assert_eq!(element.disabled, !enabled, "{id}");
+        }
+
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        rt.click(blocked);
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()), "{blocked}");
+        assert_eq!(
+            rt.state.song.ctl.undo_stack().undo_len(),
+            depth,
+            "{blocked}"
+        );
+        assert_pair_selected(&rt.state);
     }
     Ok(())
 }

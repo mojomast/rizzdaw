@@ -1509,7 +1509,12 @@ fn note_shortcut(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
                 return true;
             }
         };
-        if batch::enabled(&grid.notes, &group, &s.song.ctl.midi_window(&clip), delta) {
+        // Single-note edits keep the existing clamped/no-op preflight. A
+        // multi-selection instead goes through the controller so an invalid
+        // pitch nudge surfaces its exact atomic refusal instead of failing silently.
+        if group.len() > 1
+            || batch::enabled(&grid.notes, &group, &s.song.ctl.midi_window(&clip), delta)
+        {
             apply_delta(s, &clip, index, note, grid.bars * BAR, delta);
         }
     }
