@@ -4338,3 +4338,121 @@ fn u34_invalid_input_and_escape_both_preserve_value() {
     assert_eq!(rt.state.batches.len(), batches_before, "escape emits nothing");
 }
 
+// -- U36-38 granular mapping table + atomic mixed-batch refusal ------------
+
+#[test]
+fn u36_mapping_table_keys_match_contract_order_and_cover_all_seven() {
+    use crate::manifold::mapping::{GRANULAR_MAPPING, Mapping};
+    let keys: Vec<&str> = GRANULAR_MAPPING.iter().map(|r| r.key).collect();
+    assert_eq!(
+        keys,
+        vec!["grainSize", "density", "position", "pitch", "spray", "grainEnvelope", "gateRelease"],
+        "one row per primary key, contract order"
+    );
+    // Exact mappings only where genuinely exact — no guessed mappings.
+    assert_eq!(GRANULAR_MAPPING[0].mapping, Mapping::Exact { control_id: 0 }, "grainSize exact");
+    assert_eq!(GRANULAR_MAPPING[2].mapping, Mapping::Exact { control_id: 2 }, "position exact");
+    assert_eq!(GRANULAR_MAPPING[3].mapping, Mapping::Exact { control_id: 3 }, "pitch exact");
+    // density/spray ranges exact but defaults differ — reported, not smoothed over.
+    assert!(matches!(GRANULAR_MAPPING[1].mapping, Mapping::RangeExactDefaultDiffers { control_id: 1, upstream_default } if upstream_default == 20.0));
+    assert!(matches!(GRANULAR_MAPPING[4].mapping, Mapping::RangeExactDefaultDiffers { control_id: 4, upstream_default } if upstream_default == 0.2));
+    // grainEnvelope and gateRelease are honestly unresolved.
+    assert!(matches!(GRANULAR_MAPPING[5].mapping, Mapping::Unresolved { .. }), "grainEnvelope unresolved");
+    assert!(matches!(GRANULAR_MAPPING[6].mapping, Mapping::Unresolved { .. }), "gateRelease unresolved");
+}
+
+#[test]
+fn u36_storage_and_display_units_distinguished() {
+    use crate::manifold::mapping::GRANULAR_MAPPING;
+    for row in GRANULAR_MAPPING.iter() {
+        assert!(!row.storage_note.is_empty(), "{}: storage/display distinction documented", row.key);
+    }
+    // Spray: display percentage is presentation scaling of the same stored
+    // f32 — the note must say so explicitly.
+    let spray = GRANULAR_MAPPING.iter().find(|r| r.key == "spray").unwrap();
+    assert!(spray.storage_note.contains("display-only"), "spray percentage is display-only scaling");
+}
+
+#[test]
+fn u37_round_trips_lossless_inside_upstream_range_and_refuse_outside() {
+    use crate::manifold::mapping::round_trip;
+    // Exact keys: boundaries and interior values round-trip losslessly.
+    for (key, lo, hi) in [("grainSize", 1.0f32, 500.0f32), ("position", 0.0, 1.0), ("pitch", -24.0, 24.0), ("spray", 0.0, 1.0)] {
+        assert_eq!(round_trip(key, lo), Some(lo), "{key} lower boundary exact");
+        assert_eq!(round_trip(key, hi), Some(hi), "{key} upper boundary exact");
+        let mid = (lo + hi) / 2.0;
+        assert_eq!(round_trip(key, mid), Some(mid), "{key} interior exact");
+        assert_eq!(round_trip(key, lo - 0.5), None, "{key} below upstream range refuses, never clamps");
+        assert_eq!(round_trip(key, hi + 0.5), None, "{key} above upstream range refuses, never clamps");
+    }
+    // density: the upstream minimum is HIGHER than the interface's — values
+    // below 1.0/s are storable interface-side but have no upstream
+    // representation; the round trip refuses honestly.
+    assert_eq!(round_trip("density", 1.0), Some(1.0), "density at shared boundary exact");
+    assert_eq!(round_trip("density", 0.5), None, "interface-only low values have no upstream representation");
+    // Unresolved keys never round-trip anything.
+    assert_eq!(round_trip("grainEnvelope", 0.5), None, "unresolved semantic mismatch");
+    assert_eq!(round_trip("gateRelease", 100.0), None, "no upstream control at all");
+    // Non-finite input never passes.
+    assert_eq!(round_trip("position", f32::NAN), None);
+}
+
+#[test]
+fn u38_mixed_unsupported_batch_refuses_atomically_with_visible_reason() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    // Draft edits on three controls while everything is supported.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 120.0 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 2, value: 0.7 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.9 }).unwrap();
+    // Host re-supplies NARROWED support truth: grainEnvelope (param 5) is
+    // now certified unsupported — the mixed batch carries it.
+    supply_partial_support(&mut rt);
+    let applied_before = rt.state.manifold.instance(InstanceId(2)).unwrap().applied;
+    let batches_before = rt.state.batches.len();
+    let refusal = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap_err();
+    assert!(
+        matches!(refusal, manifold::Refusal::UnsupportedControl { key: "grainEnvelope" }),
+        "refusal names the offending control exactly: {refusal:?}"
+    );
+    // Atomic: NOTHING written, nothing emitted — the supported edits do
+    // not slip through as a partial patch.
+    assert_eq!(
+        rt.state.manifold.instance(InstanceId(2)).unwrap().applied, applied_before,
+        "applied state bit-exact — atomic refusal"
+    );
+    assert_eq!(rt.state.batches.len(), batches_before, "nothing emitted");
+    // The draft survives exactly — the musician loses no work.
+    let draft = rt.state.manifold.editor.as_ref().unwrap().draft;
+    assert_eq!(draft[0], 120.0);
+    assert_eq!(draft[5], 0.9);
+    // Visible reason surfaces in the panel.
+    rt.invalidate();
+    rt.frame(0.016);
+    let texts: Vec<String> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("grainEnvelope") && t.contains("not supported")),
+        "visible reason names the control: {texts:?}"
+    );
+}
+
+#[test]
+fn u38_fully_supported_batch_still_applies_after_truth_widens() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 120.0 }).unwrap();
+    supply_partial_support(&mut rt);
+    // grainSize (param 0) stays supported in the partial truth: the batch
+    // contains no unsupported key, so it applies exactly.
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert_eq!(intents.len(), 1);
+    assert!(matches!(
+        intents[0],
+        manifold::Intent::SetParam { key: "grainSize", value, .. } if value == 120.0
+    ));
+}
+

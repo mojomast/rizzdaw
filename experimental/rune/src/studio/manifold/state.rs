@@ -1681,7 +1681,23 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             }
             let instance_id = instance.id;
             let previous = instance.applied;
-            let changed: Vec<Intent> = params_for(editor.family)
+            // U38: the batch is atomic against support truth. A draft can
+            // carry changed values for controls the device has since been
+            // certified not to support — support truth can arrive or narrow
+            // after the draft was taken. Writing only the supported keys
+            // would split one musician gesture into a partial patch the
+            // musician never asked for, so any unsupported changed key
+            // refuses the ENTIRE apply: nothing writes, nothing emits, and
+            // the visible reason names the offending control exactly.
+            let params = params_for(editor.family);
+            if let Some((_, p)) = params
+                .iter()
+                .enumerate()
+                .find(|(slot, _)| draft[*slot] != previous[*slot] && !control_supported(editor, params[*slot].key))
+            {
+                return Err(Refusal::UnsupportedControl { key: p.key });
+            }
+            let changed: Vec<Intent> = params
                 .iter()
                 .enumerate()
                 .filter(|(slot, _)| draft[*slot] != previous[*slot])

@@ -33,6 +33,8 @@ pub mod grid;
 pub mod browser;
 #[path = "insert.rs"]
 pub mod insert;
+#[path = "mapping.rs"]
+pub mod mapping;
 #[path = "rhythm.rs"]
 pub mod rhythm;
 
