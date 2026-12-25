@@ -128,6 +128,14 @@ impl Default for State {
     }
 }
 
+pub(super) fn monitor_draft(s: &Studio) -> Option<&rizz_vm::forge::Draft> {
+    s.forge
+        .editor
+        .as_ref()
+        .filter(|e| e.current(s))
+        .map(|e| &e.draft)
+}
+
 pub(super) fn editing(s: &Studio) -> bool {
     s.forge.editor.is_some()
 }

@@ -127,10 +127,36 @@ pub enum ProcessError {
     Overflow,
 }
 
+/// Sparse plain-value overrides in Forge control order. Default clears all edits.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LiveBases([Option<f32>; 7]);
+
+impl LiveBases {
+    /// Compare validated editor snapshots without compiling oscillator tables
+    /// or serializing the entire patch on each pointer movement.
+    pub fn between(original: &serde_json::Value, draft: &serde_json::Value) -> Option<Self> {
+        use rizz_dsp::forge::params::DESCRIPTORS;
+        let mut result = Self::default();
+        for (index, dst) in result.0.iter_mut().enumerate() {
+            let descriptor = &DESCRIPTORS[index];
+            let read = |patch: &serde_json::Value| match patch.get("set")?.get(descriptor.key) {
+                Some(value) => descriptor.denormalize(value.as_f64()?).map(|v| v as f32),
+                None => Some(descriptor.default),
+            };
+            let after = read(draft)?;
+            if after != read(original)? {
+                *dst = Some(after);
+            }
+        }
+        Some(result)
+    }
+}
+
 /// Move this small handle, never clone or share its render state.
 pub struct StudioInstrument {
     render: Box<RenderState>,
     node_bases: bool,
+    live_bases: LiveBases,
 }
 
 enum Clock<'a> {
@@ -141,9 +167,19 @@ enum Clock<'a> {
 
 // The score node owns the exact plain bases (including logarithmic ranges).
 // A full host ControlHook would overwrite all seven with patch parameters.
-struct PerformanceOnly([f32; 3]);
+struct PerformanceOnly([f32; 3], LiveBases);
 
 impl Hooks for PerformanceOnly {
+    fn controls(&mut self, inputs: &mut [rizz_dsp::forge::matrix::TrackInput; 7]) {
+        let LiveBases(values) = &self.1;
+        for (input, &value) in inputs.iter_mut().zip(values) {
+            if let Some(plain) = value {
+                input.base_plain = f64::from(plain);
+                input.offset = 0.;
+            }
+        }
+    }
+
     fn performance(&mut self) -> [f32; 3] {
         self.0
     }
@@ -274,7 +310,16 @@ impl StudioInstrument {
         let node = ForgeNode::prepare(map, patch, &[]).map_err(|_| ForgeLiveError::InvalidPatch)?;
         let mut render = Box::new(RenderState::prepared(node, max_frames));
         render.automation.initial = patch_parameters(patch_json);
-        Ok(Self { render, node_bases })
+        Ok(Self {
+            render,
+            node_bases,
+            live_bases: LiveBases::default(),
+        })
+    }
+
+    /// Replace the preview at a callback boundary without restarting voices.
+    pub fn set_live_bases(&mut self, bases: LiveBases) {
+        self.live_bases = bases;
     }
 
     /// Optional project clock anchor for the next sample. Live voices survive
@@ -494,7 +539,10 @@ impl StudioInstrument {
         // The shared runtime seeds every block from its parameter bank. Here
         // sustain is a MIDI edge, so carry its resulting level across segments.
         render.automation.initial[SUSTAIN] = f64::from(render.lanes.sustain);
-        if matches!(clock, Clock::Free) && !self.node_bases {
+        if matches!(clock, Clock::Free)
+            && !self.node_bases
+            && self.live_bases == LiveBases::default()
+        {
             render.render_live_block(render.frame, left, right);
         } else if let Some(node) = &mut render.node {
             // Continue free-running from the last rolling frame, never from a
@@ -515,7 +563,10 @@ impl StudioInstrument {
                     scratch
                 }
             };
-            let mut hook = PerformanceOnly(ControlHook::new(&render.automation).performance());
+            let mut hook = PerformanceOnly(
+                ControlHook::new(&render.automation).performance(),
+                self.live_bases,
+            );
             if let Clock::Stopped(at) = clock {
                 node.render_live_held(positions, &render.live_events, left, right, &mut hook, at);
             } else {

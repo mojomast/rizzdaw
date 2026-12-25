@@ -363,7 +363,7 @@ fn texture_worker_changes_onset_duration_and_pitch_in_keys_and_print() -> Result
 }
 
 #[test]
-fn texture_edit_retires_monitor_and_invalidates_old_jobs_and_reset_callbacks() -> Result<()> {
+fn texture_edit_preserves_gate_and_invalidates_old_jobs_and_reset_callbacks() -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut s = print_fixture(folder.path())?;
     let doc = s.song.doc().clone();
@@ -373,9 +373,23 @@ fn texture_edit_retires_monitor_and_invalidates_old_jobs_and_reset_callbacks() -
     finish(&mut s, job)?;
     play(&mut s, revision, 60)?;
     assert!(s.grain_panel.instrument.gate.is_some());
+    let gate = s.grain_panel.instrument.gate;
+    let epoch = s.grain_panel.instrument.monitor_epoch;
     adjust(&mut s, Field::Pitch, -12.);
-    assert!(s.grain_panel.instrument.gate.is_none());
-    assert!(!ready(&s));
+    adjust(&mut s, Field::Size, 125.);
+    adjust(&mut s, Field::Density, 40.);
+    let values = s.grain_panel.instrument.published.unwrap();
+    s.grain_panel.texture_edit = Some(texture::Edit::Drag(Field::Pitch, 8.));
+    publish_controls(&mut s);
+    assert_eq!(s.grain_panel.instrument.published.unwrap()[3], 8.);
+    s.grain_panel.texture_edit = None;
+    publish_controls(&mut s);
+    assert_eq!(s.grain_panel.instrument.published, Some(values));
+    assert_eq!([values[0], values[1], values[3]], [125., 40., -12.]);
+    assert_eq!(s.grain_panel.instrument.gate, gate);
+    assert_eq!(s.grain_panel.instrument.monitor_epoch, epoch);
+    assert!(ready(&s));
+    interrupt(&mut s);
     let revision = s.grain_panel.revision;
     start(&mut s, revision, false)?;
     adjust(&mut s, Field::Density, 4.);
@@ -3638,7 +3652,48 @@ fn grain_audition_stops_on_window_and_panel_focus_loss_while_keeping_intra_instr
     );
     assert_eq!(rt.state.grain_panel.instrument.monitor_epoch, epoch_before);
 
-    // 2. Moving focus outside grain-instrument stops audition immediately.
+    let pad = rt.presented("grain-note-60").unwrap().0;
+    rt.click("grain-hold");
+    rt.frame(0.016);
+    assert!(rt.state.grain_panel.instrument.hold);
+    rt.click("grain-note-60");
+    rt.frame(0.016);
+    assert!(rt.state.grain_panel.instrument.gate.is_none());
+    let before = Instant::now();
+    rt.click("grain-note-60");
+    rt.frame(0.016);
+    let gate = rt.state.grain_panel.instrument.gate;
+    let (pitch, end) = gate.unwrap();
+    assert_eq!(pitch, 60);
+    assert!((before..=Instant::now()).contains(&(end - Duration::from_secs(30))));
+    assert_eq!(rt.presented("grain-note-60").unwrap().0, pad);
+    rt.update(|_, tx| tx.focus("grain-pitch", true));
+    rt.frame(0.016);
+    let up = rune::KeyEvent::from(rune::Key::Up);
+    rt.key(up.clone());
+    rt.key_up(up);
+    rt.frame(0.016);
+    assert_eq!(live_controls(&rt.state).unwrap()[3], 1.);
+    assert_eq!(rt.state.grain_panel.instrument.gate, gate);
+    assert_eq!(rt.state.grain_panel.instrument.monitor_epoch, epoch_before);
+    assert!(ready(&rt.state));
+
+    rt.click("grain-hold");
+    rt.frame(0.016);
+    assert!(!rt.state.grain_panel.instrument.hold);
+    assert!(rt.state.grain_panel.instrument.gate.is_none());
+    rt.click("grain-hold");
+    rt.frame(0.016);
+    rt.click("grain-note-60");
+    rt.frame(0.016);
+    rt.state.grain_panel.instrument.gate.as_mut().unwrap().1 = Instant::now();
+    rt.frame(0.016);
+    assert!(rt.state.grain_panel.instrument.gate.is_none());
+    rt.click("grain-note-60");
+    rt.frame(0.016);
+    assert!(rt.state.grain_panel.instrument.gate.is_some());
+
+    // 2. Moving focus outside the panel stops audition immediately.
     rt.update(|_, tx| tx.focus("outside-control", true));
     rt.frame(0.016);
     assert!(

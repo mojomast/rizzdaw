@@ -4,6 +4,7 @@
 //! never swallow the last key-up and leave a voice sounding indefinitely.
 use anyhow::{Result, ensure};
 use rizz_core::{DeviceId, TrackId};
+use rizz_engine::forge_studio::LiveBases;
 use rizz_engine::{Engine, TrackMonitor};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::{
@@ -25,25 +26,78 @@ enum Player {
     Dry(Box<Audition>),
     Grain(
         Box<super::manifold::grain_voice::GrainVoice>,
-        Arc<AtomicU64>,
+        Arc<GrainFeedback>,
     ),
 }
 
 /// One reader per installed crop. Both channels come from the same rendered
 /// block. A skipped block is expendable; the callback never waits for the UI.
 #[cfg(feature = "manifold-experimental")]
-pub struct GrainCue(Arc<AtomicU64>);
+pub struct GrainCue(Arc<GrainFeedback>);
+
+#[cfg(feature = "manifold-experimental")]
+struct GrainFeedback {
+    peaks: AtomicU64,
+    generation: AtomicU64,
+    values: [std::sync::atomic::AtomicU32; 5],
+    applied: AtomicU64,
+}
+
+#[cfg(feature = "manifold-experimental")]
+impl GrainFeedback {
+    // One bounded read. If a drag overlaps this block, keep the previous
+    // coherent snapshot until the next callback, never spin on the UI.
+    fn changes(&self) -> Option<[f32; 5]> {
+        let seq = self.generation.load(Ordering::SeqCst);
+        if seq & 1 != 0 || seq == self.applied.load(Ordering::Relaxed) {
+            return None;
+        }
+        let values = std::array::from_fn(|i| f32::from_bits(self.values[i].load(Ordering::SeqCst)));
+        if seq != self.generation.load(Ordering::SeqCst) {
+            return None;
+        }
+        self.applied.store(seq, Ordering::Relaxed);
+        Some(values)
+    }
+}
 
 #[cfg(feature = "manifold-experimental")]
 impl GrainCue {
     fn new() -> Self {
-        Self(Arc::new(AtomicU64::new(u64::MAX)))
+        Self(Arc::new(GrainFeedback {
+            peaks: AtomicU64::new(u64::MAX),
+            generation: AtomicU64::new(0),
+            values: Default::default(),
+            applied: AtomicU64::new(0),
+        }))
+    }
+
+    pub fn set_controls(&self, values: [f32; 5]) {
+        if !values.iter().all(|v| v.is_finite()) {
+            return;
+        }
+        let seq = self.0.generation.load(Ordering::SeqCst);
+        if seq & 1 != 0
+            || self
+                .0
+                .generation
+                .compare_exchange(seq, seq.wrapping_add(1), Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+        {
+            return;
+        }
+        for (to, v) in self.0.values.iter().zip(values) {
+            to.store(v.to_bits(), Ordering::SeqCst);
+        }
+        self.0
+            .generation
+            .store(seq.wrapping_add(2), Ordering::SeqCst);
     }
 
     /// Latest block's absolute stereo peaks after cue gain. `None` means no
     /// new measurement, deliberately distinct from measured digital silence.
     pub fn take(&self) -> Option<[f32; 2]> {
-        let pair = self.0.swap(u64::MAX, Ordering::Relaxed);
+        let pair = self.0.peaks.swap(u64::MAX, Ordering::Relaxed);
         (pair != u64::MAX).then(|| {
             [
                 f32::from_bits(pair as u32),
@@ -67,7 +121,7 @@ impl Player {
             Self::Grain(v, meter) => {
                 v.panic();
                 // A replaced crop may still have a reader and an unread peak.
-                meter.store(u64::MAX, Ordering::Relaxed);
+                meter.peaks.store(u64::MAX, Ordering::Relaxed);
             }
         }
     }
@@ -91,7 +145,14 @@ impl Player {
                 .process_following(events, positions, stopped_at, left, right)
                 .map_err(|_| ()),
             Self::Dry(v) => v.process(events, left, right),
-            Self::Grain(v, _) => {
+            Self::Grain(v, meter) => {
+                if let Some(values) = meter.changes() {
+                    for (id, value) in values.into_iter().enumerate() {
+                        if !v.set_parameter(id as u32, value) {
+                            return Err(());
+                        }
+                    }
+                }
                 // The monitor admits only sample-zero inputs on the control
                 // side. No second stream, event drain or callback allocation.
                 for &event in events {
@@ -117,7 +178,20 @@ enum Message {
     Event(Input),
 }
 
+// Control traffic never competes with note releases. Each message is a
+// complete snapshot scoped to a particular installation, not a note event.
+enum Edit {
+    Forge(LiveBases),
+    #[cfg(feature = "manifold-experimental")]
+    Strings(super::manifold::Values),
+}
+
 pub(super) struct Control {
+    edits: Producer<(u64, Edit)>,
+    installation: u64,
+    track: Option<Target>,
+    #[cfg(feature = "manifold-experimental")]
+    strings: Option<(DeviceId, super::manifold::Attack)>,
     #[cfg(feature = "manifold-experimental")]
     rejected: Arc<AtomicU64>,
     tx: Producer<(u64, Message)>,
@@ -127,6 +201,8 @@ pub(super) struct Control {
 }
 
 pub(super) struct Output {
+    edits: Consumer<(u64, Edit)>,
+    installation: u64,
     #[cfg(feature = "manifold-experimental")]
     rejected: Arc<AtomicU64>,
     rx: Consumer<(u64, Message)>,
@@ -148,6 +224,7 @@ pub(super) struct Output {
 }
 
 pub(super) fn channel() -> (Control, Output) {
+    let (edit_tx, edit_rx) = RingBuffer::new(EVENTS);
     let (tx, rx) = RingBuffer::new(EVENTS);
     let (retired, returned) = RingBuffer::new(2);
     let cancel = Arc::new(AtomicU64::new(0));
@@ -155,6 +232,11 @@ pub(super) fn channel() -> (Control, Output) {
     let rejected = Arc::new(AtomicU64::new(0));
     (
         Control {
+            edits: edit_tx,
+            installation: 0,
+            track: None,
+            #[cfg(feature = "manifold-experimental")]
+            strings: None,
             #[cfg(feature = "manifold-experimental")]
             rejected: rejected.clone(),
             tx,
@@ -163,6 +245,8 @@ pub(super) fn channel() -> (Control, Output) {
             installed: false,
         },
         Output {
+            edits: edit_rx,
+            installation: 0,
             #[cfg(feature = "manifold-experimental")]
             rejected,
             rx,
@@ -215,15 +299,36 @@ impl Control {
         while self.returned.pop().is_ok() {}
         // Don't let control-side patch churn retain a queue of large voices.
         let epoch = self.cancel.load(Ordering::Relaxed);
+        let instrument = instrument.into();
+        #[cfg(feature = "manifold-experimental")]
+        let strings = match &instrument {
+            Player::Dry(v) => Some((v.owner, v.attack)),
+            _ => None,
+        };
         ensure!(
             self.tx.slots() == EVENTS
                 && self
                     .tx
-                    .push((epoch, Message::Install(instrument.into(), target)))
+                    .push((epoch, Message::Install(instrument, target)))
                     .is_ok(),
             "Finish the current keyboard block first"
         );
         self.installed = true;
+        self.installation = epoch;
+        self.track = target;
+        #[cfg(feature = "manifold-experimental")]
+        {
+            self.strings = strings;
+        }
+        Ok(())
+    }
+
+    fn edit(&mut self, edit: Edit) -> Result<()> {
+        ensure!(self.installed, "Play the instrument again");
+        ensure!(
+            self.edits.push((self.installation, edit)).is_ok(),
+            "Live preview busy · try again"
+        );
         Ok(())
     }
 
@@ -366,6 +471,7 @@ impl Output {
             };
             match message {
                 Message::Install(voice, target) => {
+                    self.installation = epoch;
                     self.pending_return = self.voice.replace(voice);
                     self.target = target;
                     self.tail = 0;
@@ -380,6 +486,36 @@ impl Output {
             }
         }
         self.reset_if_requested();
+        // Do not overtake a pending installation. Consume only the latest
+        // update for the installed voice, even during a dense slider drag.
+        let mut latest = None;
+        for _ in 0..self.edits.slots().min(EVENTS) {
+            let Ok((stamp, _)) = self.edits.peek() else {
+                break;
+            };
+            if *stamp > self.installation {
+                break;
+            }
+            if let Ok((stamp, edit)) = self.edits.pop()
+                && stamp == self.installation
+            {
+                latest = Some(edit);
+            }
+        }
+        #[cfg(feature = "manifold-experimental")]
+        match (&mut self.voice, latest) {
+            (Some(Player::Forge(v)), Some(Edit::Forge(bases))) => v.set_live_bases(bases),
+            (Some(Player::Dry(v)), Some(Edit::Strings(values))) => {
+                if !v.update(values) {
+                    self.rejected.store(self.epoch, Ordering::Release);
+                }
+            }
+            _ => {}
+        }
+        #[cfg(not(feature = "manifold-experimental"))]
+        if let (Some(v), Some(Edit::Forge(bases))) = (&mut self.voice, latest) {
+            v.set_live_bases(bases);
+        }
     }
 
     fn add(&mut self, out: &mut [&mut [f32]], positions: &[i64], stopped_at: i64, gain: f32) {
@@ -415,7 +551,9 @@ impl Output {
                         .fold(0_f32, |m, v| m.max(v.abs()));
                     u64::from((v * gain.abs()).to_bits())
                 };
-                meter.store(peak(left) | (peak(right) << 32), Ordering::Relaxed);
+                meter
+                    .peaks
+                    .store(peak(left) | (peak(right) << 32), Ordering::Relaxed);
             }
             for (channel, values) in out.iter_mut().zip([left, right]) {
                 if let Some(dst) = channel.get_mut(start..start + n) {
@@ -475,6 +613,31 @@ impl TrackMonitor for Routed<'_> {
 }
 
 impl super::DocumentController {
+    pub fn update_forge_preview(
+        &mut self,
+        track: TrackId,
+        slot: DeviceId,
+        bases: LiveBases,
+    ) -> Result<()> {
+        let monitor = &mut self.audio.monitor;
+        ensure!(
+            monitor.track == Some((track, slot)),
+            "Instrument changed · play again"
+        );
+        monitor.edit(Edit::Forge(bases))
+    }
+
+    #[cfg(feature = "manifold-experimental")]
+    pub fn update_manifold_preview(&mut self, state: &super::manifold::Instrument) -> Result<()> {
+        let monitor = &mut self.audio.monitor;
+        ensure!(
+            monitor.strings == Some((state.instance(), state.attack())),
+            "Strings source changed · play again"
+        );
+        ensure!(state.base().valid(), "Invalid Strings control");
+        monitor.edit(Edit::Strings(state.base()))
+    }
+
     #[cfg(feature = "manifold-experimental")]
     pub fn install_grain_preview(
         &mut self,
@@ -726,6 +889,88 @@ mod tests {
         assert!(matches!(&retired, Player::Grain(_, m) if Arc::ptr_eq(m, &meter.0)));
         drop(retired);
         assert_eq!(Arc::strong_count(&meter.0), 1);
+        Ok(())
+    }
+
+    #[cfg(feature = "manifold-experimental")]
+    #[test]
+    fn grain_live_pitch_changes_audio_mid_gate_without_another_attack() -> Result<()> {
+        use crate::controller::manifold::grain_voice::GrainVoice;
+        let prepare = || -> Result<_> {
+            let (mut ctl, audio) = channel();
+            let pcm = (0..48000)
+                .flat_map(|n| [(n as f32 * 0.05).sin() * 0.25; 2])
+                .collect();
+            let voice = GrainVoice::prepare(pcm, 48000, 48000)?;
+            let cue = GrainCue::new();
+            ctl.publish(Player::Grain(Box::new(voice), cue.0.clone()), None)?;
+            cue.set_controls([80., 40., 0.4, 0., 0.]);
+            ctl.inputs(&[TYPING_ON])?;
+            Ok((ctl, audio, cue))
+        };
+        let (_ctl, mut audio, cue) = prepare()?;
+        let (_baseline_ctl, mut baseline, _baseline_cue) = prepare()?;
+        let block = |audio: &mut Output| {
+            let mut left = [0.; 1024];
+            let mut right = [0.; 1024];
+            rizz_engine::alloc_guard::assert_no_alloc(|| {
+                audio.mix_following(&mut [&mut left, &mut right], &[-1; 1024], 0);
+            });
+            assert!(left.iter().all(|v| v.is_finite()));
+            left
+        };
+        for _ in 0..8 {
+            assert_eq!(block(&mut audio), block(&mut baseline));
+        }
+        cue.set_controls([80., 40., 0.4, 12., 0.]);
+        for _ in 0..8 {
+            block(&mut audio);
+            block(&mut baseline);
+        }
+        let changed = block(&mut audio);
+        let unchanged = block(&mut baseline);
+        assert!(changed.iter().any(|v| v.abs() > 1e-4));
+        assert!(
+            changed
+                .iter()
+                .zip(unchanged)
+                .any(|(a, b)| (a - b).abs() > 1e-4)
+        );
+        Ok(())
+    }
+
+    #[cfg(feature = "manifold-experimental")]
+    #[test]
+    fn strings_live_level_changes_preserve_the_held_note_and_release_capacity() -> Result<()> {
+        use crate::controller::{
+            DocumentController,
+            manifold::{Source, inspect},
+        };
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = DocumentController::create(&folder.path().join("Audition.rizz"))?;
+        let mut session = DocumentController::open(path, true)?;
+        let id = session.add_manifold_track(&session.project().clone())?;
+        let Source::Native(state) = inspect(session.project(), id, true)? else {
+            anyhow::bail!("missing native instrument")
+        };
+        let (mut ctl, mut audio) = channel();
+        ctl.publish(Player::Dry(Audition::prepare(&state, 48000)?), None)?;
+        ctl.inputs(&[TYPING_ON])?;
+        assert!(peak(&mut audio) > 0.);
+        let mut quiet = state.base();
+        quiet.level = 0.;
+        ctl.edit(Edit::Strings(quiet))?;
+        let _ = peak(&mut audio);
+        assert_eq!(peak(&mut audio), 0.);
+        // No second attack: only the still-running string can produce audio.
+        ctl.edit(Edit::Strings(state.base()))?;
+        assert!(peak(&mut audio) > 0.);
+        for _ in 0..EVENTS {
+            ctl.edit(Edit::Strings(state.base()))?;
+        }
+        assert!(ctl.edit(Edit::Strings(quiet)).is_err());
+        ctl.inputs(&[Input::Panic { sample: 0 }])?;
+        assert_eq!(peak(&mut audio), 0.);
         Ok(())
     }
 

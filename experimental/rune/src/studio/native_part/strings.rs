@@ -51,7 +51,7 @@ fn editable(e: &ui::Editor) -> bool {
 
 /// A host replacement, preset choice or Apply invalidates old events. Within
 /// one pick drag UIW11 sends every absolute position with the down revision.
-fn project(s: &mut Studio, same_gesture: bool) -> bool {
+pub(super) fn project(s: &mut Studio, same_gesture: bool) -> bool {
     let Some((panel, e)) = target(s) else {
         return s.native.strings.model.take().is_some();
     };
@@ -228,6 +228,7 @@ fn perform(s: &mut Studio, revision: u64, action: ui::Action) {
     ui::dispatch(s, action);
     s.native.strings.model = None;
     workspace_sync(s);
+    super::refresh_audition(s);
 }
 
 fn request_print(s: &mut Studio, revision: u64) {
@@ -512,7 +513,11 @@ pub(crate) fn workspace_view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) ->
         (Attack::Pluck, true) => "Pluck + bow",
     };
     let route = if dirty {
-        format!("{sound} now · Apply to hear the draft")
+        if s.native.audition == Some((editor.draft, true)) && crate::typing::ready(s) {
+            "Dry draft · Apply to save".into()
+        } else {
+            format!("{sound} saved · Apply to commit")
+        }
     } else {
         format!("{sound} · Print for playback + track FX")
     };

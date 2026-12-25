@@ -50,7 +50,7 @@ impl Default for Values {
 }
 
 impl Values {
-    fn valid(self) -> bool {
+    pub(super) fn valid(self) -> bool {
         (0.05..=20.).contains(&self.decay)
             && (0.0..=1.).contains(&self.brightness)
             && (0.05..=0.95).contains(&self.pick_position)
@@ -147,6 +147,10 @@ impl Instrument {
     }
     pub fn base(&self) -> Values {
         self.patch.values
+    }
+    pub fn with_preview_values(mut self, values: Values) -> Self {
+        self.patch.values = values;
+        self
     }
     pub fn attack(&self) -> Attack {
         self.attack

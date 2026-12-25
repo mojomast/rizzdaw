@@ -369,7 +369,7 @@ pub(super) fn view(s: &Studio, e: &super::editor::Editor, t: Tokens, w: f32) -> 
         })
         .h(pedal.bounds.height - 8.)
         .preserve_focus_on_press(true)
-        .help("Toggle sustain for the pointer and typing keys")
+        .help("Sustain notes while editing. Try moving cutoff, wavetable position or oscillator level. Toggle again to release sustained notes.")
         .absolute(pedal.bounds.x + 4., pedal.bounds.y + 4.),
     );
     if s.midiin.input.connected() {
@@ -443,6 +443,7 @@ pub(super) fn view(s: &Studio, e: &super::editor::Editor, t: Tokens, w: f32) -> 
             .font(CAPTION)
             .color(if live { t.accent } else { t.secondary })
             .key("forge-keybed-live")
+            .help("The keybed follows draft changes to filter cutoff, wavetable position, oscillator level and glide. Apply other changes to hear them here.")
             .absolute(
                 view.frame.status_bounds.x + view.frame.status_bounds.width - 100.,
                 view.frame.status_bounds.y,

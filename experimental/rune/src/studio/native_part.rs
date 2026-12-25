@@ -35,6 +35,7 @@ pub struct State {
     #[cfg(feature = "workspace-experimental")]
     strings: strings::State,
     panel: Option<ui::State>,
+    audition: Option<([f32; 7], bool)>,
     bound: Option<(TrackId, DeviceId, u64)>,
     generation: u64,
     tone: bool,
@@ -757,6 +758,7 @@ fn print(s: &mut Studio, instance: ui::InstanceId, revision: u64) {
 
 pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     let changed = sync(s);
+    let changed = refresh_audition(s) || changed;
     let Some(job) = &s.native.job else {
         return changed;
     };
@@ -890,14 +892,114 @@ pub(crate) fn workspace_preview(s: &Studio) -> bool {
     (workspace::mounted(s, Panel::Strings) || workspace::mounted(s, Panel::Notes)) && previewable(s)
 }
 
+/// Each newly installed monitor starts with applied values. Queue the current
+/// draft before typing replays the attacks collected during preparation.
+pub(crate) fn start_audition(s: &mut Studio) {
+    s.native.audition = None;
+    refresh_audition(s);
+}
+
+fn refresh_audition(s: &mut Studio) -> bool {
+    if !previewable(s) || !crate::typing::ready(s) {
+        return s.native.audition.take().is_some();
+    }
+    let pending = s.native.panel.as_ref().and_then(|panel| {
+        let e = panel.editor.as_ref()?;
+        let instance = panel.instance(e.instance)?;
+        (!e.stale && !e.descriptor_mismatch && e.dirty(instance)).then_some((panel, e.draft))
+    });
+    // Cancel may remove the editor entirely. Restore the applied sound once,
+    // even if the previous draft update failed after an earlier successful one.
+    let Some((panel, draft)) = pending else {
+        if s.native.audition.take().is_none() {
+            return false;
+        }
+        if let Some((id, part)) = selected(s)
+            && s.native.bound == Some((id, part.instance(), s.song.ctl.document_revision()))
+            && let Err(err) = s.song.ctl.update_manifold_preview(&part)
+        {
+            crate::typing::cancel(s);
+            s.notice = format!("Preview reset failed · play again · {err}");
+        }
+        return true;
+    };
+    if s.native.audition.is_some_and(|(last, _)| last == draft) {
+        return false;
+    }
+    let Some((id, part)) = selected(s) else {
+        return false;
+    };
+    if s.native.bound != Some((id, part.instance(), s.song.ctl.document_revision())) {
+        return false;
+    }
+    let compatible = patch_attack(panel, draft, part.attack()) == part.attack();
+    let state = if compatible {
+        let [
+            decay,
+            brightness,
+            pick_position,
+            stiffness,
+            bow_pressure,
+            stereo_width,
+            level,
+        ] = draft;
+        part.with_preview_values(Values {
+            decay,
+            brightness,
+            pick_position,
+            stiffness,
+            bow_pressure,
+            stereo_width,
+            level,
+        })
+    } else {
+        part
+    };
+    let result = s.song.ctl.update_manifold_preview(&state);
+    s.native.audition = Some((draft, compatible && result.is_ok()));
+    if let Err(err) = result {
+        s.notice = format!("Preview update failed · draft preserved · {err}");
+    } else if !compatible {
+        s.notice = "Apply to change the preview attack".into();
+    }
+    true
+}
+
+fn audition_step(s: &mut Studio, digit: &str, shift: bool) -> bool {
+    let Some(c) = digit.chars().next().filter(|_| digit.len() == 1) else {
+        return false;
+    };
+    let Some(param) = "1234567".find(c).or_else(|| "!@#$%^&".find(c)) else {
+        return false;
+    };
+    let Some(e) = s.native.panel.as_ref().and_then(|p| p.editor.as_ref()) else {
+        return false;
+    };
+    if e.stale || e.descriptor_mismatch || e.pending_switch.is_some() || e.entry.is_some() {
+        return false;
+    }
+    let p = &ui::descriptor::PARAMS[param];
+    let down = shift || !c.is_ascii_digit();
+    let value = p.clamp(e.draft[param] + if down { -p.step } else { p.step });
+    ui::dispatch(s, ui::Action::SetExact { param, value });
+    #[cfg(feature = "workspace-experimental")]
+    strings::project(s, false);
+    s.notice = format!("{} · {} · draft", p.label, p.readout(value));
+    refresh_audition(s);
+    true
+}
+
 fn preview_keys(s: &Studio, key: &'static str, width: f32) -> El {
     let t = s.direction().tokens();
-    let caption = crate::typing::strings_keys(s);
+    let mut caption = crate::typing::strings_keys(s);
+    if crate::typing::ready(s) && caption.contains("held ") {
+        caption.push_str(" · 1–7 + · Shift −");
+    }
     rune::el()
         .key(key)
         .role("button")
         .label(format!("Strings preview: {caption}"))
-        .help("Focus here and hold the letter keys for C4–C5. Preview uses the applied sound without track FX or score automation. Stop releases all notes.")
+        .help("Hold letters for C4–C5. 1–7 raise decay, brightness, pick, stiffness, pressure, width, level; Shift lowers. Reattack to hear note-start changes. Apply to switch attack. Left/Right bend; Down centers. Dry preview only.")
         .size(width, 28.)
         .center()
         .radius(4.)
@@ -907,6 +1009,30 @@ fn preview_keys(s: &Studio, key: &'static str, width: f32) -> El {
         .focus_ring(2., 1., t.accent)
         .focusable(true)
         .press_on_return()
+        .on_key_preview(move |s: &mut Studio, ev, tx| {
+            use rizzdaw_rune::controller::monitor::Input;
+            use rune::Key;
+            if ev.mods.ctrl || ev.mods.cmd || ev.mods.alt || ev.mods.logo
+                || !tx.focus_within(key) || !previewable(s) || !crate::typing::ready(s)
+            {
+                return false;
+            }
+            if let Key::Text(digit) = &ev.key {
+                return audition_step(s, digit, ev.mods.shift);
+            }
+            if ev.mods.shift { return false; }
+            let (value, message) = match ev.key {
+                Key::Left => (-0.5, "Strings preview · −1 semitone"),
+                Key::Right => (0.5, "Strings preview · +1 semitone"),
+                Key::Down => (0., "Strings preview · pitch centered"),
+                _ => return false,
+            };
+            if !tx.key_repeat() {
+                s.notice = message.into();
+                crate::typing::send(s, &[Input::Bend { sample: 0, value }]);
+            }
+            true
+        })
         .on_press(move |_: &mut Studio, tx: &mut Tx| tx.focus(key, true))
         .child(rune::text(caption).key(format!("{key}-map")).font(rizzdaw_rune::design::CAPTION).color(t.accent))
 }
@@ -1057,7 +1183,7 @@ pub(super) fn notes_view(
         root = root.child(p.label("Printing Strings…", 13., 600., p.accent));
     } else {
         let route = if draft_pending(s) {
-            "Applied sound only · Apply to hear the draft"
+            "Dry draft preview · Apply to save or change attack"
         } else {
             "Print the score for playback, track FX and export"
         };

@@ -118,7 +118,7 @@ struct Key(u8, u8, i32);
 /// or sustained. Never reuse the key itself as an adapter occurrence ID.
 pub struct Audition {
     voice: PreparedInstrument,
-    attack: Attack,
+    pub(crate) attack: Attack,
     wheel_safe: (f32, f32),
     held: [Option<(Key, u64)>; 128],
     next: u64,
@@ -128,6 +128,24 @@ pub struct Audition {
 }
 
 impl Audition {
+    pub(crate) fn update(&mut self, next: Values) -> bool {
+        let old = self.voice.controls();
+        for (key, was, value) in [
+            ("decay", old.decay, next.decay),
+            ("brightness", old.brightness, next.brightness),
+            ("pickPosition", old.pick_position, next.pick_position),
+            ("stiffness", old.stiffness, next.stiffness),
+            ("bowPressure", old.bow_pressure, next.bow_pressure),
+            ("stereoWidth", old.stereo_width, next.stereo_width),
+            ("level", old.level, next.level),
+        ] {
+            if was != value && self.voice.set_control(key, value).is_err() {
+                return false;
+            }
+        }
+        true
+    }
+
     pub fn prepare(state: &Instrument, rate: u32) -> Result<Box<Self>> {
         let voice = prepare(rate, state.base())?;
         let (lo, hi) = voice.supported_pitch_range_midi();

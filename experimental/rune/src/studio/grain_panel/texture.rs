@@ -1,6 +1,6 @@
 //! Physical controls belong to the verified crop, never the F19 snapshot.
 //! Drag and text previews stay local until release or a valid submission.
-use super::{Origin, Studio, Tokens, editor, instrument, interrupt};
+use super::{Origin, Studio, Tokens, editor, instrument};
 use crate::design::{CAPTION, NUMBER};
 use rune::{El, Key, Phase, TextEdit, col, el, row, text, text_input};
 
@@ -119,7 +119,9 @@ fn current(s: &Studio, revision: u64) -> bool {
 
 fn begin(s: &mut Studio, revision: u64, edit: Edit) {
     if current(s, revision) && s.grain_panel.texture_edit.is_none() {
-        instrument::interrupt(s);
+        if s.grain_panel.instrument.busy() && !instrument::ready(s) {
+            instrument::interrupt(s);
+        }
         s.grain_panel.texture_edit = Some(edit);
     }
 }
@@ -137,9 +139,7 @@ pub(super) fn set(s: &mut Studio, revision: u64, field: Field, value: f32) {
         return;
     }
     texture.update(field, value);
-    // Bump the capture generation and retire the dry monitor. A running
-    // worker still owns its slot but cannot arm keys or import an old take.
-    interrupt(s);
+    instrument::controls_changed(s);
 }
 
 fn input(t: Tokens, field: Field, edit: &TextEdit, revision: u64) -> El {

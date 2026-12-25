@@ -460,6 +460,8 @@ impl CloudHost for Studio {
             return;
         };
         let m = &mut c.preview;
+        #[cfg(feature = "manifold-experimental")]
+        let live = !matches!(intent, CloudIntent::SetCrop { .. });
         match intent {
             CloudIntent::SetPosition { cloud, value, .. }
                 if cloud == m.key && value.is_finite() =>
@@ -493,6 +495,10 @@ impl CloudHost for Studio {
         }
         self.grain_panel.ui.drag = None;
         m.voices.clear();
+        #[cfg(feature = "manifold-experimental")]
+        if live {
+            return instrument::controls_changed(self);
+        }
         self.grain_panel.revision = self.grain_panel.revision.wrapping_add(1);
         m.data_revision = self.grain_panel.revision;
         #[cfg(feature = "manifold-experimental")]
@@ -819,6 +825,11 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
     if let Origin::Clip { texture, .. } = &c.origin {
         let shown = texture::shown(s, *texture);
         panel = panel
+            .on_focus_within_change(|s: &mut Studio, within, tx| {
+                if !within && s.retire_grain_audition() {
+                    tx.instant();
+                }
+            })
             .child(
                 instrument::view(s, t, instrument_w, revision, shown).absolute(left, instrument_y),
             )

@@ -22,6 +22,7 @@ use std::{
 };
 
 const GATE: Duration = Duration::from_millis(450);
+const HOLD_LIMIT: Duration = Duration::from_secs(30);
 const FRESH: Duration = Duration::from_millis(120);
 const FORGET: Duration = Duration::from_millis(500);
 const VELOCITY: f32 = 0.65;
@@ -41,20 +42,23 @@ pub(super) struct State {
     phrase: TextEdit,
     donor: Option<donor::Choice>,
     job: Option<Job>,
-    // Stopping the keys or beginning a texture gesture retires the live
+    // Stopping the keys retires the live
     // monitor even when the capture revision survives (e.g. Escape).
     monitor_epoch: u64,
     ready: Option<Stamp>,
     cue: Option<GrainCue>,
+    published: Option<[f32; 5]>,
     peaks: Option<([f32; 2], Instant)>,
     stale: bool,
     next_read: Option<Instant>,
+    hold: bool,
     gate: Option<(u8, Instant)>,
     message: String,
 }
 
 impl State {
     fn reset_gate(&mut self) {
+        self.hold = false;
         self.gate = None;
         self.peaks = None;
         self.stale = false;
@@ -110,6 +114,10 @@ struct Stamp {
 
 impl Stamp {
     fn current(&self, s: &Studio) -> bool {
+        s.grain_panel.texture_edit.is_none() && self.installed_current(s)
+    }
+
+    fn installed_current(&self, s: &Studio) -> bool {
         self.selection.current(s)
             && self.rate == s.song.ctl.render_rate()
             && editor::current(s, self.revision)
@@ -117,7 +125,6 @@ impl Stamp {
             && self
                 .monitor_epoch
                 .is_none_or(|epoch| epoch == s.grain_panel.instrument.monitor_epoch)
-            && s.grain_panel.texture_edit.is_none()
             && workspace::mounted(s, workspace::Panel::Grains)
     }
 }
@@ -217,6 +224,7 @@ pub(super) fn interrupt(s: &mut Studio) {
     state.monitor_epoch = state.monitor_epoch.wrapping_add(1);
     state.reset_gate();
     state.cue = None;
+    state.published = None;
     state.message.clear();
     // An install from the typing worker may have superseded us since the
     // previous poll. In that case neither panic nor enqueue a late release.
@@ -584,20 +592,91 @@ fn note_off(pitch: u8) -> Input {
     }
 }
 
+fn toggle_hold(s: &mut Studio) -> Result<()> {
+    let state = &mut s.grain_panel.instrument;
+    state.hold = !state.hold;
+    if !state.hold {
+        return release(s);
+    }
+    // Extend a sounding tap without another attack. Never revive an expired tap.
+    let now = Instant::now();
+    if let Some((_, end)) = &mut state.gate
+        && now < *end
+    {
+        *end = now + HOLD_LIMIT;
+    }
+    Ok(())
+}
+
 fn release(s: &mut Studio) -> Result<()> {
+    s.grain_panel.instrument.next_read = None;
     if let Some((pitch, _)) = s.grain_panel.instrument.gate.take() {
         s.song.ctl.monitor_input(note_off(pitch))?;
     }
     Ok(())
 }
 
-fn ready(s: &Studio) -> bool {
+pub(super) fn ready(s: &Studio) -> bool {
     s.grain_panel
         .instrument
         .ready
         .as_ref()
-        .is_some_and(|v| v.current(s))
+        .is_some_and(|v| v.installed_current(s))
         && monitor_free(s)
+}
+
+// Only advance the installed voice. Pending prepares and offline prints
+// keep their original revision and cannot land after an edit.
+pub(super) fn controls_changed(s: &mut Studio) {
+    let armed = ready(s);
+    let panel = &mut s.grain_panel;
+    panel.revision = panel.revision.wrapping_add(1);
+    if let Some(c) = &mut panel.capture {
+        c.preview.data_revision = panel.revision;
+    }
+    if armed && let Some(stamp) = &mut panel.instrument.ready {
+        stamp.revision = panel.revision;
+        publish_controls(s);
+    } else {
+        interrupt(s);
+    }
+}
+
+fn live_controls(s: &Studio) -> Option<[f32; 5]> {
+    let panel = &s.grain_panel;
+    let c = panel.capture.as_ref()?;
+    let Origin::Clip { texture, .. } = &c.origin else {
+        return None;
+    };
+    let t = super::texture::shown(s, *texture);
+    let mut values = [
+        t.size_ms,
+        t.density,
+        c.preview.position,
+        t.pitch,
+        c.preview.spray,
+    ];
+    if let Some(d) = &panel.ui.drag
+        && d.cloud == c.preview.key
+        && d.revision == panel.revision
+    {
+        match d.target {
+            super::CloudTarget::Position => values[2] = d.current,
+            super::CloudTarget::Spray => values[4] = d.current,
+            _ => {}
+        }
+    }
+    Some(values)
+}
+
+fn publish_controls(s: &mut Studio) {
+    if let Some(cue) = &s.grain_panel.instrument.cue
+        && let Some(values) = live_controls(s)
+        && s.grain_panel.instrument.published != Some(values)
+    {
+        cue.set_controls(values);
+        s.grain_panel.instrument.published = Some(values);
+    }
 }
 
 pub(super) fn prepare_enabled(s: &Studio) -> bool {
@@ -627,6 +706,9 @@ fn play(s: &mut Studio, revision: u64, pitch: u8) -> Result<()> {
     };
     let state = &mut s.grain_panel.instrument;
     let now = Instant::now();
+    if state.hold && state.gate.is_some_and(|(p, end)| p == pitch && now < end) {
+        return release(s);
+    }
     // The cue measures the installed cloud, not an individual key. Overlapping
     // taps must not discard unread blocks, blank the display or refresh the
     // timestamp of an old measurement. Drain a previous tail only on restart.
@@ -643,7 +725,7 @@ fn play(s: &mut Studio, revision: u64, pitch: u8) -> Result<()> {
     } else {
         s.song.ctl.monitor_input(attack)?;
     }
-    state.gate = Some((pitch, now + GATE));
+    state.gate = Some((pitch, now + if state.hold { HOLD_LIMIT } else { GATE }));
     Ok(())
 }
 
@@ -669,6 +751,9 @@ pub(super) fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     if s.grain_panel.instrument.ready.is_some() && !ready(s) {
         interrupt(s);
         changed = true;
+    } else {
+        // Follow uncommitted drags and restore authored values on Escape.
+        publish_controls(s);
     }
     let now = Instant::now();
     // Release before reading: the mailbox has no capture timestamp. A late
@@ -678,7 +763,6 @@ pub(super) fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
         .gate
         .is_some_and(|(_, end)| now >= end)
     {
-        s.grain_panel.instrument.next_read = None;
         if let Err(err) = release(s) {
             interrupt(s);
             report(s, err);
@@ -774,7 +858,9 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         } else {
             "Close live keyboard or MIDI monitor"
         }
-    } else if editing {
+    } else if armed && state.hold {
+        "Hold · tap again to stop · 30 s max"
+    } else if editing && !armed {
         "Finish editing to prepare"
     } else if armed {
         "Tap C4–C5 · 450 ms"
@@ -784,9 +870,9 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
     let prepare = button(
         t,
         "grain-prepare",
-        if armed { "Stop keys" } else { "Prepare keys" },
+        if armed { "Stop" } else { "Prepare keys" },
         "Prepare this crop for dry audition or stop its keys",
-        112.,
+        if armed { 44. } else { 112. },
         move |s| {
             if !editor::current(s, revision) || s.grain_panel.instrument.monitor_epoch != epoch {
                 return;
@@ -798,7 +884,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
             }
         },
     )
-    .help("Prepare reads the verified crop without playing it. Tap a key to hear the dry grains. Prepare again after edits.")
+    .help("Prepare the verified crop, then tap a key. Enable Hold to edit size, density, pitch, position and spray while playing. Prepare again after changing the crop.")
     .press_on_return()
     .disabled(!prepare_enabled(s));
     // Rune resolves a held press by path at release. A replacement crop
@@ -818,7 +904,11 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
             t,
             &format!("grain-note-{pitch}"),
             name,
-            &format!("Play MIDI {pitch}, auto-release after 450 milliseconds"),
+            &if state.hold {
+                format!("Play MIDI {pitch} for up to 30 seconds, tap again to release")
+            } else {
+                format!("Play MIDI {pitch}, auto-release after 450 milliseconds")
+            },
             (width - 21.) / 8.,
             move |s| {
                 if s.grain_panel.instrument.monitor_epoch != epoch {
@@ -831,11 +921,11 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
             },
         )
         .help(format!(
-            "Fresh gate: first grain after about {:.1} ms ({} grains/s). Gate 450 ms. MIDI note − 60 + trim is limited to ±24 st.",
+            "Fresh gate: first grain after about {:.1} ms ({} grains/s). Tap: 450 ms. Hold: up to 30 s; tap the same pad again to release. MIDI note − 60 + trim is limited to ±24 st.",
             texture.onset_ms(), texture.density,
         ))
         // One activation path for pointer, keyboard and accessibility. The
-        // 450 ms gate owns release; pointer-up must not trigger another tap.
+        // gate owns release; pointer-up must not trigger another tap.
         .press_on_down()
         .press_on_return()
         .disabled(!armed || editing);
@@ -935,19 +1025,33 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
             .truncate()
             .help(status.to_owned())
     };
-    let head = row()
+    let mut head = row()
         .key(format!("grain-arm-{epoch}-{armed}"))
         .gap(6.)
         .center_y()
-        .child(prepare)
-        .child(face);
+        .child(prepare);
+    // Split the existing 112 px prepare slot, keeping meter and pads fixed.
+    if armed {
+        let hold = state.hold;
+        let sounding = hold && state.gate.is_some_and(|(_, end)| now < end);
+        head = head.child(button(
+            t, "grain-hold",
+            if sounding { "Release" } else if hold { "Hold on" } else { "Hold" },
+            if hold { "Turn off Hold and release the note" } else { "Hold notes for up to 30 seconds while editing" },
+            62., move |s| {
+                if s.grain_panel.instrument.monitor_epoch == epoch && ready(s)
+                    && s.grain_panel.instrument.hold == hold
+                    && let Err(err) = toggle_hold(s) {
+                    interrupt(s);
+                    report(s, err);
+                }
+            },
+        ).press_on_return().fill(if hold { t.accent.alpha(0.4) } else { t.raised })
+        .help("Hold a pad for up to 30 seconds while editing. Tap the same pad to stop, or turn Hold off to release and return to 450 ms taps."));
+    }
+    let head = head.child(face);
     let mut body = col()
         .key("grain-instrument")
-        .on_focus_within_change(|s: &mut Studio, within, tx| {
-            if !within && s.retire_grain_audition() {
-                tx.instant();
-            }
-        })
         .size(width, height(width))
         .gap(if second_row { 4. } else { 6. });
     body = if wide && meter && width < 494. {

@@ -2,6 +2,7 @@
 //! route text fields or command chords here. The device callback only sees IDs.
 use super::{Page, Studio, forge::keybed};
 use rizz_core::Track;
+use rizz_engine::forge_studio::LiveBases;
 use rizzdaw_rune::controller::{
     forge::live_midi,
     monitor::{Input, Voice},
@@ -35,6 +36,7 @@ pub struct State {
 }
 
 struct Target {
+    preview_revision: Option<u64>,
     // Keep the immutable instrument snapshot, including rack macro bases.
     track: Arc<Track>,
     keybed: bool,
@@ -58,6 +60,9 @@ pub fn focus(s: &mut Studio, focused: bool) {
 
 pub fn cancel(s: &mut Studio) {
     reset_gates(s);
+    if s.typing.ready {
+        sync_preview(s, true);
+    }
     s.typing.target = None;
     s.typing.ready = false;
     s.typing.discarded = true;
@@ -185,6 +190,7 @@ fn prepare(s: &mut Studio, tx: &mut Tx) {
     let rate = s.song.ctl.render_rate();
     let bpm = s.song.doc().tempo().get();
     s.typing.target = Some(Target {
+        preview_revision: None,
         track: track.clone(),
         keybed: keybed::eligible(s),
         rate,
@@ -253,14 +259,48 @@ fn note(index: usize, down: bool) -> Input {
     }
 }
 
+// The installed snapshot owns the cache. Never replace the voice (or its
+// note owners) just because the editor changed or discarded a draft.
+fn sync_preview(s: &mut Studio, clear: bool) {
+    let Some(target) = &s.typing.target else {
+        return;
+    };
+    let Some(slot) = target.track.native_instrument() else {
+        return;
+    };
+    let track = target.track.id();
+    let draft = super::forge::monitor_draft(s)
+        .filter(|d| !clear && d.target().track == track && d.target().slot == slot.id);
+    let revision = draft.map(|d| d.edit_revision());
+    if revision == target.preview_revision {
+        return;
+    }
+    let bases = draft
+        .filter(|d| d.dirty())
+        .and_then(|d| LiveBases::between(d.original(), d.preview().patch()))
+        .unwrap_or_default();
+    match s.song.ctl.update_forge_preview(track, slot.id, bases) {
+        Ok(()) => {
+            if let Some(target) = &mut s.typing.target {
+                target.preview_revision = revision;
+            }
+        }
+        Err(err) => s.notice = err.to_string(),
+    }
+}
+
 pub fn send(s: &mut Studio, events: &[Input]) {
     if !matches(s) {
         cancel(s);
-    } else if s.typing.ready
-        && let Err(err) = s.song.ctl.monitor_inputs(events)
-    {
-        cancel(s);
-        s.notice = err.to_string();
+    } else if s.typing.ready {
+        // Includes cold-install replay. Preview errors must never eat a release.
+        if events.iter().any(|e| matches!(e, Input::NoteOn { .. })) {
+            sync_preview(s, false);
+        }
+        if let Err(err) = s.song.ctl.monitor_inputs(events) {
+            cancel(s);
+            s.notice = err.to_string();
+        }
     }
 }
 
@@ -304,6 +344,10 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
             }) {
                 Ok(()) => {
                     s.typing.ready = true;
+                    #[cfg(feature = "manifold-experimental")]
+                    if native_candidate(&target.track) {
+                        crate::native_part::start_audition(s);
+                    }
                     // Released while loading? Never play a late attack.
                     let mut attacks = Vec::new();
                     crate::midiin::replay_expression(s, &mut attacks);
@@ -327,6 +371,9 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     }
     if active {
         prepare(s, tx);
+        if s.typing.ready {
+            sync_preview(s, false);
+        }
     }
     cancelled
 }

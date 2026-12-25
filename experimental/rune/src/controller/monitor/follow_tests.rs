@@ -67,6 +67,23 @@ fn peak(samples: &[f32]) -> f32 {
 }
 
 #[test]
+fn forge_live_draft_changes_one_held_key_then_restores_automation() -> Result<()> {
+    let (mut ctl, mut audio) = monitor(0.)?;
+    let block = |audio: &mut Output| mix(audio, &[-1; 2048], OPEN, [0.; 2]);
+    assert!(peak(&block(&mut audio)[0]) > 1e-3);
+    let muted = super::LiveBases::between(
+        &json!({"set":{"osc1.level":0.5}}),
+        &json!({"set":{"osc1.level":0.0}}),
+    )
+    .unwrap();
+    ctl.edit(super::Edit::Forge(muted))?;
+    assert_eq!(peak(&block(&mut audio)[0][1024..]), 0.);
+    ctl.edit(super::Edit::Forge(Default::default()))?;
+    assert!(peak(&block(&mut audio)[0][1024..]) > 1e-3);
+    Ok(())
+}
+
+#[test]
 fn oversized_mix_adds_to_bed_and_follows_a_mid_callback_loop() -> Result<()> {
     // Start inside the open step, wrap to its left, then cross it again at
     // frame 4320, in the *second* scratch block. There is only one attack.

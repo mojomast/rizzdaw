@@ -79,6 +79,20 @@ fn mounted_split_strings_plays_applied_keys_only_with_preview_focus() -> Result<
     }
     rt.frame(0.016);
     assert!(label(&rt, "strings-keys-map").contains("held A"));
+    for (key, feedback) in [
+        (Key::Right, "+1 semitone"),
+        (Key::Left, "−1 semitone"),
+        (Key::Down, "pitch centered"),
+    ] {
+        let event = KeyEvent::from(key);
+        rt.key(event.clone());
+        rt.key_up(event);
+        rt.frame(0.016);
+        assert!(rt.state.notice.contains(feedback));
+        assert!(label(&rt, "strings-keys-map").contains("held A"));
+        assert!(!draft_pending(&rt.state));
+        assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    }
     rt.update(|s, tx| {
         assert!(typing::up(s, &a, tx));
         assert!(!typing::up(s, &a, tx));
@@ -102,6 +116,65 @@ fn mounted_split_strings_plays_applied_keys_only_with_preview_focus() -> Result<
         assert!(!crate::studio_key_capture(s, &a, tx));
     });
     assert!(draft_pending(&rt.state));
+    Ok(())
+}
+
+#[test]
+fn held_key_survives_live_brightness_edit_without_apply() -> Result<()> {
+    use crate::typing;
+    use std::time::{Duration, Instant};
+
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut rt = split(&dir)?;
+    let before = rt.state.song.doc().clone();
+    let saved = current(&rt.state).unwrap().2.draft;
+    rt.update(|s, _| {
+        ui::dispatch(
+            s,
+            ui::Action::SetExact {
+                param: 1,
+                value: 0.4,
+            },
+        );
+        workspace_sync(s);
+    });
+    let staged = current(&rt.state).unwrap().2.draft;
+    assert_ne!(staged, saved);
+    click(&mut rt, "strings-keys");
+    // A failed update on an earlier monitor must not suppress the initial
+    // edit on the replacement, even for exactly the same draft.
+    rt.state.native.audition = Some((staged, false));
+    let a = KeyEvent::from(Key::Text("a".into()));
+    rt.update(|s, tx| assert!(crate::studio_key_capture(s, &a, tx)));
+    let until = Instant::now() + Duration::from_secs(15);
+    while !typing::ready(&rt.state) {
+        assert!(Instant::now() < until, "{}", rt.state.notice);
+        rt.update(|s, tx| {
+            typing::poll(s, tx);
+        });
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    assert_eq!(rt.state.native.audition, Some((staged, true)));
+    let edit = KeyEvent::from(Key::Text("2".into()));
+    rt.key(edit.clone());
+    rt.key_up(edit);
+    rt.frame(0.016);
+    let draft = current(&rt.state).unwrap().2.draft;
+    assert!(draft[1] > staged[1]);
+    assert_eq!(
+        rt.state.native.audition,
+        Some((draft, true)),
+        "{}",
+        rt.state.notice
+    );
+    assert!(label(&rt, "strings-keys-map").contains("held A"));
+    assert!(draft_pending(&rt.state));
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    let revision = current(&rt.state).unwrap().0.revision;
+    rt.update(|s, _| perform(s, revision, ui::Action::Cancel));
+    assert_eq!(rt.state.native.audition, None);
+    assert_eq!(current(&rt.state).unwrap().2.draft, saved);
+    rt.update(|s, tx| assert!(typing::up(s, &a, tx)));
     Ok(())
 }
 

@@ -43,6 +43,25 @@ fn audible(samples: &[f32]) -> bool {
 }
 
 #[test]
+fn live_level_mutes_and_restores_a_held_note() {
+    let draft = PATCH.replace("{}", r#"{"osc1.level":0,"osc2.level":0}"#);
+    let muted = LiveBases::between(
+        &serde_json::from_str(PATCH).unwrap(),
+        &serde_json::from_str(&draft).unwrap(),
+    )
+    .unwrap();
+    let mut synth = instrument();
+    assert!(audible(&block(&mut synth, &[on(0, 0, 1, 1.)])));
+    assert_no_alloc(|| synth.set_live_bases(muted));
+    for _ in 0..8 {
+        block(&mut synth, &[]);
+    }
+    assert!(block(&mut synth, &[]).iter().all(|x| x.abs() < 1e-5));
+    assert_no_alloc(|| synth.set_live_bases(LiveBases::default()));
+    assert!(audible(&block(&mut synth, &[])));
+}
+
+#[test]
 fn repeated_pitch_and_id_do_not_release_another_channel_or_a_new_press() {
     let mut synth = instrument();
     block(
