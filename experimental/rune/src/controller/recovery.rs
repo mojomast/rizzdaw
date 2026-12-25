@@ -577,6 +577,54 @@ mod tests {
     }
 
     #[test]
+    fn failed_welcome_save_as_preserves_edits_and_retry_restores_discovery() -> Result<()> {
+        let folder = Folder::new()?;
+        let placeholder = folder.0.join("welcome.rizz");
+        let occupied = Controller::create(&folder.0.join("occupied.rizz"))?;
+        let protected = fs::read(&occupied)?;
+        let mut ctl = Controller::welcome_blank(&placeholder, true)?;
+        ctl.set_tempo(147.)?;
+        assert!(ctl.undo_stack().is_dirty());
+        let edited = ctl.project().clone();
+        let revision = ctl.document_revision();
+
+        assert!(ctl.save_as(&occupied).is_err());
+        assert_eq!(fs::read(&occupied)?, protected);
+        assert!(!placeholder.try_exists()?);
+        assert_eq!(ctl.source(), placeholder.as_path());
+        assert_eq!(ctl.project(), &edited);
+        assert_eq!(ctl.document_revision(), revision);
+        assert!(ctl.undo_stack().is_dirty());
+        assert!(ctl.history.opened_digest.is_none());
+
+        // Bind only after failure: an existing binding would skip discovery anyway.
+        let mut state = Recovery::default();
+        settle(&mut state, &ctl)?;
+        assert!(state.candidate().is_none());
+
+        let saved = folder.0.join("retry.rizz");
+        ctl.save_as(&saved)?;
+        assert_eq!(fs::canonicalize(ctl.source())?, fs::canonicalize(&saved)?);
+        assert!(!ctl.undo_stack().is_dirty());
+        assert!(ctl.history.opened_digest.is_some());
+        let reopened = Controller::open(&saved, true)?;
+        assert_eq!(reopened.project(), &edited);
+        assert!(!reopened.undo_stack().is_dirty());
+        drop(reopened);
+
+        // The original controller must now require the saved file on rebind.
+        fs::rename(&saved, folder.0.join("moved.rizz"))?;
+        let error = settle(&mut state, &ctl).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        assert!(!placeholder.try_exists()?);
+        assert_eq!(fs::read(&occupied)?, protected);
+        Ok(())
+    }
+
+    #[test]
     fn welcome_skips_discovery_but_missing_saved_original_still_errors() -> Result<()> {
         let folder = Folder::new()?;
         let placeholder = folder.0.join("welcome.rizz");
