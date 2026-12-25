@@ -62,11 +62,39 @@ pub(super) enum Finish {
     Blur,
 }
 
-fn clear_error(s: &mut Studio) {
-    if let Some(model) = &mut s.mix.send_entry.model
-        && model.parse_error.take().as_deref() == Some(s.notice.as_str())
-    {
+pub(super) fn clear_error(s: &mut Studio) {
+    let clear = s
+        .mix
+        .send_entry
+        .model
+        .as_ref()
+        .is_some_and(|model| model.parse_error.as_deref() == Some(s.notice.as_str()));
+    if let Some(model) = &mut s.mix.send_entry.model {
+        model.parse_error = None;
+    }
+    if clear {
         s.notice.clear();
+    }
+}
+
+fn close_inconsistent(
+    s: &mut Studio,
+    target: RoutingTarget,
+    generation: u64,
+    how: Finish,
+    tx: &mut Tx,
+) {
+    if s.mix.send_entry.ui.session_seq == generation
+        && s.mix
+            .routing_entry
+            .as_ref()
+            .is_some_and(|entry| entry.target == target)
+    {
+        s.mix.send_entry.ui.active = false;
+        s.mix.routing_entry = None;
+        if !matches!(how, Finish::Blur) {
+            tx.focus("mix-bank", false);
+        }
     }
 }
 
@@ -80,38 +108,51 @@ pub(super) fn finish(
     let RoutingTarget::SendLevel { track, index } = target else {
         return;
     };
-    let Some(binding) = s
-        .mix
-        .routing_entry
-        .as_ref()
-        .filter(|entry| entry.target == target)
-        .and_then(|entry| entry.send.as_ref())
-    else {
+    let verified = (|| {
+        let entry = s
+            .mix
+            .routing_entry
+            .as_ref()
+            .filter(|entry| entry.target == target)?;
+        let binding = entry.send.as_ref()?;
+        let strip = routing_strip(s, track)?;
+        if binding.matches(s, &strip, index) {
+            return Some((strip, None));
+        }
+        binding
+            .refreshed(s, &strip, index)
+            .map(|binding| (strip, Some(binding)))
+    })();
+    let Some((strip, refresh)) = verified else {
+        if s.mix.send_entry.ui.session_seq == generation && !matches!(how, Finish::Blur) {
+            s.notice = sends::STALE.into();
+        }
+        close_inconsistent(s, target, generation, how, tx);
         return;
     };
-    let Some(strip) = routing_strip(s, track).filter(|strip| binding.matches(s, strip, index))
+    if let Some(binding) = refresh
+        && let Some(entry) = s.mix.routing_entry.as_mut()
+    {
+        entry.send = Some(binding);
+    }
+    let Some(entry) = s
+        .mix
+        .send_entry
+        .model
+        .as_ref()
+        .map(|model| model.key.clone())
     else {
-        if s.mix.send_entry.ui.session_seq == generation {
-            s.mix.send_entry.ui.active = false;
-            s.mix.routing_entry = None;
-            s.notice = sends::STALE.into();
-            if !matches!(how, Finish::Blur) {
-                tx.focus("mix-bank", false);
-            }
-        }
+        close_inconsistent(s, target, generation, how, tx);
         return;
     };
     let state = &mut s.mix.send_entry;
-    let Some(model) = &state.model else {
-        return;
-    };
-    let entry = model.key.clone();
     let action = match how {
         Finish::Submit => Action::Submit { entry, generation },
         Finish::Escape | Finish::Blur => Action::Cancel { entry, generation },
     };
     dispatch_exact_entry(state, action);
     let Some(reply) = state.reply.take() else {
+        close_inconsistent(s, target, generation, how, tx);
         return;
     };
     clear_error(s);
@@ -139,6 +180,8 @@ pub(super) fn finish(
                 let slot = strip.sends[index];
                 if slot.db == db || sends::apply(s, &strip, index, sends::Edit::Gain(db)) {
                     None
+                } else if s.notice.is_empty() {
+                    Some(sends::STALE.into())
                 } else {
                     Some(s.notice.clone())
                 }

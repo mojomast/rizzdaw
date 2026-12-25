@@ -93,6 +93,7 @@ pub struct State {
     choosing: bool,
     product: Product,
     manual: Option<Destination>,
+    focus_path_opener: Option<Product>,
     message: String,
     depth: WavDepth,
     region: usize,
@@ -187,7 +188,63 @@ pub fn cancel_path(s: &mut Studio) -> bool {
     if s.output.manual.take().is_none() {
         return false;
     }
+    if s.page == Page::Output {
+        s.output.focus_path_opener = Some(s.output.product);
+    }
     report(s, "Export cancelled · no files written");
+    true
+}
+
+/// Keyboard ownership for the inline export destination. Activation and
+/// traversal still reach the visible controls; other keys cannot edit the
+/// hidden arrangement while the destination is armed.
+pub(crate) fn capture_path_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if s.page != Page::Output {
+        return false;
+    }
+    let Some(entry) = s.output.manual.as_mut() else {
+        return false;
+    };
+    if event.key == rune::Key::Escape {
+        cancel_path(s);
+        tx.instant();
+        return true;
+    }
+    if !crate::extended_modifier(tx) && event.edit_command_on(tx.key_platform()) == Some('a') {
+        if entry.native_parent.is_some() {
+            // A native parent folder is shown read-only. Swallow the chord so
+            // it cannot reach hidden arrangement selection; there is no inline
+            // text to select in this state.
+            return true;
+        }
+        let end = entry.path.text.len();
+        entry.path.set_selection(0, end);
+        tx.focus("export-path", false);
+        tx.instant();
+        return true;
+    }
+    let visible_output_control = tx.focus_within("output-page");
+    if tx.focus_within("export-path")
+        || (visible_output_control
+            && (matches!(
+                event.key,
+                rune::Key::Enter
+                    | rune::Key::Tab
+                    | rune::Key::Left
+                    | rune::Key::Right
+                    | rune::Key::Up
+                    | rune::Key::Down
+                    | rune::Key::Home
+                    | rune::Key::End
+                    | rune::Key::PageUp
+                    | rune::Key::PageDown
+                    | rune::Key::Modifier { .. }
+                    | rune::Key::Media(_)
+            ) || matches!(&event.key, rune::Key::Text(key) if key == " ")))
+        || matches!(event.key, rune::Key::Modifier { .. } | rune::Key::Media(_))
+    {
+        return false;
+    }
     true
 }
 
@@ -596,6 +653,7 @@ fn contents(s: &Studio, p: &Palette, w: f32, h: f32, list: Option<El>, extra: f3
     let column = |i: usize| (32. + (button_w + 8.) * i as f32) * u;
     let (preview, detail, warning) = master_preview(s);
     let mut panel = el()
+        .key("output-page")
         .size(w, h)
         .fill(p.panel)
         .child(
@@ -909,6 +967,12 @@ fn contents(s: &Studio, p: &Palette, w: f32, h: f32, list: Option<El>, extra: f3
                 )
                 .press_on_return()
                 .label(format!("{title} · enter path without a file chooser"))
+                .on_mount(move |s: &mut Studio, tx: &mut Tx| {
+                    if s.output.focus_path_opener == Some(product) {
+                        s.output.focus_path_opener = None;
+                        tx.focus(format!("{key}-path"), true);
+                    }
+                })
                 .on_press(move |s: &mut Studio, tx: &mut Tx| choose(s, tx, product, true))
                 .disabled(blocked)
                 .absolute(x, 304. * u),

@@ -66,13 +66,17 @@ fn select_all(rt: &mut Runtime<Studio>) {
     rt.frame(0.016);
 }
 
-fn path(rt: &Runtime<Studio>) -> String {
-    assert_eq!(rt.presented_focus_key(), Some("project-path"));
+fn field_text(rt: &Runtime<Studio>, key: &str) -> String {
     rt.elements()
         .into_iter()
-        .find(|e| !e.exiting && e.key.as_deref() == Some("project-path"))
+        .find(|e| !e.exiting && e.key.as_deref() == Some(key))
         .and_then(|e| e.text)
-        .expect("mounted path field")
+        .unwrap_or_else(|| panic!("mounted text field {key}"))
+}
+
+fn path(rt: &Runtime<Studio>) -> String {
+    assert_eq!(rt.presented_focus_key(), Some("project-path"));
+    field_text(rt, "project-path")
 }
 
 #[test]
@@ -312,6 +316,107 @@ fn path_select_all_from_field_and_button_never_selects_clips() -> anyhow::Result
     assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
     select_all(&mut rt);
     assert_eq!(rt.state.edit.group.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn export_path_select_all_from_action_button_never_selects_clips() -> anyhow::Result<()> {
+    let (_dir, mut rt) = mount(Page::Output)?;
+    let before = rt.state.song.doc().clone();
+    let group = rt.state.edit.group.clone();
+    rt.click("render-path");
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("export-path"));
+    assert!(!field_text(&rt, "export-path").is_empty());
+    rt.update(|_, tx| tx.focus("confirm-export", true));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("confirm-export"));
+
+    select_all(&mut rt);
+    assert_eq!(rt.presented_focus_key(), Some("export-path"));
+    press(&mut rt, Key::Text("夜 export".into()), Mods::NONE);
+    assert_eq!(field_text(&rt, "export-path"), "夜 export");
+    assert_eq!(rt.state.edit.group, group);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+
+    press(&mut rt, Key::Escape, Mods::NONE);
+    rt.frame(0.016);
+    assert!(rt.find("export-path").is_none());
+    assert_eq!(rt.presented_focus_key(), Some("render-path"));
+    assert_eq!(rt.state.edit.group, group);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn export_path_shortcuts_cannot_edit_hidden_arrangement_document() -> anyhow::Result<()> {
+    let (_dir, mut rt) = mount(Page::Output)?;
+    rt.click("render-path");
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("export-path"));
+    assert!(!field_text(&rt, "export-path").is_empty());
+    rt.update(|_, tx| tx.focus("confirm-export", true));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("confirm-export"));
+    assert_hidden_arrangement_unchanged(&mut rt);
+    Ok(())
+}
+
+#[test]
+fn import_path_select_all_from_action_button_never_selects_clips() -> anyhow::Result<()> {
+    let (_dir, mut rt) = mount(Page::Browser)?;
+    let before = rt.state.song.doc().clone();
+    let group = rt.state.edit.group.clone();
+    rt.update(|s, tx| crate::browser::import::open(s, tx));
+    rt.frame(0.016);
+    rt.frame(0.016);
+    if rt.file_dialog().is_some() {
+        rt.resolve_file_dialog(None).unwrap();
+        rt.frame(0.016);
+        rt.frame(0.016);
+    }
+    assert_eq!(rt.presented_focus_key(), Some("import-path"));
+    press(&mut rt, Key::Text("old import".into()), Mods::NONE);
+    assert_eq!(field_text(&rt, "import-path"), "old import");
+    rt.update(|_, tx| tx.focus("confirm-import", true));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("confirm-import"));
+
+    select_all(&mut rt);
+    assert_eq!(rt.presented_focus_key(), Some("import-path"));
+    press(&mut rt, Key::Text("夜 import".into()), Mods::NONE);
+    assert_eq!(field_text(&rt, "import-path"), "夜 import");
+    assert_eq!(rt.state.edit.group, group);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(rt.state.page == Page::Arrange);
+    assert_eq!(rt.presented_focus_key(), Some("arrangement"));
+    assert_eq!(rt.state.edit.group, group);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn import_path_shortcuts_cannot_edit_hidden_arrangement_document() -> anyhow::Result<()> {
+    let (_dir, mut rt) = mount(Page::Browser)?;
+    rt.update(|s, tx| crate::browser::import::open(s, tx));
+    rt.frame(0.016);
+    rt.frame(0.016);
+    if rt.file_dialog().is_some() {
+        rt.resolve_file_dialog(None).unwrap();
+        rt.frame(0.016);
+        rt.frame(0.016);
+    }
+    assert_eq!(rt.presented_focus_key(), Some("import-path"));
+    press(&mut rt, Key::Text("old import".into()), Mods::NONE);
+    assert_eq!(field_text(&rt, "import-path"), "old import");
+    rt.update(|_, tx| tx.focus("confirm-import", true));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("confirm-import"));
+    assert_hidden_arrangement_unchanged(&mut rt);
     Ok(())
 }
 

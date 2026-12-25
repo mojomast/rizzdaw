@@ -48,6 +48,96 @@ fn press(rt: &mut Runtime<Studio>, key: Key) {
     rt.frame(0.016);
 }
 
+#[test]
+fn r12_pan_entry_owns_text_before_first_mount_commit() -> anyhow::Result<()> {
+    let mut rt = mounted(None)?;
+    let id = rt.state.song.doc().tracks()[0].id();
+    rt.update(|s, tx| open_entry(s, Target::Pan(id), "0".into(), tx));
+    assert!(rt.state.mix.entry.is_some());
+    for key in [Key::Text("2".into()), Key::Text("5".into())] {
+        let event = KeyEvent::from(key);
+        rt.key(event.clone());
+        rt.key_up(event);
+    }
+    let shifted_r = KeyEvent {
+        key: Key::Text("R".into()),
+        mods: rune::Mods::SHIFT,
+    };
+    rt.key(shifted_r.clone());
+    rt.key_up(shifted_r);
+    rt.frame(0.016);
+    let entry = rt.state.mix.entry.as_ref().expect("pan entry");
+    assert_eq!(entry.edit.text, "25R");
+    assert!(rt.state.mix.popup.is_none());
+    assert!(element(&rt, &entry_key(Target::Pan(id))).focused);
+    rt.key(KeyEvent::from(Key::Enter));
+    rt.frame(0.016);
+    assert!(rt.state.mix.entry.is_none());
+    assert!(element(&rt, "mix-bank").focused);
+
+    rt.update(|s, tx| open_entry(s, Target::Pan(id), "0".into(), tx));
+    press(&mut rt, Key::Escape);
+    assert!(rt.state.mix.entry.is_none());
+    assert_eq!(rt.presented_focus_key(), Some("mix-bank"));
+    assert!(element(&rt, "mix-bank").focused);
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn r13_send_entry_owns_text_before_first_mount_commit() -> anyhow::Result<()> {
+    use rizzdaw_rune::mixer::ReturnKind;
+
+    let mut rt = mounted(None)?;
+    let source = rt.state.song.doc().tracks()[0].id();
+    let bus = rt.state.song.ctl.add_return(ReturnKind::Empty)?;
+    let strips = rt.state.song.ctl.mixer_strips();
+    let owner = strips
+        .iter()
+        .find(|strip| strip.track == source)
+        .expect("source projection");
+    let intent = owner
+        .intent(Action::Send {
+            index: 0,
+            value: Some(SendSlot {
+                target: bus,
+                db: -12.,
+                pre: false,
+            }),
+        })
+        .expect("fixture send intent");
+    rt.state.song.ctl.apply_mixer_intent(intent)?;
+    rt.frame(0.016);
+
+    let target = RoutingTarget::SendLevel {
+        track: source,
+        index: 0,
+    };
+    rt.update(|s, tx| open_routing_entry(s, target, "-12".into(), tx));
+    assert!(rt.state.mix.routing_entry.is_some());
+    for key in [Key::Text("-".into()), Key::Text("3".into())] {
+        let event = KeyEvent::from(key);
+        rt.key(event.clone());
+        rt.key_up(event);
+    }
+    rt.frame(0.016);
+    assert_eq!(rt.state.mix.send_entry.ui.draft.text, "-3");
+    assert!(element(&rt, &routing_entry_key(target)).focused);
+    rt.key(KeyEvent::from(Key::Enter));
+    rt.frame(0.016);
+    assert!(rt.state.mix.routing_entry.is_none());
+    assert_eq!(routing_strip(&rt.state, source).unwrap().sends[0].db, -3.);
+    assert!(element(&rt, "mix-bank").focused);
+
+    rt.update(|s, tx| open_routing_entry(s, target, "-12".into(), tx));
+    press(&mut rt, Key::Escape);
+    assert!(rt.state.mix.routing_entry.is_none());
+    assert!(!rt.state.mix.send_entry.ui.active);
+    assert_eq!(rt.presented_focus_key(), Some("mix-bank"));
+    assert!(element(&rt, "mix-bank").focused);
+    Ok(())
+}
+
 #[cfg(feature = "workspace-experimental")]
 #[test]
 fn r12_routes_in_default_and_compact_docks_connect_and_undo_without_resize() -> anyhow::Result<()> {

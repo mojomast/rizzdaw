@@ -849,6 +849,9 @@ fn commit_routing_control(s: &mut Studio, target: RoutingTarget, value: f32) {
 }
 
 fn open_routing_entry(s: &mut Studio, target: RoutingTarget, seed: String, tx: &mut Tx) {
+    if s.mix.entry.is_some() || s.mix.routing_entry.is_some() {
+        return;
+    }
     let send = if let RoutingTarget::SendLevel { track, index } = target {
         let Some(strip) = routing_strip(s, track) else {
             return;
@@ -921,13 +924,18 @@ fn dispatch_routing_input(s: &mut Studio, target: RoutingTarget, input: Input, t
     }
     if let RoutingTarget::SendLevel { track, index } = target {
         if existing.as_ref().is_some_and(Control::active) {
-            if !s
-                .mix
-                .sends
-                .gestures
-                .get(&target)
-                .is_some_and(|b| b.current(s))
-            {
+            let binding = s.mix.sends.gestures.get(&target);
+            let valid = binding.is_some_and(|binding| binding.current(s));
+            let refreshed = if valid {
+                None
+            } else {
+                binding.and_then(|binding| {
+                    routing_strip(s, track).and_then(|strip| binding.refreshed(s, &strip, index))
+                })
+            };
+            if let Some(binding) = refreshed {
+                s.mix.sends.gestures.insert(target, binding);
+            } else if !valid {
                 s.mix.sends.gestures.remove(&target);
                 s.mix.routing_controls.borrow_mut().remove(&target);
                 s.notice = sends::STALE.into();
@@ -1006,6 +1014,160 @@ fn open_entry(s: &mut Studio, target: Target, seed: String, tx: &mut Tx) {
     let key = entry_key(target);
     tx.focus(key.clone(), false);
     tx.select_all_text(key);
+}
+
+pub(crate) fn exact_entry_open(s: &Studio) -> bool {
+    s.mix.entry.is_some() || s.mix.routing_entry.is_some()
+}
+
+pub(crate) fn discard_exact_entries(s: &mut Studio) {
+    s.mix.entry = None;
+    s.mix.routing_entry = None;
+    #[cfg(feature = "workspace-experimental")]
+    {
+        s.mix.send_entry.ui.active = false;
+    }
+}
+
+fn cancel_precision_entry(s: &mut Studio, tx: &mut Tx) {
+    s.mix.entry = None;
+    tx.focus("mix-bank", false);
+}
+
+fn capture_precision_entry_key(
+    s: &mut Studio,
+    target: Target,
+    event: &rune::KeyEvent,
+    tx: &mut Tx,
+) -> bool {
+    match event.key {
+        Key::Escape => {
+            cancel_precision_entry(s, tx);
+            true
+        }
+        Key::Enter => {
+            submit_entry(s, target, tx);
+            true
+        }
+        Key::Modifier { .. } | Key::Media(_) => false,
+        _ => {
+            if let Some(entry) = s.mix.entry.as_mut() {
+                entry.edit.key_in_on(event, None, tx.key_platform());
+            }
+            tx.focus(entry_key(target), false);
+            tx.instant();
+            true
+        }
+    }
+}
+
+#[cfg(feature = "workspace-experimental")]
+fn active_send_generation(s: &Studio, target: RoutingTarget) -> Option<u64> {
+    (matches!(target, RoutingTarget::SendLevel { .. }) && s.mix.send_entry.ui.active)
+        .then_some(s.mix.send_entry.ui.session_seq)
+}
+
+#[cfg(not(feature = "workspace-experimental"))]
+fn active_send_generation(_s: &Studio, _target: RoutingTarget) -> Option<u64> {
+    None
+}
+
+fn cancel_routing_entry(s: &mut Studio, target: RoutingTarget, tx: &mut Tx) {
+    let send_generation = active_send_generation(s, target);
+    let mut send_finished = false;
+    #[cfg(feature = "workspace-experimental")]
+    if let Some(generation) = send_generation {
+        send_entry::finish(s, target, generation, send_entry::Finish::Escape, tx);
+        send_finished = true;
+    }
+    if !send_finished {
+        if s.mix
+            .routing_entry
+            .as_ref()
+            .is_some_and(|entry| entry.target == target)
+        {
+            s.mix.routing_entry = None;
+        }
+        tx.focus(routing_entry_focus_key(target), false);
+    }
+}
+
+pub(crate) fn cancel_exact_entry(s: &mut Studio, tx: &mut Tx) -> bool {
+    if !exact_entry_open(s) {
+        return false;
+    }
+    if s.mix.entry.is_some() {
+        cancel_precision_entry(s, tx);
+        return true;
+    }
+    if let Some(target) = s.mix.routing_entry.as_ref().map(|entry| entry.target) {
+        cancel_routing_entry(s, target, tx);
+        return true;
+    }
+    false
+}
+
+fn capture_routing_entry_key(
+    s: &mut Studio,
+    target: RoutingTarget,
+    event: &rune::KeyEvent,
+    tx: &mut Tx,
+) -> bool {
+    let send_generation = active_send_generation(s, target);
+    match event.key {
+        Key::Escape => {
+            cancel_routing_entry(s, target, tx);
+            true
+        }
+        Key::Enter => {
+            let mut send_finished = false;
+            #[cfg(feature = "workspace-experimental")]
+            if let Some(generation) = send_generation {
+                send_entry::finish(s, target, generation, send_entry::Finish::Submit, tx);
+                send_finished = true;
+            }
+            if !send_finished {
+                submit_routing_entry(s, target, tx);
+            }
+            true
+        }
+        Key::Modifier { .. } | Key::Media(_) => false,
+        _ => {
+            let mut used_send_draft = false;
+            #[cfg(feature = "workspace-experimental")]
+            if send_generation.is_some() {
+                let before = s.mix.send_entry.ui.draft.text.clone();
+                s.mix
+                    .send_entry
+                    .ui
+                    .draft
+                    .key_in_on(event, None, tx.key_platform());
+                if s.mix.send_entry.ui.draft.text != before {
+                    send_entry::clear_error(s);
+                }
+                used_send_draft = true;
+            }
+            if !used_send_draft && let Some(entry) = s.mix.routing_entry.as_mut() {
+                entry.edit.key_in_on(event, None, tx.key_platform());
+            }
+            tx.focus(routing_entry_key(target), false);
+            tx.instant();
+            true
+        }
+    }
+}
+
+pub(crate) fn capture_entry_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if tx.text_focused() {
+        return false;
+    }
+    if let Some(target) = s.mix.entry.as_ref().map(|entry| entry.target) {
+        return capture_precision_entry_key(s, target, event, tx);
+    }
+    if let Some(target) = s.mix.routing_entry.as_ref().map(|entry| entry.target) {
+        return capture_routing_entry_key(s, target, event, tx);
+    }
+    false
 }
 
 fn handle_change(
@@ -1126,8 +1288,20 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
         .entry
         .as_ref()
         .is_some_and(|entry| !entry.binding.current(s));
+    let rebound = if stale_entry {
+        s.mix
+            .entry
+            .as_ref()
+            .and_then(|entry| entry.binding.refreshed(s, entry.target))
+    } else {
+        None
+    };
     if stale_entry {
-        precision::discard_stale(s, tx);
+        if let (Some(entry), Some(binding)) = (s.mix.entry.as_mut(), rebound) {
+            entry.binding = binding;
+        } else {
+            precision::discard_stale(s, tx);
+        }
     }
     if matches!(s.mix.popup, Some(RoutingPopup::Send { .. }))
         && s.mix
@@ -1138,12 +1312,29 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     {
         close_routing_popup(s, tx, true);
     }
-    if s.mix
-        .routing_entry
-        .as_ref()
-        .and_then(|entry| entry.send.as_ref())
-        .is_some_and(|binding| !binding.current(s))
+    let mut send_refresh = None;
+    let mut stale_routing_entry = false;
+    if let Some(entry) = s.mix.routing_entry.as_ref()
+        && let Some(binding) = entry.send.as_ref()
+        && !binding.current(s)
     {
+        let refreshed = match entry.target {
+            RoutingTarget::SendLevel { track, index } => {
+                routing_strip(s, track).and_then(|strip| binding.refreshed(s, &strip, index))
+            }
+            _ => None,
+        };
+        if let Some(binding) = refreshed {
+            send_refresh = Some(binding);
+        } else {
+            stale_routing_entry = true;
+        }
+    }
+    if let Some(binding) = send_refresh {
+        if let Some(entry) = s.mix.routing_entry.as_mut() {
+            entry.send = Some(binding);
+        }
+    } else if stale_routing_entry {
         #[cfg(feature = "workspace-experimental")]
         {
             s.mix.send_entry.ui.active = false;
@@ -1185,7 +1376,7 @@ fn entry_key(target: Target) -> String {
 }
 
 fn submit_entry(s: &mut Studio, target: Target, tx: &mut Tx) {
-    let Some(entry) = s.mix.entry.take() else {
+    let Some(mut entry) = s.mix.entry.take() else {
         return;
     };
     if entry.target != target {
@@ -1193,8 +1384,12 @@ fn submit_entry(s: &mut Studio, target: Target, tx: &mut Tx) {
         return;
     }
     if !entry.binding.current(s) {
-        precision::discard_stale(s, tx);
-        return;
+        if let Some(binding) = entry.binding.refreshed(s, target) {
+            entry.binding = binding;
+        } else {
+            precision::discard_stale(s, tx);
+            return;
+        }
     }
     if matches!(target, Target::Pan(_)) && pan_unavailable(s) {
         s.mix.entry = Some(entry);
@@ -1250,23 +1445,40 @@ fn routing_entry_focus_key(target: RoutingTarget) -> String {
 }
 
 fn submit_routing_entry(s: &mut Studio, target: RoutingTarget, tx: &mut Tx) {
-    let Some(entry) = s.mix.routing_entry.take() else {
+    let Some(mut entry) = s.mix.routing_entry.take() else {
         return;
     };
     if entry.target != target {
         s.mix.routing_entry = Some(entry);
         return;
     }
-    if entry
-        .send
-        .as_ref()
-        .is_some_and(|binding| !binding.current(s))
+    let mut send_refresh = None;
+    let mut stale_send = false;
+    if let Some(binding) = entry.send.as_ref()
+        && !binding.current(s)
     {
+        let refreshed = match target {
+            RoutingTarget::SendLevel { track, index } => {
+                routing_strip(s, track).and_then(|strip| binding.refreshed(s, &strip, index))
+            }
+            _ => None,
+        };
+        if let Some(binding) = refreshed {
+            send_refresh = Some(binding);
+        } else {
+            stale_send = true;
+        }
+    }
+    if let Some(binding) = send_refresh {
+        entry.send = Some(binding);
+    } else if stale_send {
         s.notice = sends::STALE.into();
         tx.focus("mix-bank", false);
         return;
     }
     let Some(mut control) = input_routing_control(s, target) else {
+        s.notice = "Mixer changed · select the value again".into();
+        tx.focus("mix-bank", false);
         return;
     };
     let mut changes = Vec::new();
@@ -5960,6 +6172,159 @@ mod tests {
     }
 
     #[test]
+    fn capture_owns_pan_text_while_entry_waits_for_focus() -> anyhow::Result<()> {
+        let mut rt = studio_runtime()?;
+        let id = rt.state.song.doc().tracks()[0].id();
+        rt.update(|s, tx| open_entry(s, Target::Pan(id), "0".into(), tx));
+        assert!(rt.state.mix.entry.is_some());
+        let mut capture_tx = rune::Tx::default();
+        for event in [
+            KeyEvent::from(Key::Text("2".into())),
+            KeyEvent::from(Key::Text("5".into())),
+            KeyEvent {
+                key: Key::Text("R".into()),
+                mods: rune::Mods::SHIFT,
+            },
+        ] {
+            assert!(capture_entry_key(&mut rt.state, &event, &mut capture_tx));
+        }
+        assert_eq!(
+            rt.state
+                .mix
+                .entry
+                .as_ref()
+                .map(|entry| entry.edit.text.as_str()),
+            Some("25R")
+        );
+        assert!(rt.state.mix.popup.is_none());
+        assert!(capture_entry_key(
+            &mut rt.state,
+            &KeyEvent::from(Key::Enter),
+            &mut capture_tx
+        ));
+        assert!(rt.state.mix.entry.is_none());
+        assert_eq!(rt.state.song.doc().track(id).unwrap().pan(), 0.25);
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn routing_exact_entry_refuses_to_replace_a_live_send_session() -> anyhow::Result<()> {
+        let (mut rt, track, _) = routing_runtime(1)?;
+        let send = RoutingTarget::SendLevel { track, index: 0 };
+        rt.update(|s, tx| open_routing_entry(s, send, "-12".into(), tx));
+        assert!(rt.state.mix.send_entry.ui.active);
+        rt.update(|s, tx| open_routing_entry(s, RoutingTarget::DuckAmount(track), "0".into(), tx));
+        assert_eq!(
+            rt.state
+                .mix
+                .routing_entry
+                .as_ref()
+                .map(|entry| entry.target.key()),
+            Some(send.key())
+        );
+        assert!(rt.state.mix.send_entry.ui.active);
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn capture_owns_send_text_while_entry_waits_for_focus() -> anyhow::Result<()> {
+        let (mut rt, track, _) = routing_runtime(1)?;
+        let target = RoutingTarget::SendLevel { track, index: 0 };
+        rt.update(|s, tx| open_routing_entry(s, target, "-12".into(), tx));
+        assert!(rt.state.mix.routing_entry.is_some());
+        let mut capture_tx = rune::Tx::default();
+        for event in [
+            KeyEvent::from(Key::Text("-".into())),
+            KeyEvent::from(Key::Text("3".into())),
+        ] {
+            assert!(capture_entry_key(&mut rt.state, &event, &mut capture_tx));
+        }
+        assert_eq!(rt.state.mix.send_entry.ui.draft.text, "-3");
+        assert!(capture_entry_key(
+            &mut rt.state,
+            &KeyEvent::from(Key::Enter),
+            &mut capture_tx
+        ));
+        assert!(rt.state.mix.routing_entry.is_none());
+        assert_eq!(routing_strip(&rt.state, track).unwrap().sends[0].db, -3.);
+        Ok(())
+    }
+
+    #[test]
+    fn typed_pan_suffix_stays_in_entry_and_focus_returns_on_commit_and_cancel() -> anyhow::Result<()>
+    {
+        let mut rt = studio_runtime()?;
+        let id = rt.state.song.doc().tracks()[0].id();
+        let before = rt.state.song.doc().clone();
+        rt.frame(0.0);
+        rt.click(&format!("mix-readout-pan-{id}"));
+        rt.frame(0.016);
+        let field = format!("mix-entry-pan-{id}");
+        assert_eq!(focused_key(&rt).as_deref(), Some(field.as_str()));
+
+        for typed in ["2", "5"] {
+            key(&mut rt, Key::Text(typed.into()));
+        }
+        let other = rt.state.song.doc().tracks()[1].id();
+        rt.state.song.ctl.set_pan(other, 0.5)?;
+        rt.update(|s, tx| {
+            let _ = poll(s, tx);
+        });
+        rt.frame(0.016);
+        let shifted_r = KeyEvent {
+            key: Key::Text("R".into()),
+            mods: rune::Mods::SHIFT,
+        };
+        rt.key(shifted_r.clone());
+        rt.key_up(shifted_r);
+        rt.frame(0.016);
+        assert_eq!(
+            rt.state
+                .mix
+                .entry
+                .as_ref()
+                .map(|entry| entry.edit.text.as_str()),
+            Some("25R"),
+            "the complete typed pan suffix must remain in the exact-entry field"
+        );
+        assert!(
+            rt.state.mix.popup.is_none(),
+            "typed R must not open a routing popup: {:?}",
+            rt.state.mix.popup
+        );
+        assert_eq!(focused_key(&rt).as_deref(), Some(field.as_str()));
+
+        rt.state.song.ctl.set_pan(other, -0.5)?;
+        key(&mut rt, Key::Enter);
+        assert!(rt.state.mix.entry.is_none());
+        assert_eq!(rt.state.song.doc().track(id).unwrap().pan(), 0.25);
+        assert_eq!(focused_key(&rt).as_deref(), Some("mix-bank"));
+        let committed_row = rt.state.mix.control_row;
+        key(&mut rt, Key::Down);
+        assert_ne!(
+            rt.state.mix.control_row, committed_row,
+            "mixer bank keys must rove again after the commit restores focus"
+        );
+
+        rt.click(&format!("mix-readout-pan-{id}"));
+        rt.frame(0.016);
+        assert_eq!(focused_key(&rt).as_deref(), Some(field.as_str()));
+        key(&mut rt, Key::Escape);
+        assert!(rt.state.mix.entry.is_none());
+        assert_eq!(focused_key(&rt).as_deref(), Some("mix-bank"));
+        key(&mut rt, Key::Down);
+        assert_ne!(
+            rt.state.mix.control_row, committed_row,
+            "mixer bank keys must rove again after cancellation restores focus"
+        );
+        assert_eq!(rt.state.song.doc().track(id).unwrap().pan(), 0.25);
+        assert!(!Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[test]
     fn narrow_pan_entry_field_spans_the_strip_row() -> anyhow::Result<()> {
         let mut rt = studio_runtime()?;
         let id = rt.state.song.doc().tracks()[0].id();
@@ -8271,6 +8636,101 @@ mod tests {
         assert_ne!(patch.sends[0].db, -12.0);
         assert!((-60.0..=6.0).contains(&patch.sends[0].db));
         assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), before_undo + 1);
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn send_exact_entry_rebinds_unrelated_document_edit() -> anyhow::Result<()> {
+        let (mut rt, track, _) = routing_runtime(1)?;
+        let target = RoutingTarget::SendLevel { track, index: 0 };
+        rt.frame(0.);
+        rt.click(&target.control_key());
+        key(&mut rt, Key::Enter);
+        assert_eq!(focused_key(&rt), Some(routing_entry_key(target)));
+        rt.paste("2.5");
+        rt.frame(0.016);
+        assert_eq!(rt.state.mix.send_entry.ui.draft.text, "2.5");
+        let revision = rt.state.song.ctl.document_revision();
+        rt.update(|s, _| {
+            s.song
+                .ctl
+                .set_tempo(s.song.doc().tempo().get() + 1.)
+                .unwrap();
+        });
+        assert_ne!(rt.state.song.ctl.document_revision(), revision);
+        rt.update(|s, tx| {
+            poll(s, tx);
+        });
+        rt.frame(0.016);
+        assert!(rt.state.mix.routing_entry.is_some());
+        assert!(rt.state.mix.send_entry.ui.active);
+        assert_eq!(rt.state.mix.send_entry.ui.draft.text, "2.5");
+        key(&mut rt, Key::Enter);
+        assert!(rt.state.mix.routing_entry.is_none());
+        assert_eq!(routing_strip(&rt.state, track).unwrap().sends[0].db, 2.5);
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn send_exact_entry_rejects_removed_send() -> anyhow::Result<()> {
+        let (mut rt, track, _) = routing_runtime(1)?;
+        let target = RoutingTarget::SendLevel { track, index: 0 };
+        rt.frame(0.);
+        rt.click(&target.control_key());
+        key(&mut rt, Key::Enter);
+        rt.paste("2.5");
+        rt.frame(0.016);
+        let strips = rt.state.song.ctl.mixer_strips();
+        let owner = strips
+            .iter()
+            .find(|strip| strip.track == track)
+            .expect("source projection");
+        let remove = owner
+            .intent(Action::Send {
+                index: 0,
+                value: None,
+            })
+            .expect("fixture remove intent");
+        rt.state.song.ctl.apply_mixer_intent(remove)?;
+        rt.update(|s, tx| {
+            poll(s, tx);
+        });
+        rt.frame(0.016);
+        assert!(rt.state.mix.routing_entry.is_none());
+        assert!(!rt.state.mix.send_entry.ui.active);
+        assert_eq!(rt.state.notice, sends::STALE);
+        assert_eq!(focused_key(&rt).as_deref(), Some("mix-bank"));
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn send_exact_entry_rejects_undo_aba_even_when_document_pointer_returns() -> anyhow::Result<()>
+    {
+        let (mut rt, track, _) = routing_runtime(1)?;
+        let target = RoutingTarget::SendLevel { track, index: 0 };
+        rt.frame(0.);
+        rt.click(&target.control_key());
+        key(&mut rt, Key::Enter);
+        rt.paste("2.5");
+        rt.frame(0.016);
+        rt.update(|s, _| {
+            s.song
+                .ctl
+                .set_tempo(s.song.doc().tempo().get() + 1.)
+                .unwrap();
+            assert!(s.song.ctl.undo().unwrap());
+        });
+        rt.update(|s, tx| {
+            poll(s, tx);
+        });
+        rt.frame(0.016);
+        assert!(rt.state.mix.routing_entry.is_none());
+        assert!(!rt.state.mix.send_entry.ui.active);
+        assert_eq!(rt.state.notice, sends::STALE);
+        assert_eq!(focused_key(&rt).as_deref(), Some("mix-bank"));
         Ok(())
     }
 

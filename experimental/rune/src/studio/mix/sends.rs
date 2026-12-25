@@ -18,6 +18,8 @@ pub(super) struct State {
 
 pub(super) struct Binding {
     doc: Weak<rizz_core::Document>,
+    session: rizz_core::ProjectId,
+    restoration: u64,
     address: Address,
 }
 
@@ -44,13 +46,34 @@ impl Binding {
     pub fn capture(s: &Studio, strip: &RoutingStrip, index: usize) -> Self {
         Self {
             doc: Arc::downgrade(s.song.doc()),
+            session: s.session_id,
+            restoration: s.song.ctl.document_restore_revision(),
             address: Address::new(strip, index),
         }
     }
 
     pub fn current(&self, s: &Studio) -> bool {
-        self.address.revision == s.song.ctl.document_revision()
+        self.session == s.session_id
+            && self.restoration == s.song.ctl.document_restore_revision()
+            && self.address.revision == s.song.ctl.document_revision()
             && self.doc.as_ptr() == Arc::as_ptr(s.song.doc())
+    }
+
+    /// Rebind after an ordinary edit elsewhere in the document. Undo/redo
+    /// restoration is deliberately not rebindable even when it returns the
+    /// same document Arc: the draft may have been typed against a meaningfully
+    /// different intermediate state.
+    pub fn refreshed(&self, s: &Studio, strip: &RoutingStrip, index: usize) -> Option<Self> {
+        if self.session != s.session_id
+            || self.restoration != s.song.ctl.document_restore_revision()
+            || strip.revision != s.song.ctl.document_revision()
+            || self.address.track != strip.track
+            || self.address.index != index
+            || self.address.destination != strip.sends.get(index).map(|slot| slot.target)
+        {
+            return None;
+        }
+        Some(Self::capture(s, strip, index))
     }
 
     pub fn matches(&self, s: &Studio, strip: &RoutingStrip, index: usize) -> bool {

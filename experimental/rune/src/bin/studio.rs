@@ -1337,6 +1337,9 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                     tx.instant();
                     return true;
                 }
+                if mix::cancel_exact_entry(s, tx) {
+                    return true;
+                }
                 if s.tour.is_some() {
                     tour::dismiss(s);
                     return true;
@@ -1708,6 +1711,13 @@ pub(crate) fn studio_key_capture(s: &mut Studio, event: &rune::KeyEvent, tx: &mu
         || s.welcome.is_some()
     {
         return false;
+    }
+    if !s.project_path.active()
+        && (output::capture_path_key(s, event, tx)
+            || browser::import::capture_path_key(s, event, tx)
+            || mix::capture_entry_key(s, event, tx))
+    {
+        return true;
     }
     if tx.focus_within("forge-editor") && forge::keybed::physical_down(s, event, tx) {
         return true;
