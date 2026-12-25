@@ -809,7 +809,21 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
     // a modal overlay, not in-flow content.
     let top = 128. * u;
     let strip_y = h - 250. * u;
+    let foot_y = h - 84. * u;
     let region_bottom = columns_region_bottom(h, top, u);
+    // Compact mode: when the fixed two-column layout leaves no useful column
+    // height (the region clamps to nothing at all below ~404 logical points),
+    // the whole flow — CREATE, Open, RECENT, demos and LEARN — stacks into one
+    // scrolling region above the footer. Nothing is hidden and nothing
+    // overlaps: clipping plus scrolling keeps every control reachable, which
+    // a zero-height region never can. Element keys, focus order and handlers
+    // are identical in both modes; only positions change.
+    let compact = region_bottom - top < 120. * u;
+    let (region_bottom, col_w) = if compact {
+        ((foot_y - 8. * u).max(top + 40. * u), w - margin * 2.)
+    } else {
+        (region_bottom, col_w)
+    };
     let mut columns = el()
         .key("welcome-columns")
         .size(w - margin * 2., region_bottom - top)
@@ -870,12 +884,18 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
 
     columns = columns.child(crate::session::path_button(p, false).absolute(0., y + 34. * u));
 
-    // RECENT column.
+    // RECENT column — beside CREATE in the fixed layout, below it when the
+    // compact single-column flow is active.
     let recent_x = margin * 2. + col_w;
-    let recent_rel = recent_x - margin;
+    let recent_rel = if compact { 0. } else { recent_x - margin };
+    let recent_top = if compact {
+        y + 34. * u + 34. * u + 22. * u
+    } else {
+        0.
+    };
     columns = columns.child(
         p.label("RECENT PROJECTS", 12., 700., p.dim)
-            .absolute(recent_rel, 0.),
+            .absolute(recent_rel, recent_top),
     );
     if s.layout.recents.entries.is_empty() {
         columns = columns.child(
@@ -885,10 +905,10 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
                 500.,
                 p.dim,
             )
-            .absolute(recent_rel, 26. * u),
+            .absolute(recent_rel, recent_top + 26. * u),
         );
     } else {
-        for row in recent_rows(s, p, recent_rel, 22. * u, col_w, 62. * u, 6) {
+        for row in recent_rows(s, p, recent_rel, recent_top + 22. * u, col_w, 62. * u, 6) {
             columns = columns.child(row);
         }
         columns = columns.child(
@@ -913,63 +933,14 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
                     }
                 })
                 .child(p.label("Clear history", 12., 500., p.dim))
-                .absolute(recent_rel, 22. * u + 62. * u * 6. + 4. * u),
+                .absolute(recent_rel, recent_top + 22. * u + 62. * u * 6. + 4. * u),
         );
     }
-    root = root.child(columns.absolute(margin, top));
-
-    // Bottom strip: demos, learn, setup.
-    root = root.child(
-        el().size(w - margin * 2., 1.)
-            .fill(p.dim.alpha(0.4))
-            .absolute(margin, strip_y - 18. * u),
-    );
-
-    let demos = demo_projects();
-    if !cfg!(feature = "workspace-experimental") || col_w >= 264. * u {
-        root = root.child(
-            p.label("EXPLORE DEMOS", 12., 700., p.dim)
-                .absolute(margin, strip_y),
-        );
-    }
-    #[cfg(feature = "workspace-experimental")]
-    {
-        let (x, y) = if strip_y < top {
-            (w - 144. * u, 6. * u)
-        } else {
-            (margin + (col_w - 132. * u).max(0.), strip_y - 6. * u)
-        };
-        root = root.child(examples::button(s, p).absolute(x, y));
-    }
-    for (i, (name, path, blurb)) in demos.iter().enumerate() {
-        let path = path.clone();
-        let card = el()
-            .key(card_key("welcome-demo", i))
-            .role("button")
-            .label(format!("Open demo project {name}"))
-            .size(col_w, 54. * u)
-            .radius(6. * u)
-            .fill(p.panel)
-            .hover_fill(p.bg)
-            .on_press(move |s: &mut Studio, tx: &mut Tx| {
-                if path.is_file() {
-                    open_project(s, tx, path.clone());
-                }
-            })
-            .child(
-                p.label(name.clone(), 15., 650., p.accent)
-                    .absolute(12. * u, 8. * u),
-            )
-            .child(p.label(*blurb, 12., 450., p.dim).absolute(12. * u, 30. * u));
-        root = root.child(card.absolute(margin, strip_y + 22. * u + 60. * u * i as f32));
-    }
-
-    // LEARN column.
-    let learn_x = recent_x;
-    root = root.child(
-        p.label("LEARN", 12., 700., p.dim)
-            .absolute(learn_x, strip_y),
-    );
+    let recent_bottom = if s.layout.recents.entries.is_empty() {
+        recent_top + 26. * u + 40. * u
+    } else {
+        recent_top + 22. * u + 62. * u * 6. + 4. * u + 24. * u
+    };
     type LearnItem = (&'static str, &'static str, fn(&mut Studio, &mut Tx));
     let learn_items: [LearnItem; 3] = [
         (
@@ -997,20 +968,149 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
             },
         ),
     ];
-    for (i, (name, blurb, action)) in learn_items.iter().enumerate() {
-        let action = *action;
-        let card = el()
-            .key(card_key("welcome-learn", i))
-            .role("button")
-            .label(*name)
-            .size(col_w, 40. * u)
-            .radius(6. * u)
-            .fill(p.panel)
-            .hover_fill(p.bg)
-            .on_press(move |s: &mut Studio, tx: &mut Tx| action(s, tx))
-            .child(p.label(*name, 14., 600., p.ink).absolute(12. * u, 4. * u))
-            .child(p.label(*blurb, 11., 450., p.dim).absolute(12. * u, 22. * u));
-        root = root.child(card.absolute(learn_x, strip_y + 22. * u + 46. * u * i as f32));
+    let mut flow_y = recent_bottom + 22. * u;
+    let demos = demo_projects();
+    if compact {
+        // The fixed bottom strip has no room in this mode: demos and LEARN
+        // join the single scrolling flow instead of overlapping the footer
+        // or clipping past the window edge.
+        if !demos.is_empty() {
+            columns = columns.child(
+                p.label("EXPLORE DEMOS", 12., 700., p.dim)
+                    .absolute(0., flow_y),
+            );
+            flow_y += 22. * u;
+            for (i, (name, path, blurb)) in demos.iter().enumerate() {
+                let path = path.clone();
+                let card = el()
+                    .key(card_key("welcome-demo", i))
+                    .role("button")
+                    .label(format!("Open demo project {name}"))
+                    .focusable(true)
+                    .focus_ring(2., 1., p.accent)
+                    .press_on_return()
+                    .size(col_w, 54. * u)
+                    .radius(6. * u)
+                    .fill(p.panel)
+                    .hover_fill(p.bg)
+                    .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                        if path.is_file() {
+                            open_project(s, tx, path.clone());
+                        }
+                    })
+                    .child(
+                        p.label(name.clone(), 15., 650., p.accent)
+                            .absolute(12. * u, 8. * u),
+                    )
+                    .child(p.label(*blurb, 12., 450., p.dim).absolute(12. * u, 30. * u));
+                columns = columns.child(card.absolute(0., flow_y));
+                flow_y += 60. * u;
+            }
+        }
+        columns = columns.child(p.label("LEARN", 12., 700., p.dim).absolute(0., flow_y));
+        flow_y += 22. * u;
+        for (i, (name, blurb, action)) in learn_items.iter().enumerate() {
+            let action = *action;
+            let card = el()
+                .key(card_key("welcome-learn", i))
+                .role("button")
+                .label(*name)
+                .focusable(true)
+                .focus_ring(2., 1., p.accent)
+                .press_on_return()
+                .size(col_w, 40. * u)
+                .radius(6. * u)
+                .fill(p.panel)
+                .hover_fill(p.bg)
+                .on_press(move |s: &mut Studio, tx: &mut Tx| action(s, tx))
+                .child(p.label(*name, 14., 600., p.ink).absolute(12. * u, 4. * u))
+                .child(p.label(*blurb, 11., 450., p.dim).absolute(12. * u, 22. * u));
+            columns = columns.child(card.absolute(0., flow_y));
+            flow_y += 46. * u;
+        }
+    }
+    root = root.child(columns.absolute(margin, top));
+
+    // Bottom strip: demos, learn, setup — fixed layout only. In compact mode
+    // all of these already flow inside the scrolling columns region.
+    if !compact {
+        root = root.child(
+            el().size(w - margin * 2., 1.)
+                .fill(p.dim.alpha(0.4))
+                .absolute(margin, strip_y - 18. * u),
+        );
+    }
+
+    if !compact && (!cfg!(feature = "workspace-experimental") || col_w >= 264. * u) {
+        root = root.child(
+            p.label("EXPLORE DEMOS", 12., 700., p.dim)
+                .absolute(margin, strip_y),
+        );
+    }
+    #[cfg(feature = "workspace-experimental")]
+    {
+        let (x, y) = if strip_y < top {
+            (w - 144. * u, 6. * u)
+        } else {
+            (margin + (col_w - 132. * u).max(0.), strip_y - 6. * u)
+        };
+        root = root.child(examples::button(s, p).absolute(x, y));
+    }
+    if !compact {
+        for (i, (name, path, blurb)) in demos.iter().enumerate() {
+            let path = path.clone();
+            let card = el()
+                .key(card_key("welcome-demo", i))
+                .role("button")
+                .label(format!("Open demo project {name}"))
+                .focusable(true)
+                .focus_ring(2., 1., p.accent)
+                .press_on_return()
+                .size(col_w, 54. * u)
+                .radius(6. * u)
+                .fill(p.panel)
+                .hover_fill(p.bg)
+                .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                    if path.is_file() {
+                        open_project(s, tx, path.clone());
+                    }
+                })
+                .child(
+                    p.label(name.clone(), 15., 650., p.accent)
+                        .absolute(12. * u, 8. * u),
+                )
+                .child(p.label(*blurb, 12., 450., p.dim).absolute(12. * u, 30. * u));
+            root = root.child(card.absolute(margin, strip_y + 22. * u + 60. * u * i as f32));
+        }
+    }
+
+    // LEARN column.
+    let learn_x = recent_x;
+    if !compact {
+        root = root.child(
+            p.label("LEARN", 12., 700., p.dim)
+                .absolute(learn_x, strip_y),
+        );
+    }
+    if !compact {
+        for (i, (name, blurb, action)) in learn_items.iter().enumerate() {
+            let action = *action;
+            let card = el()
+                .key(card_key("welcome-learn", i))
+                .role("button")
+                .label(*name)
+                .focusable(true)
+                .focus_ring(2., 1., p.accent)
+                .press_on_return()
+                .size(col_w, 40. * u)
+                .radius(6. * u)
+                .fill(p.panel)
+                .hover_fill(p.bg)
+                .on_press(move |s: &mut Studio, tx: &mut Tx| action(s, tx))
+                .child(p.label(*name, 14., 600., p.ink).absolute(12. * u, 4. * u))
+                .child(p.label(*blurb, 11., 450., p.dim).absolute(12. * u, 22. * u));
+            root = root.child(card.absolute(learn_x, strip_y + 22. * u + 46. * u * i as f32));
+        }
     }
 
     // A session notice — for example the new-project refusal when the
@@ -1056,7 +1156,6 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32, _cx: &mut Cx<Studio>) -> El
         root = root.child(band.absolute(margin, notice_band_top(u)));
     }
     // Footer: startup behavior + audio status.
-    let foot_y = h - 84. * u;
     let behavior = s.layout.startup;
     root = root.child(
         p.label(
@@ -1444,6 +1543,10 @@ pub fn poll(s: &mut Studio) -> bool {
 #[cfg(all(test, feature = "workspace-experimental"))]
 #[path = "welcome/example_tests.rs"]
 mod example_tests;
+
+#[cfg(test)]
+#[path = "welcome/frontend_a11y_tests.rs"]
+mod frontend_a11y_tests;
 
 #[cfg(test)]
 mod tests {
