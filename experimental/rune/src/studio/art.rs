@@ -3519,8 +3519,10 @@ mod tests {
         rt.pointer_down(110., 90.);
         rt.pointer_move(120., 90.);
         rt.pointer_move(125., 90.);
+        rt.frame(0.016);
         assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
         rt.pointer_up(125., 90.);
+        rt.frame(0.016);
         assert_eq!(gain(&rt.state), initial + 1.5);
         assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
         Ok(())

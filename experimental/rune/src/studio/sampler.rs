@@ -914,9 +914,13 @@ mod tests {
             .unwrap()
             .rect;
         rt.pointer_down(x + w * 0.5, y + h * 0.5);
+        rt.frame(0.016);
+        assert_eq!(rt.state.sampler.decay[5], 1000);
         rt.pointer_move(x + w * 0.75, y + h * 0.5);
+        rt.frame(0.016);
         assert_eq!(rt.state.sampler.decay[5], 1500);
         rt.cancel_pointer();
+        rt.frame(0.016);
         assert_eq!(rt.state.sampler.decay[5], 0);
         assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
         Ok(())
