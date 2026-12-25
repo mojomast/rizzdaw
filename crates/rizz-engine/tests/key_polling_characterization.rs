@@ -7,7 +7,7 @@ use common::*;
 use rizz_core::engine_api::{EngineCommandSink, TransportCmd};
 use rizz_core::{BuiltinKind, DeviceId, DeviceSlot, ParamValues, Ticks, TrackId};
 use rizz_engine::mix::v2::{DeviceKey, Patch, Tap};
-use rizz_engine::{recompile, OfflineRenderer, RenderPlan};
+use rizz_engine::{OfflineRenderer, RenderPlan, recompile};
 use std::sync::Arc;
 
 const BLOCK: usize = 97;
