@@ -67,6 +67,7 @@ pub fn view<S: Host + 'static>(s: &S, cx: &mut Cx<S>, t: Tokens, compact: bool) 
                         }
                         root = root.child(commit_row::<S>(state, t));
                         root = root.child(waveform_section::<S>(s, state, t));
+                        root = root.child(inserts_section::<S>(state, t));
                         root = root.child(feedback_strip(state, t));
                     } else {
                         root = root.child(inert_panel::<S>(state, t, instance.health.clone()));
@@ -95,10 +96,16 @@ fn header<S: Host + 'static>(s: &S, state: &State, t: Tokens) -> El {
         .and_then(|e| state.instance(e.instance).map(|i| e.dirty(i)))
         .unwrap_or(false);
     let fixture = s.development_fixture();
+    let instance_name = state
+        .editor
+        .as_ref()
+        .and_then(|e| state.instance(e.instance))
+        .map(|i| i.name.clone())
+        .unwrap_or_else(|| "Instrument".to_owned());
     let mut head = row()
         .center_y()
         .gap(S2)
-        .child(text("Plucked String").font(SECTION).color(t.text));
+        .child(text(instance_name).font(SECTION).color(t.text));
     if fixture {
         head = head.child(
             text("DEVELOPMENT FIXTURE")
@@ -1292,4 +1299,157 @@ fn instance_switch_guard<S: Host + 'static>(state: &State, t: Tokens) -> El {
             button::<S>(t, "Discard draft", true)
                 .on_press(|s: &mut S| dispatch(s, Action::ResolveInstanceSwitch { keep: false })),
         )
+}
+
+
+// === U25 descriptor-driven insert editor =================================
+
+/// The insert chain section: every insert renders from its effect
+/// descriptor — header with exact bypass truth, keyed parameter rows with
+/// steppers and exact readouts, automation discovery badges only where the
+/// host certified them. An absent chain is an honest empty state; an
+/// unknown effect type renders inert with its identity visible, never
+/// fabricated controls.
+fn inserts_section<S: Host + 'static>(state: &State, t: Tokens) -> El {
+    let editor = state.editor.as_ref().expect("inserts need a session");
+    let mut section = col()
+        .key("manifold-inserts")
+        .role("group")
+        .label("Insert effects")
+        .gap(S2);
+    // Inserts are a host-supplied feature of the device chain: when the
+    // host supplies nothing there is simply no insert UI — nothing exists
+    // that could be hidden, so the honest presentation is no section at all.
+    // This also keeps the panel layout stable for instruments without chains.
+    let Some(chain) = state.insert_chains.get(&editor.instance) else {
+        return section;
+    };
+    if chain.inserts.is_empty() {
+        return section;
+    }
+    for insert in &chain.inserts {
+        let slot = insert.slot;
+        let mut card = col()
+            .key(format!("manifold-insert-{slot}"))
+            .gap(S1)
+            .padding(S2)
+            .fill(t.panel)
+            .radius(6.0)
+            .border(1.0, t.stroke);
+        let Some(desc) = super::insert::effect(&insert.type_key) else {
+            // Unknown effect type: identity visible, explicitly inert.
+            card = card.child(
+                text(format!("{} — unknown effect, controls unavailable", insert.type_key))
+                    .font(LABEL)
+                    .color(t.warning)
+                    .key(format!("manifold-insert-{slot}-unknown"))
+                    .role("alert"),
+            );
+            section = section.child(card);
+            continue;
+        };
+        // Header: effect name in chain order + bypass as explicit typed
+        // state. The toggle shows the current certified truth; pressing it
+        // emits the target state, never a blind flip.
+        let bypass_face = row()
+            .key(format!("manifold-insert-{slot}-bypass"))
+            .role("switch")
+            .label(format!("{} bypass", desc.name))
+            .center()
+            .h(24.0)
+            .px(S2)
+            .radius(4.0)
+            .border(1.0, if insert.bypassed { t.warning } else { t.stroke })
+            .fill(if insert.bypassed { t.warning.alpha(0.25) } else { t.raised })
+            .child(
+                text(if insert.bypassed { "Bypassed" } else { "Active" })
+                    .font(CAPTION)
+                    .color(t.text),
+            );
+        card = card.child(
+            row()
+                .center_y()
+                .gap(S2)
+                .child(
+                    text(format!("{} · slot {}", desc.name, slot))
+                        .font(LABEL)
+                        .color(if insert.bypassed { t.secondary } else { t.text }),
+                )
+                .child(spacer())
+                .child(
+                    t.interactive(bypass_face)
+                        .press_on_return()
+                        .checked(insert.bypassed)
+                        .on_press(move |s: &mut S| dispatch(s, Action::ToggleInsertBypass { slot })),
+                ),
+        );
+        if insert.bypassed {
+            card = card.child(
+                text("bypassed — parameters editable, effect not in the signal path")
+                    .font(CAPTION)
+                    .color(t.secondary)
+                    .key(format!("manifold-insert-{slot}-bypassed-note"))
+                    .role("note"),
+            );
+        }
+        // Parameter rows derive from the descriptor — never from position
+        // or fabrication.
+        for (param_index, p) in desc.params.iter().enumerate() {
+            let value = insert.values.get(param_index).copied().unwrap_or(p.default);
+            let automatable = insert.automatable.contains(p.key);
+            let row_key = format!("manifold-insert-{slot}-param-{}", p.key);
+            let mut param_row = row()
+                .key(row_key.clone())
+                .center_y()
+                .gap(S2)
+                .child(text(p.label).font(LABEL).color(t.secondary).w(110.0))
+                .child(track(t, p.fraction(value)).grow(1.0))
+                .child(
+                    text(p.readout(value))
+                        .font(NUMBER)
+                        .color(t.accent)
+                        .w(90.0)
+                        .key(format!("{row_key}-readout")),
+                );
+            if automatable {
+                param_row = param_row.child(
+                    text("automatable")
+                        .font(CAPTION)
+                        .color(t.secondary)
+                        .key(format!("{row_key}-automatable"))
+                        .role("note"),
+                );
+            }
+            // Steppers: keyed, exact descriptor steps, fine with shift at
+            // the reducer layer through the same action.
+            for (sign, label, key_suffix) in [(-1.0f32, "−", "down"), (1.0f32, "+", "up")] {
+                let face = row()
+                    .key(format!("{row_key}-{key_suffix}"))
+                    .role("button")
+                    .label(format!("{} {}", p.label, if sign < 0.0 { "down" } else { "up" }))
+                    .center()
+                    .h(24.0)
+                    .w(24.0)
+                    .radius(4.0)
+                    .border(1.0, t.stroke)
+                    .fill(t.raised)
+                    .child(text(label).font(CAPTION).color(t.text));
+                param_row = param_row.child(
+                    t.interactive(face)
+                        .press_on_return()
+                        .on_press(move |s: &mut S| {
+                            dispatch(s, Action::StepInsertParam {
+                                slot,
+                                param: param_index,
+                                delta: sign,
+                                fine: false,
+                            })
+                        }),
+                );
+            }
+            card = card.child(param_row);
+        }
+        section = section.child(card);
+    }
+    section
 }

@@ -31,6 +31,8 @@ pub mod replace;
 pub mod grid;
 #[path = "browser.rs"]
 pub mod browser;
+#[path = "insert.rs"]
+pub mod insert;
 
 #[allow(unused_imports)] // integration surface: used by the host composition, not the harness
 pub use state::{

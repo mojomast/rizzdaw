@@ -3076,3 +3076,239 @@ fn u24_descriptor_table_keys_are_the_contract() {
     assert_eq!(crate::manifold::descriptor::GRANULAR_PARAMS[0].default, 80.0);
     assert_eq!(crate::manifold::descriptor::GRANULAR_PARAMS[1].default, 50.0);
 }
+
+// -- U25 descriptor-driven insert editor ----------------------------------
+
+/// Open the granular editor with the four-effect fixture chain supplied.
+fn open_granular_with_chain(rt: &mut Runtime<Preview>) {
+    open_granular(rt);
+    manifold::reduce(
+        &mut rt.state.manifold,
+        Action::SupplyInsertChain {
+            instance: InstanceId(2),
+            chain: crate::manifold::insert::fixture_chain(),
+        },
+    )
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+}
+
+#[test]
+fn u25_chain_renders_four_descriptor_driven_inserts() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular_with_chain(&mut rt);
+    for slot in 0..4 {
+        assert!(rt.find(&format!("manifold-insert-{slot}")).is_some(), "insert {slot} mounted");
+        assert!(rt.find(&format!("manifold-insert-{slot}-bypass")).is_some(), "bypass control {slot}");
+    }
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    for name in ["Filter", "Shimmer", "Compressor", "Reverb"] {
+        assert!(texts.iter().any(|t| t.contains(name)), "effect named: {name}");
+    }
+    // Descriptor-driven exact readouts with units.
+    assert!(texts.iter().any(|t| t.contains("3200.00 Hz")), "cutoff readout exact: {texts:?}");
+    assert!(texts.iter().any(|t| t.contains("-12.00 dBFS")), "threshold readout exact: {texts:?}");
+    assert!(texts.iter().any(|t| t.contains("2.00 s")), "reverb decay with unit: {texts:?}");
+    // Keyed param rows exist by stable key.
+    assert!(rt.find("manifold-insert-0-param-cutoff").is_some(), "keyed cutoff row");
+    assert!(rt.find("manifold-insert-3-param-mix").is_some(), "keyed reverb mix row");
+}
+
+#[test]
+fn u25_bypass_toggle_emits_typed_target_state() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular_with_chain(&mut rt);
+    let batches_before = rt.state.batches.len();
+    click_scrolled(&mut rt, "manifold-insert-1-bypass");
+    let batch = rt.state.batches.last().expect("one batch emitted");
+    assert!(
+        batch.iter().any(|i| matches!(
+            i,
+            crate::manifold::Intent::SetInsertBypass { instance, slot: 1, bypassed: true }
+                if *instance == InstanceId(2)
+        )),
+        "typed target state emitted: {batch:?}"
+    );
+    assert!(rt.state.batches.len() == batches_before + 1, "exactly one batch per gesture");
+    // Truth updated; the caption discloses the bypassed state exactly.
+    rt.invalidate();
+    rt.frame(0.016);
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("bypassed — parameters editable, effect not in the signal path")),
+        "bypass state honest: {texts:?}"
+    );
+    // Toggling back emits bypassed: false — never a blind flip.
+    click_scrolled(&mut rt, "manifold-insert-1-bypass");
+    let batch = rt.state.batches.last().unwrap();
+    assert!(
+        batch.iter().any(|i| matches!(i, crate::manifold::Intent::SetInsertBypass { slot: 1, bypassed: false, .. })),
+        "target state explicit both directions: {batch:?}"
+    );
+}
+
+#[test]
+fn u25_param_step_emits_keyed_intent_with_exact_value() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular_with_chain(&mut rt);
+    // Cutoff step is 100 Hz: 3200 + 100 = 3300 exactly.
+    click_scrolled(&mut rt, "manifold-insert-0-param-cutoff-up");
+    let batch = rt.state.batches.last().expect("step emitted");
+    assert!(
+        batch.iter().any(|i| matches!(
+            i,
+            crate::manifold::Intent::SetInsertParam { instance, slot: 0, key, value }
+                if *instance == InstanceId(2) && *key == "cutoff" && (*value - 3300.0).abs() < 1e-3
+        )),
+        "keyed exact stepped intent: {batch:?}"
+    );
+    // Resonance clamps at the descriptor ceiling instead of exceeding it.
+    for _ in 0..10 {
+        let _ = reduce(&mut rt.state.manifold, Action::StepInsertParam { slot: 0, param: 1, delta: 1.0, fine: false });
+    }
+    let chain = rt.state.manifold.insert_chains.get(&InstanceId(2)).unwrap();
+    let resonance = chain.inserts[0].values[1];
+    assert!((resonance - 1.0).abs() < 1e-6, "clamped at descriptor max, got {resonance}");
+}
+
+#[test]
+fn u25_wholesale_validation_refuses_bad_chains() {
+    use crate::manifold::insert::{Insert, InsertChain};
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    let good = crate::manifold::insert::fixture_chain();
+    // Wrong value count.
+    let mut bad = good.clone();
+    bad.inserts[0].values.pop();
+    assert!(matches!(
+        reduce(&mut rt.state.manifold, Action::SupplyInsertChain { instance: InstanceId(2), chain: bad }),
+        Err(crate::manifold::Refusal::BadInsertChain)
+    ));
+    // Out-of-range value.
+    let mut bad = good.clone();
+    bad.inserts[0].values[0] = 99999.0;
+    assert!(matches!(
+        reduce(&mut rt.state.manifold, Action::SupplyInsertChain { instance: InstanceId(2), chain: bad }),
+        Err(crate::manifold::Refusal::BadInsertChain)
+    ));
+    // Duplicate slot.
+    let mut bad = good.clone();
+    bad.inserts[1].slot = 0;
+    assert!(matches!(
+        reduce(&mut rt.state.manifold, Action::SupplyInsertChain { instance: InstanceId(2), chain: bad }),
+        Err(crate::manifold::Refusal::BadInsertChain)
+    ));
+    // Automatable key outside the descriptor.
+    let mut bad = good.clone();
+    bad.inserts[0].automatable.insert("notReal".to_owned());
+    assert!(matches!(
+        reduce(&mut rt.state.manifold, Action::SupplyInsertChain { instance: InstanceId(2), chain: bad }),
+        Err(crate::manifold::Refusal::BadInsertChain)
+    ));
+    // No partial truth ever landed.
+    assert!(!rt.state.manifold.insert_chains.contains_key(&InstanceId(2)), "no partial chain");
+    // And an explicit zero-values insert never validates either.
+    let zero = InsertChain {
+        inserts: vec![Insert {
+            slot: 0,
+            type_key: "manifold/svf".to_owned(),
+            bypassed: false,
+            values: vec![],
+            automatable: Default::default(),
+        }],
+    };
+    assert!(matches!(
+        reduce(&mut rt.state.manifold, Action::SupplyInsertChain { instance: InstanceId(2), chain: zero }),
+        Err(crate::manifold::Refusal::BadInsertChain)
+    ));
+}
+
+#[test]
+fn u25_unknown_effect_tolerated_as_explicitly_inert() {
+    use crate::manifold::insert::Insert;
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    let mut chain = crate::manifold::insert::fixture_chain();
+    chain.inserts.push(Insert {
+        slot: 4,
+        type_key: "manifold/future-device".to_owned(),
+        bypassed: false,
+        values: vec![],
+        automatable: Default::default(),
+    });
+    reduce(&mut rt.state.manifold, Action::SupplyInsertChain { instance: InstanceId(2), chain }).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    // The known inserts render normally — one newer effect must not hide them.
+    assert!(rt.find("manifold-insert-0-param-cutoff").is_some(), "known chain intact");
+    // The unknown effect is visible with its identity, explicitly inert.
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("manifold/future-device") && t.contains("unknown effect")),
+        "unknown identity honestly shown: {texts:?}"
+    );
+    assert!(rt.find("manifold-insert-4-bypass").is_none(), "no fabricated controls for unknown type");
+}
+
+#[test]
+fn u25_automation_discovery_exact_and_never_assumed() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular_with_chain(&mut rt);
+    // Certified: cutoff, resonance (svf) and mix (shimmer/reverb).
+    assert!(rt.find("manifold-insert-0-param-cutoff-automatable").is_some(), "cutoff certified");
+    assert!(rt.find("manifold-insert-1-param-mix-automatable").is_some(), "shimmer mix certified");
+    // Never certified: shift, threshold, ratio, decay — no badge, ever.
+    assert!(rt.find("manifold-insert-1-param-shift-automatable").is_none(), "shift not certified");
+    assert!(rt.find("manifold-insert-2-param-threshold-automatable").is_none(), "threshold not certified");
+    assert!(rt.find("manifold-insert-3-param-decay-automatable").is_none(), "decay not certified");
+}
+
+#[test]
+fn u25_no_chain_is_honest_empty_state() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Strings editor has no chain supplied: inserts are a host-supplied
+    // feature, so nothing renders — nothing exists that could be hidden,
+    // and zero inserts are ever fabricated.
+    rt.invalidate();
+    rt.frame(0.016);
+    assert!(rt.find("manifold-insert-0").is_none(), "nothing fabricated");
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(!texts.iter().any(|t| t.contains("insert") && t.contains("Bypassed")), "no fabricated state");
+}
+
+#[test]
+fn u25_setinsertparam_out_of_range_refuses() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular_with_chain(&mut rt);
+    let result = reduce(&mut rt.state.manifold, Action::SetInsertParam { slot: 0, param: 0, value: 5.0 });
+    assert!(result.is_err(), "below-descriptor-minimum value refuses");
+    // Truth unmoved.
+    let chain = rt.state.manifold.insert_chains.get(&InstanceId(2)).unwrap();
+    assert!((chain.inserts[0].values[0] - 3200.0).abs() < 1e-3, "truth unmoved by refused edit");
+    // Missing slot refuses typed.
+    assert!(matches!(
+        reduce(&mut rt.state.manifold, Action::SetInsertParam { slot: 9, param: 0, value: 100.0 }),
+        Err(crate::manifold::Refusal::NoInsert)
+    ));
+}

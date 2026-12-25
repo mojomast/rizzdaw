@@ -537,6 +537,32 @@ pub enum Action {
         instance: InstanceId,
         supported: Vec<String>,
     },
+    /// U25: host supplies the instance's insert chain wholesale — order,
+    /// effect types, bypass truth, values, automation discovery. Unknown
+    /// effect types, wrong value counts or out-of-range values refuse the
+    /// whole chain: partial truth would mislabel it.
+    SupplyInsertChain {
+        instance: InstanceId,
+        chain: super::insert::InsertChain,
+    },
+    /// U25: musician adjusts one insert parameter. Live-processing edit:
+    /// emits per gesture with local truth update.
+    SetInsertParam {
+        slot: u32,
+        param: usize,
+        value: f32,
+    },
+    /// U25: musician steps one insert parameter by its descriptor step.
+    StepInsertParam {
+        slot: u32,
+        param: usize,
+        delta: f32,
+        fine: bool,
+    },
+    /// U25: musician resets one insert parameter to its descriptor default.
+    ResetInsertParam { slot: u32, param: usize },
+    /// U25: musician toggles one insert's bypass.
+    ToggleInsertBypass { slot: u32 },
     /// U23: host states the clip the editor is bound to, or None for a
     /// standalone sample. Generation mismatch against the bound truth
     /// blocks region mutation until re-supply.
@@ -634,6 +660,22 @@ pub enum Intent {
         start: u64,
         end: u64,
     },
+    /// U25: one insert parameter adjustment, keyed by chain slot + stable
+    /// parameter key. Insert edits are live-processing adjustments: they
+    /// emit per gesture, never draft-gated.
+    SetInsertParam {
+        instance: InstanceId,
+        slot: u32,
+        key: &'static str,
+        value: f32,
+    },
+    /// U25: the musician toggled one insert's bypass. Carries the target
+    /// state explicitly so the host never has to infer.
+    SetInsertBypass {
+        instance: InstanceId,
+        slot: u32,
+        bypassed: bool,
+    },
     /// From an unavailable device: navigate to its MIDI content, which
     /// stays editable regardless of device state. Navigation only — the
     /// intent executes nothing itself.
@@ -710,6 +752,11 @@ pub enum Refusal {
     /// descriptor — contract skew, refused wholesale so partial truth can
     /// never silently mislabel controls.
     BadSupportKeys,
+    /// U25: insert chain supply failed wholesale validation — unknown
+    /// effect, wrong value count, out-of-range value or duplicate slot.
+    BadInsertChain,
+    /// U25: the insert chain slot does not exist in the supplied chain.
+    NoInsert,
 }
 
 impl Refusal {
@@ -746,6 +793,10 @@ impl Refusal {
             Refusal::BadSupportKeys => {
                 "Control support names keys outside the device contract.".to_owned()
             }
+            Refusal::BadInsertChain => {
+                "The insert chain is outside the device contract.".to_owned()
+            }
+            Refusal::NoInsert => "No such insert in the chain.".to_owned(),
         }
     }
 }
@@ -977,6 +1028,10 @@ pub struct State {
     pub notice: Option<String>,
     /// U22 unified browser transient.
     pub browser: Browser,
+    /// U25: host-supplied insert chains per instance. Absent means the host
+    /// has not supplied — the section renders an honest empty state, never
+    /// fabricated inserts.
+    pub insert_chains: std::collections::HashMap<InstanceId, super::insert::InsertChain>,
 }
 
 impl State {
@@ -1037,6 +1092,7 @@ impl State {
             pending_instance_switch: None,
             notice: None,
             browser: Browser::default(),
+            insert_chains: std::collections::HashMap::new(),
         }
     }
 
@@ -2205,6 +2261,104 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             }
             editor.control_support = Some(set);
             Ok(vec![])
+        }
+        SupplyInsertChain { instance, chain } => {
+            // U25 wholesale validation: unknown effect types, wrong value
+            // counts, out-of-range values or duplicate slots refuse the
+            // whole chain — partial truth would mislabel it.
+            super::insert::validate_chain(&chain)?;
+            state.insert_chains.insert(instance, chain);
+            Ok(vec![])
+        }
+        SetInsertParam { slot, param, value } => {
+            let editor = state.editor.as_ref().ok_or(Refusal::NoEditor)?;
+            let instance_id = editor.instance;
+            let chain = state
+                .insert_chains
+                .get_mut(&instance_id)
+                .ok_or(Refusal::NoInsert)?;
+            let insert = chain
+                .inserts
+                .iter_mut()
+                .find(|i| i.slot == slot)
+                .ok_or(Refusal::NoInsert)?;
+            let desc = super::insert::effect(&insert.type_key).ok_or(Refusal::BadInsertChain)?;
+            let p = desc.params.get(param).ok_or(Refusal::NoInsert)?;
+            if !p.in_range(value) {
+                return Err(Refusal::BadRegion);
+            }
+            insert.values[param] = value;
+            Ok(vec![Intent::SetInsertParam {
+                instance: instance_id,
+                slot,
+                key: p.key,
+                value,
+            }])
+        }
+        StepInsertParam { slot, param, delta, fine } => {
+            let editor = state.editor.as_ref().ok_or(Refusal::NoEditor)?;
+            let instance_id = editor.instance;
+            let chain = state
+                .insert_chains
+                .get_mut(&instance_id)
+                .ok_or(Refusal::NoInsert)?;
+            let insert = chain
+                .inserts
+                .iter_mut()
+                .find(|i| i.slot == slot)
+                .ok_or(Refusal::NoInsert)?;
+            let desc = super::insert::effect(&insert.type_key).ok_or(Refusal::BadInsertChain)?;
+            let p = desc.params.get(param).ok_or(Refusal::NoInsert)?;
+            let step = if fine { p.step / 10.0 } else { p.step };
+            let value = p.clamp(insert.values[param] + step * delta);
+            insert.values[param] = value;
+            Ok(vec![Intent::SetInsertParam {
+                instance: instance_id,
+                slot,
+                key: p.key,
+                value,
+            }])
+        }
+        ResetInsertParam { slot, param } => {
+            let editor = state.editor.as_ref().ok_or(Refusal::NoEditor)?;
+            let instance_id = editor.instance;
+            let chain = state
+                .insert_chains
+                .get_mut(&instance_id)
+                .ok_or(Refusal::NoInsert)?;
+            let insert = chain
+                .inserts
+                .iter_mut()
+                .find(|i| i.slot == slot)
+                .ok_or(Refusal::NoInsert)?;
+            let desc = super::insert::effect(&insert.type_key).ok_or(Refusal::BadInsertChain)?;
+            let p = desc.params.get(param).ok_or(Refusal::NoInsert)?;
+            insert.values[param] = p.default;
+            Ok(vec![Intent::SetInsertParam {
+                instance: instance_id,
+                slot,
+                key: p.key,
+                value: p.default,
+            }])
+        }
+        ToggleInsertBypass { slot } => {
+            let editor = state.editor.as_ref().ok_or(Refusal::NoEditor)?;
+            let instance_id = editor.instance;
+            let chain = state
+                .insert_chains
+                .get_mut(&instance_id)
+                .ok_or(Refusal::NoInsert)?;
+            let insert = chain
+                .inserts
+                .iter_mut()
+                .find(|i| i.slot == slot)
+                .ok_or(Refusal::NoInsert)?;
+            insert.bypassed = !insert.bypassed;
+            Ok(vec![Intent::SetInsertBypass {
+                instance: instance_id,
+                slot,
+                bypassed: insert.bypassed,
+            }])
         }
     }
 }

@@ -246,6 +246,11 @@ fn open_granular_button(t: Tokens) -> El {
                     "spray".to_owned(),
                 ],
             });
+            // U25: the fixture chain through the same host supply path.
+            dispatch(s, Action::SupplyInsertChain {
+                instance: id,
+                chain: manifold::insert::fixture_chain(),
+            });
         })
 }
 
