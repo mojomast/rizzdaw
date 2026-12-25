@@ -297,7 +297,7 @@ fn pressure(t: Tokens, m: &StringsModel, width: f32, hint: Option<&hints::Hint>)
     };
     // The factory's zero-pressure description assumes a pluck. Preserve the
     // host-specific silence warning even when presentation data is available.
-    let help = "Drag or use arrows. Shift for fine steps, Delete to reset. At zero, notes with a Bow attack are silent.";
+    let help = "Drag or use arrows. Shift for fine steps. Home/End: minimum/maximum. Return: recall saved pressure. Delete: reset to default. At zero, Bow attacks are silent.";
     let mut slider = el()
         .key("strings-pressure")
         .role("slider")
@@ -313,21 +313,34 @@ fn pressure(t: Tokens, m: &StringsModel, width: f32, hint: Option<&hints::Hint>)
         .hover_border(t.accent)
         .help(help)
         .child(
-            el().size(width * value, 28.)
-                .fill(t.accent.alpha(0.22))
-                .absolute(0., 0.)
+            el().size(width, 3.)
+                .fill(t.stroke)
+                .absolute(0., 23.)
+                .a11y_hidden(),
+        )
+        .child(
+            el().size(width * value, 3.)
+                .fill(t.accent)
+                .absolute(0., 23.)
+                .a11y_hidden(),
+        )
+        .child(
+            el().size(8., 8.)
+                .radius(4.)
+                .fill(t.accent)
+                .absolute((width * value - 4.).clamp(0., (width - 8.).max(0.)), 20.)
                 .a11y_hidden(),
         );
     if changed {
         slider = slider.child(
-            el().size(2., 28.)
+            el().size(2., 8.)
                 .fill(t.secondary)
-                .absolute((width * saved).clamp(0., (width - 2.).max(0.)), 0.)
+                .absolute((width * saved - 1.).clamp(0., (width - 2.).max(0.)), 20.)
                 .a11y_hidden(),
         );
     }
     slider
-        .child(text(value_text).font(LABEL).color(t.text).absolute(8., 6.))
+        .child(text(value_text).font(LABEL).color(t.text).absolute(8., 2.))
         .on_key_preview(move |s: &mut Studio, ev, _tx| {
             use rune::Key;
             if ev.mods.ctrl || ev.mods.cmd || ev.mods.alt || ev.mods.logo {
@@ -341,7 +354,16 @@ fn pressure(t: Tokens, m: &StringsModel, width: f32, hint: Option<&hints::Hint>)
                 delta,
                 revision,
             };
+            let set = |value| strip::StringsAction::Set {
+                strings: keyboard.clone(),
+                param: 4,
+                value,
+                revision,
+            };
             let action = match ev.key {
+                Key::Home => set(min),
+                Key::End => set(max),
+                Key::Enter => set(saved),
                 Key::Right | Key::Up => nudge(delta),
                 Key::Left | Key::Down => nudge(-delta),
                 Key::Delete | Key::Backspace => strip::StringsAction::Reset {

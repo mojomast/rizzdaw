@@ -460,6 +460,75 @@ fn picker_overlay(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .child(popup)
 }
 
+fn output_choices(s: &Studio, p: &Palette, rate: bool) -> El {
+    let u = p.scale;
+    let state = &s.settings;
+    let hz = match RATES[state.rate] {
+        0 => s.song.ctl.render_rate().max(1),
+        requested => requested,
+    };
+    let (key, title, values, selected) = if rate {
+        ("output-rate", "Rate · kHz".to_owned(), RATES, state.rate)
+    } else {
+        let title = match BUFFERS[state.buffer] {
+            0 => "Buffer".to_owned(),
+            n => format!("Buf {:.1} ms", 1000. * n as f64 / hz as f64),
+        };
+        ("output-buffer", title, BUFFERS, state.buffer)
+    };
+    let mut row = el()
+        .key(key)
+        .size(500. * u, 28. * u)
+        .child(p.label(title, 13., 600., p.dim).absolute(0., 5. * u));
+    for (i, &value) in values.iter().enumerate() {
+        let (caption, detail) = if value == 0 {
+            (
+                "Auto".to_owned(),
+                if rate {
+                    "Default sample rate"
+                } else {
+                    "Default buffer size"
+                }
+                .to_owned(),
+            )
+        } else if rate {
+            (
+                (value as f64 / 1000.).to_string(),
+                format!("Sample rate {value} Hz"),
+            )
+        } else {
+            (
+                value.to_string(),
+                format!(
+                    "Buffer {value} samples · {:.1} ms per buffer at {hz} Hz",
+                    1000. * value as f64 / hz as f64
+                ),
+            )
+        };
+        let active = selected == i;
+        row = row.child(
+            p.control(&format!("{key}-{value}"), &caption, 56., active, move |s| {
+                if rate {
+                    s.settings.rate = i;
+                } else {
+                    s.settings.buffer = i;
+                }
+            })
+            .label(if active {
+                format!("{detail}, selected")
+            } else {
+                detail.clone()
+            })
+            .help(format!(
+                "{detail}. Choose Apply hardware output to use this setting."
+            ))
+            .press_on_return()
+            .absolute((84. + i as f32 * 60.) * u, 0.),
+        );
+    }
+    row
+}
+
 pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let u = p.scale;
     let state = &s.settings;
@@ -488,19 +557,6 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         }
     };
     let name: String = name.chars().take(45).collect();
-    let live_rate = s.song.ctl.render_rate().max(1) as f32;
-    let buffer = if state.buffer == 0 {
-        "Default buffer".into()
-    } else {
-        // Musicians think in milliseconds of latency, not samples — show both.
-        let ms = BUFFERS[state.buffer] as f32 / live_rate * 1000.;
-        format!("{} samples · {:.1} ms", BUFFERS[state.buffer], ms)
-    };
-    let rate = if state.rate == 0 {
-        "Default rate".into()
-    } else {
-        format!("{} Hz", RATES[state.rate])
-    };
     let live = if s.lost {
         "Audio output offline".into()
     } else if s.null {
@@ -544,18 +600,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             })
             .absolute(140. * u, 146. * u),
         )
-        .child(
-            p.control("output-rate", &rate, 185., false, |s| {
-                s.settings.rate = (s.settings.rate + 1) % RATES.len()
-            })
-            .absolute(30. * u, 188. * u),
-        )
-        .child(
-            p.control("output-buffer", &buffer, 185., false, |s| {
-                s.settings.buffer = (s.settings.buffer + 1) % BUFFERS.len()
-            })
-            .absolute(225. * u, 188. * u),
-        )
+        .child(output_choices(s, p, true).absolute(30. * u, 180. * u))
+        .child(output_choices(s, p, false).absolute(30. * u, 212. * u))
         .child(
             p.control("output-apply", "Apply hardware output", 215., true, |s| {
                 apply(s, false)
@@ -779,6 +825,29 @@ mod picker_tests {
                 "endpoint row {i} present in the picker"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn direct_output_choices_stage_without_changing_driver() -> anyhow::Result<()> {
+        let mut rt = settings_runtime()?;
+        let before = (rt.state.null, rt.state.song.ctl.render_rate());
+        for key in [
+            "output-rate-96000",
+            "output-buffer-256",
+            "output-buffer-256",
+        ] {
+            rt.click(key);
+            rt.frame(0.016);
+        }
+        assert_eq!(RATES[rt.state.settings.rate], 96000);
+        assert_eq!(BUFFERS[rt.state.settings.buffer], 256);
+        assert!(
+            a11y_name(&rt, "output-buffer-256")
+                .unwrap()
+                .contains("2.7 ms")
+        );
+        assert_eq!(before, (rt.state.null, rt.state.song.ctl.render_rate()));
         Ok(())
     }
 

@@ -611,24 +611,37 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 .absolute(349. * u, 267. * u),
             )
             .child(
-                p.control("rec-count", count, 140., cfg.count_bars != 0, |s| {
-                    let bars = &mut s.record.settings.count_bars;
-                    *bars = (*bars + 1) % 3;
+                p.label("Count-in", 13., 650., p.ink)
+                    .absolute(right * u, (count_y + 5.) * u),
+            );
+        for (bars, key, label) in [
+            (0, "rec-count-off", "Off"),
+            (1, "rec-count", "1 bar"),
+            (2, "rec-count-2", "2 bars"),
+        ] {
+            let selected = cfg.count_bars == bars;
+            let state = if selected { "selected" } else { "not selected" };
+            panel = panel.child(
+                p.control(key, label, 55., selected, move |s| {
+                    s.record.settings.count_bars = bars;
                 })
-                .absolute(right * u, count_y * u),
-            )
+                .label(format!("Count-in: {label}, {state}"))
+                .absolute((right + 66. + bars as f32 * 59.) * u, count_y * u),
+            );
+        }
+        panel = panel
             .child(
                 p.control("rec-click", click, 138., cfg.through_take, |s| {
                     s.record.settings.through_take ^= true;
                 })
-                .absolute((right + 148.) * u, count_y * u),
+                .absolute((right + 253.) * u, count_y * u),
             )
             .child(
-                p.control("rec-level", &level, 97., false, |s| {
+                p.control("rec-level", &level, 88., false, |s| {
                     let volume = &mut s.record.settings.volume;
                     *volume = (*volume + 25) % 125;
                 })
-                .absolute((right + 294.) * u, count_y * u),
+                .absolute((right + 303.) * u, length_y * u),
             );
     } else {
         let route = &routes[usize::from(cfg.stereo)];
@@ -757,6 +770,20 @@ mod tests {
         rt.click("rec-length");
         rt.frame(0.016);
         assert!(rt.find("rec-passes").is_some());
+        let click = rt.state.record.settings.through_take;
+        for (key, expected) in [
+            ("rec-count-off", 0),
+            ("rec-count-2", 2),
+            ("rec-count-2", 2),
+            ("rec-count", 1),
+            ("rec-count-off", 0),
+        ] {
+            rt.click(key);
+            rt.frame(0.016);
+            assert_eq!(rt.state.record.settings.count_bars, expected);
+            assert_eq!(rt.state.record.settings.through_take, click);
+            assert!(rt.find("rec-passes").is_some());
+        }
         assert!(rt.find("rec-arm").is_some());
         assert!(rt.find("rec-start").is_none());
         assert!(!rt.state.record.active());
