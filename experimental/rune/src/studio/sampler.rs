@@ -122,6 +122,19 @@ impl Default for State {
 }
 
 impl State {
+    fn set_control(&mut self, pad: usize, k: usize, value: i32) {
+        if self.pad != pad {
+            return;
+        }
+        match k {
+            0 => self.pitch[pad] = value.clamp(-12, 12) as i8,
+            1 => self.gain[pad] = value.clamp(-60, 6) as i8,
+            2 => self.decay[pad] = value.clamp(0, 2000) as u16,
+            3 => self.swing = value.clamp(0, 60) as u8,
+            _ => self.attack[pad] = value.clamp(0, 200) as u16,
+        }
+    }
+
     fn boundaries(&self, source: Source) -> [usize; 17] {
         self.cuts
             .filter(|(src, _)| *src == source)
@@ -376,6 +389,19 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .absolute(w - 152. * u, 14. * u),
         );
 
+    for beat in 0..4 {
+        let x = 20. * u + beat as f32 * pitch * 4.;
+        panel = panel.child(
+            el().size(4. * pitch - 4. * u, 64. * u)
+                .radius(5. * u)
+                .fill(if beat % 2 == 0 {
+                    p.bg
+                } else {
+                    p.bg.mix(p.accent, 0.07)
+                })
+                .absolute(x, y + 164. * u),
+        );
+    }
     // Bound waveform work even on a long clip. Every bin is inside the
     // exact half-open region used by the engine's slice voice.
     for i in 0..16 {
@@ -525,81 +551,134 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         format!("Swing {}%", a.swing),
         format!("Attack {} ms", a.attack[pad]),
     ];
+    let ranges = [
+        (i32::from(a.pitch[pad]), -12, 12, 1),
+        (i32::from(a.gain[pad]), -60, 6, 1),
+        (i32::from(a.decay[pad]), 0, 2000, 25),
+        (i32::from(a.swing), 0, 60, 5),
+        (i32::from(a.attack[pad]), 0, 200, 5),
+    ];
+    let cell = (w / u - 110.) / values.len() as f32;
+    let rail = (cell - 80.).max(12.) * u;
     for (k, label) in values.iter().enumerate() {
-        let x = 110. * u + k as f32 * (w - 110. * u) / values.len() as f32;
+        let (value, lo, hi, step) = ranges[k];
+        let x = (110. + k as f32 * cell) * u;
+        let ratio = (value - lo) as f32 / (hi - lo) as f32;
+        let to_value = move |v: f64| lo + ((v - lo as f64) / step as f64).round() as i32 * step;
+        let mut slider = el()
+            .key(format!("sampler-slider-{k}"))
+            .role("slider")
+            .label(label.to_owned())
+            .focusable(true)
+            .focus_ring(2., 1., p.accent)
+            .size(rail, 36. * u)
+            .range_value(value as f64, lo as f64, hi as f64)
+            .range_step(step as f64)
+            .help("Drag to set the value. Use arrow keys for precise steps.")
+            .child(
+                p.label(label, 12., 650., p.ink)
+                    .w(rail)
+                    .truncate()
+                    .absolute(0., 0.),
+            )
+            .child(el().size(rail, 4. * u).fill(p.grid).absolute(0., 24. * u))
+            .child(
+                el().size(rail * ratio, 4. * u)
+                    .fill(p.accent)
+                    .absolute(0., 24. * u),
+            );
+        if lo < 0 {
+            slider = slider.child(
+                el().size(u, 12. * u)
+                    .fill(p.ink)
+                    .absolute(rail * (-lo) as f32 / (hi - lo) as f32, 20. * u),
+            );
+        }
         panel = panel.child(
-            p.label(label, 13., 650., p.dim)
-                .absolute(x + 40. * u, y + 52. * u),
+            slider
+                .child(
+                    el().size(8. * u, 12. * u)
+                        .radius(3. * u)
+                        .fill(p.ink)
+                        .absolute((rail - 8. * u) * ratio, 20. * u),
+                )
+                .on_step(move |s: &mut Studio, d, _| {
+                    s.sampler.set_control(pad, k, value + d as i32 * step)
+                })
+                .on_step_limit(move |s: &mut Studio, end, _| {
+                    s.sampler.set_control(pad, k, if end { hi } else { lo })
+                })
+                .on_set_value(move |s: &mut Studio, v, _| {
+                    s.sampler
+                        .set_control(pad, k, to_value(v.clamp(lo as f64, hi as f64)))
+                })
+                .on_drag(move |s: &mut Studio, d, tx| {
+                    if d.phase == rune::Phase::Down {
+                        d.data = value as f32;
+                    }
+                    let v = lo as f64 + (hi - lo) as f64 * (d.x / rail).clamp(0., 1.) as f64;
+                    s.sampler.set_control(
+                        pad,
+                        k,
+                        if d.cancelled() {
+                            d.data as i32
+                        } else {
+                            to_value(v)
+                        },
+                    );
+                    tx.instant();
+                })
+                .absolute(x + 34. * u, y + 42. * u),
         );
-        for (delta, sign, offset) in [(-1, "−", 0.), (1, "+", 157.)] {
+        for (delta, sign, offset) in [(-1, "−", 0.), (1, "+", cell - 42.)] {
             panel = panel.child(
                 p.control(
                     &format!("sampler-adjust-{k}-{delta}"),
                     sign,
                     30.,
                     false,
-                    move |s| {
-                        let a = &mut s.sampler;
-                        match k {
-                            0 => a.pitch[pad] = (a.pitch[pad] + delta).clamp(-12, 12),
-                            1 => a.gain[pad] = (a.gain[pad] + delta).clamp(-60, 6),
-                            2 => {
-                                a.decay[pad] = a.decay[pad]
-                                    .saturating_add_signed(i16::from(delta) * 25)
-                                    .min(2000)
-                            }
-                            3 => a.swing = a.swing.saturating_add_signed(delta * 5).min(60),
-                            _ => {
-                                a.attack[pad] = a.attack[pad]
-                                    .saturating_add_signed(i16::from(delta) * 5)
-                                    .min(200)
-                            }
-                        }
-                    },
+                    move |s| s.sampler.set_control(pad, k, value + delta * step),
                 )
+                .label(format!("{label} {sign}"))
                 .absolute(x + offset * u, y + 46. * u),
             );
         }
     }
+    let wide = w >= 1000. * u;
+    let left = if wide { 244. } else { 20. };
+    if wide {
+        panel = panel.child(
+            p.label("Tap to place · repeat to clear", 13., 650., p.dim)
+                .absolute(20. * u, y + 94. * u),
+        );
+    }
+    for (j, (title, current, choices)) in [
+        ("Velocity", a.velocity, [32, 64, 96, 127]),
+        ("Repeats", a.repeats, [1, 2, 3, 4]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let x = left + j as f32 * 226.;
+        panel = panel.child(
+            p.label(title, 12., 650., p.dim)
+                .absolute(x * u, y + 95. * u),
+        );
+        for (i, n) in choices.into_iter().enumerate() {
+            let selected = current == n;
+            let caption = if j == 0 {
+                n.to_string()
+            } else {
+                format!("×{n}")
+            };
+            panel = panel.child(p.control(&format!("sampler-choice-{j}-{n}"), &caption, 36., selected, move |s| {
+                if j == 0 { s.sampler.velocity = n; } else { s.sampler.repeats = n; }
+            }).label(format!("{title} {n}{}", if selected { ", selected" } else { "" }))
+              .help("Sets the next hit. Tap a step to place it, or tap the same hit again to clear it.")
+              .press_on_return().absolute((x + 58. + i as f32 * 39.) * u, y + 88. * u));
+        }
+    }
     panel
-        .child(
-            p.label(
-                "1 BAR    /    Tap to place · repeat to clear",
-                13.,
-                650.,
-                p.dim,
-            )
-            .absolute(20. * u, y + 96. * u),
-        )
-        .child(
-            p.control(
-                "sampler-velocity",
-                &format!("Velocity {}", a.velocity),
-                106.,
-                false,
-                |s| {
-                    s.sampler.velocity = match s.sampler.velocity {
-                        127 => 96,
-                        96 => 64,
-                        64 => 32,
-                        _ => 127,
-                    };
-                },
-            )
-            .absolute(306. * u, y + 88. * u),
-        )
-        .child(
-            p.control(
-                "sampler-repeats",
-                &format!("Repeat ×{}", a.repeats),
-                98.,
-                false,
-                |s| {
-                    s.sampler.repeats = s.sampler.repeats % 4 + 1;
-                },
-            )
-            .absolute(420. * u, y + 88. * u),
-        )
         .child(
             p.control("sampler-sequence", "In order", 88., false, |s| {
                 s.sampler.steps = ordered()
@@ -794,6 +873,38 @@ mod tests {
             offset: range.start,
             frames: range.len(),
         })
+    }
+
+    #[test]
+    fn direct_expression_and_slider_cancel_keep_the_source_untouched() -> anyhow::Result<()> {
+        let mut rt = studio_runtime()?;
+        assert!(select_audio_clip(&mut rt.state));
+        let before = rt.state.song.doc().clone();
+        rt.frame(0.);
+        for key in [
+            "sampler-pad-5",
+            "sampler-choice-0-64",
+            "sampler-choice-1-3",
+            "sampler-step-0",
+        ] {
+            rt.click(key);
+            rt.frame(0.016);
+        }
+        let hit = rt.state.sampler.steps[0].unwrap();
+        assert_eq!((hit.pad, hit.velocity, hit.repeats), (5, 64, 3));
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("sampler-slider-2"))
+            .unwrap()
+            .rect;
+        rt.pointer_down(x + w * 0.5, y + h * 0.5);
+        rt.pointer_move(x + w * 0.75, y + h * 0.5);
+        assert_eq!(rt.state.sampler.decay[5], 1500);
+        rt.cancel_pointer();
+        assert_eq!(rt.state.sampler.decay[5], 0);
+        assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
     }
 
     #[test]
