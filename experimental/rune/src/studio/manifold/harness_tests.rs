@@ -3522,3 +3522,153 @@ fn u26_bounds_enforced_exactly() {
     }
     assert_eq!(rt.state.manifold.editor.as_ref().unwrap().rhythm.arp().octaves, 1, "octaves floor");
 }
+
+// -- U27 media collection warnings + keyboard beginner flow ---------------
+
+#[test]
+fn u27_collected_media_never_warns() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    reduce(&mut rt.state.manifold, Action::SupplyMediaTruth {
+        instance: InstanceId(1),
+        truth: crate::manifold::MediaTruth::Collected,
+    }).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    assert!(rt.find("manifold-media-warning").is_none(), "collected media is silent");
+}
+
+#[test]
+fn u27_external_uncollected_warns_with_exact_path() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    reduce(&mut rt.state.manifold, Action::SupplyMediaTruth {
+        instance: InstanceId(1),
+        truth: crate::manifold::MediaTruth::ExternalUncollected {
+            path: "/samples/halia/vox take 04.wav".to_owned(),
+        },
+    }).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    assert!(rt.find("manifold-media-warning").is_some(), "warning renders");
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("linked externally and not collected") && t.contains("vox take 04.wav")),
+        "exact consequence + path: {texts:?}"
+    );
+}
+
+#[test]
+fn u27_missing_media_warns_cannot_sound() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    reduce(&mut rt.state.manifold, Action::SupplyMediaTruth {
+        instance: InstanceId(1),
+        truth: crate::manifold::MediaTruth::Missing {
+            path: "/samples/halia/glass bowl.wav".to_owned(),
+        },
+    }).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("Media is missing") && t.contains("cannot sound")),
+        "missing disclosed with consequence: {texts:?}"
+    );
+}
+
+#[test]
+fn u27_unreported_media_never_fabricates_warning() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    bind_clip(&mut rt);
+    // No supply at all: no warning either way — nothing is assumed.
+    assert!(rt.find("manifold-media-warning").is_none(), "unreported is silent");
+}
+
+#[test]
+fn u27_beginner_guide_visible_then_dismissible() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Present at first open with exact keyboard truth.
+    assert!(rt.find("manifold-beginner-guide").is_some(), "guide visible for beginners");
+    let els = rt.elements();
+    let texts: Vec<String> = els.iter().filter_map(|e| e.text.clone()).collect();
+    assert!(
+        texts.iter().any(|t| t.contains("Page Up/Down moves between controls")),
+        "guide states the real contract: {texts:?}"
+    );
+    // Dismissal is explicit and persistent for the session.
+    click_scrolled(&mut rt, "manifold-beginner-dismiss");
+    rt.invalidate();
+    rt.frame(0.016);
+    assert!(rt.find("manifold-beginner-guide").is_none(), "dismissed explicitly");
+    assert!(!rt.state.manifold.editor.as_ref().unwrap().beginner_guide, "state truth");
+}
+
+#[test]
+fn u27_keyboard_only_full_edit_flow() {
+    // The beginner flow end-to-end without any pointer input: navigate to a
+    // control, step it, open exact entry by typing, commit, apply — every
+    // key the guide names actually does what it says.
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Focus the first control row as the roving stop.
+    rt.update(|_s, tx| tx.focus("manifold-param-decay".to_owned(), true));
+    rt.frame(0.016);
+    // Page Down moves the cursor to brightness.
+    key(&mut rt, Key::PageDown);
+    rt.frame(0.016);
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().cursor, 1, "cursor moved by keyboard");
+    // Page Up returns to decay, whose range admits the typed digit.
+    key(&mut rt, Key::PageUp);
+    rt.frame(0.016);
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().cursor, 0, "cursor returns by keyboard");
+    // Typing a digit opens exact entry seeded with it.
+    key(&mut rt, Key::Text("5".to_owned()));
+    rt.frame(0.016);
+    assert!(rt.state.manifold.editor.as_ref().unwrap().entry.is_some(), "entry opened by typing");
+    // Enter commits the typed value.
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert!(editor.entry.is_none(), "entry committed");
+    assert!((editor.draft[0] - 5.0).abs() < 1e-6, "exact typed value in draft: {}", editor.draft[0]);
+    // Delete resets to the descriptor default.
+    key(&mut rt, Key::Delete);
+    rt.frame(0.016);
+    assert!((rt.state.manifold.editor.as_ref().unwrap().draft[0] - 2.5).abs() < 1e-6, "reset by Delete");
+}
+
+#[test]
+fn u27_granular_entry_focus_keys_correct_per_family() {
+    // Regression pin for the defect found while writing the guide: entry
+    // focus must key off the granular descriptor, never the strings table.
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    rt.update(|_s, tx| tx.focus("manifold-param-grainSize".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    assert!(
+        rt.find("manifold-entry-grainSize").is_some(),
+        "granular entry field keyed correctly"
+    );
+    assert!(
+        rt.find("manifold-entry-decay").is_none(),
+        "never the strings key"
+    );
+}

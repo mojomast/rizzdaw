@@ -9,7 +9,7 @@ use rune::tok::space::{S1, S2, S3, S6};
 use rune::{Color, Cx, El, Key, Phase, ScrollSpec, Shape, canvas, col, el, row, spacer, text, text_input};
 use rizzdaw_rune::design::{CAPTION, LABEL, NUMBER, SECTION, Tokens};
 
-use super::descriptor::{self, ControlDescriptor, PARAMS, RowKind};
+use super::descriptor::{self, ControlDescriptor, RowKind};
 use super::state::{Action, DeviceFamily, GrainPositions, Health, PeakTruth, State, Waveform, clip_stale, control_supported, editor_region_effective, params_for};
 use super::{Host, dispatch};
 
@@ -66,6 +66,12 @@ pub fn view<S: Host + 'static>(s: &S, cx: &mut Cx<S>, t: Tokens, compact: bool) 
                             );
                         }
                         root = root.child(commit_row::<S>(state, t));
+                        if editor.beginner_guide {
+                            root = root.child(beginner_guide::<S>(t));
+                        }
+                        if let Some(warning) = editor.media_truth.as_ref().and_then(|mt| mt.warning()) {
+                            root = root.child(media_warning(t, &warning));
+                        }
                         root = root.child(waveform_section::<S>(s, state, t));
                         root = root.child(inserts_section::<S>(state, t));
                         root = root.child(rhythm_section::<S>(state, t));
@@ -319,6 +325,7 @@ fn controls_section<S: Host + 'static>(state: &State, t: Tokens, compact: bool) 
 fn control_row<S: Host + 'static>(state: &State, t: Tokens, slot: usize, control: &ControlDescriptor) -> El {
     let editor = state.editor.as_ref().expect("row needs a session");
     let p = &params_for(editor.family)[slot];
+    let entry_focus_key = format!("manifold-entry-{}", p.key);
     let value = editor.draft[slot];
     let readout = control.readout(value);
     let fraction = control.fraction(value);
@@ -491,7 +498,7 @@ fn control_row<S: Host + 'static>(state: &State, t: Tokens, slot: usize, control
                             seed: String::new(),
                         },
                     );
-                    tx.focus(format!("manifold-entry-{}", PARAMS[slot].key), true);
+                    tx.focus(entry_focus_key.clone(), true);
                     tx.instant();
                     true
                 }
@@ -531,7 +538,7 @@ fn control_row<S: Host + 'static>(state: &State, t: Tokens, slot: usize, control
                             seed: typed.clone(),
                         },
                     );
-                    tx.focus(format!("manifold-entry-{}", PARAMS[slot].key), true);
+                    tx.focus(entry_focus_key.clone(), true);
                     tx.instant();
                     true
                 }
@@ -624,6 +631,8 @@ fn control_row_unsupported(t: Tokens, p: &super::descriptor::Param, value: f32) 
 fn entry_row<S: Host + 'static>(state: &State, t: Tokens, slot: usize) -> El {
     let editor = state.editor.as_ref().expect("entry needs a session");
     let p = &params_for(editor.family)[slot];
+    let row_focus_key = format!("manifold-param-{}", p.key);
+    let row_focus_key_escape = row_focus_key.clone();
     let entry = editor.entry.as_ref().expect("entry row needs an entry");
     let error = entry.error.clone();
     let field = text_input(&editor.entry_edit, NUMBER)
@@ -657,12 +666,17 @@ fn entry_row<S: Host + 'static>(state: &State, t: Tokens, slot: usize) -> El {
                 .expect("entry editor")
                 .entry_edit
         })
-        .on_submit(move |s: &mut S, _tx| {
+        .on_submit(move |s: &mut S, tx| {
             dispatch(s, Action::CommitEntry);
+            // Keyboard continuity: the entry field unmounts on commit, so
+            // focus must return to the control row explicitly — a stranded
+            // stop would end the beginner's keyboard flow right here.
+            tx.focus(row_focus_key.clone(), true);
         })
-        .on_input_key(move |s: &mut S, event, _tx| match event.key {
+        .on_input_key(move |s: &mut S, event, tx| match event.key {
             Key::Escape => {
                 dispatch(s, Action::CancelEntry);
+                tx.focus(row_focus_key_escape.clone(), true);
                 true
             }
             _ => false,
@@ -1692,4 +1706,69 @@ fn rhythm_section<S: Host + 'static>(state: &State, t: Tokens) -> El {
         );
     }
     section
+}
+
+
+// === U27 media warnings + beginner keyboard flow =========================
+
+/// Media collection warning: exact host-certified truth, warning-colored,
+/// never fabricated. Rendered only when the host's truth carries a warning.
+fn media_warning(t: Tokens, warning: &str) -> El {
+    row()
+        .key("manifold-media-warning")
+        .role("alert")
+        .label("Media collection warning")
+        .center_y()
+        .gap(S2)
+        .padding(S2)
+        .fill(t.warning.alpha(0.15))
+        .border(1.0, t.warning)
+        .radius(6.0)
+        .child(
+            text(warning.to_owned())
+                .font(CAPTION)
+                .color(t.text)
+                .wrap()
+                .key("manifold-media-warning-text"),
+        )
+}
+
+/// The beginner keyboard guide: exact, complete, dismissible. Every hint in
+/// it is a key the panel actually honors — verified by the keyboard-only
+/// mounted tests, so the guide can never lie to a beginner.
+fn beginner_guide<S: Host + 'static>(t: Tokens) -> El {
+    col()
+        .key("manifold-beginner-guide")
+        .role("region")
+        .label("Keyboard guide")
+        .gap(S1)
+        .padding(S2)
+        .fill(t.raised)
+        .border(1.0, t.stroke)
+        .radius(6.0)
+        .child(
+            text("Keyboard: Page Up/Down moves between controls · arrows step the value · shift+↑/↓ fine-steps · type a number for exact entry · Enter commits · Delete resets · Escape cancels")
+                .font(CAPTION)
+                .color(t.text)
+                .wrap()
+                .key("manifold-beginner-hint-editing"),
+        )
+        .child(
+            text("Apply writes the instrument · Cancel restores · [ ] trim the region · rhythm steps click or toggle")
+                .font(CAPTION)
+                .color(t.secondary)
+                .wrap()
+                .key("manifold-beginner-hint-commit"),
+        )
+        .child(
+            row()
+                .center_y()
+                .gap(S2)
+                .child(spacer())
+                .child(
+                    button::<S>(t, "Got it", true)
+                        .key("manifold-beginner-dismiss")
+                        .on_press(|s: &mut S| dispatch(s, super::Action::DismissBeginnerGuide)),
+                ),
+        )
 }

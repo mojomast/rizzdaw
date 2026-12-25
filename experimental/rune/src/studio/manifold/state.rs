@@ -294,6 +294,35 @@ pub struct Entry {
     pub error: Option<String>,
 }
 
+/// U27: media collection truth of the clip's underlying media, exactly as
+/// the host certified it. The warning surface derives from this — never
+/// from guesses.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MediaTruth {
+    /// The media is collected into the project — portable, nothing to warn.
+    Collected,
+    /// The media is linked externally and has not been collected: moving or
+    /// sharing the project silently loses it unless the musician acts.
+    ExternalUncollected { path: String },
+    /// The media is missing: the clip cannot sound. Exact reason visible.
+    Missing { path: String },
+}
+
+impl MediaTruth {
+    /// The exact warning text, or None when nothing needs warning.
+    pub fn warning(&self) -> Option<String> {
+        match self {
+            MediaTruth::Collected => None,
+            MediaTruth::ExternalUncollected { path } => Some(format!(
+                "Media is linked externally and not collected — the project loses it when moved: {path}"
+            )),
+            MediaTruth::Missing { path } => Some(format!(
+                "Media is missing — the clip cannot sound: {path}"
+            )),
+        }
+    }
+}
+
 /// Editor session for one instance.
 #[derive(Clone, Debug)]
 pub struct Editor {
@@ -364,6 +393,12 @@ pub struct Editor {
     /// U26: rhythm generator state — committed truth plus optional staged
     /// draft. Nothing emits until explicit commit.
     pub rhythm: super::rhythm::RhythmState,
+    /// U27: media collection truth as the host certified it. None means the
+    /// host has not said — no warning is fabricated either way.
+    pub media_truth: Option<MediaTruth>,
+    /// U27: the beginner keyboard guide is visible until the musician
+    /// dismisses it. Per-session, never persisted silently.
+    pub beginner_guide: bool,
 }
 
 impl Editor {
@@ -393,6 +428,8 @@ impl Editor {
             family: instance.family,
             control_support: None,
             rhythm: super::rhythm::RhythmState::default(),
+            media_truth: None,
+            beginner_guide: true,
         }
     }
 
@@ -586,6 +623,13 @@ pub enum Action {
     CommitRhythm,
     /// U26: discard the staged rhythm draft; baseline restored exactly.
     CancelRhythm,
+    /// U27: host certifies the media collection truth of the bound clip.
+    SupplyMediaTruth {
+        instance: InstanceId,
+        truth: MediaTruth,
+    },
+    /// U27: the musician dismisses the beginner keyboard guide.
+    DismissBeginnerGuide,
     /// U23: host states the clip the editor is bound to, or None for a
     /// standalone sample. Generation mismatch against the bound truth
     /// blocks region mutation until re-supply.
@@ -2490,6 +2534,20 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             // construction because edits only ever lived in the draft.
             let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
             editor.rhythm.cancel();
+            Ok(vec![])
+        }
+        SupplyMediaTruth { instance, truth } => {
+            if let Some(editor) = state.editor.as_mut()
+                && editor.instance == instance
+            {
+                editor.media_truth = Some(truth);
+            }
+            Ok(vec![])
+        }
+        DismissBeginnerGuide => {
+            if let Some(editor) = state.editor.as_mut() {
+                editor.beginner_guide = false;
+            }
             Ok(vec![])
         }
     }

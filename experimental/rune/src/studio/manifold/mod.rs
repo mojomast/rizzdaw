@@ -40,6 +40,7 @@ pub mod rhythm;
 pub use state::{
     Action, AddFlow, Browser, BrowserEntry, BrowserTarget, CATEGORIES, Category, ClipIdentity,
     DeviceFamily, Editor, Entry, EntryOrigin, Feedback, GrainPositions, Health, Instance,
+    MediaTruth,
     InstanceId, Intent, MidiOwnership, PeakTruth, Preset, Refusal, State, control_supported,
     params_for, reduce,
 };
