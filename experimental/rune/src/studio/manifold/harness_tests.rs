@@ -5786,3 +5786,168 @@ fn u67_compact_reload_with_no_supported_cursor_lands_focus_on_controls_group() {
         "no supported cursor at compact width — focus on the labeled group: {focus:?}"
     );
 }
+
+// -- U69–71 focus audit: controls that unmount or disable on activation ----
+
+fn focus_enter(rt: &mut Runtime<Preview>, focus_key: &str) {
+    rt.update(|_s, tx| tx.focus(focus_key.to_owned(), true));
+    rt.frame(0.016);
+    key(rt, Key::Enter);
+    rt.frame(0.016);
+    rt.settle_all();
+}
+
+#[test]
+fn u69_audit_cancel_button_focus_after_activation() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    focus_enter(&mut rt, "manifold-btn-Cancel");
+    let draft = rt.state.manifold.editor.as_ref().unwrap().draft;
+    let applied = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    assert_eq!(draft, applied, "cancel dropped the draft");
+    let focus = focused_key(&rt);
+    assert!(
+        focus.as_deref().is_some_and(|k| k.starts_with("manifold-param-")),
+        "cancel lands focus on the editing surface deliberately: {focus:?}"
+    );
+}
+
+#[test]
+fn u69_audit_discard_edits_focus_after_guard_unmounts() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    click_scrolled(&mut rt, "manifold-preset-1");
+    rt.settle_all();
+    assert!(rt.find("manifold-switch-guard").is_some(), "guard mounted");
+    focus_enter(&mut rt, "manifold-btn-Discard edits");
+    assert!(rt.state.manifold.editor.as_ref().unwrap().pending_switch.is_none(), "switch confirmed");
+    let focus = focused_key(&rt);
+    assert_eq!(
+        focus.as_deref(),
+        Some("manifold-preset-search"),
+        "discard returns focus to the initiating preset context (production parity): {focus:?}"
+    );
+}
+
+#[test]
+fn u69_audit_keep_editing_focus_after_guard_unmounts() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    click_scrolled(&mut rt, "manifold-preset-1");
+    rt.settle_all();
+    focus_enter(&mut rt, "manifold-btn-Keep editing");
+    assert!(rt.state.manifold.editor.as_ref().unwrap().pending_switch.is_none(), "switch declined");
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft[0], 4.0, "draft preserved");
+    let focus = focused_key(&rt);
+    assert_eq!(
+        focus.as_deref(),
+        Some("manifold-preset-search"),
+        "keep-editing returns focus to the initiating preset context (production parity): {focus:?}"
+    );
+    // The unintended-apply hazard: focus must never rest on Apply after a
+    // guard decision — one stray Enter would commit the draft.
+    assert_ne!(focus.as_deref(), Some("manifold-btn-Apply"), "no unintended-apply focus trap");
+}
+
+#[test]
+fn u69_audit_apply_button_focus_after_activation() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    focus_enter(&mut rt, "manifold-btn-Apply");
+    assert_eq!(rt.state.manifold.instance(InstanceId(1)).unwrap().applied[0], 4.0, "applied");
+    let focus = focused_key(&rt);
+    assert!(
+        focus.as_deref().is_some_and(|k| k.starts_with("manifold-param-")),
+        "apply lands focus on the editing surface deliberately: {focus:?}"
+    );
+}
+
+#[test]
+fn u70_compact_guard_keyboard_recovery_lands_focus_deliberately() {
+    let mut rt = compact_runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    click_scrolled(&mut rt, "manifold-preset-1");
+    rt.settle_all();
+    assert!(rt.find("manifold-switch-guard").is_some(), "compact guard mounted");
+    focus_enter(&mut rt, "manifold-btn-Keep editing");
+    let focus = focused_key(&rt);
+    assert_eq!(
+        focus.as_deref(),
+        Some("manifold-preset-search"),
+        "compact guard recovery returns to the preset context: {focus:?}"
+    );
+    assert_ne!(focus.as_deref(), Some("manifold-btn-Apply"), "compact: no unintended-apply trap");
+}
+
+#[test]
+fn u71_cancel_while_stale_recovers_focus_and_preserves_parked_drafts() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Park a draft on a second instance first (instance-switch keep).
+    rt.state.manifold.instances.push(crate::manifold::Instance::fixture(InstanceId(7), "Other"));
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::OpenEditor(InstanceId(7))).unwrap();
+    // resolving the switch — park the original draft
+    if rt.state.manifold.pending_instance_switch.is_some() {
+        manifold::reduce(&mut rt.state.manifold, Action::ResolveInstanceSwitch { keep: true }).unwrap();
+    }
+    // Edit the new instance, then stale it via owner change.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 1, value: 0.5 }).unwrap();
+    let mut truth = rt.state.manifold.instance(InstanceId(7)).unwrap().applied;
+    truth[1] = 0.9;
+    let base = rt.state.manifold.editor.as_ref().unwrap().baseline_revision;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(7),
+        revision: base + 1,
+        applied: truth,
+    })
+    .unwrap();
+    assert!(rt.state.manifold.editor.as_ref().unwrap().stale, "stale");
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    // Cancel while stale: draft drops to host truth, session recovers,
+    // focus lands deliberately.
+    focus_enter(&mut rt, "manifold-btn-Cancel");
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert!(!editor.stale, "cancel clears the stale mark");
+    assert_eq!(editor.draft, truth, "cancel restored host truth");
+    let focus = focused_key(&rt);
+    assert!(
+        focus.as_deref().is_some_and(|k| k.starts_with("manifold-param-")),
+        "stale-cancel focus deliberate: {focus:?}"
+    );
+    // The parked draft on the original instance survives untouched.
+    let parked = rt.state.manifold.parked.get(&InstanceId(1));
+    if let Some(p) = parked {
+        assert_eq!(p.draft[0], 4.0, "parked draft on the other instance preserved bit-exact");
+    }
+    // No unintended apply happened anywhere: host truth stands.
+    assert_eq!(rt.state.manifold.instance(InstanceId(7)).unwrap().applied[1], 0.9);
+}

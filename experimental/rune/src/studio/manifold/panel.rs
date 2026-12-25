@@ -253,11 +253,21 @@ fn switch_guard<S: Host + 'static>(state: &State, t: Tokens) -> El {
         .child(spacer())
         .child(
             button::<S>(t, "Discard edits", true)
-                .on_press(|s: &mut S| dispatch(s, Action::ConfirmSwitch)),
+                .on_press(|s: &mut S, tx: &mut rune::Tx| {
+                    dispatch(s, Action::ConfirmSwitch);
+                    // U69: the guard unmounts — focus returns to the preset
+                    // search, the context the guard was initiated from
+                    // (production parity at 9d3b1fdd8). Never accidentally
+                    // on Apply: one stray Enter would commit the draft.
+                    tx.focus("manifold-preset-search", true);
+                }),
         )
         .child(
             button::<S>(t, "Keep editing", true)
-                .on_press(|s: &mut S| dispatch(s, Action::DeclineSwitch)),
+                .on_press(|s: &mut S, tx: &mut rune::Tx| {
+                    dispatch(s, Action::DeclineSwitch);
+                    tx.focus("manifold-preset-search", true);
+                }),
         )
 }
 
@@ -814,7 +824,10 @@ fn commit_row<S: Host + 'static>(state: &State, t: Tokens) -> El {
             let b = button::<S>(t, "Apply", dirty && !stale)
                 .help("Commit the draft to the instrument");
             if dirty && !stale {
-                b.on_press(|s: &mut S| dispatch(s, Action::Apply))
+                b.on_press(|s: &mut S, tx: &mut rune::Tx| {
+                    dispatch(s, Action::Apply);
+                    focus_after_repair::<S>(s, tx);
+                })
             } else {
                 b
             }
@@ -823,7 +836,12 @@ fn commit_row<S: Host + 'static>(state: &State, t: Tokens) -> El {
             let b = button::<S>(t, "Cancel", dirty)
                 .help("Discard the draft; nothing was written yet");
             if dirty {
-                b.on_press(|s: &mut S| dispatch(s, Action::Cancel))
+                b.on_press(|s: &mut S, tx: &mut rune::Tx| {
+                    dispatch(s, Action::Cancel);
+                    // U69: the button disables under focus — land the
+                    // musician on the editing surface deliberately.
+                    focus_after_repair::<S>(s, tx);
+                })
             } else {
                 b
             }
@@ -1393,11 +1411,17 @@ fn instance_switch_guard<S: Host + 'static>(state: &State, t: Tokens) -> El {
         .child(spacer())
         .child(
             button::<S>(t, "Keep draft", true)
-                .on_press(|s: &mut S| dispatch(s, Action::ResolveInstanceSwitch { keep: true })),
+                .on_press(|s: &mut S, tx: &mut rune::Tx| {
+                    dispatch(s, Action::ResolveInstanceSwitch { keep: true });
+                    focus_after_repair::<S>(s, tx);
+                }),
         )
         .child(
             button::<S>(t, "Discard draft", true)
-                .on_press(|s: &mut S| dispatch(s, Action::ResolveInstanceSwitch { keep: false })),
+                .on_press(|s: &mut S, tx: &mut rune::Tx| {
+                    dispatch(s, Action::ResolveInstanceSwitch { keep: false });
+                    focus_after_repair::<S>(s, tx);
+                }),
         )
 }
 
