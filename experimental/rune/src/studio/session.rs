@@ -295,6 +295,12 @@ impl Studio {
         self.run(|ctl| if undo { ctl.undo() } else { ctl.redo() }.map(drop));
     }
 
+    fn prompt_transition(&mut self, action: Transition) {
+        #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+        self.retire_grain_audition();
+        self.prompt = Some(action);
+    }
+
     pub fn request(&mut self, action: Transition, tx: &mut Tx) {
         if self.wait_for_save() || self.project_path.active() {
             return;
@@ -309,7 +315,7 @@ impl Studio {
             return;
         }
         if self.dirty() {
-            self.prompt = Some(action);
+            self.prompt_transition(action);
         } else {
             self.proceed(action, tx)
         }
@@ -526,7 +532,7 @@ pub fn close_request(s: &mut Studio, _: &mut Tx) -> CloseResponse {
         return CloseResponse::Defer;
     }
     if s.dirty() && !s.allow_close {
-        s.prompt = Some(Transition::Close);
+        s.prompt_transition(Transition::Close);
         CloseResponse::Defer
     } else {
         // Teardown is the last chance to persist recents and layout state;
@@ -546,7 +552,7 @@ pub fn quit_request(s: &mut Studio, _: &mut Tx) -> QuitResponse {
         return QuitResponse::Defer;
     }
     if s.dirty() && !s.allow_close {
-        s.prompt = Some(Transition::Quit);
+        s.prompt_transition(Transition::Quit);
         QuitResponse::Defer
     } else {
         let dir = s.paths.local.clone();

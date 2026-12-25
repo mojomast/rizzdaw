@@ -464,11 +464,16 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     let message = match result {
         Ok(_) if s.output.progress.cancelled() => "Export cancelled".into(),
         Ok(Ok(path)) => {
-            let name = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
+            // Only the publisher knows the generated delivery directory.
+            // `last` can still refer to an earlier successful export.
+            let name = if s.output.product == Product::Delivery {
+                format!("Delivery folder: {}", path.display())
+            } else {
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            };
             s.output.last = Some(path);
             let level = s
                 .output
@@ -772,7 +777,8 @@ fn contents(s: &Studio, p: &Palette, w: f32, h: f32, list: Option<El>, extra: f3
             .key("export-status")
             .focusable(true)
             .focus_ring(2., 1., p.accent)
-            .help(message)
+            .label(message.clone())
+            .help(message.clone())
             .w(available)
             .max_lines(2)
             .absolute(32. * u, (346. + extra) * u);
@@ -781,7 +787,7 @@ fn contents(s: &Studio, p: &Palette, w: f32, h: f32, list: Option<El>, extra: f3
             let detail = s.output.progress.completed_master().filter(|m| m.peak > 0.).map_or_else(String::new, |m| {
                 format!("Master sample peak {:+.3} dBFS before output clamp · {} clipped channel samples. Master gain follows inserts including the limiter.\n", 20. * m.peak.log10(), m.clipped)
             });
-            status = status.help(format!("{detail}Setup {setup:.3} s · Render and encode {render:.3} s · Save {save:.3} s · Publish {publish:.3} s"));
+            status = status.help(format!("{message}\n{detail}Setup {setup:.3} s · Render and encode {render:.3} s · Save {save:.3} s · Publish {publish:.3} s"));
         }
         panel = panel.child(status);
     }

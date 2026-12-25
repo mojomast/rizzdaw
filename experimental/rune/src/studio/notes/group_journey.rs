@@ -42,6 +42,71 @@ fn published(s: &Studio) -> Vec<(u8, i64, i64, u8)> {
         .collect()
 }
 
+#[test]
+fn mounted_keyboard_octave_preserves_timing_velocity_and_neighbors_after_reopen()
+-> anyhow::Result<()> {
+    let example =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/night-market");
+    for (key, pitches) in [(rune::Key::Up, [76, 78]), (rune::Key::Down, [52, 54])] {
+        let temp = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        for entry in std::fs::read_dir(&example)? {
+            let entry = entry?;
+            if entry.path().is_file() {
+                std::fs::copy(entry.path(), temp.path().join(entry.file_name()))?;
+            }
+        }
+        let song = crate::Score::load(&temp.path().join("Night Market.rizz.json"), true)?;
+        let mut rt = select_pair_in(Runtime::new(
+            Studio::new(song),
+            |s, _: &mut rune::Cx<Studio>| {
+                let p = super::Palette::new(s.style, 1100., 620., 1.);
+                super::view(s, &p, 1100., 620.)
+            },
+            (1100., 620.),
+            rune::Env::new(true, 1.),
+        ))?;
+        let id = current(&rt.state).unwrap().id();
+        let mut expected = published(&rt.state);
+        assert!(expected.len() > 2);
+        assert_eq!(expected[..2], [(64, 240, 360, 87), (66, 720, 194, 96)]);
+        expected[0].0 = pitches[0];
+        expected[1].0 = pitches[1];
+
+        rt.update(|_, tx| tx.focus("notes-grid", true));
+        rt.frame(0.016);
+        let event = rune::KeyEvent {
+            key,
+            mods: Mods {
+                shift: true,
+                alt: true,
+                ..Default::default()
+            },
+        };
+        rt.key(event.clone());
+        rt.key_up(event);
+        rt.frame(0.016);
+        assert_eq!(published(&rt.state), expected);
+
+        let saved = temp.path().join("Octave.rizz");
+        rt.state.song.ctl.save_as_verified(&saved)?;
+        drop(rt);
+        let reopened = crate::Score::load(&saved, true)?;
+        let clip = reopened.doc().tracks()[0]
+            .clips()
+            .iter()
+            .find(|c| c.id() == id)
+            .expect("edited clip");
+        let grid = Controller::midi_grid(clip).expect("reopened MIDI");
+        let actual: Vec<_> = grid
+            .notes
+            .iter()
+            .map(|n| (n.key, n.start, n.duration, n.velocity))
+            .collect();
+        assert_eq!(actual, expected);
+    }
+    Ok(())
+}
+
 #[cfg(feature = "workspace-experimental")]
 #[test]
 fn mounted_transform_tools_preview_reset_cancel_and_publish_only_selected_velocity()
@@ -2508,27 +2573,127 @@ fn change_grid_then_soft_and_full_snap_keep_only_selected_attacks() -> anyhow::R
 }
 
 #[test]
+fn octave_shortcut_respects_text_loop_and_locked_pair_ownership() -> anyhow::Result<()> {
+    use rune::{Key, KeyEvent};
+    let mut rt = select_pair_in(super::tests::studio_runtime_sized(1600., 620.)?)?;
+    rt.state.song.ctl.set_loop(Some((15601, 16275)), false)?;
+    rt.frame(0.016);
+    rt.click("notes-scale-lock");
+    rt.frame(0.016);
+    assert!(rt.state.notes.lock);
+    let original = rt.state.song.doc().clone();
+    let notes = published(&rt.state);
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let send = |rt: &mut Runtime<Studio>, key, mods| {
+        let event = KeyEvent { key, mods };
+        rt.key(event.clone());
+        rt.key_up(event);
+        rt.frame(0.016);
+    };
+    let octave = Mods {
+        shift: true,
+        alt: true,
+        ..Default::default()
+    };
+    rt.click("notes-length");
+    rt.frame(0.016);
+    rt.update(|_, tx| assert!(tx.text_focused()));
+    send(&mut rt, Key::Up, octave);
+    rt.update(|_, tx| assert!(tx.text_focused()));
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+    key(&mut rt, Key::Escape);
+    rt.update(|_, tx| tx.focus("notes-grid", true));
+    rt.frame(0.016);
+    let primary = Mods {
+        ctrl: true,
+        cmd: true,
+        shift: true,
+        ..Default::default()
+    };
+    send(
+        &mut rt,
+        Key::Up,
+        Mods {
+            alt: true,
+            ..primary
+        },
+    );
+    send(&mut rt, Key::PageDown, octave);
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+    send(&mut rt, Key::Down, primary);
+    assert_eq!(
+        rt.state.song.doc().loop_range(),
+        Some((rizz_core::Ticks(15601), rizz_core::Ticks(15938)))
+    );
+    assert_eq!(published(&rt.state), notes);
+    let pass = rt.state.song.doc().loop_range();
+    rt.update(|_, tx| tx.focus("notes-toolbar", true));
+    rt.frame(0.016);
+    send(&mut rt, Key::Up, octave);
+    let mut shifted = notes.clone();
+    shifted[0].0 = 76;
+    shifted[1].0 = 78;
+    assert_eq!(published(&rt.state), shifted);
+    assert_pair_selected(&rt.state);
+    rt.update(|_, tx| tx.focus("notes-grid", true));
+    rt.frame(0.016);
+    send(&mut rt, Key::Down, octave);
+    assert_eq!(published(&rt.state), notes);
+    assert_eq!(rt.state.song.doc().loop_range(), pass);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 3);
+    assert_pair_selected(&rt.state);
+    Ok(())
+}
+
+#[test]
 fn mounted_shift_pitch_stops_the_whole_pair_at_both_midi_limits() -> anyhow::Result<()> {
-    for (outer, inner, direction, expected) in [
+    for (outer, inner, direction, octave, expected) in [
         (
             126,
             124,
             rune::Key::Up,
+            false,
             [(127, 240, 360, 87), (125, 720, 194, 96)],
         ),
         (
             1,
             3,
             rune::Key::Down,
+            false,
             [(0, 240, 360, 87), (2, 720, 194, 96)],
         ),
+        (
+            115,
+            103,
+            rune::Key::Up,
+            true,
+            [(127, 240, 360, 87), (115, 720, 194, 96)],
+        ),
+        (
+            12,
+            24,
+            rune::Key::Down,
+            true,
+            [(0, 240, 360, 87), (12, 720, 194, 96)],
+        ),
     ] {
-        let mut rt = studio_runtime()?;
+        let mut rt = if octave {
+            super::tests::studio_runtime_sized(740., 620.)?
+        } else {
+            studio_runtime()?
+        };
         for (index, tick, pitch) in [(0, 240, outer), (1, 720, inner)] {
             let clip = current(&rt.state).unwrap().clone();
             rt.state.song.ctl.move_note(&clip, index, tick, pitch)?;
         }
-        rt.state.notes.window = None;
+        let clip_id = current(&rt.state).unwrap().id();
+        rt.state.notes.window = octave.then_some(super::Viewport {
+            clip: clip_id,
+            bar: 0,
+            inset: 0,
+            low: if outer == 115 { 92 } else { 0 },
+            zoom: 4,
+        });
         rt.frame(0.016);
         let before = rt.state.song.doc().clone();
         let original = published(&rt.state);
@@ -2549,14 +2714,21 @@ fn mounted_shift_pitch_stops_the_whole_pair_at_both_midi_limits() -> anyhow::Res
         assert_pair_selected(&rt.state);
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
 
+        if octave {
+            assert!(rt.find("notes-edit-6").is_none() && rt.find("notes-edit-7").is_none());
+        }
         let step = rune::KeyEvent {
             key: direction,
-            mods: shift,
+            mods: Mods {
+                alt: octave,
+                ..shift
+            },
         };
         rt.key(step.clone());
         rt.key_up(step.clone());
         rt.frame(0.016);
         let edge = rt.state.song.doc().clone();
+        assert_eq!(current(&rt.state).unwrap().id(), clip_id);
         let notes = published(&rt.state);
         assert_eq!(notes[..2], expected);
         assert_eq!(notes[2..], original[2..]);

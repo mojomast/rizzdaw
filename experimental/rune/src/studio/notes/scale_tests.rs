@@ -240,6 +240,28 @@ fn scale_lock_preserves_and_refuses_off_scale_material_atomically() -> anyhow::R
     );
     assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    // An octave preserves pitch class, but a pre-existing off-key note still
+    // needs fitting. Require a fresh refusal, not the previous key's notice.
+    rt.state.notice.clear();
+    let octave = rune::KeyEvent {
+        key: rune::Key::Down,
+        mods: rune::Mods {
+            shift: true,
+            alt: true,
+            ..Default::default()
+        },
+    };
+    rt.key(octave.clone());
+    rt.key_up(octave);
+    rt.frame(0.016);
+    assert!(
+        rt.state.notice.contains("Scale lock")
+            && rt.state.notice.contains("Fit the note to the scale first"),
+        "{}",
+        rt.state.notice
+    );
+    assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
 
     // Clipboard placement also refuses off-key material under lock.
     key(&mut rt, rune::Key::Command('c'));

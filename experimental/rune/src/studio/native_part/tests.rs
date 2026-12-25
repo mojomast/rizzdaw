@@ -13,6 +13,67 @@ fn score_key(rt: &mut Runtime<Studio>, key: Key) {
 }
 
 #[test]
+fn strings_emit_batch_rejects_invalid_tails_without_committing_the_prefix() -> anyhow::Result<()> {
+    use ui::Host;
+
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = Controller::create(&dir.path().join("Atomic.rizz"))?;
+    let mut s = Studio::new(Score::load(&path, true)?);
+    s.switch(Page::Tracks);
+    add(&mut s);
+    s.switch(Page::Notes);
+    sync(&mut s);
+    let instance = s.manifold().editor.as_ref().unwrap().instance;
+    let (track, part) = selected(&s).unwrap();
+    let before = s.song.doc().clone();
+    let revision = s.song.ctl.document_revision();
+    let undo = s.song.ctl.undo_stack().undo_len();
+    let redo = s.song.ctl.undo_stack().redo_len();
+    let mut expected = part.base();
+    expected.decay = if expected.decay == 5.0 { 4.0 } else { 5.0 };
+    expected.brightness = if expected.brightness == 0.38 {
+        0.62
+    } else {
+        0.38
+    };
+    let set = |instance, key, value| ui::Intent::SetParam {
+        instance,
+        key,
+        value,
+    };
+    let valid = || {
+        vec![
+            set(instance, "decay", expected.decay),
+            set(instance, "brightness", expected.brightness),
+        ]
+    };
+    for tail in [
+        set(instance, "unknown", 0.5),
+        set(ui::InstanceId(instance.0.wrapping_add(1)), "level", 0.5),
+    ] {
+        let mut batch = valid();
+        batch.push(tail);
+        s.emit_batch(batch);
+        assert!(std::sync::Arc::ptr_eq(&before, s.song.doc()));
+        assert_eq!(s.song.ctl.document_revision(), revision);
+        assert_eq!(s.song.ctl.undo_stack().undo_len(), undo);
+        assert_eq!(s.song.ctl.undo_stack().redo_len(), redo);
+        assert_eq!(selected(&s).unwrap().1.base(), part.base());
+    }
+
+    // Reuse the same binding without reopening or refreshing the editor.
+    s.emit_batch(valid());
+    let (id, edited) = selected(&s).unwrap();
+    assert_eq!((id, edited.instance()), (track, part.instance()));
+    assert_eq!(edited.base(), expected);
+    assert_ne!(s.song.ctl.document_revision(), revision);
+    assert_eq!(s.song.ctl.undo_stack().undo_len(), undo + 1);
+    assert!(s.song.ctl.undo()?);
+    assert_eq!(selected(&s).unwrap().1.base(), part.base());
+    Ok(())
+}
+
+#[test]
 fn another_strings_track_cannot_replace_a_draft_or_inherit_its_apply() -> anyhow::Result<()> {
     let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let path = Controller::create(&dir.path().join("Owners.rizz"))?;

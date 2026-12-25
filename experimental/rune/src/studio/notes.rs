@@ -1418,7 +1418,13 @@ fn note_shortcut(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         tx.instant();
         return true;
     }
-    if tx.text_focused() || mods.cmd || mods.ctrl || mods.alt || mods.logo {
+    // Reserve Alt only for octave transposition, not loop or navigation keys.
+    if tx.text_focused()
+        || mods.cmd
+        || mods.ctrl
+        || mods.logo
+        || (mods.alt && !matches!(event.key, rune::Key::Up | rune::Key::Down))
+    {
         return false;
     }
     if matches!(event.key, rune::Key::PageUp | rune::Key::PageDown) {
@@ -1465,9 +1471,10 @@ fn note_shortcut(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         tx.instant();
         return true;
     }
+    let interval = if mods.alt { 12 } else { 1 };
     let semitones = match event.key {
-        rune::Key::Up => 1,
-        rune::Key::Down => -1,
+        rune::Key::Up => interval,
+        rune::Key::Down => -interval,
         _ => return false,
     };
     let Some(clip) = current(s).cloned() else {
@@ -3833,7 +3840,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 "{primary}+Shift+M previews moving the first attack to the step cursor. {primary}+Shift+F aligns the last release instead. Enter applies, Escape cancels. ",
                 "Period previews staccato. Type a percentage of each playable length, Enter applies, Escape cancels. {primary}+Shift+R strums simultaneous notes by signed ticks in pitch order, preserving releases. ",
                 "{primary}+Shift+H accents every nth selected attack, counting chords once. {}",
-                "{primary}+Shift+Up doubles the loop from its start, {primary}+Shift+Down halves an even tick span. Shift+Page Up or Page Down doubles or halves the loop while keeping its end fixed. Shift+Up/Down transposes the selection one semitone. {primary}+Shift+L joins each selected note to the next attack of its pitch. {primary}+Shift+B splits selected sustains at the step cursor. ",
+                "{primary}+Shift+Up doubles the loop from its start, {primary}+Shift+Down halves an even tick span. Shift+Page Up or Page Down doubles or halves the loop while keeping its end fixed. Shift+Up/Down transposes the selection one semitone. Shift+Alt+Up/Down moves selected notes one octave. {primary}+Shift+L joins each selected note to the next attack of its pitch. {primary}+Shift+B splits selected sustains at the step cursor. ",
                 "Shift-click toggles notes; Shift-drag empty cells selects a rectangle. {primary}+Shift+U selects all attacks at the primary note's onset. {primary}+Shift+G selects attacks between two source ticks, excluding the end. ",
                 "{primary}+A selects all, {primary}+Shift+A selects played notes, {primary}+Shift+T selects trimmed notes. Shortened notes belong to both. {primary}+C copies, {primary}+X cuts, {primary}+V pastes, {primary}+Shift+V pastes across adjacent clips from a Shift-clicked empty cell. {primary}+D duplicates. Delete removes selection."
             ),

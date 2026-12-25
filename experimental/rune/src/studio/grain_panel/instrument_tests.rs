@@ -657,6 +657,7 @@ fn texture_compact_controls_support_drag_exact_entry_and_reset() -> Result<()> {
 
 fn assert_print_guard(s: &mut Studio, tx: &mut Tx) {
     let session = s.session_id;
+    let epoch = s.grain_panel.instrument.monitor_epoch;
     s.request(crate::Transition::Open(s.song.ctl.source().to_owned()), tx);
     assert_eq!(session, s.session_id);
     assert!(s.prompt.is_none() && s.notice.contains("Grains print"));
@@ -671,6 +672,8 @@ fn assert_print_guard(s: &mut Studio, tx: &mut Tx) {
         rune::QuitResponse::Defer
     ));
     assert!(s.prompt.is_none());
+    assert!(super::super::print_pending(s));
+    assert_eq!(s.grain_panel.instrument.monitor_epoch, epoch);
 }
 
 #[test]
@@ -1831,6 +1834,69 @@ fn pump_until(
         std::thread::sleep(Duration::from_millis(4));
     }
     rt.frame(0.016);
+    Ok(())
+}
+
+#[test]
+fn mounted_late_grain_retirement_preserves_a_held_forge_note() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    s.paths.local = folder.path().join("profile");
+    let track = s.song.ctl.add_forge_track("Floor Pillow")?;
+    s.song.reindex();
+    reload_selected_grain_source(&mut s)?;
+    let doc = s.song.doc().clone();
+    let mut rt = rune::Runtime::new(s, crate::view, (1440., 900.), rune::Env::new(true, 1.));
+    rt.poll = Some(crate::poll);
+    rt.window_focus(true);
+    rt.frame(0.);
+    rt.click("grain-prepare");
+    pump_until(&mut rt, "Grain preparation", ready)?;
+    // Hold the old UI stamp across the handoff to reproduce a late focus
+    // notification after the typing worker has installed its own voice.
+    let old = rt.state.grain_panel.instrument.ready.take().unwrap();
+    rt.update(|s, tx| {
+        crate::forge::open_first_playable(s);
+        tx.instant();
+    });
+    pump_until(&mut rt, "Forge preparation", crate::typing::ready)?;
+    assert_eq!(rt.state.song.doc().tracks()[rt.state.track].id(), track);
+    assert!(!rt.state.playing);
+    let (x, y) = rt
+        .find("forge-keybed-key-60")
+        .context("Missing Forge key")?;
+    rt.pointer_down(x, y);
+    let audible = |s: &Studio| {
+        s.frame.as_ref().is_some_and(|frame| {
+            frame
+                .tracks
+                .get(&track)
+                .is_some_and(|m| m.peak_l.max(m.peak_r) > 0.001)
+                && frame.master.is_some_and(|m| m.peak_l.max(m.peak_r) > 0.001)
+        })
+    };
+    pump_until(&mut rt, "held Forge attack", audible)?;
+    assert_eq!(old.selection.session, rt.state.session_id);
+    rt.state.grain_panel.instrument.ready = Some(old);
+    let epoch = rt.state.grain_panel.instrument.monitor_epoch;
+    assert!(rt.state.retire_grain_audition());
+    assert!(!rt.state.retire_grain_audition());
+    let state = &rt.state.grain_panel.instrument;
+    assert_eq!(state.monitor_epoch, epoch.wrapping_add(1));
+    assert!(state.ready.is_none() && state.cue.is_none() && state.gate.is_none());
+    // Discard the first drain (queued peaks and any panic fade). Require
+    // fresh audio from the original held key, without a second attack.
+    let serial = rt.state.frame.as_ref().unwrap().meter_serial;
+    pump_until(&mut rt, "Forge sustain after Grain retirement", |s| {
+        s.frame
+            .as_ref()
+            .is_some_and(|f| f.meter_serial.wrapping_sub(serial) >= 3)
+            && audible(s)
+    })?;
+    assert!(crate::typing::ready(&rt.state));
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
     Ok(())
 }
 
@@ -3244,6 +3310,91 @@ fn grain_focus_panel(root: &Path) -> Result<rune::Runtime<Studio>> {
     rt.window_focus(true);
     rt.frame(0.);
     Ok(rt)
+}
+
+#[test]
+fn mounted_grain_dirty_close_quit_cancel_retires_gate_and_pending_prepare() -> Result<()> {
+    for (quit, native, pending) in [
+        (false, true, false),
+        (true, true, true),
+        (true, false, false),
+        (false, false, true),
+    ] {
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let mut s = print_fixture(folder.path())?;
+        s.paths.local = folder.path().join("profile");
+        let session = s.session_id;
+        let doc = s.song.doc().clone();
+        let revision = s.grain_panel.revision;
+        assert!(s.song.ctl.undo_stack().is_dirty());
+        let size = (1440., 900.);
+        let mut rt =
+            crate::studio_input(crate::AppSpec::without_init("Studio", size, crate::view), s)
+                .headless_runtime(size, rune::Env::new(true, 1.));
+        // No poll: neither gate expiry nor worker completion can mask the transition.
+        rt.poll = None;
+        rt.window_focus(true);
+        rt.frame(0.);
+        assert!(rt.find("grain-prepare").is_some());
+        start(&mut rt.state, revision, false)?;
+        if !pending {
+            let job = rt.state.grain_panel.instrument.job.take().unwrap();
+            finish(&mut rt.state, job)?;
+            rt.update(|_, tx| tx.instant());
+            rt.frame(0.016);
+            rt.click("grain-note-60");
+            assert!(rt.state.grain_panel.instrument.gate.is_some());
+        }
+        let epoch = rt.state.grain_panel.instrument.monitor_epoch;
+        rt.update(|s, tx| {
+            match (native, quit) {
+                (true, false) => assert!(matches!(
+                    crate::session::close_request(s, tx),
+                    rune::CloseResponse::Defer
+                )),
+                (true, true) => assert!(matches!(
+                    crate::session::quit_request(s, tx),
+                    rune::QuitResponse::Defer
+                )),
+                (false, false) => s.request(crate::Transition::Close, tx),
+                (false, true) => s.request(crate::Transition::Quit, tx),
+            }
+            assert!(matches!(
+                (quit, &s.prompt),
+                (true, Some(crate::Transition::Quit)) | (false, Some(crate::Transition::Close))
+            ));
+            // Must already be retired before the modal can move keyboard focus.
+            let state = &s.grain_panel.instrument;
+            assert_eq!(state.monitor_epoch, epoch.wrapping_add(1));
+            assert!(state.ready.is_none() && state.gate.is_none() && state.cue.is_none());
+            assert_eq!(state.busy(), pending);
+            assert!(!prepare_enabled(s));
+        });
+        rt.frame(0.016);
+        rt.frame(0.016);
+        assert!(rt.find("unsaved").is_some());
+        rt.click("cancel-discard");
+        rt.frame(0.016);
+        assert!(rt.state.prompt.is_none() && !rt.state.allow_close);
+        if pending {
+            let stale = rt.state.grain_panel.instrument.job.take().unwrap();
+            assert!(!stale.stamp.current(&rt.state));
+            finish(&mut rt.state, stale)?;
+        }
+        let state = &rt.state.grain_panel.instrument;
+        assert_eq!(state.monitor_epoch, epoch.wrapping_add(1));
+        assert!(state.ready.is_none() && state.gate.is_none() && state.cue.is_none());
+        assert_eq!(rt.state.session_id, session);
+        assert!(std::sync::Arc::ptr_eq(rt.state.song.doc(), &doc));
+        assert!(rt.state.song.ctl.undo_stack().is_dirty());
+        assert_eq!(rt.state.grain_panel.revision, revision);
+        assert!(prepare_enabled(&rt.state));
+        start(&mut rt.state, revision, false)?;
+        let fresh = rt.state.grain_panel.instrument.job.take().unwrap();
+        finish(&mut rt.state, fresh)?;
+        assert!(ready(&rt.state));
+    }
+    Ok(())
 }
 
 #[test]

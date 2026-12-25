@@ -186,10 +186,30 @@ enum Output {
 
 fn monitor_free(s: &Studio) -> bool {
     !s.lost
+        && s.prompt.is_none()
         && !typing::ready(s)
         && !typing::warming(s)
         && !crate::forge::keybed::eligible(s)
         && !crate::midiin::monitoring(s)
+}
+
+impl Studio {
+    // The modal can appear without a focus transition. Retire an audition
+    // once, even if the subtree subsequently loses focus. Keep the worker
+    // slot until join; independent print jobs have no monitor epoch.
+    pub(crate) fn retire_grain_audition(&mut self) -> bool {
+        let state = &self.grain_panel.instrument;
+        if state.ready.is_none()
+            && !state
+                .job
+                .as_ref()
+                .is_some_and(|job| job.stamp.monitor_epoch == Some(state.monitor_epoch))
+        {
+            return false;
+        }
+        interrupt(self);
+        true
+    }
 }
 
 pub(super) fn interrupt(s: &mut Studio) {
@@ -924,17 +944,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
     let mut body = col()
         .key("grain-instrument")
         .on_focus_within_change(|s: &mut Studio, within, tx| {
-            // A pending preparation still owns its decode slot. Retire its
-            // epoch before finish can install it; prints have no such epoch.
-            let state = &s.grain_panel.instrument;
-            if !within
-                && (state.ready.is_some()
-                    || state
-                        .job
-                        .as_ref()
-                        .is_some_and(|job| job.stamp.monitor_epoch == Some(state.monitor_epoch)))
-            {
-                interrupt(s);
+            if !within && s.retire_grain_audition() {
                 tx.instant();
             }
         })

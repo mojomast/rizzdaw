@@ -65,6 +65,9 @@ fn delivery_previews_the_parent_and_pattern_then_reports_the_published_directory
     let published = rt.state.output.last.as_ref().unwrap();
     assert_eq!(published.parent(), Some(parent));
     assert!(published.join("Master.wav").is_file());
+    let destination = format!("Delivery folder: {}", published.display());
+    assert!(rt.state.output.message.contains(&destination));
+    assert!(rt.state.notice.contains(&destination));
     assert!(
         published
             .file_name()
@@ -77,6 +80,59 @@ fn delivery_previews_the_parent_and_pattern_then_reports_the_published_directory
         text(&rt, "export-location"),
         format!("Last export    /    {}", published.display())
     );
+    // Keep the completed phase timings, but exercise a path well beyond the
+    // two-line status without relying on host filesystem path limits.
+    let long = (0..12)
+        .fold(parent.to_owned(), |p, _| p.join("音楽 – Cafe\u{301} 🎧"))
+        .join(published.file_name().unwrap());
+    let full = format!("Delivery folder: {}", long.display());
+    assert!(rt.state.output.progress.completed_phases().is_some());
+    rt.update(|s, _| {
+        s.output.message = s.output.message.replace(&destination, &full);
+        s.output.last = Some(long.clone());
+    });
+    rt.frame(0.016);
+    let status = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("export-status"))
+        .unwrap();
+    assert!(status.label.as_deref().unwrap().contains(&full));
+    let help = status.help.as_deref().unwrap();
+    assert!(help.contains(&full) && help.contains("Publish "));
+    assert!(text(&rt, "export-location").contains(&long.display().to_string()));
+    Ok(())
+}
+
+#[test]
+fn failed_or_cancelled_delivery_replaces_previous_success_feedback() -> anyhow::Result<()> {
+    let mut rt = runtime()?;
+    rt.state.output.product = super::Product::Delivery;
+    let previous = std::env::temp_dir().join("Earlier delivery");
+    rt.state.output.last = Some(previous.clone());
+    for cancel in [false, true] {
+        rt.state.output.message = format!(
+            "Rendered in 1.00 s · Delivery folder: {}",
+            previous.display()
+        );
+        rt.state.notice = rt.state.output.message.clone();
+        let release = hold_worker(&mut rt);
+        if cancel {
+            assert!(rt.state.output.progress.cancel());
+        }
+        drop(release);
+        finish(&mut rt);
+        let expected = if cancel {
+            "Export cancelled"
+        } else {
+            "Export failed"
+        };
+        for message in [&rt.state.output.message, &rt.state.notice] {
+            assert!(message.starts_with(expected), "{message}");
+            assert!(!message.contains("Earlier delivery"));
+        }
+        assert_eq!(rt.state.output.last.as_ref(), Some(&previous));
+    }
     Ok(())
 }
 
