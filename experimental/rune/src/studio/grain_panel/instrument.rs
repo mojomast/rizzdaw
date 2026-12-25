@@ -923,6 +923,21 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         .child(face);
     let mut body = col()
         .key("grain-instrument")
+        .on_focus_within_change(|s: &mut Studio, within, tx| {
+            // A pending preparation still owns its decode slot. Retire its
+            // epoch before finish can install it; prints have no such epoch.
+            let state = &s.grain_panel.instrument;
+            if !within
+                && (state.ready.is_some()
+                    || state
+                        .job
+                        .as_ref()
+                        .is_some_and(|job| job.stamp.monitor_epoch == Some(state.monitor_epoch)))
+            {
+                interrupt(s);
+                tx.instant();
+            }
+        })
         .size(width, height(width))
         .gap(if second_row { 4. } else { 6. });
     body = if wide && meter && width < 494. {

@@ -1802,6 +1802,186 @@ fn mounted_grain_pad_down_sounds_and_expires_while_held_without_up_retrigger() -
     Ok(())
 }
 
+fn reload_selected_grain_source(s: &mut Studio) -> Result<()> {
+    s.select_clip(0, 0);
+    project::request(s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    ensure!(
+        s.grain_panel.capture.as_ref().is_some_and(|c| c.current(s)),
+        "Audio source failed to reload: {}",
+        s.notice
+    );
+    Ok(())
+}
+
+fn pump_until(
+    rt: &mut rune::Runtime<Studio>,
+    what: &str,
+    mut done: impl FnMut(&Studio) -> bool,
+) -> Result<()> {
+    let until = Instant::now() + Duration::from_secs(15);
+    while !done(&rt.state) {
+        rt.frame(0.016);
+        assert!(Instant::now() < until, "{what}: {}", rt.state.notice);
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    rt.frame(0.016);
+    Ok(())
+}
+
+#[test]
+fn mounted_empty_phrase_and_forge_instrument_switch_retire_grain_monitor_without_stuck_retrigger()
+-> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    s.grain_panel.instrument.phrase = TextEdit::default();
+    let forge_track = s.song.ctl.add_forge_track("Gold Finch")?;
+    s.song.reindex();
+    reload_selected_grain_source(&mut s)?;
+    let forge_lane = s
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .position(|t| t.id() == forge_track)
+        .context("Missing Forge lane")?;
+    let switched_baseline = s.song.doc().clone();
+
+    // Full Studio mount: the Grain pads first, then the playable Forge surface,
+    // use the same null-output monitor callback as production tests.
+    let mut rt = rune::Runtime::new(s, crate::view, (1440., 900.), rune::Env::new(true, 1.));
+    rt.poll = Some(crate::poll);
+    rt.window_focus(true);
+    rt.frame(0.);
+    assert!(
+        rt.find("grain-prepare").is_some(),
+        "Grain panel not mounted"
+    );
+
+    // Empty phrase is a disabled mounted control and a refused stale activation:
+    // no job, browser import, document mutation, or media write can start.
+    let print = rt
+        .elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("grain-print"))
+        .context("Missing print button")?;
+    assert!(print.disabled);
+    assert!(
+        print
+            .help
+            .as_deref()
+            .is_some_and(|h| h.contains("Type a phrase or choose Example")),
+        "{:?}",
+        print.help
+    );
+    let revision = rt.state.grain_panel.revision;
+    let before = rt.state.song.doc().clone();
+    let err = start(&mut rt.state, revision, true).unwrap_err();
+    assert!(
+        err.to_string().contains("Enter at least one note"),
+        "{err:#}"
+    );
+    assert!(!rt.state.grain_panel.instrument.busy());
+    assert!(!rt.state.song.ctl.browser_import_active());
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+
+    // Arm Grain and prove a real null-callback peak before switching instruments.
+    rt.click("grain-prepare");
+    pump_until(&mut rt, "Grain preparation", |s| ready(s))?;
+    rt.click("grain-note-60");
+    rt.frame(0.016);
+    assert_eq!(
+        rt.state.grain_panel.instrument.gate.map(|(p, _)| p),
+        Some(60)
+    );
+    pump_until(&mut rt, "Grain null-output peak", |s| {
+        s.grain_panel
+            .instrument
+            .peaks
+            .is_some_and(|(peak, _)| peak[0] > 0.005)
+    })?;
+
+    // Switching to the playable Forge instrument prepares the shared monitor for
+    // its new owner. Grain must retire immediately and must not revive while the
+    // Forge surface is mounted or played.
+    rt.update(|s, tx| {
+        crate::forge::open_first_playable(s);
+        assert_eq!(s.track, forge_lane);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert!(crate::forge::keybed::eligible(&rt.state));
+    pump_until(&mut rt, "Forge monitor preparation", |s| {
+        crate::typing::ready(s)
+    })?;
+    let state = &rt.state.grain_panel.instrument;
+    assert!(
+        state.ready.is_none(),
+        "Grain monitor survived instrument switch"
+    );
+    assert!(
+        state.gate.is_none(),
+        "Grain key gate stuck after instrument switch"
+    );
+    assert!(state.cue.is_none(), "Grain cue survived instrument switch");
+    assert!(
+        rt.find("forge-keybed-key-60").is_some(),
+        "Forge keybed not mounted"
+    );
+    rt.click("forge-keybed-key-60");
+    for _ in 0..4 {
+        rt.frame(0.016);
+        assert!(rt.state.grain_panel.instrument.ready.is_none());
+        assert!(rt.state.grain_panel.instrument.gate.is_none());
+    }
+    assert!(crate::typing::ready(&rt.state));
+    assert!(std::sync::Arc::ptr_eq(
+        &switched_baseline,
+        rt.state.song.doc()
+    ));
+
+    // Returning to the Grain source requires a fresh verified load and produces a
+    // fresh nonzero null-callback peak; nothing from the retired monitor resumes.
+    rt.update(|s, tx| {
+        s.switch(crate::Page::Arrange);
+        workspace::open(s);
+        workspace::activate_editor(s, workspace::Panel::Grains);
+        s.select_clip(0, 0);
+        project::request(s);
+        tx.instant();
+    });
+    pump_until(&mut rt, "Grain source reload", |s| {
+        !s.grain_panel.loader.waiting()
+            && s.grain_panel.capture.as_ref().is_some_and(|c| c.current(s))
+    })?;
+    pump_until(&mut rt, "Forge monitor retirement", |s| {
+        !crate::typing::ready(s) && !crate::typing::warming(s)
+    })?;
+    assert!(
+        rt.find("grain-prepare").is_some(),
+        "Grain panel did not remount"
+    );
+    rt.click("grain-prepare");
+    pump_until(&mut rt, "Grain re-preparation", |s| ready(s))?;
+    rt.click("grain-note-60");
+    pump_until(&mut rt, "Grain replay null-output peak", |s| {
+        s.grain_panel
+            .instrument
+            .peaks
+            .is_some_and(|(peak, _)| peak[0] > 0.005)
+    })?;
+    assert!(std::sync::Arc::ptr_eq(
+        &switched_baseline,
+        rt.state.song.doc()
+    ));
+    Ok(())
+}
+
 #[test]
 fn mounted_texture_escape_does_not_revive_pending_key_preparation() -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
@@ -3037,5 +3217,169 @@ fn texture_controls_verify_units_endpoints_reset_one_at_a_time_pcm_deltas_monito
     );
     assert!(mon_pitch_rms > 1e-3 && mon_pitch_max > 1e-2);
     assert!(mon_pos_rms > 1e-3 && mon_pos_max > 1e-2);
+    Ok(())
+}
+
+fn grain_focus_panel(root: &Path) -> Result<rune::Runtime<Studio>> {
+    use rune::{Cx, Env, Runtime, el};
+    let s = print_fixture(root)?;
+    let mut rt = Runtime::new(
+        s,
+        |s, cx: &mut Cx<Studio>| {
+            col()
+                .size(800., 400.)
+                .on_window_focus(|s: &mut Studio, focused, _| crate::typing::focus(s, focused))
+                .child(
+                    el().key("outside-control")
+                        .role("button")
+                        .label("Outside")
+                        .size(80., 28.)
+                        .focusable(true),
+                )
+                .child(super::super::view(s, cx, 800., 360.))
+        },
+        (800., 400.),
+        Env::new(true, 1.),
+    );
+    rt.window_focus(true);
+    rt.frame(0.);
+    Ok(rt)
+}
+
+#[test]
+fn grain_focus_pending_prepare_cannot_install_after_exit_and_return() -> Result<()> {
+    for window_blur in [false, true] {
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let mut rt = grain_focus_panel(folder.path())?;
+        // Withhold polling so even a finished decode still occupies its slot.
+        rt.poll = None;
+        rt.update(|_, tx| tx.focus("grain-prepare", true));
+        rt.frame(0.016);
+        assert_eq!(rt.presented_focus_key(), Some("grain-prepare"));
+        let revision = rt.state.grain_panel.revision;
+        let epoch = rt.state.grain_panel.instrument.monitor_epoch;
+        start(&mut rt.state, revision, false)?;
+        rt.update(|_, tx| tx.focus("grain-phrase", true));
+        rt.frame(0.016);
+        assert_eq!(rt.presented_focus_key(), Some("grain-phrase"));
+        assert_eq!(rt.state.grain_panel.instrument.monitor_epoch, epoch);
+        assert!(rt.state.grain_panel.instrument.busy());
+        if window_blur {
+            rt.window_focus(false);
+        } else {
+            rt.update(|_, tx| tx.focus("outside-control", true));
+        }
+        rt.frame(0.016);
+        assert_ne!(rt.state.grain_panel.instrument.monitor_epoch, epoch);
+        assert!(rt.state.grain_panel.instrument.busy());
+        if window_blur {
+            rt.window_focus(true);
+        }
+        rt.update(|_, tx| tx.focus("grain-phrase", true));
+        rt.frame(0.016);
+        let job = rt.state.grain_panel.instrument.job.take().unwrap();
+        assert!(!job.stamp.current(&rt.state));
+        finish(&mut rt.state, job)?;
+        let state = &rt.state.grain_panel.instrument;
+        assert!(state.ready.is_none() && state.gate.is_none() && state.cue.is_none());
+        assert_eq!(rt.state.grain_panel.revision, revision);
+        // A fresh request still works with exactly the same crop.
+        start(&mut rt.state, revision, false)?;
+        let fresh = rt.state.grain_panel.instrument.job.take().unwrap();
+        finish(&mut rt.state, fresh)?;
+        assert!(ready(&rt.state));
+    }
+    Ok(())
+}
+
+#[test]
+fn grain_focus_exit_through_phrase_stops_armed_pad() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut rt = grain_focus_panel(folder.path())?;
+    rt.poll = None;
+    let revision = rt.state.grain_panel.revision;
+    start(&mut rt.state, revision, false)?;
+    let job = rt.state.grain_panel.instrument.job.take().unwrap();
+    finish(&mut rt.state, job)?;
+    rt.frame(0.016);
+    rt.update(|_, tx| tx.focus("grain-note-60", true));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("grain-note-60"));
+    play(&mut rt.state, revision, 60)?;
+    let epoch = rt.state.grain_panel.instrument.monitor_epoch;
+    rt.update(|_, tx| tx.focus("grain-phrase", true));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("grain-phrase"));
+    assert_eq!(rt.state.grain_panel.instrument.monitor_epoch, epoch);
+    assert!(ready(&rt.state) && rt.state.grain_panel.instrument.gate.is_some());
+    rt.update(|_, tx| tx.focus("outside-control", true));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("outside-control"));
+    let state = &rt.state.grain_panel.instrument;
+    assert!(state.ready.is_none() && state.gate.is_none() && state.cue.is_none());
+    assert_ne!(state.monitor_epoch, epoch);
+    Ok(())
+}
+
+#[test]
+fn grain_audition_stops_on_window_and_panel_focus_loss_while_keeping_intra_instrument_focus()
+-> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut rt = grain_focus_panel(folder.path())?;
+    rt.poll = Some(crate::poll);
+
+    // 1. Prepare keys and tap C4; moving focus within grain-instrument keeps audition armed.
+    let prepare_and_tap = |rt: &mut rune::Runtime<Studio>| -> Result<()> {
+        rt.click("grain-prepare");
+        let until = Instant::now() + Duration::from_secs(15);
+        while !ready(&rt.state) {
+            assert!(Instant::now() < until, "{}", rt.state.notice);
+            rt.frame(0.016);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        rt.update(|_, tx| tx.focus("grain-note-60", true));
+        rt.frame(0.016);
+        let enter = rune::KeyEvent::from(rune::Key::Enter);
+        rt.key(enter.clone());
+        rt.key_up(enter);
+        rt.frame(0.016);
+        assert!(ready(&rt.state));
+        assert!(rt.state.grain_panel.instrument.gate.is_some());
+        Ok(())
+    };
+
+    prepare_and_tap(&mut rt)?;
+    let epoch_before = rt.state.grain_panel.instrument.monitor_epoch;
+    rt.update(|_, tx| tx.focus("grain-note-64", true));
+    rt.frame(0.016);
+    assert!(
+        ready(&rt.state),
+        "intra-instrument focus move must keep audition armed"
+    );
+    assert_eq!(rt.state.grain_panel.instrument.monitor_epoch, epoch_before);
+
+    // 2. Moving focus outside grain-instrument stops audition immediately.
+    rt.update(|_, tx| tx.focus("outside-control", true));
+    rt.frame(0.016);
+    assert!(
+        !ready(&rt.state),
+        "panel focus loss must stop Granular audition"
+    );
+    assert!(rt.state.grain_panel.instrument.gate.is_none());
+    assert!(rt.state.grain_panel.instrument.cue.is_none());
+    assert_ne!(rt.state.grain_panel.instrument.monitor_epoch, epoch_before);
+
+    // 3. Window deactivation stops audition immediately too.
+    prepare_and_tap(&mut rt)?;
+    let epoch_window = rt.state.grain_panel.instrument.monitor_epoch;
+    rt.window_focus(false);
+    rt.frame(0.016);
+    assert!(
+        !ready(&rt.state),
+        "window focus loss must stop Granular audition"
+    );
+    assert!(rt.state.grain_panel.instrument.gate.is_none());
+    assert!(rt.state.grain_panel.instrument.cue.is_none());
+    assert_ne!(rt.state.grain_panel.instrument.monitor_epoch, epoch_window);
     Ok(())
 }

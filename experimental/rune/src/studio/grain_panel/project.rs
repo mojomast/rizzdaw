@@ -254,6 +254,7 @@ fn decode(
 }
 
 pub(super) fn poll(s: &mut Studio) -> bool {
+    super::sources::clamp(s);
     let state = &s.grain_panel;
     if state.capture.as_ref().is_some_and(|c| !c.current(s))
         || state

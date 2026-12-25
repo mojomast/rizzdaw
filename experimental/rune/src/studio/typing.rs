@@ -51,6 +51,8 @@ pub fn focus(s: &mut Studio, focused: bool) {
     s.typing.suspended = !focused;
     if !focused {
         cancel(s);
+        #[cfg(feature = "workspace-experimental")]
+        crate::grain_panel::window_focus(s, focused);
     }
 }
 
