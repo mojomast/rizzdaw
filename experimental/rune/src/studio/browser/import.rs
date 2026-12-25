@@ -200,6 +200,60 @@ pub(super) fn cancel_if_stale(s: &mut Studio) -> bool {
     true
 }
 
+/// Keyboard ownership for the inline import path. Activation, traversal and
+/// focused-path editing keep their normal routes; other keys cannot edit the
+/// hidden arrangement while the import is armed.
+pub(crate) fn capture_path_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if s.page != Page::Browser || s.browser.mode != Mode::Files {
+        return false;
+    }
+    let Some(entry) = s.browser.import.as_mut() else {
+        return false;
+    };
+    if event.key == rune::Key::Escape {
+        s.switch(Page::Arrange);
+        tx.focus_when_shown("arrangement", true);
+        tx.instant();
+        return true;
+    }
+    if !crate::extended_modifier(tx) && event.edit_command_on(tx.key_platform()) == Some('a') {
+        if entry.running {
+            // The editor is replaced by progress while decoding. Swallow the
+            // chord rather than selecting hidden arrangement clips.
+            return true;
+        }
+        let end = entry.path.text.len();
+        entry.path.set_selection(0, end);
+        tx.focus("import-path", false);
+        tx.instant();
+        return true;
+    }
+    let visible_import_control =
+        tx.focus_within("import-audio") || tx.focus_within("browser-rows-viewport");
+    if tx.focus_within("import-path")
+        || (visible_import_control
+            && (matches!(
+                event.key,
+                rune::Key::Enter
+                    | rune::Key::Tab
+                    | rune::Key::Left
+                    | rune::Key::Right
+                    | rune::Key::Up
+                    | rune::Key::Down
+                    | rune::Key::Home
+                    | rune::Key::End
+                    | rune::Key::PageUp
+                    | rune::Key::PageDown
+                    | rune::Key::Modifier { .. }
+                    | rune::Key::Media(_)
+            ) || matches!(&event.key, rune::Key::Text(key) if key == " ")))
+        || matches!(event.key, rune::Key::Modifier { .. } | rune::Key::Media(_))
+    {
+        return false;
+    }
+    true
+}
+
 pub(super) fn finish(s: &mut Studio, success: bool) -> bool {
     let Some(entry) = &mut s.browser.import else {
         return false;

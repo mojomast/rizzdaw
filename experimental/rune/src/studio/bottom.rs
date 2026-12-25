@@ -26,7 +26,11 @@ pub fn toggle(s: &mut Studio) {
     if !can_leave(s) {
         return;
     }
+    let closing_mixer = s.layout.bottom_open && s.layout.bottom_tab == BottomTab::Mixer;
     s.layout.bottom_open = !s.layout.bottom_open;
+    if closing_mixer && !s.layout.bottom_open {
+        mix::discard_exact_entries(s);
+    }
     s.layout.mark();
 }
 
@@ -38,6 +42,9 @@ pub fn select(s: &mut Studio, tab: BottomTab) {
     s.layout.bottom_tab = tab;
     s.bottom_tab_cursor = None;
     s.layout.bottom_open = true;
+    if tab != BottomTab::Mixer {
+        mix::discard_exact_entries(s);
+    }
     s.layout.mark();
     if s.page != Page::Arrange {
         s.switch(Page::Arrange);
@@ -194,6 +201,7 @@ pub fn view(s: &Studio, _cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32)
     tree = tree.child(
         tooltip_keys(
             p.control("bottom-close", "Close", 64., false, |s| {
+                super::mix::discard_exact_entries(s);
                 s.layout.bottom_open = false;
                 s.layout.mark();
             }),
@@ -244,6 +252,7 @@ pub fn select_keep_editor(s: &mut Studio) {
         s.layout.bottom_tab = BottomTab::Editor;
         s.layout.bottom_open = true;
     }
+    mix::discard_exact_entries(s);
     s.layout.mark();
     if s.layout.bottom_open && s.page != Page::Arrange {
         s.switch(Page::Arrange);
@@ -272,6 +281,9 @@ fn action_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
 fn select_keep(s: &mut Studio, tab: BottomTab) {
     s.layout.bottom_tab = tab;
     s.bottom_tab_cursor = None;
+    if tab != BottomTab::Mixer {
+        mix::discard_exact_entries(s);
+    }
     s.layout.mark();
 }
 
@@ -357,6 +369,7 @@ pub fn splitter(p: &Palette, w: f32, y: f32, avail: f32) -> El {
             })
             .on_double_press(|s: &mut Studio, _tx: &mut rune::Tx| {
                 if can_leave(s) {
+                    super::mix::discard_exact_entries(s);
                     s.layout.bottom_open = false;
                     s.layout.mark();
                 }
@@ -489,6 +502,23 @@ mod tests {
         assert_ne!(rt.state.song.doc().tracks()[1].mute(), muted);
         rt.state.run(|c| c.undo().map(drop));
         assert_eq!(rt.state.song.doc().tracks()[1].mute(), muted);
+        Ok(())
+    }
+
+    #[test]
+    fn close_discards_an_armed_mixer_exact_entry() -> anyhow::Result<()> {
+        let mut rt = studio_runtime()?;
+        rt.click("bottom-tab-mixer");
+        rt.frame(0.016);
+        let id = rt.state.song.doc().tracks()[0].id();
+        rt.click(&format!("mix-readout-volume-{id}"));
+        rt.frame(0.016);
+        assert!(mix::exact_entry_open(&rt.state));
+
+        rt.click("bottom-close");
+        rt.frame(0.016);
+        assert!(!rt.state.layout.bottom_open);
+        assert!(!mix::exact_entry_open(&rt.state));
         Ok(())
     }
 

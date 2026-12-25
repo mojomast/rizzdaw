@@ -73,6 +73,7 @@ struct History {
     #[cfg(any(unix, windows))]
     save_session: Arc<()>,
     revision: u64,
+    restore_revision: u64,
     #[cfg(test)]
     cue_revision: Option<Arc<std::sync::atomic::AtomicU64>>,
     // Permission for initial adoption only. Later saves carry their own
@@ -88,6 +89,7 @@ impl History {
             #[cfg(any(unix, windows))]
             save_session: Arc::new(()),
             revision: 0,
+            restore_revision: 0,
             #[cfg(test)]
             cue_revision: None,
             opened_digest: None,
@@ -121,6 +123,9 @@ impl History {
     fn undo(&mut self) -> Option<Arc<Document>> {
         let before = Arc::clone(self.inner.current());
         let next = self.inner.undo();
+        if next.is_some() {
+            self.restore_revision += 1;
+        }
         self.advance_if_changed(&before);
         next
     }
@@ -128,6 +133,9 @@ impl History {
     fn redo(&mut self) -> Option<Arc<Document>> {
         let before = Arc::clone(self.inner.current());
         let next = self.inner.redo();
+        if next.is_some() {
+            self.restore_revision += 1;
+        }
         self.advance_if_changed(&before);
         next
     }
@@ -337,6 +345,10 @@ impl DocumentController {
     /// Monotonic document revision for draft UI intent validation.
     pub fn document_revision(&self) -> u64 {
         self.history.revision
+    }
+
+    pub fn document_restore_revision(&self) -> u64 {
+        self.history.restore_revision
     }
 
     pub fn play(&mut self) -> Result<()> {

@@ -6,6 +6,7 @@ use super::*;
 pub(super) struct Binding {
     session: rizz_core::ProjectId,
     revision: u64,
+    restoration: u64,
     pub(super) strip: MixerStrip,
 }
 
@@ -24,6 +25,7 @@ impl Binding {
         Self {
             session: s.session_id,
             revision: s.song.ctl.document_revision(),
+            restoration: s.song.ctl.document_restore_revision(),
             strip,
         }
     }
@@ -31,7 +33,24 @@ impl Binding {
     pub(super) fn current(self, s: &Studio) -> bool {
         self.session == s.session_id
             && self.revision == s.song.ctl.document_revision()
+            && self.restoration == s.song.ctl.document_restore_revision()
             && resolve_mixer_cursor(s, &bank::Projection::for_view(s).order) == Some(self.strip)
+    }
+
+    pub(super) fn refreshed(self, s: &Studio, target: Target) -> Option<Self> {
+        if self.session != s.session_id
+            || self.restoration != s.song.ctl.document_restore_revision()
+            || target.value(s).is_none()
+        {
+            return None;
+        }
+        if resolve_mixer_cursor(s, &bank::Projection::for_view(s).order) != Some(self.strip) {
+            return None;
+        }
+        Some(Self {
+            revision: s.song.ctl.document_revision(),
+            ..self
+        })
     }
 }
 
