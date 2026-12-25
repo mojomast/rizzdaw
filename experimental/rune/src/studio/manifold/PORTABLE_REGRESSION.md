@@ -53,3 +53,39 @@ The three pack tests close exactly the uncovered rows. The first row's
 stronger form (typed refusals, not just absence-of-effect) is in
 `u60_portable_stale_preset_confirmation_never_overwrites` and can replace or
 extend `u17`'s replacement half when ported.
+
+## Reload-focus port source map (U66–68)
+
+Frozen Studio at `9d3b1fdd8` carries the same focus-stranding defect this
+lane fixed in U64: its `stale_banner` reload button is
+`on_press(|s: &mut S| dispatch(s, Action::ReloadStale))` — the banner
+unmounts on activation and keyboard focus strands on the unmounted key.
+
+The port is minimal because production already owns every piece of
+infrastructure except the handler change itself:
+
+| Piece | Production status at 9d3b1fdd8 | Port action |
+|---|---|---|
+| `focus_cursor<S>(s, tx)` helper | **already exists** in `panel.rs` (line ~536) — targets `manifold-param-{key}` at the cursor | reuse as-is |
+| `on_press` accepting `\|s: &mut S, tx: &mut Tx\|` | framework-level, already used by production's row handlers | no change |
+| reload press handler in `stale_banner` | state-only closure — the defect | replace with the tx form, calling `dispatch` then `focus_cursor` |
+| `focus_after_repair` fallback chain | absent — but **not needed**: production has no support truth (`control_supported` appears zero times), so the cursor row always exists | skip; adopt only if support truth is ever ported |
+
+Exact port diff (production `panel.rs`, `stale_banner`):
+
+```rust
+// before
+.on_press(|s: &mut S| dispatch(s, Action::ReloadStale)),
+// after
+.on_press(|s: &mut S, tx: &mut rune::Tx| {
+    dispatch(s, Action::ReloadStale);
+    focus_cursor::<S>(s, tx);
+}),
+```
+
+Verification tests to port alongside (mounted, harness-neutral):
+`u64_keyboard_reload_restores_host_values_and_focus` (core recovery),
+`u66_replacement_arriving_while_reload_focused_still_loads_the_newest_truth`
+and `u66_repeated_owner_changes_repeat_the_keyboard_recovery_exactly`
+(moving-owner cycles). `u67` is preview-only — it exercises the
+zero-supported fallback production does not have.

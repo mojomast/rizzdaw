@@ -5666,3 +5666,123 @@ fn u65_first_post_reload_apply_through_mounted_surface_emits_only_new_changes() 
     assert_ne!(instance.applied[0], 4.0, "stale pre-replacement value never resurrected");
     assert!(!rt.state.manifold.editor.as_ref().unwrap().dirty(instance), "clean after apply");
 }
+
+// -- U66–68 repeated owner changes + compact no-cursor reload focus --------
+
+fn replace_host(rt: &mut Runtime<Preview>, revision: u64, applied: [f32; 7]) {
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(1),
+        revision,
+        applied,
+    })
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+}
+
+#[test]
+fn u66_replacement_arriving_while_reload_focused_still_loads_the_newest_truth() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    let mut first = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    first[0] = 9.0;
+    let base = rt.state.manifold.editor.as_ref().unwrap().baseline_revision;
+    replace_host(&mut rt, base + 1, first);
+    // Keyboard focus on reload — then a SECOND owner change lands before
+    // activation. The banner persists (re-staled), the button still
+    // mounted, but the truth it must load is now the newer one.
+    rt.update(|_s, tx| tx.focus("manifold-btn-Reload current".to_owned(), true));
+    rt.frame(0.016);
+    let mut second = first;
+    second[0] = 7.25;
+    second[2] = 0.66;
+    replace_host(&mut rt, base + 2, second);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    rt.settle_all();
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert!(!editor.stale, "reload cleared even across a moving owner");
+    assert_eq!(editor.draft, second, "the NEWEST host truth loaded — never the superseded first replacement");
+    assert_eq!(editor.baseline_revision, base + 2, "baseline follows the newest revision");
+    let focus = focused_key(&rt);
+    assert!(
+        focus.as_deref().is_some_and(|k| k.starts_with("manifold-param-")),
+        "focus on an operable control after the moving-owner reload: {focus:?}"
+    );
+}
+
+#[test]
+fn u66_repeated_owner_changes_repeat_the_keyboard_recovery_exactly() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    let base = rt.state.manifold.editor.as_ref().unwrap().baseline_revision;
+    let seed = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    // Three replacement cycles, each recovered through the keyboard.
+    for cycle in 1..=3u64 {
+        let mut truth = seed;
+        truth[0] = 5.0 + cycle as f32;
+        truth[1] = 0.1 * cycle as f32;
+        replace_host(&mut rt, base + cycle, truth);
+        assert!(rt.state.manifold.editor.as_ref().unwrap().stale, "cycle {cycle} staled");
+        rt.update(|_s, tx| tx.focus("manifold-btn-Reload current".to_owned(), true));
+        rt.frame(0.016);
+        key(&mut rt, Key::Enter);
+        rt.frame(0.016);
+        rt.settle_all();
+        let editor = rt.state.manifold.editor.as_ref().unwrap();
+        assert!(!editor.stale, "cycle {cycle} recovered");
+        assert_eq!(editor.draft, truth, "cycle {cycle} truth bit-exact");
+        assert_eq!(editor.baseline_revision, base + cycle, "cycle {cycle} baseline");
+    }
+    // And the final state applies cleanly — repeated recovery never
+    // poisons the editor.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 6.0 }).unwrap();
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert_eq!(intents.len(), 1, "editor fully operable after repeated recovery: {intents:?}");
+}
+
+#[test]
+fn u67_compact_reload_with_no_supported_cursor_lands_focus_on_controls_group() {
+    let mut rt = compact_runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // granular instance at compact width, all controls unsupported.
+    open_granular(&mut rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.7 }).unwrap();
+    supply_zero_support(&mut rt);
+    // Owner change stales the draft.
+    let mut truth = rt.state.manifold.instance(InstanceId(2)).unwrap().applied;
+    truth[0] = 200.0;
+    let base = rt.state.manifold.editor.as_ref().unwrap().baseline_revision;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(2),
+        revision: base + 1,
+        applied: truth,
+    })
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    assert!(rt.find("manifold-btn-Reload current").is_some(), "compact stale banner mounts");
+    rt.update(|_s, tx| tx.focus("manifold-btn-Reload current".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    rt.settle_all();
+    assert!(!rt.state.manifold.editor.as_ref().unwrap().stale, "compact reload recovered");
+    assert_eq!(
+        rt.state.manifold.editor.as_ref().unwrap().draft,
+        truth,
+        "compact reload truth bit-exact"
+    );
+    let focus = focused_key(&rt);
+    assert_eq!(
+        focus.as_deref(),
+        Some("manifold-controls"),
+        "no supported cursor at compact width — focus on the labeled group: {focus:?}"
+    );
+}
