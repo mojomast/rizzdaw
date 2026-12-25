@@ -135,6 +135,8 @@ mod guarded {
         session: Weak<()>,
         saved: Arc<Document>,
         generation: Generation,
+        #[cfg(test)]
+        fail_final_digest: bool,
         // Dropped only inside the rename critical section; see save().
         #[cfg(windows)]
         pin: Option<File>,
@@ -143,6 +145,8 @@ mod guarded {
     // The disk owner must never borrow a Controller or a live plugin. The
     // history pointer can differ from the serialized live-plugin snapshot.
     struct CapturedSave {
+        #[cfg(test)]
+        fail_after_rename: bool,
         history: Arc<Document>,
         serialized: Arc<Document>,
         extensions: rizz_persist::Extensions,
@@ -248,6 +252,8 @@ mod guarded {
         fn new(ctl: &mut Controller) -> Result<Self> {
             ctl.commit_plugin_changes()?;
             Ok(Self {
+                #[cfg(test)]
+                fail_after_rename: false,
                 history: ctl.project().clone(),
                 serialized: ctl.captured_project()?,
                 extensions: ctl.extensions().clone(),
@@ -470,6 +476,8 @@ mod guarded {
                 path: path.to_owned(),
                 session: Arc::downgrade(&ctl.history.save_session),
                 generation,
+                #[cfg(test)]
+                fail_final_digest: false,
                 #[cfg(windows)]
                 pin,
                 saved,
@@ -494,7 +502,9 @@ mod guarded {
 
         pub fn save(&mut self, ctl: &mut Controller) -> Result<()> {
             let capture = self.capture(ctl)?;
-            let committed = self.publish(capture)?;
+            // Once rename succeeds, Undo cannot safely restore the previous
+            // clean marker, even if sync, re-pinning or verification fails.
+            let committed = self.publish_with(capture, || ctl.history.inner.mark_unsaved())?;
             self.acknowledge(ctl, &committed)
         }
 
@@ -507,12 +517,23 @@ mod guarded {
         // Exclusive access to the target serializes disk generations. Return
         // the committed history identity only after all verification succeeds.
         fn publish(&mut self, capture: CapturedSave) -> Result<Arc<Document>> {
+            // The worker has no controller; SaveFlight::poll handles errors.
+            self.publish_with(capture, || {})
+        }
+
+        fn publish_with(
+            &mut self,
+            capture: CapturedSave,
+            on_replaced: impl FnOnce(),
+        ) -> Result<Arc<Document>> {
             let CapturedSave {
                 history,
                 serialized: saved,
                 extensions,
                 rate,
                 dirty,
+                #[cfg(test)]
+                fail_after_rename,
             } = capture;
             let path = &self.path;
             project::admission(&history, rate, path)?;
@@ -535,6 +556,12 @@ mod guarded {
             #[cfg(windows)]
             let staged_pin = pin(&staged)?;
             let mut next = Generation::capture(&staged, &saved)?;
+            // Only final verification reads this digest after capture. Leave the
+            // staged bytes, identity checks and real replacement untouched.
+            #[cfg(test)]
+            if std::mem::take(&mut self.fail_final_digest) {
+                next.digest.clear();
+            }
             #[cfg(unix)]
             let dir = File::open(path.parent().context(STALE)?)?;
             #[cfg(unix)]
@@ -560,7 +587,11 @@ mod guarded {
                 // above and the digest is re-verified on the re-pinned target.
                 drop(staged_pin);
                 drop(self.pin.take());
-                fs::rename(&staged, path)?;
+            }
+            fs::rename(&staged, path)?;
+            on_replaced();
+            #[cfg(windows)]
+            {
                 self.pin = Some(pin(path)?);
                 // Rename keeps the staged file's own write time, so refresh the
                 // identity stamp before trusting comparisons again.
@@ -569,16 +600,152 @@ mod guarded {
             }
             #[cfg(unix)]
             {
-                fs::rename(&staged, path)?;
                 dir.sync_all()?;
                 // Rename changes ctime. Refresh only from the pinned staged file.
                 next.stamp = next.file.metadata()?;
                 next.check(path).context(STALE)?;
             }
+            // Per-capture fault: real replacement, no successful worker reply.
+            #[cfg(test)]
+            ensure!(!fail_after_rename, "injected post-rename failure");
             self.generation = next;
             self.saved = saved;
             Ok(history)
         }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn failed_final_verification_keeps_undo_to_old_snapshot_dirty() -> Result<()> {
+        let dir = super::tests::Folder::new()?;
+        let path = Controller::create(&dir.0.join("verification.rizz"))?;
+        let mut ctl = Controller::open_preserving(&path, true)?;
+        let mut target = SaveTarget::adopt(&ctl)?;
+        let original = ctl.project().clone();
+        assert!(!ctl.undo_stack().is_dirty());
+        ctl.set_tempo(147.)?;
+        let replacement = ctl.project().clone();
+        target.fail_final_digest = true;
+        assert!(target.save(&mut ctl).is_err());
+        assert!(ctl.undo_stack().is_dirty());
+        assert!(ctl.undo()?);
+        assert!(Arc::ptr_eq(ctl.project(), &original));
+        // Prove the fault happened after replacement, not during staging.
+        assert_eq!(
+            Controller::open_preserving(&path, true)?.project(),
+            &replacement
+        );
+        assert!(
+            ctl.undo_stack().is_dirty(),
+            "Undo must not authorize a clean close"
+        );
+        assert!(ctl.redo()? && ctl.undo_stack().is_dirty());
+        Ok(())
+    }
+
+    #[cfg(all(test, unix))]
+    #[test]
+    fn blocked_replacement_preserves_the_known_clean_snapshot() -> Result<()> {
+        let dir = super::tests::Folder::new()?;
+        let path = Controller::create(&dir.0.join("busy.rizz"))?;
+        let mut ctl = Controller::open_preserving(&path, true)?;
+        let mut target = SaveTarget::adopt(&ctl)?;
+        let digest = hash_file(&path)?;
+        let busy = rizz_persist::save::try_guard_replacement(&path, &digest)?;
+        ctl.set_tempo(147.)?;
+        assert!(target.save(&mut ctl).is_err());
+        drop(busy);
+        assert_eq!(hash_file(&path)?, digest);
+        assert!(ctl.undo()? && !ctl.undo_stack().is_dirty());
+        assert!(ctl.redo()?);
+        target.save(&mut ctl)?;
+        assert!(!ctl.undo_stack().is_dirty());
+        Ok(())
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn queued_save_failure_preserves_newer_edits_and_only_proven_clean_markers() -> Result<()> {
+        use std::time::{Duration, Instant};
+
+        #[derive(Clone, Copy, Debug)]
+        enum Fault {
+            FirstPublication,
+            QueuedPublication,
+            QueuedCapture,
+        }
+        for fault in [
+            Fault::FirstPublication,
+            Fault::QueuedPublication,
+            Fault::QueuedCapture,
+        ] {
+            let dir = super::tests::Folder::new()?;
+            let path = Controller::create(&dir.0.join("queued.rizz"))?;
+            let mut ctl = Controller::open_preserving(&path, true)?;
+            let target = SaveTarget::adopt(&ctl)?;
+            let original = ctl.project().clone();
+            let track = original.tracks()[0].id();
+            ctl.rename_track(track, "First")?;
+            let first = ctl.project().clone();
+            let mut capture = target.capture(&mut ctl)?;
+            capture.fail_after_rename = matches!(fault, Fault::FirstPublication);
+            let mut flight = SaveFlight::spawn(target, capture)?;
+
+            // Only poll can start the second writer, even if the first already finished.
+            ctl.rename_track(track, "Queued")?;
+            let queued = ctl.project().clone();
+            flight.queue(&mut ctl);
+            match fault {
+                Fault::FirstPublication => (),
+                Fault::QueuedPublication => {
+                    flight
+                        .queued
+                        .as_mut()
+                        .unwrap()
+                        .as_mut()
+                        .unwrap()
+                        .fail_after_rename = true;
+                }
+                Fault::QueuedCapture => {
+                    flight.queued = Some(Err(anyhow::anyhow!("injected capture failure")));
+                }
+            }
+            ctl.rename_track(track, "Still editing")?;
+            let newer = ctl.project().clone();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let error = loop {
+                if let Some(result) = flight.poll(&mut ctl) {
+                    break result.err().context("unexpected successful save")?;
+                }
+                ensure!(Instant::now() < deadline, "save timed out: {fault:?}");
+                std::thread::yield_now();
+            };
+            let capture_failed = matches!(fault, Fault::QueuedCapture);
+            assert_eq!(
+                error.to_string(),
+                if capture_failed {
+                    "injected capture failure"
+                } else {
+                    "injected post-rename failure"
+                }
+            );
+            let disk = Controller::open_preserving(&path, true)?;
+            let expected = if matches!(fault, Fault::QueuedPublication) {
+                &queued
+            } else {
+                &first
+            };
+            assert_eq!(disk.project(), expected, "{fault:?}");
+            assert!(Arc::ptr_eq(ctl.project(), &newer) && ctl.undo_stack().is_dirty());
+            for snapshot in [&queued, &first, &original] {
+                assert!(ctl.undo()? && Arc::ptr_eq(ctl.project(), snapshot));
+                // A failed capture never started worker two. Only then does
+                // the first acknowledgement still describe a proven save.
+                let clean = capture_failed && Arc::ptr_eq(snapshot, &first);
+                assert_eq!(ctl.undo_stack().is_dirty(), !clean, "{fault:?}");
+            }
+        }
+        Ok(())
     }
 
     #[cfg(test)]

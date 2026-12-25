@@ -155,6 +155,37 @@ fn mounted_close_cancel_then_quit_save_conflict_keeps_the_dirty_session() -> any
 
 #[cfg(any(unix, windows))]
 #[test]
+fn undo_to_previous_disk_version_defers_close_and_quit() -> anyhow::Result<()> {
+    let dir = Scratch::new()?;
+    let path = Controller::create(&dir.0.join("Rollback.rizz"))?;
+    let mut rt = runtime(&path)?;
+    rt.state.paths.local = dir.0.join("profile");
+    let original = rt.state.song.doc().clone();
+    rename(&mut rt.state, "Saved edit")?;
+    assert!(rt.state.save_in_place());
+    assert!(!rt.state.dirty());
+    assert!(rt.state.song.ctl.undo()?);
+    assert!(Arc::ptr_eq(rt.state.song.doc(), &original));
+    assert!(rt.state.dirty());
+    rt.update(|s, tx| {
+        assert!(matches!(
+            super::close_request(s, tx),
+            rune::CloseResponse::Defer
+        ));
+        assert!(matches!(s.prompt.take(), Some(Transition::Close)));
+        assert!(matches!(
+            super::quit_request(s, tx),
+            rune::QuitResponse::Defer
+        ));
+        assert!(matches!(s.prompt.take(), Some(Transition::Quit)));
+        assert!(!s.allow_close);
+    });
+    assert!(rt.state.song.ctl.redo()? && !rt.state.dirty());
+    Ok(())
+}
+
+#[cfg(any(unix, windows))]
+#[test]
 fn ctrl_s_coalesces_explicit_snapshots_and_blocks_replacement_until_polled() -> anyhow::Result<()> {
     let dir = Scratch::new()?;
     let source = Controller::create(&dir.0.join("Project.rizz"))?;
