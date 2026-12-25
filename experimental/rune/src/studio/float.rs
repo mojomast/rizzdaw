@@ -78,7 +78,13 @@ impl Panel {
     }
     fn set_floated(self, s: &mut Studio, value: bool) {
         match self {
-            Panel::Mixer => s.layout.float_mixer = value,
+            Panel::Mixer => {
+                // The shared draft can own keys before its field ever receives focus.
+                if s.layout.float_mixer && !value {
+                    mix::discard_exact_entries(s);
+                }
+                s.layout.float_mixer = value;
+            }
             Panel::Devices => s.layout.float_devices = value,
             Panel::Editor => s.layout.float_editor = value,
             Panel::Browser => s.layout.float_browser = value,
@@ -640,6 +646,60 @@ mod tests {
     use super::*;
     use rune::{Env, Key, KeyEvent, Runtime};
     use std::sync::Arc;
+
+    #[test]
+    fn closing_floating_mixer_releases_hidden_exact_entry() -> anyhow::Result<()> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        for mounted in [false, true] {
+            let mut s = Studio::new(crate::Score::load(&path, true)?);
+            s.switch(crate::Page::Arrange);
+            s.layout = Default::default();
+            s.layout.bottom_open = false;
+            s.ui_zoom = 1.;
+            let before = s.song.doc().clone();
+            let depth = s.song.ctl.undo_stack().undo_len();
+            let id = before.tracks()[0].id();
+            let size = (1280., 800.);
+            let mut rt =
+                crate::studio_input(rune::AppSpec::without_init("Studio", size, crate::view), s)
+                    .headless_runtime(size, Env::new(true, 1.));
+            rt.frame(0.);
+            rt.update(|s, tx| float(s, Panel::Mixer, tx));
+            rt.frame(0.016);
+            let host = rt.state.float_handles[Panel::Mixer.key()].key().to_owned();
+            rt.with_window(&host, |w| {
+                w.window_focus(true);
+                w.frame(0.016);
+                w.click(&format!("mix-readout-volume-{id}"));
+                if mounted {
+                    w.frame(0.016);
+                    assert_eq!(
+                        w.presented_focus_key(),
+                        Some(format!("mix-entry-volume-{id}").as_str())
+                    );
+                    w.paste("-9");
+                    w.frame(0.016);
+                }
+                assert!(mix::exact_entry_open(&w.state));
+            })
+            .unwrap();
+            assert!(rt.request_close_window(&host));
+            rt.frame(0.016);
+            assert!(!rt.state.layout.float_mixer && rt.find("mix-bank").is_none());
+            assert!(!mix::exact_entry_open(&rt.state));
+            rt.window_focus(true);
+            rt.update(|_, tx| tx.focus("arrangement", true));
+            rt.frame(0.016);
+            rt.update(|s, tx| {
+                let digit = KeyEvent::from(Key::Text("7".into()));
+                assert!(!mix::capture_entry_key(s, &digit, tx));
+            });
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+            assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        }
+        Ok(())
+    }
 
     fn editor(mut studio: Studio) -> Runtime<Studio> {
         studio.layout.bottom_open = true;

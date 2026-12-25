@@ -1550,13 +1550,13 @@ fn routing_entry_field(
         .error
         .map(|_| "Invalid or out-of-range value. Correct it, or press Escape to cancel.");
     let field = routing_input_face(&entry.edit, target, width, height, label, error, t)
-        .on_edit(|s: &mut Studio| {
-            &mut s
-                .mix
+        // Shared-window close can retire the draft before Rune finishes focus sync.
+        .on_edit_opt(move |s: &mut Studio| {
+            s.mix
                 .routing_entry
                 .as_mut()
-                .expect("routing entry field exists only while editing")
-                .edit
+                .filter(|entry| entry.target == target)
+                .map(|entry| &mut entry.edit)
         })
         .on_submit(move |s: &mut Studio, tx: &mut Tx| submit_routing_entry(s, target, tx))
         .on_focus_change(move |s: &mut Studio, focused, _| {
@@ -2531,13 +2531,13 @@ fn entry_field(
         } else {
             "Type a value and press Enter. Examples: -6.5 dB, C, 25L, 25R, -inf."
         })
-        .on_edit(|s: &mut Studio| {
-            &mut s
-                .mix
+        // Shared-window close can retire the draft before Rune finishes focus sync.
+        .on_edit_opt(move |s: &mut Studio| {
+            s.mix
                 .entry
                 .as_mut()
-                .expect("mixer entry field exists only while editing")
-                .edit
+                .filter(|entry| entry.target == target)
+                .map(|entry| &mut entry.edit)
         })
         .on_submit(move |s: &mut Studio, tx: &mut Tx| submit_entry(s, target, tx))
         .on_focus_change(move |s: &mut Studio, focused, _| {

@@ -1934,7 +1934,9 @@ fn mounted_late_grain_retirement_preserves_a_held_forge_note() -> Result<()> {
 fn mounted_empty_phrase_and_forge_instrument_switch_retire_grain_monitor_without_stuck_retrigger()
 -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
-    let mut s = print_fixture(folder.path())?;
+    // The cue reports only the latest block. At 2048, velocity, voice and cue
+    // gains leave just 0.00508 before windowing. Use half-scale mono for both taps.
+    let mut s = fixture_with(folder.path(), |_| 16_384)?;
     s.grain_panel.instrument.phrase = TextEdit::default();
     let forge_track = s.song.ctl.add_forge_track("Gold Finch")?;
     s.song.reindex();
