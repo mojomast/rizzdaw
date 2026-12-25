@@ -6242,3 +6242,120 @@ fn u77_compact_granular_reload_then_one_fresh_apply_exact() {
     assert_eq!(instance.applied[4], 0.5, "host truth preserved elsewhere");
     assert_ne!(instance.applied[0], 120.0, "pre-stale value never resurrected");
 }
+
+// -- U78–80 exact-entry command modifiers -----------------------------------
+
+#[test]
+fn u78_command_modifiers_stay_local_to_the_entry_text() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Build editor undo history first — the critical confusion case: an
+    // editor undo exists while typing.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert!(!rt.state.manifold.editor.as_ref().unwrap().undo.is_empty(), "editor undo history exists");
+    let undo_depth = rt.state.manifold.editor.as_ref().unwrap().undo.len();
+    let applied_before = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    // Open entry, type, then use text-editing modifiers.
+    rt.update(|_s, tx| tx.focus("manifold-param-decay".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    type_text(&mut rt, "9.5");
+    rt.frame(0.016);
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().entry_edit.text, "9.5");
+    // Cmd+Z: text undo INSIDE the entry — never the editor's patch undo.
+    key(&mut rt, Key::Command('z'));
+    rt.frame(0.016);
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert_eq!(editor.undo.len(), undo_depth, "editor undo depth untouched — cmd+z stayed local");
+    assert!(
+        editor.entry_edit.text.len() <= 2,
+        "text undo affected only the entry text: {:?}",
+        editor.entry_edit.text
+    );
+    // Retype, then Cmd+A + Backspace: select-all/delete stays local too.
+    type_text(&mut rt, "9.5");
+    rt.frame(0.016);
+    key(&mut rt, Key::Command('a'));
+    rt.frame(0.016);
+    key(&mut rt, Key::Backspace);
+    rt.frame(0.016);
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert!(editor.entry_edit.text.is_empty(), "select-all+delete cleared the text locally");
+    assert_eq!(editor.undo.len(), undo_depth, "editor undo still untouched");
+    assert!(editor.entry.is_some(), "entry session still open — modifiers never dismiss it");
+    // Nothing reached the patch through any of this.
+    assert_eq!(
+        rt.state.manifold.instance(InstanceId(1)).unwrap().applied,
+        applied_before,
+        "applied truth bit-exact throughout"
+    );
+    assert!(rt.state.batches.is_empty(), "nothing reached the host channel through any modifier sequence");
+}
+
+#[test]
+fn u79_escape_dismissal_is_local_and_navigation_resumes() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.update(|_s, tx| tx.focus("manifold-param-decay".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    type_text(&mut rt, "9.5");
+    rt.frame(0.016);
+    let draft_before = rt.state.manifold.editor.as_ref().unwrap().draft;
+    // Escape: cancels the entry exactly, writes nothing, focus returns to
+    // the row.
+    key(&mut rt, Key::Escape);
+    rt.frame(0.016);
+    rt.settle_all();
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert!(editor.entry.is_none(), "escape dismissed the entry");
+    assert_eq!(editor.draft, draft_before, "partial text never touched the draft");
+    assert_eq!(
+        focused_key(&rt).as_deref(),
+        Some("manifold-param-decay"),
+        "focus returned to the initiating row"
+    );
+    // Navigation resumes immediately: Page Down walks the cursor, focus follows.
+    key(&mut rt, Key::PageDown);
+    rt.frame(0.016);
+    rt.settle_all();
+    let focus = focused_key(&rt);
+    assert!(
+        focus.as_deref().is_some_and(|k| k.starts_with("manifold-param-") && k != "manifold-param-decay"),
+        "navigation resumed after dismissal: {focus:?}"
+    );
+    // And a fresh entry can open right away — dismissal never poisons the flow.
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    assert!(rt.state.manifold.editor.as_ref().unwrap().entry.is_some(), "entry reopens cleanly");
+}
+
+#[test]
+fn u80_entry_modifiers_never_leak_to_panel_navigation_while_typing() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.update(|_s, tx| tx.focus("manifold-param-decay".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    type_text(&mut rt, "9");
+    rt.frame(0.016);
+    let cursor_before = rt.state.manifold.editor.as_ref().unwrap().cursor;
+    // Arrow keys and Page keys while typing: text caret movement, NOT
+    // panel navigation — the cursor must not walk.
+    key(&mut rt, Key::Left);
+    key(&mut rt, Key::Right);
+    rt.frame(0.016);
+    assert_eq!(
+        rt.state.manifold.editor.as_ref().unwrap().cursor,
+        cursor_before,
+        "cursor never walked — arrows owned by the text field"
+    );
+    assert!(rt.state.manifold.editor.as_ref().unwrap().entry.is_some(), "still editing");
+}
