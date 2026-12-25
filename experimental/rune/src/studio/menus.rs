@@ -637,7 +637,7 @@ fn entries(s: &Studio, menu: Menu) -> Vec<Entry> {
                 list.push(item("recover", "Recover autosave", "", true));
             }
             list.push(Sep);
-            list.push(item("menu-quit", "Quit RizzDAW", "Ctrl+Q", true));
+            list.push(item("menu-quit", "Quit application", "Ctrl+Q", true));
             list
         }
         Menu::AddTrack => {
@@ -1380,6 +1380,9 @@ fn item_row(
                 tx.focus(key, false);
             }
         });
+    if key == "menu-quit" {
+        row = row.help("Quit RizzDAW. If the project has unsaved changes, choose whether to save before quitting.");
+    }
     if let Some(on) = checked {
         row = row.checked(on);
     }

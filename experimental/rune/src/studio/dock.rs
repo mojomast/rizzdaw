@@ -146,7 +146,7 @@ fn shortcuts(mut dialog: El, p: &Palette) -> El {
     }
     dialog.child(
         p.label(
-            super::commands::shortcut("Arrange shortcuts apply outside text fields. The File, Edit, View, Transport and Help menus list every action with its shortcut; Ctrl+K searches them."),
+            super::commands::shortcut("Arrange shortcuts apply outside text fields. Ctrl+K searches commands. Ctrl+Q quits the entire RizzDAW application."),
             12.,
             500.,
             p.dim,

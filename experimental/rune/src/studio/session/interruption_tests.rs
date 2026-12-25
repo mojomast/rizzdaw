@@ -53,6 +53,106 @@ fn answer(rt: &mut Runtime<Studio>, path: &Path) {
     rt.frame(0.016);
 }
 
+#[test]
+fn mounted_close_cancel_then_quit_save_conflict_keeps_the_dirty_session() -> anyhow::Result<()> {
+    use rune::{Key, KeyEvent, Mods};
+
+    let dir = Scratch::new()?;
+    // Backup projects require Save As, so a collision is deterministic even
+    // on hosts that lock the original file against external changes.
+    let source = Controller::create(&dir.0.join("Rune Backup draft.rizz"))?;
+    let occupied = Controller::create(&dir.0.join("Existing.rizz"))?;
+    let original = (fs::read(&source)?, fs::read(&occupied)?);
+    let mut s = Studio::new(Score::load(&source, true)?);
+    s.paths.local = dir.0.join("profile");
+    s.layout = Default::default();
+    s.ui_zoom = 1.;
+    s.switch(crate::Page::Arrange);
+    assert!(s.target.is_none());
+    rename(&mut s, "Unsaved take")?;
+    let draft = s.song.doc().clone();
+    let session = s.session_id;
+    let depth = s.song.ctl.undo_stack().undo_len();
+    let size = (1280., 800.);
+    let mut rt = crate::studio_input(crate::AppSpec::without_init("Studio", size, crate::view), s)
+        .headless_runtime(size, Env::new(true, 1.));
+    let settle = |rt: &mut Runtime<Studio>| {
+        rt.frame(0.016);
+        rt.frame(0.016);
+    };
+    let check_session = |s: &Studio| {
+        assert_eq!(s.session_id, session);
+        assert_eq!(s.song.ctl.source(), source.as_path());
+        assert!(Arc::ptr_eq(s.song.doc(), &draft));
+        assert_eq!(s.song.ctl.undo_stack().undo_len(), depth);
+        assert!(s.dirty() && !s.allow_close && s.target.is_none());
+    };
+    let check_dialog = |rt: &Runtime<Studio>, question: &str| {
+        let elements = rt.elements();
+        assert!(
+            elements
+                .iter()
+                .any(|e| !e.exiting && e.text.as_deref() == Some(question))
+        );
+        assert!(elements.iter().any(|e| {
+            !e.exiting
+                && e.key.as_deref() == Some("unsaved")
+                && e.label
+                    .as_deref()
+                    .is_some_and(|label| label.contains(question))
+        }));
+        check_session(&rt.state);
+    };
+    rt.window_focus(true);
+    settle(&mut rt);
+    rt.update(|s, tx| {
+        assert!(matches!(
+            super::close_request(s, tx),
+            rune::CloseResponse::Defer
+        ))
+    });
+    settle(&mut rt);
+    assert!(matches!(rt.state.prompt, Some(Transition::Close)));
+    check_dialog(&rt, "Save changes before closing this window?");
+    rt.click("cancel-discard");
+    settle(&mut rt);
+    assert!(rt.state.prompt.is_none());
+    check_session(&rt.state);
+
+    let quit = KeyEvent {
+        key: Key::Command('q'),
+        mods: Mods::CMD
+            | if cfg!(target_os = "macos") {
+                Mods::LOGO
+            } else {
+                Mods::CTRL
+            },
+    };
+    rt.key(quit.clone());
+    rt.key_up(quit);
+    settle(&mut rt);
+    let question = "Save changes before quitting RizzDAW?";
+    assert!(matches!(rt.state.prompt, Some(Transition::Quit)));
+    check_dialog(&rt, question);
+    rt.click("save-and-continue");
+    settle(&mut rt);
+    answer(&mut rt, &occupied);
+    settle(&mut rt);
+    assert!(
+        rt.state.notice.starts_with("Save failed:"),
+        "{}",
+        rt.state.notice
+    );
+    assert!(matches!(rt.state.prompt, Some(Transition::Quit)));
+    check_dialog(&rt, question);
+    rt.click("cancel-discard");
+    settle(&mut rt);
+    assert!(rt.state.prompt.is_none());
+    check_session(&rt.state);
+    assert_eq!((fs::read(&source)?, fs::read(&occupied)?), original);
+    Ok(())
+}
+
 #[cfg(any(unix, windows))]
 #[test]
 fn ctrl_s_coalesces_explicit_snapshots_and_blocks_replacement_until_polled() -> anyhow::Result<()> {

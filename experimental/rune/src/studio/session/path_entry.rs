@@ -692,11 +692,11 @@ pub(super) fn continue_button(p: &Palette) -> El {
 /// time; its Escape must not also dismiss Welcome or the pending prompt.
 pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El) -> El {
     let Some(draft) = s.project_path.draft.as_ref() else {
-        return if s.prompt.is_some() {
+        return if let Some(action) = &s.prompt {
             tree.on_key_preview(|s: &mut Studio, event, _| {
                 event.key == Key::Escape && s.prompt.take().is_some()
             })
-            .child(super::confirmation(p, w, h))
+            .child(super::confirmation(action, p, w, h))
         } else {
             tree
         };

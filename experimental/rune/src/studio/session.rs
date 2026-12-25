@@ -973,24 +973,29 @@ pub(crate) fn save_and_continue(s: &mut Studio, tx: &mut Tx) {
     }
 }
 
-pub fn confirmation(p: &Palette, w: f32, h: f32) -> El {
+fn confirmation(action: &Transition, p: &Palette, w: f32, h: f32) -> El {
+    let question = match action {
+        Transition::Quit => "Save changes before quitting RizzDAW?",
+        Transition::Close => "Save changes before closing this window?",
+        _ => "Save changes before continuing?",
+    };
     let u = p.scale;
     let dialog = el()
         .key("unsaved")
         .role("dialog")
-        .label("Unsaved changes")
+        .label(format!("Unsaved changes. {question}"))
         .modal(true, |s: &mut Studio| s.prompt = None)
         .size(460. * u, 145. * u)
         .fill(p.panel)
         .radius(8. * u)
         .border(1., p.dim)
         .child(
-            p.label("Save changes before closing?", 19., 700., p.accent)
+            p.label(question, 19., 700., p.accent)
                 .absolute(22. * u, 18. * u),
         )
         .child(
             p.label(
-                "Your work will be lost if you close without saving.",
+                "If you choose Don’t save, your changes will be lost.",
                 13.,
                 500.,
                 p.dim,
@@ -1019,7 +1024,7 @@ pub fn confirmation(p: &Palette, w: f32, h: f32) -> El {
                             s.proceed(action, tx);
                         }
                     }),
-                "Close without saving — changes will be lost",
+                "Continue without saving — changes will be lost",
             )
             .absolute(244. * u, 96. * u),
         )
