@@ -200,6 +200,20 @@ impl Row {
         })
     }
 
+    fn press_choice(
+        self,
+        s: &mut Studio,
+        tx: &mut Tx,
+        focus_key: impl Into<String>,
+        field: &'static str,
+    ) {
+        if self.current(s) {
+            dock::focus(s, tx, focus_key);
+            self.change_route(s, |d| cycle(d, self.slot, field, false));
+            tx.instant();
+        }
+    }
+
     fn choice(
         self,
         route: &Value,
@@ -252,9 +266,7 @@ impl Row {
         let face = if dock.enabled() {
             let focus_key = key.clone();
             face.on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
-                dock::focus(s, tx, focus_key.clone());
-                change(s, false);
-                tx.instant();
+                self.press_choice(s, tx, focus_key.clone(), field);
             })
         } else {
             face
@@ -722,7 +734,18 @@ pub(super) fn view(
             &view,
         ));
     }
-    body
+    // The editor replaces this section's outer key with its page key. Keep an
+    // inner owner scope so a press begun in one instrument cannot complete in
+    // a same-shaped matrix after the editor owner changes.
+    el().size(w, height + automation::height(view.rows.len()))
+        .child(
+            el().size(w, height + automation::height(view.rows.len()))
+                .key(format!(
+                    "forge-matrix-owner-{}-{}",
+                    target.track, target.slot
+                ))
+                .child(body),
+        )
 }
 
 #[cfg(test)]
@@ -731,7 +754,8 @@ mod tests {
 
     use super::*;
     use rizz_core::{DeviceId, TrackId};
-    use rune::{Cx, Env, KeyEvent, Runtime};
+    use rune::{Cx, Env, KeyEvent, Mods, Runtime};
+    use std::cell::RefCell;
 
     #[test]
     fn physical_travel_uses_polarity_via_overrides_and_destination_taper() {
@@ -765,7 +789,31 @@ mod tests {
         assert!(travel(&d, "filter1.mode").is_none());
     }
 
-    fn mounted(folder: &rizzdaw_cli::Staging, docked: bool) -> anyhow::Result<Runtime<Studio>> {
+    fn normalize_routes(draft: &mut Draft, slots: &[u64]) {
+        for slot in 1..=16 {
+            if route(draft, slot).is_some() {
+                populate(draft, slot, false).unwrap();
+            }
+        }
+        for &slot in slots {
+            populate(draft, slot, true).unwrap();
+        }
+    }
+
+    fn mount_sized<const WIDTH: u16, const HEIGHT: u16>(s: Studio) -> Runtime<Studio> {
+        Runtime::new(
+            s,
+            |s: &Studio, _: &mut Cx<Studio>| crate::forge::view(s, WIDTH as f32, HEIGHT as f32),
+            (WIDTH as f32, HEIGHT as f32),
+            Env::new(true, 1.),
+        )
+    }
+
+    fn mounted_slots<const WIDTH: u16, const HEIGHT: u16>(
+        folder: &rizzdaw_cli::Staging,
+        docked: bool,
+        slots: &[u64],
+    ) -> anyhow::Result<Runtime<Studio>> {
         let path = crate::Controller::create(&folder.path().join("Matrix.rizz"))?;
         let mut score = crate::Score::load(&path, true)?;
         score.ctl.add_forge_track("Gold Finch")?;
@@ -777,30 +825,18 @@ mod tests {
             s.layout.bottom_tab = crate::layout::BottomTab::Devices;
             s.layout.bottom_open = true;
         }
-        let d = &mut s.forge.editor.as_mut().unwrap().draft;
-        for slot in 1..=16 {
-            if route(d, slot).is_some() {
-                populate(d, slot, false).unwrap();
-            }
-        }
-        for slot in [2, 16] {
-            populate(d, slot, true).unwrap();
-        }
-        fn mount<const WIDTH: u16>(s: Studio) -> Runtime<Studio> {
-            Runtime::new(
-                s,
-                |s: &Studio, _: &mut Cx<Studio>| crate::forge::view(s, WIDTH as f32, 640.),
-                (WIDTH as f32, 640.),
-                Env::new(true, 1.),
-            )
-        }
-        let mut rt = if docked {
-            mount::<580>(s)
-        } else {
-            mount::<960>(s)
-        };
+        normalize_routes(&mut s.forge.editor.as_mut().unwrap().draft, slots);
+        let mut rt = mount_sized::<WIDTH, HEIGHT>(s);
         rt.frame(0.016);
         Ok(rt)
+    }
+
+    fn mounted(folder: &rizzdaw_cli::Staging, docked: bool) -> anyhow::Result<Runtime<Studio>> {
+        if docked {
+            mounted_slots::<580, 640>(folder, true, &[2, 16])
+        } else {
+            mounted_slots::<960, 640>(folder, false, &[2, 16])
+        }
     }
 
     fn key(rt: &mut Runtime<Studio>, key: Key) {
@@ -808,6 +844,46 @@ mod tests {
         rt.key(ev.clone());
         rt.key_up(ev);
         rt.frame(0.016);
+    }
+
+    fn focus_matrix(rt: &mut Runtime<Studio>, key: &str) {
+        rt.update(|s, tx| dock::focus(s, tx, key));
+        rt.frame(0.016);
+    }
+
+    fn matrix_active(rt: &Runtime<Studio>, docked: bool) -> Option<String> {
+        if docked {
+            rt.state.forge.dock_cursor.clone()
+        } else {
+            rt.presented_focus_key().map(str::to_owned)
+        }
+    }
+
+    fn navigation_unchanged(
+        rt: &Runtime<Studio>,
+        before: &std::sync::Arc<rizz_core::Document>,
+        patch: &Value,
+        revision: u64,
+        document_revision: u64,
+        undo: usize,
+        redo: usize,
+    ) {
+        let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+        assert_eq!(draft.edit_revision(), revision);
+        assert_eq!(draft.patch(), patch);
+        assert!(std::sync::Arc::ptr_eq(before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.document_revision(), document_revision);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+        assert_eq!(rt.state.song.ctl.undo_stack().redo_len(), redo);
+    }
+
+    thread_local! {
+        static PASSED_PAGES: RefCell<Vec<(Key, Mods)>> = RefCell::new(Vec::new());
+    }
+
+    fn record_unhandled(_s: &mut Studio, ev: &KeyEvent, _tx: &mut Tx) -> bool {
+        PASSED_PAGES.with(|pages| pages.borrow_mut().push((ev.key.clone(), ev.mods)));
+        false
     }
 
     #[test]
@@ -859,6 +935,364 @@ mod tests {
             assert!(route(draft, 2).unwrap().get("via").is_none());
             assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn mounted_sparse_paging_clamps_endpoints_and_repeats_without_edits() -> anyhow::Result<()> {
+        for docked in [false, true] {
+            let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+            let mut rt = if docked {
+                mounted_slots::<580, 640>(&folder, true, &[2, 7, 16])?
+            } else {
+                mounted_slots::<960, 640>(&folder, false, &[2, 7, 16])?
+            };
+            rt.update(|s, _| {
+                let draft = &mut s.forge.editor.as_mut().unwrap().draft;
+                draft.set_plain("filter1.cutoff", 1200.).unwrap();
+                draft.set_plain("matrix.7.depth", 0.25).unwrap();
+            });
+            rt.frame(0.016);
+            let before = rt.state.song.doc().clone();
+            let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+            let patch = draft.patch().clone();
+            let revision = draft.edit_revision();
+            let document_revision = rt.state.song.ctl.document_revision();
+            let undo = rt.state.song.ctl.undo_stack().undo_len();
+            let redo = rt.state.song.ctl.undo_stack().redo_len();
+            let check = |rt: &Runtime<Studio>| {
+                navigation_unchanged(rt, &before, &patch, revision, document_revision, undo, redo)
+            };
+
+            focus_matrix(&mut rt, "forge-matrix-2-depth");
+            assert_eq!(
+                matrix_active(&rt, docked).as_deref(),
+                Some("forge-matrix-2-depth")
+            );
+            for _ in 0..2 {
+                key(&mut rt, Key::PageUp);
+                assert_eq!(
+                    matrix_active(&rt, docked).as_deref(),
+                    Some("forge-matrix-2-depth")
+                );
+                check(&rt);
+            }
+            for (key_input, expected) in [
+                (Key::PageDown, "forge-matrix-7-depth"),
+                (Key::PageDown, "forge-matrix-16-depth"),
+                (Key::PageDown, "forge-matrix-16-depth"),
+                (Key::PageDown, "forge-matrix-16-depth"),
+                (Key::PageDown, "forge-matrix-16-depth"),
+                (Key::PageUp, "forge-matrix-7-depth"),
+                (Key::PageUp, "forge-matrix-2-depth"),
+                (Key::PageUp, "forge-matrix-2-depth"),
+            ] {
+                key(&mut rt, key_input);
+                assert_eq!(matrix_active(&rt, docked).as_deref(), Some(expected));
+                check(&rt);
+            }
+
+            focus_matrix(&mut rt, "forge-matrix-2-source");
+            key(&mut rt, Key::PageUp);
+            assert_eq!(
+                matrix_active(&rt, docked).as_deref(),
+                Some("forge-matrix-2-source")
+            );
+            focus_matrix(&mut rt, "forge-matrix-16-route");
+            key(&mut rt, Key::PageDown);
+            assert_eq!(
+                matrix_active(&rt, docked).as_deref(),
+                Some("forge-matrix-16-route")
+            );
+            check(&rt);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn modified_page_keys_pass_through_without_matrix_navigation() -> anyhow::Result<()> {
+        for docked in [false, true] {
+            let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+            let mut rt = if docked {
+                mounted_slots::<580, 640>(&folder, true, &[2, 7, 16])?
+            } else {
+                mounted_slots::<960, 640>(&folder, false, &[2, 7, 16])?
+            };
+            rt.on_key = Some(record_unhandled);
+            PASSED_PAGES.with(|pages| pages.borrow_mut().clear());
+            rt.update(|s, _| {
+                let draft = &mut s.forge.editor.as_mut().unwrap().draft;
+                draft.set_plain("filter1.cutoff", 1200.).unwrap();
+                draft.set_plain("matrix.7.depth", 0.25).unwrap();
+            });
+            rt.frame(0.016);
+            let before = rt.state.song.doc().clone();
+            let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+            let patch = draft.patch().clone();
+            let revision = draft.edit_revision();
+            let document_revision = rt.state.song.ctl.document_revision();
+            let undo = rt.state.song.ctl.undo_stack().undo_len();
+            let redo = rt.state.song.ctl.undo_stack().redo_len();
+
+            focus_matrix(&mut rt, "forge-matrix-2-depth");
+            key(&mut rt, Key::PageDown);
+            assert_eq!(
+                matrix_active(&rt, docked).as_deref(),
+                Some("forge-matrix-7-depth")
+            );
+            PASSED_PAGES.with(|pages| assert!(pages.borrow().is_empty()));
+
+            focus_matrix(&mut rt, "forge-matrix-2-depth");
+            let combinations = [
+                Mods::CTRL,
+                Mods::ALT,
+                Mods::CMD,
+                Mods::LOGO,
+                Mods::CTRL | Mods::SHIFT,
+            ];
+            for mods in combinations {
+                for page in [Key::PageUp, Key::PageDown] {
+                    let ev = KeyEvent { key: page, mods };
+                    rt.key(ev.clone());
+                    rt.key_up(ev);
+                    rt.frame(0.016);
+                }
+            }
+            PASSED_PAGES.with(|pages| {
+                let pages = pages.borrow();
+                assert_eq!(pages.len(), combinations.len() * 2);
+                assert!(
+                    pages
+                        .iter()
+                        .all(|(key, _)| matches!(key, Key::PageUp | Key::PageDown))
+                );
+            });
+            assert_eq!(
+                matrix_active(&rt, docked).as_deref(),
+                Some("forge-matrix-2-depth")
+            );
+            navigation_unchanged(
+                &rt,
+                &before,
+                &patch,
+                revision,
+                document_revision,
+                undo,
+                redo,
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn delete_recreate_rejects_stale_docked_choice_without_focus_redirect() -> anyhow::Result<()> {
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let mut rt = mounted_slots::<580, 640>(&folder, true, &[2, 16])?;
+        focus_matrix(&mut rt, "forge-matrix-16-via");
+        assert_eq!(
+            rt.state.forge.dock_cursor.as_deref(),
+            Some("forge-matrix-16-via")
+        );
+        let before_doc = rt.state.song.doc().clone();
+        let document_revision = rt.state.song.ctl.document_revision();
+        let undo = rt.state.song.ctl.undo_stack().undo_len();
+        let redo = rt.state.song.ctl.undo_stack().redo_len();
+        let old = {
+            let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+            Row {
+                target: draft.target(),
+                revision: draft.edit_revision(),
+                slot: 2,
+                t: rt.state.direction().tokens(),
+                enabled: true,
+            }
+        };
+
+        rt.update(|s, _| {
+            let draft = &mut s.forge.editor.as_mut().unwrap().draft;
+            populate(draft, 2, false).unwrap();
+            populate(draft, 2, true).unwrap();
+        });
+        let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+        let patch = draft.patch().clone();
+        let revision = draft.edit_revision();
+        assert_ne!(revision, old.revision);
+        assert!(!old.current(&rt.state));
+
+        let mut tx = Tx::default();
+        old.press_choice(&mut rt.state, &mut tx, "forge-matrix-2-via", "via");
+        assert_eq!(
+            rt.state.forge.dock_cursor.as_deref(),
+            Some("forge-matrix-16-via")
+        );
+        let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+        assert_eq!(draft.edit_revision(), revision);
+        assert_eq!(draft.patch(), &patch);
+        assert!(std::sync::Arc::ptr_eq(&before_doc, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.document_revision(), document_revision);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+        assert_eq!(rt.state.song.ctl.undo_stack().redo_len(), redo);
+        rt.frame(0.016);
+        assert_eq!(
+            rt.state.forge.dock_cursor.as_deref(),
+            Some("forge-matrix-16-via")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn owner_switch_retires_held_matrix_press_without_editing_the_new_owner() -> anyhow::Result<()>
+    {
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&folder.path().join("MatrixOwners.rizz"))?;
+        let mut score = crate::Score::load(&path, true)?;
+        let track_a = score.ctl.add_forge_track("Gold Finch")?;
+        let track_b = score.ctl.add_forge_track("Ballast")?;
+        score.reindex();
+        let mut s = Studio::new(score);
+        crate::forge::open_first_editor_matrix(&mut s);
+        assert_eq!(
+            s.forge.editor.as_ref().unwrap().draft.target().track,
+            track_a
+        );
+        s.switch(crate::Page::Arrange);
+        s.layout.bottom_tab = crate::layout::BottomTab::Devices;
+        s.layout.bottom_open = true;
+        normalize_routes(&mut s.forge.editor.as_mut().unwrap().draft, &[2, 16]);
+        let mut rt = mount_sized::<580, 640>(s);
+        rt.frame(0.016);
+
+        let target_a = rt.state.forge.editor.as_ref().unwrap().draft.target();
+        let (x, y) = rt.find("forge-matrix-2-via").unwrap();
+        rt.pointer_down(x + 8., y + 8.);
+        rt.frame(0.016);
+
+        rt.update(|s, _| {
+            let slot = s
+                .song
+                .doc()
+                .track(track_b)
+                .unwrap()
+                .native_instrument()
+                .unwrap()
+                .id;
+            let target_b = Target {
+                track: track_b,
+                slot,
+                revision: s.song.ctl.document_revision(),
+            };
+            s.forge.editor = None;
+            crate::forge::editor::open(s, target_b, None);
+            let editor = s.forge.editor.as_mut().unwrap();
+            editor.page = crate::forge::editor::Page::Matrix;
+            normalize_routes(&mut editor.draft, &[2, 16]);
+        });
+        rt.frame(0.016);
+        let target_b = rt.state.forge.editor.as_ref().unwrap().draft.target();
+        assert_ne!(target_a, target_b);
+        assert_eq!(target_b.track, track_b);
+        assert_eq!(rt.state.forge.dock_cursor, None);
+        let before_doc = rt.state.song.doc().clone();
+        let document_revision = rt.state.song.ctl.document_revision();
+        let undo = rt.state.song.ctl.undo_stack().undo_len();
+        let redo = rt.state.song.ctl.undo_stack().redo_len();
+        let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+        let patch = draft.patch().clone();
+        let revision = draft.edit_revision();
+
+        rt.pointer_up(x + 8., y + 8.);
+        rt.frame(0.016);
+        assert_eq!(rt.state.forge.dock_cursor, None);
+        let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+        assert_eq!(draft.target(), target_b);
+        assert_eq!(draft.edit_revision(), revision);
+        assert_eq!(draft.patch(), &patch);
+        assert!(std::sync::Arc::ptr_eq(&before_doc, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.document_revision(), document_revision);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+        assert_eq!(rt.state.song.ctl.undo_stack().redo_len(), redo);
+        Ok(())
+    }
+
+    #[test]
+    fn narrow_dock_paging_reveals_the_offscreen_focused_row() -> anyhow::Result<()> {
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let mut rt = mounted_slots::<480, 280>(&folder, true, &[1, 2, 3, 4, 16])?;
+        rt.update(|s, _| {
+            let draft = &mut s.forge.editor.as_mut().unwrap().draft;
+            draft.set_plain("filter1.cutoff", 1200.).unwrap();
+            draft.set_plain("matrix.16.depth", 0.25).unwrap();
+        });
+        rt.frame(0.016);
+        let before = rt.state.song.doc().clone();
+        let document_revision = rt.state.song.ctl.document_revision();
+        let undo = rt.state.song.ctl.undo_stack().undo_len();
+        let redo = rt.state.song.ctl.undo_stack().redo_len();
+        let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+        let patch = draft.patch().clone();
+        let revision = draft.edit_revision();
+
+        focus_matrix(&mut rt, "forge-matrix-1-depth");
+        let viewport = rt.presented("forge-viewport").unwrap().0;
+        let initial = rt.presented("forge-matrix-16-depth").unwrap().0;
+        assert!(
+            initial[1] + initial[3] > viewport[1] + viewport[3] + 1.,
+            "slot 16 must begin below the narrow viewport: row {initial:?}, viewport {viewport:?}"
+        );
+
+        for expected in [2, 3, 4, 16] {
+            key(&mut rt, Key::PageDown);
+            let expected = format!("forge-matrix-{expected}-depth");
+            assert_eq!(
+                rt.state.forge.dock_cursor.as_deref(),
+                Some(expected.as_str())
+            );
+        }
+        for _ in 0..40 {
+            rt.frame(0.016);
+        }
+        let viewport = rt.presented("forge-viewport").unwrap().0;
+        let row = rt.presented("forge-matrix-16-depth").unwrap().0;
+        assert!(
+            row[1] >= viewport[1] - 1. && row[1] + row[3] <= viewport[1] + viewport[3] + 1.,
+            "focused slot 16 row is not vertically revealed: row {row:?}, viewport {viewport:?}"
+        );
+        navigation_unchanged(
+            &rt,
+            &before,
+            &patch,
+            revision,
+            document_revision,
+            undo,
+            redo,
+        );
+
+        for expected in [4, 3, 2, 1] {
+            key(&mut rt, Key::PageUp);
+            let expected = format!("forge-matrix-{expected}-depth");
+            assert_eq!(
+                rt.state.forge.dock_cursor.as_deref(),
+                Some(expected.as_str())
+            );
+        }
+        for _ in 0..40 {
+            rt.frame(0.016);
+        }
+        let viewport = rt.presented("forge-viewport").unwrap().0;
+        let row = rt.presented("forge-matrix-1-depth").unwrap().0;
+        assert!(
+            row[1] >= viewport[1] - 1. && row[1] + row[3] <= viewport[1] + viewport[3] + 1.,
+            "focused slot 1 row is not vertically revealed: row {row:?}, viewport {viewport:?}"
+        );
+        navigation_unchanged(
+            &rt,
+            &before,
+            &patch,
+            revision,
+            document_revision,
+            undo,
+            redo,
+        );
         Ok(())
     }
 
