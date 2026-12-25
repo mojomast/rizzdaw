@@ -6096,3 +6096,149 @@ fn u74_invalid_entry_text_survives_replacement_visibly_then_escape_is_exact() {
         "focus returns to the control row after escape: {focus:?}"
     );
 }
+
+// -- U75–77 granular mid-entry owner changes + cross-instance leak ---------
+
+#[test]
+fn u75_granular_mid_entry_owner_change_commits_nothing_on_repeated_enter() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 120.0 }).unwrap();
+    // Open entry on grainSize, type invalid text, then owner replacement.
+    rt.update(|_s, tx| tx.focus("manifold-param-grainSize".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    type_text(&mut rt, "abc");
+    rt.frame(0.016);
+    let mut truth = rt.state.manifold.instance(InstanceId(2)).unwrap().applied;
+    truth[0] = 200.0;
+    let base = rt.state.manifold.editor.as_ref().unwrap().baseline_revision;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(2),
+        revision: base + 1,
+        applied: truth,
+    })
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    assert!(rt.state.manifold.editor.as_ref().unwrap().stale, "granular stale");
+    let revision_before = rt.state.manifold.instance(InstanceId(2)).unwrap().revision;
+    for _ in 0..5 {
+        key(&mut rt, Key::Enter);
+        rt.frame(0.016);
+    }
+    rt.settle_all();
+    let instance = rt.state.manifold.instance(InstanceId(2)).unwrap();
+    assert_eq!(instance.revision, revision_before, "no commit across repeated Enter");
+    assert_eq!(instance.applied[0], 200.0, "host truth never overwritten");
+    assert!(rt.state.batches.is_empty(), "host channel empty");
+    let focus = focused_key(&rt);
+    assert!(
+        focus.as_deref().is_some_and(|k| k.starts_with("manifold-entry-") || k.starts_with("manifold-param-")),
+        "focus on a mounted editing control: {focus:?}"
+    );
+}
+
+#[test]
+fn u76_entry_text_never_leaks_into_a_replacement_instance() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    // Second instance for the switch target.
+    rt.state.manifold.instances.push(crate::manifold::Instance::fixture(InstanceId(7), "Replacement"));
+    rt.invalidate();
+    rt.frame(0.016);
+    // Type uncommitted text on the granular editor — never committed.
+    rt.update(|_s, tx| tx.focus("manifold-param-grainSize".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    type_text(&mut rt, "250");
+    rt.frame(0.016);
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().entry_edit.text, "250", "text typed");
+    // Switch to the replacement instance. The draft itself is clean (text
+    // uncommitted), so the switch proceeds — and the entry session must
+    // NOT carry into the new instance.
+    manifold::reduce(&mut rt.state.manifold, Action::OpenEditor(InstanceId(7))).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert_eq!(editor.instance, InstanceId(7), "switched");
+    assert!(
+        editor.entry_edit.text.is_empty(),
+        "entry buffer empty on the replacement instance — no leak: {:?}",
+        editor.entry_edit.text
+    );
+    assert!(editor.entry.is_none(), "no entry session carried over");
+    // Applying on the replacement emits nothing — the uncommitted text
+    // never became a write anywhere.
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert!(intents.is_empty(), "nothing to apply — text never leaked: {intents:?}");
+    assert_ne!(
+        rt.state.manifold.instance(InstanceId(7)).unwrap().applied[0],
+        250.0,
+        "replacement instance never received the typed value"
+    );
+    // And the original granular instance is untouched too.
+    assert_ne!(
+        rt.state.manifold.instance(InstanceId(2)).unwrap().applied[0],
+        250.0,
+        "original never received it either — uncommitted means uncommitted"
+    );
+}
+
+#[test]
+fn u77_compact_granular_reload_then_one_fresh_apply_exact() {
+    let mut rt = compact_runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 120.0 }).unwrap();
+    let mut truth = rt.state.manifold.instance(InstanceId(2)).unwrap().applied;
+    truth[0] = 200.0;
+    truth[4] = 0.5;
+    let base = rt.state.manifold.editor.as_ref().unwrap().baseline_revision;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(2),
+        revision: base + 1,
+        applied: truth,
+    })
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    // Explicit reload through the keyboard at compact width.
+    rt.update(|_s, tx| tx.focus("manifold-btn-Reload current".to_owned(), true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    rt.settle_all();
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert!(!editor.stale, "compact reload recovered");
+    assert_eq!(editor.draft, truth, "reload truth bit-exact");
+    // One fresh edit, one Apply — exactly one batch, exactly the new edit.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 250.0 }).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    click_scrolled(&mut rt, "manifold-btn-Apply");
+    rt.settle_all();
+    assert_eq!(rt.state.batches.len(), 1, "one batch: {:?}", rt.state.batches);
+    let batch = &rt.state.batches[0];
+    assert_eq!(batch.len(), 1, "exactly the fresh edit: {batch:?}");
+    assert!(
+        matches!(batch[0], manifold::Intent::SetParam { key: "grainSize", value, instance, .. } if value == 250.0 && instance == InstanceId(2)),
+        "keyed instance-bound intent: {:?}",
+        batch[0]
+    );
+    let instance = rt.state.manifold.instance(InstanceId(2)).unwrap();
+    assert_eq!(instance.applied[0], 250.0);
+    assert_eq!(instance.applied[4], 0.5, "host truth preserved elsewhere");
+    assert_ne!(instance.applied[0], 120.0, "pre-stale value never resurrected");
+}
