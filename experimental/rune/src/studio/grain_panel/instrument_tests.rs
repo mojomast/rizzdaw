@@ -3473,6 +3473,103 @@ fn grain_focus_pending_prepare_cannot_install_after_exit_and_return() -> Result<
     Ok(())
 }
 
+#[cfg(any(unix, windows))]
+#[test]
+fn grain_exit_to_pan_rejects_late_prepare_and_quit_rechecks_newer_edits() -> Result<()> {
+    use rune::{AppSpec, Cx, Env, Key, KeyEvent, Mods, el};
+
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = folder.path().join("Mixer.rizz");
+    // Reopen the imported fixture so both the crop and the in-place save
+    // target belong to the same clean generation.
+    drop(
+        print_fixture(folder.path())?
+            .song
+            .ctl
+            .save_as_verified(&path)?,
+    );
+    let mut s = mount(crate::Score::load(&path, true)?)?;
+    s.paths.local = folder.path().join("profile");
+    assert!(s.target.is_some());
+    let id = s.song.doc().tracks()[0].id();
+    let size = (1100., 900.);
+    let spec = AppSpec::without_init("Studio", size, |s: &Studio, cx: &mut Cx<Studio>| {
+        let tree = el()
+            .size(1100., 900.)
+            .child(super::super::view(s, cx, 1100., 360.).absolute(0., 0.))
+            .child(crate::mix::view(s, 1100., 540.).absolute(0., 360.));
+        let p = crate::Palette::new(s.style, 1100., 900., 1.);
+        crate::session::project_overlay(s, &p, 1100., 900., tree)
+    });
+    let mut rt = crate::studio_input(spec, s).headless_runtime(size, Env::new(true, 1.));
+    // Hold both completions until their respective focus/quit boundaries.
+    rt.poll = None;
+    rt.window_focus(true);
+    rt.frame(0.);
+    rt.update(|_, tx| tx.focus("grain-prepare", true));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("grain-prepare"));
+    let revision = rt.state.grain_panel.revision;
+    start(&mut rt.state, revision, false)?;
+    let epoch = rt.state.grain_panel.instrument.monitor_epoch;
+    let field = format!("mix-entry-pan-{id}");
+    rt.click(&format!("mix-readout-pan-{id}"));
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some(field.as_str()));
+    assert_ne!(rt.state.grain_panel.instrument.monitor_epoch, epoch);
+    let job = rt.state.grain_panel.instrument.job.take().unwrap();
+    assert!(!job.stamp.current(&rt.state));
+    finish(&mut rt.state, job)?;
+    assert!(!ready(&rt.state));
+
+    let press = |rt: &mut rune::Runtime<Studio>, event: KeyEvent| {
+        rt.key(event.clone());
+        rt.key_up(event);
+        rt.frame(0.016);
+    };
+    let quit = KeyEvent {
+        key: Key::Command('q'),
+        mods: Mods::CMD
+            | if cfg!(target_os = "macos") {
+                Mods::LOGO
+            } else {
+                Mods::CTRL
+            },
+    };
+    for ch in ["2", "5", "R"] {
+        press(&mut rt, KeyEvent::from(Key::Text(ch.into())));
+    }
+    press(&mut rt, quit.clone());
+    assert!(rt.state.prompt.is_none() && !rt.state.allow_close);
+    assert_eq!(rt.presented_focus_key(), Some(field.as_str()));
+    press(&mut rt, KeyEvent::from(Key::Enter));
+    assert_eq!(rt.presented_focus_key(), Some("mix-bank"));
+    assert_eq!(rt.state.song.doc().track(id).unwrap().pan(), 0.25);
+    rt.update(Studio::save_current);
+    assert!(rt.state.saving.is_some());
+    rt.state.song.ctl.rename_track(id, "Newer edit")?;
+    press(&mut rt, quit.clone());
+    assert!(rt.state.notice.contains("Save in progress"));
+    assert!(rt.state.prompt.is_none() && !rt.state.allow_close);
+    crate::session::settle_save(&mut rt);
+    assert!(rt.state.target.is_some() && rt.state.song.ctl.undo_stack().is_dirty());
+    assert!(rt.state.prompt.is_none() && !rt.state.allow_close);
+    press(&mut rt, quit);
+    assert!(matches!(
+        rt.state.prompt,
+        Some(crate::session::Transition::Quit)
+    ));
+    rt.click("cancel-discard");
+    rt.frame(0.016);
+    assert!(rt.state.prompt.is_none() && !rt.state.allow_close);
+    assert_eq!(rt.state.song.doc().track(id).unwrap().name(), "Newer edit");
+    let saved = crate::Controller::open_preserving(&path, true)?;
+    assert_eq!(saved.project().track(id).unwrap().pan(), 0.25);
+    assert_ne!(saved.project().track(id).unwrap().name(), "Newer edit");
+    Ok(())
+}
+
 #[test]
 fn grain_focus_exit_through_phrase_stops_armed_pad() -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
