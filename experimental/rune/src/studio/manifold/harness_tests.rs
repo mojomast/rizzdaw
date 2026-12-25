@@ -5406,3 +5406,115 @@ fn u59_owner_change_parity_and_armed_switch_cannot_overwrite_stale_draft() {
         "stale draft preserved — the musician decides, not the preset"
     );
 }
+
+// -- U60–62 portable stale-owner regression pack ---------------------------
+// These three tests are deliberately written against the reducer surface
+// ONLY — no mounted harness, no preview helpers — so the Studio lane can
+// port them verbatim into either of its harnesses. Every action and field
+// they touch exists byte-identically in the production copy at 9d3b1fdd8;
+// see PORTABLE_REGRESSION.md for the dependency map.
+
+#[test]
+fn u60_portable_stale_preset_confirmation_never_overwrites() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    // Dirty the draft, then arm a preset switch through the real action
+    // path (SelectPreset on a dirty draft arms, never discards).
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    let draft_before = rt.state.manifold.editor.as_ref().unwrap().draft;
+    manifold::reduce(&mut rt.state.manifold, Action::SelectPreset(1)).unwrap();
+    assert!(rt.state.manifold.editor.as_ref().unwrap().pending_switch.is_some(), "switch armed");
+    // Owner change: the host replaces the instance underneath the editor.
+    let mut host_truth = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    host_truth[0] = 9.0;
+    let revision = rt.state.manifold.editor.as_ref().unwrap().baseline_revision + 1;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(1),
+        revision,
+        applied: host_truth,
+    })
+    .unwrap();
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert!(editor.stale, "owner change stales the draft");
+    assert!(editor.pending_switch.is_none(), "armed switch never survives — the confirm path is closed");
+    // The stale preset confirmation writes nothing, however sequenced.
+    assert!(manifold::reduce(&mut rt.state.manifold, Action::ConfirmSwitch).is_err(), "nothing armed to confirm");
+    assert!(manifold::reduce(&mut rt.state.manifold, Action::Apply).is_err(), "stale apply refuses");
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft, draft_before, "stale draft bit-exact");
+    assert_eq!(
+        rt.state.manifold.instance(InstanceId(1)).unwrap().applied,
+        host_truth,
+        "host truth never overwritten"
+    );
+}
+
+#[test]
+fn u61_portable_explicit_reload_restores_host_truth_exactly() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    let mut host_truth = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    host_truth[0] = 9.0;
+    host_truth[3] = 0.31;
+    let revision = rt.state.manifold.editor.as_ref().unwrap().baseline_revision + 1;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(1),
+        revision,
+        applied: host_truth,
+    })
+    .unwrap();
+    assert!(rt.state.manifold.editor.as_ref().unwrap().stale);
+    // Explicit reload: the musician — never the host — decides to drop the
+    // stale draft. The reloaded draft IS the host truth, bit-exact.
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::ReloadStale).unwrap();
+    assert!(intents.is_empty(), "reload emits nothing — it is not a write");
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert!(!editor.stale, "reload clears the stale mark");
+    assert_eq!(editor.draft, host_truth, "reloaded draft is host truth bit-exact");
+    assert_eq!(editor.baseline_revision, revision, "baseline follows the reloaded revision");
+    // Mutation paths work again immediately — the editor is not poisoned.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 1, value: 0.65 }).unwrap();
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft[1], 0.65);
+}
+
+#[test]
+fn u62_portable_apply_after_reload_commits_exactly_once() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    let mut host_truth = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    host_truth[0] = 9.0;
+    let revision = rt.state.manifold.editor.as_ref().unwrap().baseline_revision + 1;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(1),
+        revision,
+        applied: host_truth,
+    })
+    .unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::ReloadStale).unwrap();
+    // Re-edit against the reloaded truth and apply: exactly one batch,
+    // exactly the new edits, exactly one revision increment.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 5.5 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 2, value: 0.42 }).unwrap();
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert_eq!(intents.len(), 2, "exactly the post-reload edits emit: {intents:?}");
+    assert!(
+        matches!(intents[0], manifold::Intent::SetParam { key: "decay", value, .. } if value == 5.5),
+        "decay at the new value, not the stale 4.0 or host 9.0: {:?}",
+        intents[0]
+    );
+    assert!(
+        matches!(intents[1], manifold::Intent::SetParam { key: "pickPosition", value, .. } if value == 0.42),
+        "pickPosition exact: {:?}",
+        intents[1]
+    );
+    let instance = rt.state.manifold.instance(InstanceId(1)).unwrap();
+    assert_eq!(instance.revision, revision + 1, "exactly one commit past the replacement revision");
+    assert_eq!(instance.applied[0], 5.5);
+    assert_eq!(instance.applied[2], 0.42);
+    // The pre-stale draft value 4.0 never appears anywhere in the outcome.
+    assert_ne!(instance.applied[0], 4.0, "stale draft value never resurrected");
+}
