@@ -2508,6 +2508,84 @@ fn change_grid_then_soft_and_full_snap_keep_only_selected_attacks() -> anyhow::R
 }
 
 #[test]
+fn mounted_shift_pitch_stops_the_whole_pair_at_both_midi_limits() -> anyhow::Result<()> {
+    for (outer, inner, direction, expected) in [
+        (
+            126,
+            124,
+            rune::Key::Up,
+            [(127, 240, 360, 87), (125, 720, 194, 96)],
+        ),
+        (
+            1,
+            3,
+            rune::Key::Down,
+            [(0, 240, 360, 87), (2, 720, 194, 96)],
+        ),
+    ] {
+        let mut rt = studio_runtime()?;
+        for (index, tick, pitch) in [(0, 240, outer), (1, 720, inner)] {
+            let clip = current(&rt.state).unwrap().clone();
+            rt.state.song.ctl.move_note(&clip, index, tick, pitch)?;
+        }
+        rt.state.notes.window = None;
+        rt.frame(0.016);
+        let before = rt.state.song.doc().clone();
+        let original = published(&rt.state);
+        assert!(original.len() > 2);
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let shift = Mods {
+            shift: true,
+            ..Default::default()
+        };
+        rt.click(&cell_key(&rt.state, outer, 240));
+        rt.frame(0.016);
+        rt.physical_input(PhysicalInput::Modifiers(shift));
+        rt.frame(0.016);
+        rt.click(&cell_key(&rt.state, inner, 720));
+        rt.physical_input(PhysicalInput::Modifiers(Mods::default()));
+        rt.update(|_, tx| tx.focus("notes-grid", true));
+        rt.frame(0.016);
+        assert_pair_selected(&rt.state);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+
+        let step = rune::KeyEvent {
+            key: direction,
+            mods: shift,
+        };
+        rt.key(step.clone());
+        rt.key_up(step.clone());
+        rt.frame(0.016);
+        let edge = rt.state.song.doc().clone();
+        let notes = published(&rt.state);
+        assert_eq!(notes[..2], expected);
+        assert_eq!(notes[2..], original[2..]);
+        assert_pair_selected(&rt.state);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+
+        // The primary can still move. Only the other note blocks this step.
+        assert_eq!(
+            selected_note_index(&rt.state, current(&rt.state).unwrap()),
+            Some(1)
+        );
+        rt.update(|_, tx| tx.focus("notes-grid", true));
+        rt.frame(0.016);
+        rt.key(step.clone());
+        rt.key_up(step);
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&edge, rt.state.song.doc()));
+        assert_eq!(published(&rt.state), notes);
+        assert_pair_selected(&rt.state);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        assert!(rt.state.song.ctl.undo()?);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(published(&rt.state), original);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    }
+    Ok(())
+}
+
+#[test]
 fn note_group_toolbar_edits_keep_the_pair_until_remove_and_undo() -> anyhow::Result<()> {
     let mut rt = selected_pair()?;
     let original = published(&rt.state);

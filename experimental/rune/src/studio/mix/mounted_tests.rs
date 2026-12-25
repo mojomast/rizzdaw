@@ -50,6 +50,39 @@ fn press(rt: &mut Runtime<Studio>, key: Key) {
 
 #[cfg(feature = "workspace-experimental")]
 #[test]
+fn pan_entry_owns_typed_r_until_focus_returns_to_the_bank() -> anyhow::Result<()> {
+    for height in [None, Some(220.)] {
+        let mut rt = mounted(height)?;
+        let before = rt.state.song.doc().clone();
+        let id = before.tracks()[0].id();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        rt.click(&format!("mix-select-{id}"));
+        rt.frame(0.016);
+        press(&mut rt, Key::Down);
+        press(&mut rt, Key::Enter);
+        let field = format!("mix-entry-pan-{id}");
+        assert!(element(&rt, &field).focused);
+        // Pasting the entire value would bypass the single-key routing shortcut.
+        for ch in ["2", "5", "R"] {
+            press(&mut rt, Key::Text(ch.into()));
+        }
+        assert!(element(&rt, &field).focused);
+        assert_eq!(rt.state.mix.entry.as_ref().unwrap().edit.text, "25R");
+        assert!(rt.find("mix-route-title").is_none());
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        press(&mut rt, Key::Enter);
+        assert_eq!(rt.state.song.doc().track(id).unwrap().pan(), 0.25);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        assert!(element(&rt, "mix-bank").focused);
+        press(&mut rt, Key::Text("R".into()));
+        assert!(rt.find("mix-route-title").is_some());
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
 fn r12_routes_in_default_and_compact_docks_connect_and_undo_without_resize() -> anyhow::Result<()> {
     for height in [300., 220.] {
         let mut rt = mounted(Some(height))?;

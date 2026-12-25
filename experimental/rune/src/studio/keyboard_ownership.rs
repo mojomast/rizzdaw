@@ -275,6 +275,58 @@ fn session_profile_changes_dispatch_and_palette_search_together() -> anyhow::Res
     Ok(())
 }
 
+fn replace_focused_path(rt: &mut Runtime<Studio>, field: &str, replacement: &str) {
+    rt.click(field);
+    let before = rt.state.song.doc().clone();
+    let group = rt.state.edit.group.clone();
+    let text = |rt: &Runtime<Studio>| {
+        assert_eq!(rt.presented_focus_key(), Some(field));
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(field))
+            .and_then(|e| e.text)
+            .expect("mounted path field")
+    };
+    rt.paste("Old folder");
+    press(rt, Key::End, Mods::NONE);
+    assert!(text(rt).contains("Old folder"));
+    select_all(rt);
+    rt.paste(replacement);
+    rt.frame(0.016);
+    assert_eq!(text(rt), replacement);
+    assert_eq!(rt.state.edit.group, group);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+}
+
+#[test]
+fn browser_select_all_replaces_audio_and_preset_paths() -> anyhow::Result<()> {
+    let (_dir, mut rt) = mount(Page::Arrange)?;
+    rt.update(crate::browser::import::open);
+    rt.frame(0.016);
+    rt.frame(0.016);
+    replace_focused_path(&mut rt, "import-path", "Audio/夜 take.wav");
+    rt.click("browser-user-bank");
+    replace_focused_path(&mut rt, "user-preset-path", "Presets/夜 bank");
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn welcome_select_all_replaces_study_folder_paths() -> anyhow::Result<()> {
+    let (_dir, mut rt) = mount(Page::Arrange)?;
+    rt.update(|s, _| {
+        let mut welcome = crate::welcome::State::default();
+        welcome.start_scan(&[]);
+        s.welcome = Some(welcome);
+    });
+    rt.frame(0.016);
+    rt.click("welcome-examples");
+    rt.click("study-tidemarks");
+    replace_focused_path(&mut rt, "study-source", "Studies/夜 source");
+    replace_focused_path(&mut rt, "study-destination", "Copies/夜 destination");
+    Ok(())
+}
+
 #[test]
 fn path_select_all_from_field_and_button_never_selects_clips() -> anyhow::Result<()> {
     let (_dir, mut rt) = mount(Page::Arrange)?;
