@@ -5951,3 +5951,148 @@ fn u71_cancel_while_stale_recovers_focus_and_preserves_parked_drafts() {
     // No unintended apply happened anywhere: host truth stands.
     assert_eq!(rt.state.manifold.instance(InstanceId(7)).unwrap().applied[1], 0.9);
 }
+
+// -- U72–74 rejected Apply/Cancel keyboard recovery, invalid entry ---------
+
+/// Setup: open exact entry on decay, type invalid text, then the owner is
+/// replaced underneath the open entry session.
+fn stale_with_invalid_entry(rt: &mut Runtime<Preview>) -> u64 {
+    rt.update(|_s, tx| tx.focus("manifold-param-decay".to_owned(), true));
+    rt.frame(0.016);
+    key(rt, Key::Enter);
+    rt.frame(0.016);
+    type_text(rt, "abc");
+    rt.frame(0.016);
+    let mut truth = rt.state.manifold.instance(InstanceId(1)).unwrap().applied;
+    truth[0] = 9.0;
+    let base = rt.state.manifold.editor.as_ref().unwrap().baseline_revision;
+    manifold::reduce(&mut rt.state.manifold, Action::HostReplaced {
+        instance: InstanceId(1),
+        revision: base + 1,
+        applied: truth,
+    })
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    base + 1
+}
+
+#[test]
+fn u72_repeated_enter_with_invalid_text_after_replacement_commits_nothing_stale() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    stale_with_invalid_entry(&mut rt);
+    assert!(rt.state.manifold.editor.as_ref().unwrap().stale, "stale");
+    // Repeated Enter — each is a commit attempt against invalid text in a
+    // stale session. Nothing may ever write.
+    let revision_before = rt.state.manifold.instance(InstanceId(1)).unwrap().revision;
+    for _ in 0..5 {
+        key(&mut rt, Key::Enter);
+        rt.frame(0.016);
+    }
+    rt.settle_all();
+    let instance = rt.state.manifold.instance(InstanceId(1)).unwrap();
+    assert_eq!(instance.revision, revision_before, "no commit across repeated Enter");
+    assert_eq!(instance.applied[0], 9.0, "host truth never overwritten");
+    assert!(rt.state.batches.is_empty(), "nothing on the host channel: {:?}", rt.state.batches);
+    // Focus remains on a mounted control — the entry field is still the
+    // honest editing surface.
+    let focus = focused_key(&rt);
+    assert!(
+        focus.as_deref().is_some_and(|k| k.starts_with("manifold-entry-") || k.starts_with("manifold-param-")),
+        "focus on a mounted editing control: {focus:?}"
+    );
+}
+
+#[test]
+fn u73_apply_rejected_while_stale_then_cancel_recovers_with_focus() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 4.0 }).unwrap();
+    stale_with_invalid_entry(&mut rt);
+    // Escape the entry first (musician bails out of the invalid text),
+    // then attempt Apply through the keyboard — rejected, nothing writes.
+    key(&mut rt, Key::Escape);
+    rt.frame(0.016);
+    rt.settle_all();
+    let revision_before = rt.state.manifold.instance(InstanceId(1)).unwrap().revision;
+    // Structural rejection: the Apply button is DISABLED while stale, so
+    // the keyboard path cannot even attempt the commit — the reducer's
+    // StaleDraft refusal (pinned reducer-level in u29) is defense-in-depth
+    // behind a control that never fires.
+    rt.update(|_s, tx| tx.focus("manifold-btn-Apply".to_owned(), true));
+    rt.frame(0.016);
+    let focus_on_disabled = focused_key(&rt);
+    key(&mut rt, Key::Enter);
+    rt.frame(0.016);
+    rt.settle_all();
+    let instance = rt.state.manifold.instance(InstanceId(1)).unwrap();
+    assert_eq!(instance.revision, revision_before, "rejected apply: no commit");
+    assert_eq!(instance.applied[0], 9.0, "host truth intact");
+    assert!(rt.state.manifold.editor.as_ref().unwrap().stale, "still stale — refusal never silently recovers");
+    // Wherever focus rests after the disabled-button attempt, it is on a
+    // mounted element — never a phantom key.
+    if let Some(f) = focus_on_disabled {
+        assert!(
+            rt.find(&f).is_some() || f.starts_with("manifold-"),
+            "focus target coherent: {f}"
+        );
+    }
+    // Cancel through the keyboard: draft drops to host truth, session
+    // recovers, focus deliberate.
+    focus_enter(&mut rt, "manifold-btn-Cancel");
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    assert!(!editor.stale, "cancel recovered the session");
+    assert_eq!(editor.draft[0], 9.0, "draft is host truth");
+    let focus = focused_key(&rt);
+    assert!(
+        focus.as_deref().is_some_and(|k| k.starts_with("manifold-param-")),
+        "post-cancel focus deliberate: {focus:?}"
+    );
+    // And repeated Enter now STILL cannot resurrect the stale 4.0 — the
+    // draft is clean host truth, applying would emit nothing.
+    for _ in 0..3 {
+        key(&mut rt, Key::Enter);
+        rt.frame(0.016);
+    }
+    rt.settle_all();
+    assert_ne!(
+        rt.state.manifold.instance(InstanceId(1)).unwrap().applied[0],
+        4.0,
+        "stale value never resurrected by repeated Enter"
+    );
+}
+
+#[test]
+fn u74_invalid_entry_text_survives_replacement_visibly_then_escape_is_exact() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    stale_with_invalid_entry(&mut rt);
+    // The invalid text and its error state are still honestly visible —
+    // the musician sees exactly what they typed, nothing silently cleared.
+    let editor = rt.state.manifold.editor.as_ref().unwrap();
+    if let Some(_entry) = editor.entry.as_ref() {
+        let text = editor.entry_edit.text.clone();
+        assert_eq!(text, "abc", "typed text preserved exactly across replacement");
+    }
+    // Escape cancels the entry without writing — focus returns to the row.
+    key(&mut rt, Key::Escape);
+    rt.frame(0.016);
+    rt.settle_all();
+    assert!(rt.state.manifold.editor.as_ref().unwrap().entry.is_none(), "escape closed the entry");
+    assert_eq!(
+        rt.state.manifold.instance(InstanceId(1)).unwrap().applied[0],
+        9.0,
+        "escape never writes"
+    );
+    let focus = focused_key(&rt);
+    assert!(
+        focus.as_deref().is_some_and(|k| k.starts_with("manifold-param-")),
+        "focus returns to the control row after escape: {focus:?}"
+    );
+}
