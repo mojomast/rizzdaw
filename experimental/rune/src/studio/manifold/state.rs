@@ -495,6 +495,16 @@ pub enum Action {
         value: f32,
     },
     ResetParam(usize),
+    /// U48–50: surgical draft repair — restore ONE draft slot to the
+    /// applied truth, preserving unrelated edits. Reverting is not a
+    /// device write (Apply only emits for slots where draft differs from
+    /// applied, so a reverted slot never emits), which is exactly why it
+    /// is not subject to the support gate: its purpose is repairing
+    /// drafts carrying edits on controls the device no longer supports.
+    /// Owner staleness, descriptor mismatch and inertness refuse exactly
+    /// as for mutations — a draft whose owner is gone has nothing valid
+    /// to repair.
+    RevertDraftEdit(usize),
     MoveCursor(isize),
     // Numeric entry.
     BeginEntry {
@@ -1522,6 +1532,41 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
                 draft[param] = effective_default(editor, p);
                 Ok(())
             })?;
+            Ok(vec![])
+        }
+        RevertDraftEdit(param) => {
+            let State {
+                editor, instances, ..
+            } = state;
+            let editor = editor.as_mut().ok_or(Refusal::NoEditor)?;
+            if editor.stale {
+                return Err(Refusal::StaleDraft);
+            }
+            if editor.descriptor_mismatch {
+                return Err(Refusal::DescriptorMismatch);
+            }
+            let instance = instances
+                .iter()
+                .find(|i| i.id == editor.instance)
+                .ok_or(Refusal::NoEditor)?;
+            if !instance.health.ready() {
+                return Err(Refusal::Inert);
+            }
+            if param >= params_for(editor.family).len() {
+                return Err(Refusal::NoEditor);
+            }
+            // The revert itself writes nothing and emits nothing: it only
+            // realigns one draft slot with the applied truth, so a later
+            // Apply never produces an intent for it.
+            editor.draft[param] = instance.applied[param];
+            // An entry session open on the reverted slot would re-commit
+            // the stale value underneath the repair — cancel it.
+            if editor.entry.is_some()
+                && matches!(editor.entry.as_ref().map(|e| &e.target), Some(EntryTarget::Primary))
+                && editor.cursor == param
+            {
+                editor.entry = None;
+            }
             Ok(vec![])
         }
         MoveCursor(delta) => {

@@ -304,7 +304,15 @@ fn controls_section<S: Host + 'static>(state: &State, t: Tokens, compact: bool) 
         // not support renders an explicit unsupported indication — present,
         // labeled, honest — never a control that merely pretends to write.
         if !control_supported(editor, params[slot].key) {
-            list = list.child(control_row_unsupported(t, &params[slot], editor.draft[slot]));
+            // U48–50: when the draft carries a pending edit on this
+            // unsupported control, the row offers the surgical revert —
+            // the one repair path that loses nothing else.
+            let pending = state
+                .instances
+                .iter()
+                .find(|i| i.id == editor.instance)
+                .is_some_and(|inst| inst.applied[slot] != editor.draft[slot]);
+            list = list.child(control_row_unsupported::<S>(t, &params[slot], slot, editor.draft[slot], pending));
             continue;
         }
         if set.len() != params.len() {
@@ -606,12 +614,12 @@ fn control_row_static(t: Tokens, p: &super::descriptor::Param, _slot: usize, val
 /// construction: no focus stop, no mutation path, and the caption says
 /// exactly why. Reducer-level refusal backs this up even if input were
 /// synthesized against it.
-fn control_row_unsupported(t: Tokens, p: &super::descriptor::Param, value: f32) -> El {
+fn control_row_unsupported<S: Host + 'static>(t: Tokens, p: &super::descriptor::Param, slot: usize, value: f32, pending_edit: bool) -> El {
     // U33: keyboard/screen-reader inspection happens through the accessible
     // group description — the row is never a tab stop (inert), but browsing
     // assistive technology hears the exact current value and range, so the
     // unsupported truth is fully inspectable without focus.
-    col()
+    let mut row_el = col()
         .key(format!("manifold-unsupported-{}", p.key))
         .role("group")
         .gap(S1)
@@ -641,7 +649,23 @@ fn control_row_unsupported(t: Tokens, p: &super::descriptor::Param, value: f32) 
                 .color(t.secondary)
                 .key(format!("manifold-unsupported-caption-{}", p.key))
                 .role("note"),
-        )
+        );
+    if pending_edit {
+        // U48–50: the surgical repair affordance — visible only while an
+        // unsaved edit actually pends on the unsupported control. The row
+        // itself stays inert; the button is the single keyed stop.
+        let caption = format!(
+            "Revert unsaved {} edit — restores the device value without writing",
+            p.label
+        );
+        row_el = row_el.child(
+            button::<S>(t, "Revert unsaved edit", true)
+                .key(format!("manifold-revert-{}", p.key))
+                .label(caption)
+                .on_press(move |s: &mut S| dispatch(s, Action::RevertDraftEdit(slot))),
+        );
+    }
+    row_el
 }
 
 /// The exact-entry row replaces the slider while typing: the field owns

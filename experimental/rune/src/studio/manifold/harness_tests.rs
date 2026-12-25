@@ -4837,3 +4837,152 @@ fn u47_refusal_retryable_by_reverting_the_unsupported_edit() {
     assert_eq!(intents.len(), 1, "post-refusal editor fully retryable: {intents:?}");
 }
 
+#[test]
+fn u48_revert_restores_one_slot_preserving_unrelated_edits() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    // Edit slot 0 (grainSize, stays supported) and slot 5 (grainEnvelope,
+    // becomes unsupported). Baseline applied value for slot 5 is the
+    // fixture default.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 120.0 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.7 }).unwrap();
+    supply_partial_support(&mut rt);
+    let applied = rt.state.manifold.instance(InstanceId(2)).unwrap().applied;
+    assert!(manifold::reduce(&mut rt.state.manifold, Action::Apply).is_err(), "mixed batch refuses wholesale");
+    // Surgical repair: revert ONLY the unsupported slot.
+    manifold::reduce(&mut rt.state.manifold, Action::RevertDraftEdit(5)).unwrap();
+    let draft = rt.state.manifold.editor.as_ref().unwrap().draft;
+    assert_eq!(draft[5], applied[5], "reverted slot realigned to applied truth");
+    assert_eq!(draft[0], 120.0, "unrelated supported edit preserved exactly");
+}
+
+#[test]
+fn u48_revert_writes_nothing_and_emits_nothing() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.7 }).unwrap();
+    supply_partial_support(&mut rt);
+    let before = rt.state.manifold.instance(InstanceId(2)).unwrap();
+    let applied_before = before.applied;
+    let revision_before = before.revision;
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::RevertDraftEdit(5)).unwrap();
+    assert!(intents.is_empty(), "revert emits zero intents — it is not a device write");
+    let after = rt.state.manifold.instance(InstanceId(2)).unwrap();
+    assert_eq!(after.applied, applied_before, "applied truth untouched bit-exact");
+    assert_eq!(after.revision, revision_before, "instance revision untouched — no commit happened");
+}
+
+#[test]
+fn u49_revert_refuses_for_a_stale_owner() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.7 }).unwrap();
+    supply_partial_support(&mut rt);
+    // Host replaces the instance underneath the open editor: the draft's
+    // owner is gone, so repair is meaningless — refusal, not silent fix.
+    rt.state.manifold.editor.as_mut().unwrap().stale = true;
+    let draft_before = rt.state.manifold.editor.as_ref().unwrap().draft;
+    let err = manifold::reduce(&mut rt.state.manifold, Action::RevertDraftEdit(5)).unwrap_err();
+    assert!(
+        matches!(err, manifold::Refusal::StaleDraft),
+        "stale-owner revert refuses with StaleDraft: {err:?}"
+    );
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft, draft_before, "refusal mutated nothing");
+}
+
+#[test]
+fn u50_retry_after_revert_applies_remaining_edits_exactly_once() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 120.0 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.7 }).unwrap();
+    supply_partial_support(&mut rt);
+    assert!(manifold::reduce(&mut rt.state.manifold, Action::Apply).is_err());
+    manifold::reduce(&mut rt.state.manifold, Action::RevertDraftEdit(5)).unwrap();
+    let revision_before = rt.state.manifold.instance(InstanceId(2)).unwrap().revision;
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert_eq!(intents.len(), 1, "only the surviving supported edit emits: {intents:?}");
+    assert!(
+        matches!(intents[0], manifold::Intent::SetParam { key: "grainSize", value, .. } if value == 120.0),
+        "the emitted intent is the grainSize edit exactly: {:?}",
+        intents[0]
+    );
+    let instance = rt.state.manifold.instance(InstanceId(2)).unwrap();
+    assert_eq!(instance.revision, revision_before + 1, "exactly one commit");
+    assert_eq!(instance.applied[0], 120.0);
+    assert_ne!(instance.applied[5], 0.7, "reverted slot never reached the device");
+}
+
+#[test]
+fn u48_revert_of_unedited_slot_is_an_exact_noop() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    let draft_before = rt.state.manifold.editor.as_ref().unwrap().draft;
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::RevertDraftEdit(5)).unwrap();
+    assert!(intents.is_empty());
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft, draft_before, "nothing to revert — draft unchanged");
+}
+
+#[test]
+fn u48_panel_offers_revert_only_while_edit_pends_and_click_repairs() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    supply_partial_support(&mut rt);
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    // No pending edit — no revert affordance.
+    assert!(
+        rt.find("manifold-revert-grainEnvelope").is_none(),
+        "no revert button without a pending edit"
+    );
+    // Pend an edit on the now-unsupported grainEnvelope.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.7 }).ok();
+    // (SetExact refuses on unsupported — the edit must predate the
+    // narrowing. Rebuild honestly: widen, edit, narrow.)
+    let full: Vec<String> = crate::manifold::descriptor::GRANULAR_PARAMS.iter().map(|p| p.key.to_owned()).collect();
+    manifold::reduce(&mut rt.state.manifold, Action::SupplyControlSupport {
+        instance: InstanceId(2),
+        supported: full,
+    }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.7 }).unwrap();
+    supply_partial_support(&mut rt);
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    assert!(
+        rt.find("manifold-revert-grainEnvelope").is_some(),
+        "revert button appears while the edit pends"
+    );
+    // Click it — the draft is repaired without any device write.
+    let revision_before = rt.state.manifold.instance(InstanceId(2)).unwrap().revision;
+    click_scrolled(&mut rt, "manifold-revert-grainEnvelope");
+    rt.settle_all();
+    let draft = rt.state.manifold.editor.as_ref().unwrap().draft;
+    let applied = rt.state.manifold.instance(InstanceId(2)).unwrap().applied;
+    assert_eq!(draft[5], applied[5], "click repaired the draft slot");
+    assert_eq!(
+        rt.state.manifold.instance(InstanceId(2)).unwrap().revision,
+        revision_before,
+        "no commit — revision untouched"
+    );
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    assert!(
+        rt.find("manifold-revert-grainEnvelope").is_none(),
+        "affordance disappears once nothing pends"
+    );
+}
