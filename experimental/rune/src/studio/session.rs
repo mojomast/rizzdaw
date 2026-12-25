@@ -348,6 +348,25 @@ impl Studio {
         };
         true
     }
+    fn forge_pending(&mut self) -> bool {
+        if !crate::forge::pending(self) {
+            return false;
+        }
+        self.allow_close = false;
+        crate::forge::reveal(self);
+        let message = if self.song.ctl.forge_edit_active() {
+            "Wait for the Forge print to finish"
+        } else {
+            "Apply or cancel the Forge draft first"
+        };
+        self.notice = if self.prompt.is_some() {
+            format!("Esc to go back · {message}")
+        } else {
+            message.into()
+        };
+        true
+    }
+
     fn take_pending(&mut self) -> bool {
         // Both request and proceed (including confirmed Discard) check here,
         // as do native close/quit callbacks before honoring allow_close.
@@ -355,16 +374,7 @@ impl Studio {
         if self.instrument_pending() {
             return true;
         }
-        if crate::forge::pending(self) {
-            self.allow_close = false;
-            self.prompt = None;
-            crate::forge::reveal(self);
-            self.notice = if self.song.ctl.forge_edit_active() {
-                "Wait for the Forge print to finish"
-            } else {
-                "Apply or cancel the Forge draft first"
-            }
-            .into();
+        if self.forge_pending() {
             return true;
         }
         if self.song.ctl.plugin_editor_open() {
@@ -893,6 +903,9 @@ fn publish_as(s: &mut Studio, tx: &mut Tx, path: &Path, continuing: bool) -> boo
     if continuing && s.instrument_pending() {
         return false;
     }
+    if continuing && s.forge_pending() {
+        return false;
+    }
     match check_destination(s.song.ctl.source(), path)
         .and_then(|()| s.song.ctl.save_as_verified(path))
     {
@@ -968,6 +981,9 @@ pub(crate) fn save_and_continue(s: &mut Studio, tx: &mut Tx) {
     if s.instrument_pending() {
         return;
     }
+    if s.forge_pending() {
+        return;
+    }
     if s.target.is_none() {
         choose_project(s, tx, SaveIntent::SaveAndContinue);
     } else if s.save_in_place()
@@ -1027,6 +1043,9 @@ fn confirmation(action: &Transition, p: &Palette, w: f32, h: f32) -> El {
                         if s.instrument_pending() {
                             return;
                         }
+                        if s.forge_pending() {
+                            return;
+                        }
                         if let Some(action) = s.prompt.take() {
                             s.proceed(action, tx);
                         }
@@ -1057,6 +1076,18 @@ mod interruption_tests;
 #[cfg(test)]
 #[path = "session/open_path_tests.rs"]
 mod open_path_tests;
+
+#[cfg(test)]
+#[path = "session/malformed_import_tests.rs"]
+mod malformed_import_tests;
+
+#[cfg(test)]
+#[path = "session/transition_cancel_tests.rs"]
+mod transition_cancel_tests;
+
+#[cfg(test)]
+#[path = "session/stale_open_dialog_tests.rs"]
+mod stale_open_dialog_tests;
 
 #[cfg(test)]
 mod tests {

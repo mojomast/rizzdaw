@@ -377,3 +377,229 @@ fn strings_print_survives_exit_requests_until_the_clip_commits() -> anyhow::Resu
     assert!(matches!(rt.state.prompt, Some(Transition::Close)));
     Ok(())
 }
+
+fn backup_count(dir: &Path) -> anyhow::Result<usize> {
+    Ok(fs::read_dir(dir)?
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("Rune Backup ")
+        })
+        .count())
+}
+
+struct BlockedStringsOpen {
+    rt: Box<Runtime<Studio>>,
+    source: PathBuf,
+    other: PathBuf,
+    source_bytes: Vec<u8>,
+    other_bytes: Vec<u8>,
+    backups_before: usize,
+    session_before: rizz_core::ProjectId,
+    doc_before: Arc<rizz_core::Document>,
+    owner: rizz_core::TrackId,
+    history_before: (u64, usize, usize),
+    selection_before: (usize, usize),
+}
+
+fn stage_blocked_strings_open(dir: &Staging) -> anyhow::Result<BlockedStringsOpen> {
+    let mut rt = Box::new(mounted(dir)?);
+    let source = rt.state.song.ctl.source().to_owned();
+    let other = Controller::create(&dir.path().join("Other.rizz"))?;
+    let other_bytes = fs::read(&other)?;
+    rt.update(Studio::save_current);
+    crate::session::settle_save(&mut rt);
+    assert!(!rt.state.dirty() && rt.state.target.is_some());
+
+    let session_before = rt.state.session_id;
+    let doc_before = rt.state.song.doc().clone();
+    let owner = doc_before.tracks()[rt.state.track].id();
+    let history_before = history(&rt.state);
+    let selection_before = (rt.state.track, rt.state.clip);
+    let source_bytes = fs::read(&source)?;
+    let backups_before = backup_count(dir.path())?;
+
+    click(&mut rt, "part-tone");
+    click(&mut rt, "manifold-preset-1");
+    assert!(!rt.state.dirty() && native_part::draft_pending(&rt.state));
+
+    rt.update(|s, tx| s.request(Transition::Open(other.clone()), tx));
+    rt.frame(0.016);
+    assert!(rt.state.prompt.is_none() && !rt.state.allow_close);
+    assert!(native_part::draft_pending(&rt.state));
+    assert!(
+        rt.state.notice.contains("Strings")
+            && rt.state.notice.contains("Apply")
+            && rt.state.notice.contains("Cancel"),
+        "{}",
+        rt.state.notice
+    );
+    assert_eq!(rt.state.session_id, session_before);
+    assert_eq!(rt.state.song.ctl.source(), source.as_path());
+    assert!(Arc::ptr_eq(rt.state.song.doc(), &doc_before));
+    assert_eq!(history(&rt.state), history_before);
+    assert_eq!((rt.state.track, rt.state.clip), selection_before);
+    assert!(!rt.state.dirty());
+    assert_eq!(fs::read(&source)?, source_bytes);
+    assert_eq!(fs::read(&other)?, other_bytes);
+    assert_eq!(backup_count(dir.path())?, backups_before);
+
+    Ok(BlockedStringsOpen {
+        rt,
+        source,
+        other,
+        source_bytes,
+        other_bytes,
+        backups_before,
+        session_before,
+        doc_before,
+        owner,
+        history_before,
+        selection_before,
+    })
+}
+
+#[test]
+fn strings_draft_cancel_then_retry_open_replaces_once() -> anyhow::Result<()> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut case = stage_blocked_strings_open(&dir)?;
+
+    click(&mut case.rt, "manifold-btn-Cancel");
+    assert!(!native_part::draft_pending(&case.rt.state));
+    assert!(!case.rt.state.dirty());
+    assert_eq!(case.rt.state.session_id, case.session_before);
+    assert_eq!(case.rt.state.song.ctl.source(), case.source.as_path());
+    assert!(Arc::ptr_eq(case.rt.state.song.doc(), &case.doc_before));
+    assert_eq!(history(&case.rt.state), case.history_before);
+    assert_eq!(
+        (case.rt.state.track, case.rt.state.clip),
+        case.selection_before
+    );
+    assert_eq!(fs::read(&case.source)?, case.source_bytes);
+    assert_eq!(fs::read(&case.other)?, case.other_bytes);
+    assert_eq!(backup_count(dir.path())?, case.backups_before);
+
+    case.rt
+        .update(|s, tx| s.request(Transition::Open(case.other.clone()), tx));
+    case.rt.frame(0.016);
+    let session_after = case.rt.state.session_id;
+    let doc_after = case.rt.state.song.doc().clone();
+    let history_after = history(&case.rt.state);
+    let selection_after = (case.rt.state.track, case.rt.state.clip);
+    assert_ne!(session_after, case.session_before);
+    assert_eq!(case.rt.state.song.ctl.source(), case.other.as_path());
+    assert!(
+        case.rt.state.prompt.is_none() && !case.rt.state.dirty() && case.rt.state.target.is_some()
+    );
+    assert!(!Arc::ptr_eq(&doc_after, &case.doc_before));
+    assert_eq!((history_after.1, history_after.2), (0, 0));
+    assert_eq!(selection_after, (0, 0));
+    assert_eq!(fs::read(&case.source)?, case.source_bytes);
+    assert_eq!(fs::read(&case.other)?, case.other_bytes);
+    assert_eq!(backup_count(dir.path())?, case.backups_before);
+
+    case.rt.update(save_and_continue);
+    case.rt.frame(0.016);
+    assert_eq!(case.rt.state.session_id, session_after);
+    assert_eq!(case.rt.state.song.ctl.source(), case.other.as_path());
+    assert!(Arc::ptr_eq(case.rt.state.song.doc(), &doc_after));
+    assert_eq!(history(&case.rt.state), history_after);
+    assert_eq!((case.rt.state.track, case.rt.state.clip), selection_after);
+    assert!(case.rt.state.prompt.is_none() && !case.rt.state.dirty());
+    assert_eq!(fs::read(&case.source)?, case.source_bytes);
+    assert_eq!(fs::read(&case.other)?, case.other_bytes);
+    assert_eq!(backup_count(dir.path())?, case.backups_before);
+    Ok(())
+}
+
+#[test]
+fn strings_draft_apply_then_retry_open_saves_and_replaces_once() -> anyhow::Result<()> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut case = stage_blocked_strings_open(&dir)?;
+
+    click(&mut case.rt, "manifold-btn-Apply");
+    assert!(!native_part::draft_pending(&case.rt.state));
+    assert!(case.rt.state.dirty());
+    assert_eq!(case.rt.state.session_id, case.session_before);
+    assert_eq!(case.rt.state.song.ctl.source(), case.source.as_path());
+    assert_eq!(
+        (case.rt.state.track, case.rt.state.clip),
+        case.selection_before
+    );
+    let applied = case.rt.state.song.doc().clone();
+    assert!(!Arc::ptr_eq(&applied, &case.doc_before));
+    let (Source::Native(old), Source::Native(new)) = (
+        inspect(&case.doc_before, case.owner, true)?,
+        inspect(&applied, case.owner, true)?,
+    ) else {
+        anyhow::bail!("Strings owner missing across Apply");
+    };
+    assert_eq!(old.instance(), new.instance());
+    assert_ne!(old.base(), new.base());
+    let history_applied = history(&case.rt.state);
+    assert_eq!(
+        history_applied,
+        (case.history_before.0 + 1, case.history_before.1 + 1, 0)
+    );
+    assert_eq!(fs::read(&case.source)?, case.source_bytes);
+    assert_eq!(fs::read(&case.other)?, case.other_bytes);
+    assert_eq!(backup_count(dir.path())?, case.backups_before);
+
+    case.rt
+        .update(|s, tx| s.request(Transition::Open(case.other.clone()), tx));
+    case.rt.frame(0.016);
+    assert!(matches!(&case.rt.state.prompt, Some(Transition::Open(p)) if p == &case.other));
+    assert_eq!(case.rt.state.session_id, case.session_before);
+    assert_eq!(case.rt.state.song.ctl.source(), case.source.as_path());
+    assert!(Arc::ptr_eq(case.rt.state.song.doc(), &applied));
+    assert_eq!(history(&case.rt.state), history_applied);
+    assert_eq!(
+        (case.rt.state.track, case.rt.state.clip),
+        case.selection_before
+    );
+    assert!(case.rt.state.dirty());
+    assert_eq!(fs::read(&case.source)?, case.source_bytes);
+    assert_eq!(fs::read(&case.other)?, case.other_bytes);
+    assert_eq!(backup_count(dir.path())?, case.backups_before);
+
+    click(&mut case.rt, "save-and-continue");
+    let session_after = case.rt.state.session_id;
+    let doc_after = case.rt.state.song.doc().clone();
+    let history_after = history(&case.rt.state);
+    let selection_after = (case.rt.state.track, case.rt.state.clip);
+    assert_ne!(session_after, case.session_before);
+    assert_eq!(case.rt.state.song.ctl.source(), case.other.as_path());
+    assert!(
+        case.rt.state.prompt.is_none() && !case.rt.state.dirty() && case.rt.state.target.is_some()
+    );
+    assert!(!Arc::ptr_eq(&doc_after, &applied));
+    assert_eq!((history_after.1, history_after.2), (0, 0));
+    assert_eq!(selection_after, (0, 0));
+    assert_eq!(backup_count(dir.path())?, case.backups_before + 1);
+    let saved_source_bytes = fs::read(&case.source)?;
+    assert_ne!(saved_source_bytes, case.source_bytes);
+    assert_eq!(fs::read(&case.other)?, case.other_bytes);
+    let reopened = Controller::open_preserving(&case.source, true)?;
+    assert_eq!(reopened.project(), &applied);
+    let Source::Native(persisted) = inspect(reopened.project(), case.owner, true)? else {
+        anyhow::bail!("Strings owner missing in saved project");
+    };
+    assert_eq!(persisted.instance(), new.instance());
+    assert_eq!(persisted.base(), new.base());
+
+    case.rt.update(save_and_continue);
+    case.rt.frame(0.016);
+    assert_eq!(case.rt.state.session_id, session_after);
+    assert_eq!(case.rt.state.song.ctl.source(), case.other.as_path());
+    assert!(Arc::ptr_eq(case.rt.state.song.doc(), &doc_after));
+    assert_eq!(history(&case.rt.state), history_after);
+    assert_eq!((case.rt.state.track, case.rt.state.clip), selection_after);
+    assert!(case.rt.state.prompt.is_none() && !case.rt.state.dirty());
+    assert_eq!(backup_count(dir.path())?, case.backups_before + 1);
+    assert_eq!(fs::read(&case.source)?, saved_source_bytes);
+    assert_eq!(fs::read(&case.other)?, case.other_bytes);
+    Ok(())
+}
