@@ -1896,13 +1896,32 @@ fn paint_pan(mut shape: Shape, pan: f32, width: f32, t: Tokens) -> Shape {
     let cx = if width < 120.0 { 27.0 } else { 32.0 };
     let cy = PAN_Y + PAN_H * 0.5 + 1.0;
     let radius = 15.0;
+    let centered = pan == 0.0;
+    shape = shape.rounded_rect(
+        [cx - 12., cy - 12., 24., 24.],
+        12.,
+        if centered {
+            t.accent.alpha(0.13)
+        } else {
+            t.background
+        },
+    );
     shape = shape.stroke(arc(cx, cy, radius, -1.0, 1.0), 2.4, t.stroke);
+    for side in [-0.5, 0.5] {
+        shape = shape.line(
+            pan_point(side, cx, cy, radius + 2.),
+            pan_point(side, cx, cy, radius),
+            1.,
+            LineCap::Round,
+            t.secondary,
+        );
+    }
     shape = shape.line(
         pan_point(0.0, cx, cy, radius + 3.0),
         pan_point(0.0, cx, cy, radius - 2.0),
         1.6,
         LineCap::Round,
-        t.text.alpha(0.72),
+        if centered { t.accent } else { t.text },
     );
     for side in [-1.0, 1.0] {
         shape = shape.line(
@@ -1923,7 +1942,11 @@ fn paint_pan(mut shape: Shape, pan: f32, width: f32, t: Tokens) -> Shape {
         LineCap::Round,
         t.text,
     );
-    shape.rect([cx - 1.5, cy - 1.5, 3.0, 3.0], t.secondary)
+    shape.rounded_rect(
+        [cx - 2., cy - 2., 4., 4.],
+        2.,
+        if centered { t.accent } else { t.secondary },
+    )
 }
 
 fn paint_button(
@@ -2033,6 +2056,10 @@ fn paint_fader(mut shape: Shape, g: Geometry, value: f32, color: Color, t: Token
         return shape
             .rect([cap_x + 2.0, cap_y + 2.0, g.cap_w - 4.0, 2.5], color)
             .rect([cap_x + 1.0, y - 1.0, g.cap_w - 2.0, 2.0], t.background)
+            .rect(
+                [cap_x, y - 2., 3., 4.],
+                if value == 0. { t.accent } else { t.background },
+            )
             .rect(
                 [cap_x + 4.0, y + 4.0, g.cap_w - 8.0, 1.5],
                 t.background.alpha(0.4),
@@ -2228,15 +2255,13 @@ fn paint_strip(
     };
     let mut shape = Shape::with_capacity(96).rect([0.0, 0.0, width, height], base);
     if WORKSPACE {
-        let header = if master || selected { t.accent } else { color };
-        let opacity = if selected {
-            0.13
-        } else if master {
-            0.085
-        } else {
-            0.038
-        };
+        let header = if master { t.accent } else { color };
+        let opacity = if selected { 0.19 } else { 0.085 };
         shape = shape.rect([0.0, 0.0, width, HEADER_H], header.alpha(opacity));
+        shape = shape.rect([0., HEADER_H - 1., width, 1.], header.alpha(0.36));
+        if selected && !master {
+            shape = shape.rect([0., 3., 2., height - 3.], t.accent);
+        }
         if master {
             shape = shape.rect([0.0, 0.0, 1.0, height], t.accent.alpha(0.55));
         }
@@ -3898,6 +3923,8 @@ fn strip(
         .copied()
         .unwrap_or_default();
     let volume_target = Target::Volume(id);
+    let hold_db = meter.hold_db();
+    let peak = hold_db[0].max(hold_db[1]);
     let volume_db = channel.map_or_else(
         || s.song.doc().master().volume_db(),
         |(_, track)| track.volume_db(),
@@ -4001,10 +4028,17 @@ fn strip(
         } else {
             12.0
         };
+        let compact_peak;
         let tag = if WORKSPACE && !g.sections.peak_visible && meter.clipped() {
             ("CLIP", t.danger)
         } else if WORKSPACE && !g.sections.peak_visible && !meter.available() {
             ("PK N/A", t.secondary)
+        } else if WORKSPACE && !g.sections.peak_visible && peak > -60. {
+            compact_peak = format!("PK {peak:.0}");
+            (
+                compact_peak.as_str(),
+                if peak >= -6. { t.warning } else { t.text },
+            )
         } else if kind == ChannelKind::Instrument {
             (kind.tag(), t.accent)
         } else {
@@ -4012,7 +4046,7 @@ fn strip(
         };
         body = body
             .child(
-                text(tag.0)
+                text(tag.0.to_owned())
                     .font(MICRO)
                     .color(tag.1)
                     .w(38.0)
@@ -4385,8 +4419,6 @@ fn strip(
         ));
     }
 
-    let hold_db = meter.hold_db();
-    let peak = hold_db[0].max(hold_db[1]);
     let value = if !meter.available() {
         "N/A".to_owned()
     } else if meter.clipped() && !WORKSPACE {
@@ -4452,6 +4484,8 @@ fn strip(
                 })
                 .child(text(value).font(SMALL_NUMBER).color(if meter.clipped() {
                     t.danger
+                } else if meter.available() && peak >= -6.0 {
+                    t.warning
                 } else if meter.available() {
                     t.text
                 } else {

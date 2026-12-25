@@ -4,7 +4,7 @@
 use super::*;
 
 const SCALE: TextStyle = TextStyle::new(10.0, 550.0).mono().lh(12.0);
-const MARKS: [(f32, &str); 15] = [
+const MARKS: [(f32, &str); 19] = [
     (0.0, "0"),
     (-24.0, "-24"),
     (f32::NEG_INFINITY, "-∞"),
@@ -20,6 +20,10 @@ const MARKS: [(f32, &str); 15] = [
     (-9.0, "-9"),
     (-30.0, "-30"),
     (-42.0, "-42"),
+    (-1.0, "-1"),
+    (1.0, "+1"),
+    (-15.0, "-15"),
+    (-21.0, "-21"),
 ];
 
 #[derive(Clone, Copy)]
@@ -77,6 +81,9 @@ pub(super) fn rulers(mut shape: Shape, g: Geometry, height: f32, t: Tokens) -> (
             right - 6.0
         };
         let color = if unity { t.accent } else { t.secondary };
+        if unity && label.is_some() {
+            shape = shape.rounded_rect([left - 13., y - 6., 13., 12.], 3., t.accent.alpha(0.17));
+        }
         shape = shape.line(
             [left, y],
             [
@@ -92,9 +99,9 @@ pub(super) fn rulers(mut shape: Shape, g: Geometry, height: f32, t: Tokens) -> (
             if unity {
                 color
             } else if label.is_some() {
-                color.alpha(0.50)
+                color.alpha(0.72)
             } else {
-                t.stroke
+                t.secondary.alpha(0.42)
             },
         );
         if let Some(label) = label {

@@ -782,7 +782,7 @@ impl Palette {
         // Compact tier: below 1000xscale the fixed transport cluster
         // collides with the edit transport anchored at w-158 (at the 640
         // floor the stop button and position readout overflow the panel).
-        // Identity text and the BPM readout hide, and the cluster slides
+        // Identity text hides, and the cluster slides
         // left into the freed space, ending ahead of w-158 at the floor.
         let narrow = w < 1000. * u;
         if !narrow {
@@ -804,30 +804,6 @@ impl Palette {
                         .truncate_middle()
                         .help(help.clone())
                         .absolute(180. * u, if show_title { 40. * u } else { 48. * u }),
-                )
-                .child(
-                    self.label(
-                        format!("{:.1} BPM    /    4/4", s.song.doc().tempo().get()),
-                        13.,
-                        650.,
-                        self.accent,
-                    )
-                    .key("tempo-readout")
-                    // The entry replaces the +/- buttons, not this label. A
-                    // second down here must not blur (and discard) the draft.
-                    .preserve_focus_on_press(s.edit.tempo_entry.is_some())
-                    .on_press(|s: &mut Studio, tx: &mut rune::Tx| {
-                        if let Some(entry) = &mut s.edit.tempo_entry {
-                            if entry.preedit().is_none() {
-                                entry.set_selection(0, entry.text.len());
-                            }
-                        } else {
-                            super::edit::begin_tempo(s, tx);
-                        }
-                        // An already mounted input won't run on_mount again.
-                        tx.focus("tempo-entry", false);
-                    })
-                    .absolute(390. * u, 50. * u),
                 );
             if show_title {
                 head = head.child(
@@ -840,6 +816,32 @@ impl Palette {
                 );
             }
         }
+        let tempo_x = if narrow { 54. } else { 390. };
+        head = head.child(
+            self.label(
+                format!("{:.1} BPM    /    4/4", s.song.doc().tempo().get()),
+                13.,
+                650.,
+                self.accent,
+            )
+            .key("tempo-readout")
+            // The entry replaces the +/- buttons, not this label. A
+            // second down here must not blur (and discard) the draft.
+            .preserve_focus_on_press(s.edit.tempo_entry.is_some())
+            .on_press(|s: &mut Studio, tx: &mut rune::Tx| {
+                if let Some(entry) = &mut s.edit.tempo_entry {
+                    if entry.preedit().is_none() {
+                        entry.set_selection(0, entry.text.len());
+                    }
+                } else {
+                    super::edit::begin_tempo(s, tx);
+                }
+                // An already mounted input won't run on_mount again.
+                tx.focus("tempo-entry", false);
+            })
+            .help("Click to enter a tempo in beats per minute")
+            .absolute(tempo_x * u, 50. * u),
+        );
         let (play_x, pos_x) = if narrow { (180., 321.) } else { (530., 671.) };
         let [stop_x, stop_y, _, _] = stop_bounds(w, u);
         head = head
@@ -859,12 +861,36 @@ impl Palette {
                     .absolute(stop_x, stop_y),
             );
         if !narrow || w >= 620. * u {
+            s.beat_spacing.set(30. * u);
+            s.sync_beat_marker();
+            let mut beats = el()
+                .size(120. * u, 4. * u)
+                .absolute(pos_x * u, 69. * u)
+                .a11y_hidden();
+            for i in 0..4 {
+                beats = beats.child(
+                    el().size(27. * u, 4. * u)
+                        .radius(2. * u)
+                        .fill(self.grid)
+                        .absolute(30. * i as f32 * u, 0.),
+                );
+            }
             head = head.child(
-                self.label("001.1    /    – dB", 12., 650., self.accent)
+                beats.child(
+                    el().size(27. * u, 4. * u)
+                        .radius(2. * u)
+                        .absolute(0., 0.)
+                        .fill(self.accent)
+                        .live_offset(&s.beat_marker),
+                ),
+            );
+            head = head.child(
+                self.label("001.1    /    – dB", 13., 700., self.ink)
                     .key("transport-position")
                     .size(125. * u, 20. * u)
                     .live_text(&s.readout)
-                    .absolute(pos_x * u, 50. * u),
+                    .help("Bar and beat / stereo master peak. The four marks follow the beat.")
+                    .absolute(pos_x * u, 45. * u),
             );
         }
         let meter_width = (w - 980. * u).clamp(0., 230. * u);
@@ -877,7 +903,7 @@ impl Palette {
                     .absolute(800. * u, y)
                     .fill(self.grid)
                     .clip_soft(1.);
-                if s.playing {
+                if s.playing || crate::forge::monitor_live(s) {
                     meter = meter.child(
                         el().size(meter_width, 5. * u)
                             .absolute(0., 0.)
@@ -2634,15 +2660,83 @@ impl Palette {
             } else {
                 "−∞ dB".into()
             };
-            panel = panel
-                .child(
-                    self.label(scope, 11.5, 550., self.dim)
-                        .absolute(14. * u, y + 6. * u),
-                )
-                .child(
+            panel = panel.child(
+                self.label(scope, 11.5, 550., self.dim)
+                    .absolute(14. * u, y + 6. * u),
+            );
+            if row == 0 {
+                let ceiling = rizz_core::document::MAX_CLIP_GAIN_DB;
+                let readout = rune::LiveText::new(value.as_str());
+                let original = value.clone();
+                let owner = s.song.doc().clone();
+                // A replacement inspector must not inherit a captured pointer.
+                let drag_key = format!("gain-drag-{id:?}-{revision}-{:p}", &*owner);
+                let fraction = (db.max(floor) - floor) / (ceiling - floor);
+                panel = panel.child(
+                    el().key(drag_key)
+                        .size(72. * u, 28. * u)
+                        .fill(self.grid)
+                        .hover_fill(self.control_hover())
+                        .help("Drag left or right for clip gain. Hold Shift for fine control.")
+                        .child(
+                            self.label(&value, 12., 650., self.ink)
+                                .live_text(&readout)
+                                .w(70. * u)
+                                .absolute(2. * u, 4. * u),
+                        )
+                        .child(
+                            el().size(72. * u * fraction, 3. * u)
+                                .fill(self.accent)
+                                .absolute(0., 25. * u),
+                        )
+                        .pointer_buttons([rune::PointerButton::Primary])
+                        .on_drag(move |s: &mut Studio, d, tx| {
+                            let valid = s.song.ctl.document_revision() == revision
+                                && std::sync::Arc::ptr_eq(&owner, s.song.doc())
+                                && s.song.doc().tracks().get(s.track).is_some_and(|t| {
+                                    t.id() == track
+                                        && t.clips().get(s.clip).is_some_and(|c| c.id() == id)
+                                });
+                            if d.phase == rune::Phase::Down {
+                                d.data = 1.;
+                            }
+                            if !valid || d.cancelled() || d.data != 1. {
+                                d.data = 0.;
+                                readout.set(original.clone());
+                                return;
+                            }
+                            let stride = if d.press_mods().shift { 8. } else { 1. };
+                            let ticks = (d.dx / (u * stride)).round();
+                            let raw = db.max(floor) + ticks / 10.;
+                            let next = if ticks == 0. {
+                                db
+                            } else if raw < floor {
+                                f32::NEG_INFINITY
+                            } else {
+                                raw.min(ceiling)
+                            };
+                            if d.phase == rune::Phase::Up {
+                                readout.set(original.clone());
+                                if next != db {
+                                    s.run(|ctl| ctl.set_clip_gain(id, next));
+                                }
+                            } else {
+                                readout.set(if next.is_finite() {
+                                    format!("{next:+.1} dB")
+                                } else {
+                                    "−∞ dB".to_owned()
+                                });
+                                tx.live_only();
+                            }
+                        })
+                        .absolute(85. * u, y),
+                );
+            } else {
+                panel = panel.child(
                     self.label(&value, 12., 650., self.ink)
                         .absolute(95. * u, y + 6. * u),
                 );
+            }
             let step = move |s: &mut Studio, delta: f32| {
                 let next = if db < floor && delta > 0. {
                     floor
@@ -3406,6 +3500,33 @@ mod tests {
     }
 
     #[test]
+    fn gain_drag_cancels_and_commits_only_on_release() -> anyhow::Result<()> {
+        let mut rt = inspector_runtime()?;
+        rt.frame(0.016);
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let gain = |s: &Studio| {
+            s.song.doc().tracks()[s.track].clips()[s.clip]
+                .gain_db()
+                .get()
+        };
+        let initial = gain(&rt.state);
+        rt.pointer_down(110., 90.);
+        rt.pointer_move(130., 90.);
+        rt.cancel_pointer();
+        rt.frame(0.016);
+        assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.pointer_down(110., 90.);
+        rt.pointer_move(120., 90.);
+        rt.pointer_move(125., 90.);
+        assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.pointer_up(125., 90.);
+        assert_eq!(gain(&rt.state), initial + 1.5);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        Ok(())
+    }
+
+    #[test]
     fn inspector_sample_line_distinguishes_samples_from_bars() -> anyhow::Result<()> {
         let mut rt = inspector_runtime()?;
         rt.frame(0.);
@@ -3592,6 +3713,8 @@ mod tests {
                 .rect
         };
         let down = rect("tracks-down");
+        let tempo = rect("tempo-readout");
+        assert!(tempo[0] + tempo[2] <= rect("play")[0]);
         let record = rect("record-here");
         assert!(down[0] + down[2] <= record[0]);
         assert!(record[0] + record[2] <= rect("zoom-out")[0]);

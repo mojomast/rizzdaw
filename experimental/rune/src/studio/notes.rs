@@ -89,6 +89,7 @@ struct NotesTiers {
     scale_lock: bool,
     scale_fold: bool,
     octave_controls: bool,
+    direct_step: bool,
 }
 
 impl NotesTiers {
@@ -761,11 +762,16 @@ impl Gate {
 }
 
 fn cycle_gate(s: &mut Studio) {
-    s.notes.gate = match s.notes.gate {
+    let next = match s.notes.gate {
         Gate::Full => Gate::ThreeQuarter,
         Gate::ThreeQuarter => Gate::Half,
         Gate::Half => Gate::Full,
     };
+    set_gate(s, next);
+}
+
+fn set_gate(s: &mut Studio, gate: Gate) {
+    s.notes.gate = gate;
     let advance = s.notes.step_duration.unwrap_or(480);
     s.notice = match s.notes.gate.ticks(advance) {
         Some(ticks) => format!("Gate {ticks} ticks · advance {advance} ticks"),
@@ -806,6 +812,18 @@ impl Stamp {
         }
     }
 }
+
+const CHORD_OPTIONS: [(&str, Stamp); 4] = [
+    ("notes-pick-single", Stamp::Single),
+    ("notes-pick-major", Stamp::Major),
+    ("notes-pick-minor", Stamp::Minor),
+    ("notes-pick-seventh", Stamp::Dominant),
+];
+const GATE_OPTIONS: [(&str, Gate); 3] = [
+    ("notes-pick-full", Gate::Full),
+    ("notes-pick-three-quarter", Gate::ThreeQuarter),
+    ("notes-pick-half", Gate::Half),
+];
 
 fn cycle_stamp(s: &mut Studio) {
     let next = match s.notes.stamp {
@@ -2096,7 +2114,13 @@ fn toolbar_model(s: &Studio) -> Vec<(String, bool)> {
             tick > s.song.ctl.midi_window(clip).start,
         ));
         items.push(("notes-chord".to_owned(), true));
+        if tiers.direct_step {
+            items.extend(CHORD_OPTIONS.map(|(key, _)| (key.to_owned(), true)));
+        }
         items.push(("notes-step-gate".to_owned(), true));
+        if tiers.direct_step {
+            items.extend(GATE_OPTIONS.map(|(key, _)| (key.to_owned(), true)));
+        }
         if tiers.key_controls && s.notes.stamp != Stamp::Single {
             items.push(("notes-inversion".to_owned(), true));
         }
@@ -2212,6 +2236,12 @@ fn toolbar_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     let items = toolbar_model(s);
+    if s.notes.toolbar_cursor.as_deref().is_some_and(|old| {
+        old.starts_with("notes-pick-") && !items.iter().any(|(key, _)| key == old)
+    }) && matches!(&event.key, rune::Key::Enter | rune::Key::Text(_))
+    {
+        return true;
+    }
     if let Some(
         old @ ("notes-edge"
         | "notes-ghost-track"
@@ -2470,6 +2500,15 @@ fn activate_toolbar(s: &mut Studio, tx: &mut Tx, key: &str) -> bool {
         }
         "notes-step-insert" => {
             step_insert(s);
+            tx.instant();
+            true
+        }
+        option if option.starts_with("notes-pick-") => {
+            if let Some((_, stamp)) = CHORD_OPTIONS.into_iter().find(|(id, _)| *id == option) {
+                set_stamp(s, stamp);
+            } else if let Some((_, gate)) = GATE_OPTIONS.into_iter().find(|(id, _)| *id == option) {
+                set_gate(s, gate);
+            }
             tx.instant();
             true
         }
@@ -2890,12 +2929,14 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let scale_lock = key_controls && w >= 1338. * u;
     let scale_fold = key_controls && w >= 1396. * u;
     let octave_controls = w >= 1420. * u;
+    let direct_step = w >= 1700. * u && !cramped;
+    let step_extra = if direct_step { 280. } else { 0. };
     let selection_x = if narrow {
         16.
     } else if octave_controls {
         // Clear the octave buttons (912..1004) and the progression button
         // (1012..1092) so the selected-note summary never paints beneath it.
-        1100.
+        1100. + step_extra
     } else if key_controls && s.notes.stamp != Stamp::Single {
         916.
     } else {
@@ -3002,6 +3043,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         scale_lock,
         scale_fold,
         octave_controls,
+        direct_step,
         rows: if cramped {
             12
         } else if compact {
@@ -4823,9 +4865,9 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             toolbar_wire(
                 p.control(
                     "notes-chord",
-                    &chord_face,
+                    if direct_step { "Chord" } else { &chord_face },
                     50.,
-                    s.notes.stamp != Stamp::Single,
+                    !direct_step && s.notes.stamp != Stamp::Single,
                     cycle_stamp,
                 )
                 .label(format!(
@@ -4837,12 +4879,56 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             )
             .absolute(574. * u, y - 36. * u),
         );
+        if direct_step {
+            for (i, (key, stamp)) in CHORD_OPTIONS.into_iter().enumerate() {
+                let (face, name, _) = stamp.shape();
+                let active = stamp == s.notes.stamp;
+                toolbar = toolbar.child(
+                    toolbar_wire(
+                        p.control(key, face, 36., active, move |s| set_stamp(s, stamp))
+                            .label(format!(
+                                "Chord: {name}{}",
+                                if active { ", selected" } else { "" }
+                            )),
+                        key,
+                        cursor_key.as_deref() == Some(key),
+                        p.accent,
+                    )
+                    .absolute((628. + 39. * i as f32) * u, y - 36. * u),
+                );
+            }
+            for (i, (key, gate)) in GATE_OPTIONS.into_iter().enumerate() {
+                let (n, d) = gate.fraction();
+                let active = gate == s.notes.gate;
+                let length = gate.ticks(step_duration).map_or_else(
+                    || "requires whole ticks".to_owned(),
+                    |ticks| format!("{ticks} ticks"),
+                );
+                toolbar = toolbar.child(
+                    toolbar_wire(
+                        p.control(key, &format!("{n}/{d}"), 37., active, move |s| {
+                            set_gate(s, gate)
+                        })
+                        .label(format!(
+                            "Gate {n}/{d}: {length}{}",
+                            if active { ", selected" } else { "" }
+                        ))
+                        .help(length),
+                        key,
+                        cursor_key.as_deref() == Some(key),
+                        p.accent,
+                    )
+                    .absolute((832. + 40. * i as f32) * u, y - 36. * u),
+                );
+            }
+        }
         let (num, den) = s.notes.gate.fraction();
+        let gate_face = format!("{num}/{den}");
         toolbar=toolbar.child(toolbar_wire(
-            p.control("notes-step-gate",&format!("{num}/{den}"),40.,s.notes.gate!=Gate::Full,cycle_gate)
+            p.control("notes-step-gate",if direct_step { "Gate" } else { &gate_face },40.,!direct_step && s.notes.gate!=Gate::Full,cycle_gate)
                 .label(format!("Gate {num}/{den} of the {step_duration} tick advance. Cycle full, three-quarter and half. O picks up the selected note onset.")),
             "notes-step-gate",cursor_key.as_deref()==Some("notes-step-gate"),p.accent,
-        ).absolute(630.*u,y-36.*u));
+        ).absolute(if direct_step { 788. } else { 630. } * u,y-36.*u));
         if tiers.key_controls && s.notes.stamp != Stamp::Single {
             let names = if tones.iter().any(|&key| key > 127) {
                 if step_key < 0 {
@@ -4884,7 +4970,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     cursor_key.as_deref() == Some("notes-inversion"),
                     p.accent,
                 )
-                .absolute(768. * u, y - 36. * u),
+                .absolute((768. + step_extra) * u, y - 36. * u),
             );
         }
         if tiers.octave_controls {
@@ -4917,7 +5003,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         cursor_key.as_deref() == Some(key),
                         p.accent,
                     )
-                    .absolute((912. + 48. * j as f32) * u, y - 36. * u),
+                    .absolute((912. + step_extra + 48. * j as f32) * u, y - 36. * u),
                 );
             }
         }
@@ -4939,7 +5025,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     cursor_key.as_deref() == Some(progression::BUTTON),
                     p.accent,
                 )
-                .absolute(1012. * u, y - 36. * u),
+                .absolute((1012. + step_extra) * u, y - 36. * u),
             );
         }
         let bar = cursor / BAR + 1;
@@ -4972,7 +5058,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             )
             .size((w - 990. * u).min(90. * u), 18. * u)
             .truncate()
-            .absolute(676. * u, y - 30. * u),
+            .absolute((676. + step_extra) * u, y - 30. * u),
         );
     }
     if !cramped {
@@ -6454,6 +6540,61 @@ mod tests {
             (1920., 1080.),
             Env::new(true, 1.),
         ))
+    }
+
+    #[test]
+    fn direct_step_options_rove_without_writing_and_compact_still_cycles() -> anyhow::Result<()> {
+        let mut rt = step_runtime()?;
+        rt.frame(0.);
+        let before = rt.state.song.doc().clone();
+        rt.click("notes-pick-minor");
+        rt.frame(0.016);
+        rt.click("notes-pick-half");
+        rt.frame(0.016);
+        assert!(rt.state.notes.stamp == Stamp::Minor);
+        assert_eq!(rt.state.notes.gate.ticks(480), Some(240));
+        rt.update(|_, tx| tx.focus("notes-toolbar", true));
+        rt.frame(0.016);
+        key(&mut rt, rune::Key::Left);
+        key(&mut rt, rune::Key::Enter);
+        assert_eq!(rt.state.notes.gate.ticks(480), Some(360));
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        let mut right = 0.;
+        for id in [
+            "notes-chord",
+            "notes-pick-single",
+            "notes-pick-major",
+            "notes-pick-minor",
+            "notes-pick-seventh",
+            "notes-step-gate",
+            "notes-pick-full",
+            "notes-pick-three-quarter",
+            "notes-pick-half",
+            "notes-inversion",
+            "notes-octave-down",
+            "notes-octave-up",
+            progression::BUTTON,
+            "notes-new-velocity--10",
+        ] {
+            let rect = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(id) && !e.exiting)
+                .unwrap()
+                .rect;
+            assert!(rect[0] >= right, "overlap at {id}");
+            right = rect[0] + rect[2];
+        }
+        let mut compact = studio_runtime_sized(1200., 620.)?;
+        compact.frame(0.);
+        assert!(compact.find("notes-pick-minor").is_none());
+        compact.click("notes-chord");
+        compact.frame(0.016);
+        compact.click("notes-step-gate");
+        compact.frame(0.016);
+        assert!(compact.state.notes.stamp == Stamp::Major);
+        assert!(compact.state.notes.gate == Gate::ThreeQuarter);
+        Ok(())
     }
 
     fn step_grid(s: &Studio) -> rizzdaw_rune::controller::Grid {

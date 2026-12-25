@@ -244,6 +244,8 @@ pub struct Studio {
     fit: fit::State,
     cursor: Live<[f32; 2]>,
     readout: LiveText,
+    beat_marker: Live<[f32; 2]>,
+    beat_spacing: Cell<f32>,
     viewport: Cell<(f32, f32, f32)>,
     playing: bool,
     position: i64,
@@ -600,6 +602,8 @@ impl Studio {
             fit: fit::State::default(),
             cursor: Live::new([0., 0.]),
             readout: LiveText::new("001.1    /    – dB"),
+            beat_marker: Live::new([0., 0.]),
+            beat_spacing: Cell::new(0.),
             viewport: Cell::default(),
             playing: false,
             position: 0,
@@ -946,7 +950,14 @@ impl Studio {
         }
     }
 
+    fn sync_beat_marker(&self) {
+        let beat = (self.position.max(0) / rizz_core::PPQ) % 4;
+        self.beat_marker
+            .set([beat as f32 * self.beat_spacing.get(), 0.]);
+    }
+
     fn cursor_position(&self) {
+        self.sync_beat_marker();
         #[cfg(feature = "workspace-experimental")]
         if workspace::mounted(self, workspace::Panel::Notes)
             || self.page == Page::Notes
