@@ -619,6 +619,12 @@ fn control_row_unsupported<S: Host + 'static>(t: Tokens, p: &super::descriptor::
     // group description — the row is never a tab stop (inert), but browsing
     // assistive technology hears the exact current value and range, so the
     // unsupported truth is fully inspectable without focus.
+    // U51: `.disabled(true)` cascades focusability removal onto children,
+    // which would make the repair button keyboard-unreachable exactly when
+    // it exists. While no edit pends there is nothing to operate and the
+    // row stays fully disabled; once the repair affordance mounts, the row
+    // keeps its dimmed presentation through color alone so the button can
+    // take keyboard focus. The row itself never gains a mutation path.
     let mut row_el = col()
         .key(format!("manifold-unsupported-{}", p.key))
         .role("group")
@@ -627,7 +633,7 @@ fn control_row_unsupported<S: Host + 'static>(t: Tokens, p: &super::descriptor::
         .fill(t.panel)
         .radius(6.0)
         .border(1.0, t.stroke)
-        .disabled(true)
+        .disabled(!pending_edit)
         .label(format!("{} — not supported by this device", p.label))
         .description(format!(
             "current value {}, range {}..={}, control unavailable because the connected device does not support it",
@@ -662,7 +668,14 @@ fn control_row_unsupported<S: Host + 'static>(t: Tokens, p: &super::descriptor::
             button::<S>(t, "Revert unsaved edit", true)
                 .key(format!("manifold-revert-{}", p.key))
                 .label(caption)
-                .on_press(move |s: &mut S| dispatch(s, Action::RevertDraftEdit(slot))),
+                .on_press(move |s: &mut S, tx: &mut rune::Tx| {
+                    dispatch(s, Action::RevertDraftEdit(slot));
+                    // U51: the button unmounts with the repair — focus must
+                    // never strand on it. The control cursor row always
+                    // exists and is always focusable (the cursor never rests
+                    // on an unsupported control), so it is the exact target.
+                    focus_cursor::<S>(s, tx);
+                }),
         );
     }
     row_el

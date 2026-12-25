@@ -4986,3 +4986,129 @@ fn u48_panel_offers_revert_only_while_edit_pends_and_click_repairs() {
         "affordance disappears once nothing pends"
     );
 }
+
+/// Shared setup for U51–53: pend an edit on grainEnvelope while supported,
+/// then narrow support so it becomes an unsupported pending edit.
+fn pend_unsupported_edit(rt: &mut Runtime<Preview>, param: usize, value: f32) {
+    open_granular(rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param, value }).unwrap();
+    supply_partial_support(rt);
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+}
+
+#[test]
+fn u51_keyboard_activation_repairs_and_focus_lands_on_cursor_row() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    pend_unsupported_edit(&mut rt, 5, 0.7);
+    // Focus the revert button directly and activate with Enter — the
+    // keyboard path must be exactly as capable as the pointer path.
+    rt.update(|_s, tx| tx.focus("manifold-revert-grainEnvelope".to_owned(), true));
+    rt.frame(0.016);
+    assert_eq!(
+        focused_key(&rt).as_deref(),
+        Some("manifold-revert-grainEnvelope"),
+        "revert button is keyboard-focusable"
+    );
+    let revision_before = rt.state.manifold.instance(InstanceId(2)).unwrap().revision;
+    key(&mut rt, Key::Enter);
+    rt.settle_all();
+    let draft = rt.state.manifold.editor.as_ref().unwrap().draft;
+    let applied = rt.state.manifold.instance(InstanceId(2)).unwrap().applied;
+    assert_eq!(draft[5], applied[5], "Enter repaired the draft slot");
+    assert_eq!(
+        rt.state.manifold.instance(InstanceId(2)).unwrap().revision,
+        revision_before,
+        "keyboard repair is not a device write"
+    );
+    // Focus after repair: the button is gone — focus must rest on the
+    // control cursor row, never stranded on the unmounted key.
+    rt.frame(0.016);
+    rt.settle_all();
+    let focus = focused_key(&rt);
+    assert!(
+        focus.as_deref().is_some_and(|k| k.starts_with("manifold-param-")),
+        "focus landed on a control row, not stranded: {focus:?}"
+    );
+    assert_ne!(
+        focus.as_deref(),
+        Some("manifold-revert-grainEnvelope"),
+        "focus never strands on the unmounted repair button"
+    );
+}
+
+#[test]
+fn u52_compact_layout_offers_and_operates_the_same_repair() {
+    let mut rt = compact_runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    pend_unsupported_edit(&mut rt, 5, 0.7);
+    assert!(
+        rt.find("manifold-revert-grainEnvelope").is_some(),
+        "compact layout mounts the revert affordance"
+    );
+    click_scrolled(&mut rt, "manifold-revert-grainEnvelope");
+    rt.settle_all();
+    let draft = rt.state.manifold.editor.as_ref().unwrap().draft;
+    let applied = rt.state.manifold.instance(InstanceId(2)).unwrap().applied;
+    assert_eq!(draft[5], applied[5], "compact pointer repair exact");
+}
+
+#[test]
+fn u53_reverting_two_unsupported_keys_then_one_apply_emits_remaining_exactly_once() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    // Three edits: grainSize (stays supported), grainEnvelope + gateRelease
+    // (both become unsupported under partial support).
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 0, value: 120.0 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 5, value: 0.7 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 6, value: 40.0 }).unwrap();
+    supply_partial_support(&mut rt);
+    assert!(manifold::reduce(&mut rt.state.manifold, Action::Apply).is_err(), "mixed batch refuses");
+    // Repair BOTH unsupported keys one at a time — unrelated edits survive each.
+    manifold::reduce(&mut rt.state.manifold, Action::RevertDraftEdit(5)).unwrap();
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft[0], 120.0, "first revert preserves grainSize edit");
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft[6], 40.0, "first revert preserves gateRelease edit");
+    manifold::reduce(&mut rt.state.manifold, Action::RevertDraftEdit(6)).unwrap();
+    let revision_before = rt.state.manifold.instance(InstanceId(2)).unwrap().revision;
+    let intents = manifold::reduce(&mut rt.state.manifold, Action::Apply).unwrap();
+    assert_eq!(intents.len(), 1, "exactly the surviving supported edit emits: {intents:?}");
+    assert!(
+        matches!(intents[0], manifold::Intent::SetParam { key: "grainSize", value, .. } if value == 120.0),
+        "the single intent is grainSize exactly: {:?}",
+        intents[0]
+    );
+    let instance = rt.state.manifold.instance(InstanceId(2)).unwrap();
+    assert_eq!(instance.revision, revision_before + 1, "exactly one Apply commit");
+    assert_eq!(instance.applied[0], 120.0);
+    assert_ne!(instance.applied[5], 0.7, "reverted envelope never written");
+    assert_ne!(instance.applied[6], 40.0, "reverted release never written");
+}
+
+#[test]
+fn u51_stale_owner_refusal_through_the_mounted_button_writes_nothing() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    pend_unsupported_edit(&mut rt, 5, 0.7);
+    // Host replacement arrives — the draft owner is gone.
+    rt.state.manifold.editor.as_mut().unwrap().stale = true;
+    rt.invalidate();
+    rt.frame(0.016);
+    rt.settle_all();
+    let draft_before = rt.state.manifold.editor.as_ref().unwrap().draft;
+    let revision_before = rt.state.manifold.instance(InstanceId(2)).unwrap().revision;
+    click_scrolled(&mut rt, "manifold-revert-grainEnvelope");
+    rt.settle_all();
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft, draft_before, "stale-owner click mutated nothing");
+    assert_eq!(
+        rt.state.manifold.instance(InstanceId(2)).unwrap().revision,
+        revision_before,
+        "no write, no commit"
+    );
+}
