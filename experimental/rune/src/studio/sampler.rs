@@ -208,8 +208,24 @@ fn print(s: &mut Studio, source: Source, single: bool) {
 }
 
 pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
-    view_inner(s, p, w, h)
-        .accepts_payload(|_: &Studio, payload| payload.is::<super::browser::BrowserFileDrag>())
+    // Keep the sixteen hit targets and the five pad controls usable in a small dock.
+    let width = w.max(1040. * p.scale);
+    let height = h.max(460. * p.scale);
+    let mut body = view_inner(s, p, width, height).min_w(width).min_h(height);
+    if width > w {
+        body = rune::row()
+            .size(w, height)
+            .min_h(height)
+            .scroll_x()
+            .child(body);
+    }
+    if height > h {
+        body = rune::col()
+            .size(w, h)
+            .scroll(rune::ScrollSpec::default())
+            .child(body);
+    }
+    body.accepts_payload(|_: &Studio, payload| payload.is::<super::browser::BrowserFileDrag>())
         .on_payload_drop_as(
             |s: &mut Studio,
              drag: &super::browser::BrowserFileDrag,
@@ -644,9 +660,8 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             );
         }
     }
-    let wide = w >= 1000. * u;
-    let left = if wide { 244. } else { 20. };
-    if wide {
+    let left = 244.;
+    {
         panel = panel.child(
             p.label("Tap to place · repeat to clear", 13., 650., p.dim)
                 .absolute(20. * u, y + 94. * u),
