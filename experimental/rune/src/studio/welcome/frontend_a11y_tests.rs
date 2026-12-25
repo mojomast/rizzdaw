@@ -286,51 +286,178 @@ fn missing_recent(root: &Path) -> Result<()> {
     Ok(())
 }
 
+// Item 4 — keyboard-only traversal: the whole ring is reachable, cycling,
+// and never dead-ends; every focused control shows visible keyboard focus.
 #[test]
-fn probe_compact_positions() -> Result<()> {
+fn keyboard_ring_complete_no_dead_ends() -> Result<()> {
     isolated_case(
-        "welcome::frontend_a11y_tests::probe_compact_positions",
-        probe_positions,
+        "welcome::frontend_a11y_tests::keyboard_ring_complete_no_dead_ends",
+        ring_audit,
     )
 }
 
-fn probe_positions(root: &Path) -> Result<()> {
+fn ring_audit(root: &Path) -> Result<()> {
     let seed = Controller::create(&root.join("Backdrop.rizz"))?;
-    let mut rt = runtime(blank_studio(&seed)?, (480., 400.));
+    let recent = root.join("Ring Recent.rizz");
+    Controller::create(&recent)?;
+    for size in [(1280., 800.), (480., 400.)] {
+        let mut s = blank_studio(&seed)?;
+        s.layout.recents.record(&recent);
+        let mut rt = runtime(s, size);
+        settle(&mut rt)?;
+        // Every focusable, enabled control mounted in the tree is part of the
+        // contract — the ring must visit all of them, whoever they are.
+        let mut expected: Vec<String> = rt
+            .elements()
+            .iter()
+            .filter(|e| e.focusable && !e.disabled && e.key.is_some())
+            .filter_map(|e| e.key.clone())
+            .collect();
+        expected.sort();
+        expected.dedup();
+        anyhow::ensure!(!expected.is_empty(), "no welcome focusables at {size:?}");
+        // Walk two full passes: focus must move on every Tab, never strand
+        // outside the ring, and the sequence must be a clean cycle.
+        rt.update(|_, tx| tx.focus("welcome-enter", true));
+        rt.frame(0.016);
+        let mut sequence: Vec<String> = Vec::new();
+        let mut stuck = 0usize;
+        for _ in 0..160 {
+            let before = rt.presented_focus_key().map(str::to_owned);
+            let event = rune::KeyEvent::from(rune::Key::Tab);
+            rt.key(event.clone());
+            rt.key_up(event);
+            rt.frame(0.016);
+            let after = rt.presented_focus_key().map(str::to_owned);
+            match (&before, &after) {
+                (Some(b), Some(a)) if b == a => stuck += 1,
+                _ => {}
+            }
+            if let Some(a) = after {
+                sequence.push(a);
+            }
+        }
+        anyhow::ensure!(
+            stuck == 0,
+            "Tab stuck on the same control {stuck} times at {size:?}"
+        );
+        let visited: std::collections::BTreeSet<_> = sequence.iter().cloned().collect();
+        for want in &expected {
+            anyhow::ensure!(
+                visited.contains(want),
+                "focusable {want} never reached by keyboard at {size:?}"
+            );
+        }
+        // No focus stop may land outside the mounted focusable controls
+        // (a dead end into hidden or inert chrome).
+        let members: std::collections::BTreeSet<_> = expected.iter().cloned().collect();
+        for stop in &sequence {
+            anyhow::ensure!(
+                members.contains(stop),
+                "keyboard focus escaped to unmounted or inert {stop} at {size:?}"
+            );
+        }
+        // Visible focus: the presented focus target reports focused +
+        // focus-visible in the tree (the ring is painted, not just logical).
+        rt.update(|_, tx| tx.focus("welcome-open", true));
+        rt.frame(0.016);
+        anyhow::ensure!(
+            rt.elements().iter().any(|e| {
+                e.key.as_deref() == Some("welcome-open") && e.focused && e.focus_visible
+            }),
+            "welcome-open has no visible keyboard focus indication at {size:?}"
+        );
+    }
+    Ok(())
+}
+
+// Item 5 — modal dismissal returns focus to the initiating control.
+#[test]
+fn modal_dismissal_returns_focus() -> Result<()> {
+    isolated_case(
+        "welcome::frontend_a11y_tests::modal_dismissal_returns_focus",
+        modal_focus,
+    )
+}
+
+fn genuine_checkpoint(project: &Path) -> Result<()> {
+    // A real autosave checkpoint written by the actual Recovery worker — the
+    // scan only offers these, never bare copies with invented names.
+    use rizzdaw_rune::controller::recovery::Recovery;
+    let mut ctl = Controller::open(project, true)?;
+    ctl.set_tempo(131.)?;
+    let mut recovery = Recovery::default();
+    anyhow::ensure!(
+        recovery.snapshot(&ctl)?,
+        "snapshot must accept a dirty edit"
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let _ = recovery.tick(&ctl);
+        let written = project
+            .parent()
+            .unwrap()
+            .read_dir()?
+            .flatten()
+            .map(|e| e.path())
+            .any(|p| {
+                let name = p.file_name().unwrap().to_string_lossy().to_string();
+                name.starts_with(&format!(
+                    "{}.rune_",
+                    project.file_name().unwrap().to_string_lossy()
+                )) && name.ends_with(".rizz")
+            });
+        if written {
+            return Ok(());
+        }
+        anyhow::ensure!(Instant::now() < deadline, "checkpoint never written");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn modal_focus(root: &Path) -> Result<()> {
+    // The recovery modal is the welcome screen's modal surface. It is not
+    // control-initiated (it appears when the scan finds checkpoints), so the
+    // contract is the documented one: dismissal lands focus deliberately on
+    // Enter Studio — never nowhere, never a control hidden under the modal.
+    let seed = Controller::create(&root.join("Backdrop.rizz"))?;
+    let crashed = root.join("Crashed.rizz");
+    Controller::create(&crashed)?;
+    genuine_checkpoint(&crashed)?;
+    let mut s = blank_studio(&seed)?;
+    s.layout.recents.record(&crashed);
+    let mut rt = runtime(s, (1280., 800.));
     settle(&mut rt)?;
-    let mut initial = String::new();
-    for key in [
-        "welcome-columns",
-        "welcome-template-0",
-        "welcome-open",
-        "welcome-enter",
-    ] {
-        if let Some(e) = rt.elements().iter().find(|e| e.key.as_deref() == Some(key)) {
-            initial.push_str(&format!("{key}: rect={:?}\n", e.rect));
-        } else {
-            initial.push_str(&format!("{key}: MISSING\n"));
-        }
-    }
-    std::fs::write("/tmp/probe-init.txt", initial)?;
-    for step in 0..8 {
-        rt.wheel_event(rune::WheelEvent::new(0., -1.).at(240., 200.));
-        rt.frame(0.016 + step as f64 * 0.016);
-    }
-    if let Some(e) = rt
-        .elements()
-        .iter()
-        .find(|e| e.key.as_deref() == Some("welcome-open"))
+    anyhow::ensure!(
+        rt.find("welcome-recovery").is_some(),
+        "a crashed recent with a genuine checkpoint must surface the recovery modal"
+    );
     {
-        eprintln!("welcome-open after wheel: rect={:?}", e.rect);
-    }
-    let mut out = String::new();
-    for key in ["welcome-columns", "welcome-template-0", "welcome-open"] {
-        if let Some(e) = rt.elements().iter().find(|e| e.key.as_deref() == Some(key)) {
-            out.push_str(&format!("{key} after wheel: rect={:?}\n", e.rect));
-        } else {
-            out.push_str(&format!("{key} MISSING after wheel\n"));
+        // Escape or Dismiss must land focus on a mounted, focusable welcome
+        // control — per the documented design, Enter Studio.
+        for key in [rune::Key::Escape] {
+            let event = rune::KeyEvent::from(key);
+            rt.key(event.clone());
+            rt.key_up(event);
+            rt.frame(0.016);
+            rt.settle_all();
+            rt.frame(0.016);
         }
+        anyhow::ensure!(
+            rt.find("welcome-recovery").is_none(),
+            "Escape did not dismiss the recovery modal"
+        );
+        let focused = rt.presented_focus_key().map(str::to_owned);
+        anyhow::ensure!(
+            focused.as_deref() == Some("welcome-enter"),
+            "recovery dismissal must land focus on welcome-enter, got {focused:?}"
+        );
+        anyhow::ensure!(
+            rt.elements().iter().any(|e| {
+                e.key.as_deref() == Some("welcome-enter") && e.focused && e.focus_visible
+            }),
+            "the focus return target shows no visible keyboard focus"
+        );
     }
-    std::fs::write("/tmp/probe-out.txt", out)?;
     Ok(())
 }
