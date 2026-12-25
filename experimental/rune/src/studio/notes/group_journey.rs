@@ -2965,6 +2965,151 @@ fn late_chord_selection_stays_visible_across_zoom_and_grid_change() -> anyhow::R
 }
 
 #[test]
+fn boundary_pitch_nudge_refuses_atomically_and_preserves_neighbor_clip() -> anyhow::Result<()> {
+    let folder = std::env::temp_dir().join(format!(
+        "rune-boundary-nudge-{}",
+        rizz_core::ProjectId::new()
+    ));
+    std::fs::create_dir(&folder)?;
+    let path = folder.join("Boundary Nudge.rizz");
+    crate::Controller::create(&path)?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    let track = s.song.doc().tracks()[0].id();
+    let source_id = s.song.ctl.append_midi_bars(track, 1)?;
+    let neighbor_id = s.song.ctl.append_midi_bars(track, 1)?;
+    let source = s.song.doc().tracks()[0].clip(source_id).unwrap().clone();
+    s.song
+        .ctl
+        .insert_notes(&source, 240, &[125, 126, 127], 240, 96)?;
+    let neighbor = s.song.doc().tracks()[0].clip(neighbor_id).unwrap().clone();
+    s.song.ctl.insert_note(&neighbor, 480, 60, 240, 88)?;
+    let index = s.song.doc().tracks()[0]
+        .clips()
+        .iter()
+        .position(|clip| clip.id() == source_id)
+        .expect("source clip");
+    s.select_clip(0, index);
+    s.switch(crate::Page::Notes);
+    let mut rt = Runtime::new(s, crate::view, (1100., 620.), rune::Env::new(true, 1.));
+    rt.frame(0.);
+
+    let tick = 240;
+    let cell = |rt: &Runtime<Studio>, key| {
+        let clip = current(&rt.state).expect("selected MIDI clip");
+        let grid = Controller::midi_grid(clip).expect("MIDI grid");
+        let vp = viewport(&rt.state, clip, &grid);
+        super::note_cell_key(clip.id(), key, tick, vp.start(), grid.step)
+    };
+    rt.click(&cell(&rt, 127));
+    rt.frame(0.016);
+    let gather = rune::KeyEvent {
+        key: rune::Key::Command('u'),
+        mods: Mods {
+            ctrl: true,
+            cmd: true,
+            shift: true,
+            ..Default::default()
+        },
+    };
+    rt.key(gather.clone());
+    rt.key_up(gather);
+    rt.frame(0.016);
+    assert_eq!(rt.state.notes.batch.count(), 3, "{}", rt.state.notice);
+
+    let before = rt.state.song.doc().clone();
+    let source_before = before.tracks()[0].clip(source_id).unwrap().clone();
+    let neighbor_before = before.tracks()[0].clip(neighbor_id).unwrap().clone();
+    let original = published(&rt.state);
+    assert_eq!(
+        original,
+        vec![
+            (125, 240, 240, 96),
+            (126, 240, 240, 96),
+            (127, 240, 240, 96)
+        ]
+    );
+    let undo = rt.state.song.ctl.undo_stack().undo_len();
+    let redo = rt.state.song.ctl.undo_stack().redo_len();
+    let revision = rt.state.song.ctl.document_revision();
+    let shift = |key| rune::KeyEvent {
+        key,
+        mods: Mods {
+            shift: true,
+            ..Default::default()
+        },
+    };
+
+    let up = shift(rune::Key::Up);
+    rt.key(up.clone());
+    rt.key_up(up);
+    rt.frame(0.016);
+    assert!(
+        rt.state
+            .notice
+            .contains("Transpose would exceed MIDI pitch range"),
+        "boundary refusal must be musician-visible, got {:?}",
+        rt.state.notice
+    );
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(published(&rt.state), original);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+    assert_eq!(rt.state.song.ctl.undo_stack().redo_len(), redo);
+    assert_eq!(rt.state.song.ctl.document_revision(), revision);
+    assert_eq!(rt.state.notes.batch.count(), 3);
+    let lane = &rt.state.song.doc().tracks()[0];
+    assert!(Arc::ptr_eq(&source_before, lane.clip(source_id).unwrap()));
+    assert!(Arc::ptr_eq(
+        &neighbor_before,
+        lane.clip(neighbor_id).unwrap()
+    ));
+
+    let down = shift(rune::Key::Down);
+    rt.key(down.clone());
+    rt.key_up(down);
+    rt.frame(0.016);
+    assert!(rt.state.notice.is_empty(), "{}", rt.state.notice);
+    let transposed = vec![
+        (124, 240, 240, 96),
+        (125, 240, 240, 96),
+        (126, 240, 240, 96),
+    ];
+    assert_eq!(published(&rt.state), transposed);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo + 1);
+    assert_eq!(rt.state.notes.batch.count(), 3);
+    let lane = &rt.state.song.doc().tracks()[0];
+    assert!(Arc::ptr_eq(
+        &neighbor_before,
+        lane.clip(neighbor_id).unwrap()
+    ));
+
+    rt.state.undo();
+    assert_eq!(published(&rt.state), original, "one undo restores pitches");
+    rt.state.redo();
+    assert_eq!(published(&rt.state), transposed, "redo restores nudge");
+
+    let saved = rt.state.song.ctl.save_copy()?;
+    drop(rt);
+    let reopened = crate::Controller::open(saved, true)?;
+    let lane = &reopened.project().tracks()[0];
+    let reopened_notes = |id| -> anyhow::Result<Vec<(u8, i64, i64, u8)>> {
+        let clip = lane.clip(id).expect("reopened clip");
+        Ok(Controller::midi_grid(clip)?
+            .notes
+            .iter()
+            .map(|n| (n.key, n.start, n.duration, n.velocity))
+            .collect::<Vec<_>>())
+    };
+    assert_eq!(reopened_notes(source_id)?, transposed, "cold reopen source");
+    assert_eq!(
+        reopened_notes(neighbor_id)?,
+        vec![(60, 480, 240, 88)],
+        "cold reopen neighbor"
+    );
+    assert_eq!(lane.clips().len(), 2);
+    Ok(())
+}
+
+#[test]
 fn zoom_falls_back_to_primary_when_no_aligned_window_fits_the_group() -> anyhow::Result<()> {
     let folder = std::env::temp_dir().join(format!(
         "rune-unfittable-group-{}",
