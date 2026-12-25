@@ -1772,6 +1772,11 @@ fn rows_viewport(
 fn draw_waveform(p: &Palette, data: &PreviewData, width: f32, height: f32, position: f64) -> Shape {
     let mut shape = Shape::new();
     shape = shape.rounded_rect([0., 0., width, height], 5. * p.scale, p.bg);
+    let elapsed = position.clamp(0., 1.) as f32 * width;
+    // Keep progress visible across silence as well as dense peaks.
+    if elapsed > 0. {
+        shape = shape.rect([0., 0., elapsed, height], p.accent.alpha(0.11));
+    }
     let mid = height * 0.5;
     shape = shape.rect([0., mid, width, 1.], p.grid.alpha(0.7));
     let pixels = width.max(1.) as usize;
@@ -1796,16 +1801,22 @@ fn draw_waveform(p: &Palette, data: &PreviewData, width: f32, height: f32, posit
         }
         let top = mid - hi.clamp(-1.0, 1.0) * (mid - 3.0);
         let bottom = mid - lo.clamp(-1.0, 1.0) * (mid - 3.0);
-        shape = shape.rect(
-            [x as f32, top, 1.0, (bottom - top).max(1.0)],
-            p.accent.alpha(0.85),
-        );
+        let color = if (x as f32) < elapsed {
+            p.accent
+        } else {
+            p.ink.alpha(0.55)
+        };
+        shape = shape.rect([x as f32, top, 1.0, (bottom - top).max(1.0)], color);
     }
     if data.truncated {
         shape = shape.rect([width - 3., 0., 3., height], p.accent.alpha(0.35));
     }
-    let cursor = (position.clamp(0.0, 1.0) as f32 * width).clamp(0., width - 1.5);
-    shape.rect([cursor, 0., 1.5, height], p.ink)
+    let cursor = elapsed.min((width - 1.5).max(0.));
+    let cap = (7. * p.scale).min(width);
+    let left = (elapsed - cap * 0.5).clamp(0., width - cap);
+    shape
+        .rect([cursor, 0., 1.5, height], p.ink)
+        .rect([left, 0., cap, 3. * p.scale], p.ink)
 }
 
 /// Same live controls in the dock and full page. Reserve the fourth button
@@ -2037,6 +2048,7 @@ fn dock_preview(s: &Studio, p: &Palette, width: f32, height: f32) -> El {
         let wave = draw_waveform(p, data, inner, h, s.browser.preview.position_fraction());
         panel = panel.child(
             canvas(wave.view_box(inner, h))
+                .help("Click the waveform to seek within the preview.")
                 .size(inner, h)
                 .absolute(8. * u, 26. * u)
                 .on_press(move |s: &mut Studio, tx: &mut Tx| {
@@ -2180,6 +2192,7 @@ fn preview_panel(s: &Studio, p: &Palette, x: f32, width: f32, height: f32) -> El
             let wave = draw_waveform(p, data, inner, wave_h, position);
             panel = panel.child(
                 canvas(wave.view_box(inner, wave_h))
+                    .help("Click or drag the waveform to seek within the preview.")
                     .size(inner, wave_h)
                     .absolute(12. * u, wave_y)
                     .on_press(move |s: &mut Studio, tx: &mut Tx| {

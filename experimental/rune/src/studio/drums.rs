@@ -14,6 +14,37 @@ pub struct State {
     row: usize,
     step: usize,
     stroke: Option<Stroke>,
+    pad_drag: Option<PadDrag>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct PadOwner {
+    clip: ClipId,
+    selection: (usize, usize),
+    pad: (usize, usize),
+    revision: u64,
+    page: crate::Page,
+    channels: Option<usize>,
+}
+
+impl PadOwner {
+    fn current(s: &Studio, clip: ClipId) -> Self {
+        Self {
+            clip,
+            selection: (s.track, s.clip),
+            pad: (s.drums.bank, s.drums.row),
+            revision: s.song.ctl.document_revision(),
+            page: s.page,
+            channels: s.drums.channels,
+        }
+    }
+}
+
+struct PadDrag {
+    owner: PadOwner,
+    doc: std::sync::Weak<rizz_core::Document>,
+    key: &'static str,
+    value: f32,
 }
 
 /// A drag-paint across step cells. The value is fixed when the stroke starts:
@@ -52,6 +83,7 @@ impl Default for State {
             row: 0,
             step: 0,
             stroke: None,
+            pad_drag: None,
         }
     }
 }
@@ -168,10 +200,21 @@ fn adjust(
     change: impl Fn(&mut Studio, i32) + Copy + 'static,
 ) -> El {
     let u = p.scale;
-    let mut group = el()
+    let group = el()
         .size(170. * u, 28. * u)
         .center()
         .child(p.label(&text, 12., 650., p.accent));
+    step_buttons(group, p, key, &text, change)
+}
+
+fn step_buttons(
+    mut group: El,
+    p: &Palette,
+    key: &str,
+    text: &str,
+    change: impl Fn(&mut Studio, i32) + Copy + 'static,
+) -> El {
+    let u = p.scale;
     for (suffix, sign, delta, x) in [("down", "−", -1, 0.), ("up", "+", 1, 142.)] {
         group = group.child(
             p.control(
@@ -189,6 +232,7 @@ fn adjust(
 }
 
 fn select_beat(s: &mut Studio, lane: usize, index: usize) {
+    s.drums.pad_drag = None;
     s.select_clip(lane, index);
     s.reveal_track();
     s.drums.bank = 0;
@@ -1184,35 +1228,147 @@ fn grid_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         pad.cycle.to_string()
     };
     let steps = rack.steps() as i32;
-    for (key, text, x, row_y) in [
-        ("gain", format!("{:+.1} dB", pad.gain_db), 532., y),
-        ("pan", format!("Pan {:+}", pad.pan), 718., y),
-        ("pitch", format!("Pitch {:+} st", pad.pitch), 904., y),
-        ("attack", format!("Atk {} ms", pad.attack_ms), 20., second),
-        ("decay", format!("Dec {} ms", pad.decay_ms), 206., second),
-        ("cycle", format!("Cycle {cycle}"), 392., second),
+    let owner = PadOwner::current(s, id);
+    for (key, current, low, high, step, x, row_y) in [
+        ("gain", pad.gain_db, -60., 6., 1., 532., y),
+        ("pan", f32::from(pad.pan), -100., 100., 10., 718., y),
+        ("pitch", f32::from(pad.pitch), -12., 12., 1., 904., y),
+        (
+            "attack",
+            f32::from(pad.attack_ms),
+            0.,
+            200.,
+            5.,
+            20.,
+            second,
+        ),
+        (
+            "decay",
+            f32::from(pad.decay_ms),
+            0.,
+            2000.,
+            25.,
+            206.,
+            second,
+        ),
     ] {
-        panel = panel.child(
-            adjust(p, key, text, move |s, d| {
+        let preview = s
+            .drums
+            .pad_drag
+            .as_ref()
+            .filter(|drag| drag.key == key && drag.owner == owner);
+        let value = preview.map_or(current, |drag| drag.value);
+        let text = match key {
+            "gain" => format!("Gain {value:+.1} dB"),
+            "pan" => format!("Pan {value:+}%"),
+            "pitch" => format!("Pitch {value:+} st"),
+            "attack" => format!("Atk {value} ms"),
+            _ => format!("Dec {value} ms"),
+        };
+        let commit = move |s: &mut Studio, next: f32| {
+            if next == current || PadOwner::current(s, id) != owner {
+                return;
+            }
+            guarded(s, move |s| {
                 select(s);
                 s.run(|c| {
                     c.edit_drum_pad(id, selected, |p| match key {
-                        "gain" => p.gain_db = (p.gain_db + d as f32).clamp(-60., 6.),
-                        "pan" => p.pan = (i32::from(p.pan) + 10 * d).clamp(-100, 100) as i8,
-                        "pitch" => p.pitch = (i32::from(p.pitch) + d).clamp(-12, 12) as i8,
-                        "attack" => {
-                            p.attack_ms = (i32::from(p.attack_ms) + 5 * d).clamp(0, 200) as u16
-                        }
-                        "decay" => {
-                            p.decay_ms = (i32::from(p.decay_ms) + 25 * d).clamp(0, 2000) as u16
-                        }
-                        _ => p.cycle = (i32::from(p.cycle) + d).rem_euclid(steps + 1) as u8,
+                        "gain" => p.gain_db = next,
+                        "pan" => p.pan = next as i8,
+                        "pitch" => p.pitch = next as i8,
+                        "attack" => p.attack_ms = next as u16,
+                        _ => p.decay_ms = next as u16,
                     })
                 });
+            })(s);
+        };
+        let nudge =
+            move |s: &mut Studio, d: i32| commit(s, (current + d as f32 * step).clamp(low, high));
+        let pos = (value - low) / (high - low) * 100. * u;
+        let track = el()
+            .key(format!("drum-{key}-track"))
+            .size(110. * u, 28. * u)
+            .absolute(30. * u, 0.)
+            .role("slider")
+            .label(text.clone())
+            .focusable(true)
+            .focus_ring(2., 0., p.accent)
+            .on_key(move |s: &mut Studio, event, _| {
+                if event.mods.ctrl || event.mods.cmd || event.mods.alt || event.mods.logo {
+                    return false;
+                }
+                match event.key {
+                    rune::Key::Left | rune::Key::Down => nudge(s, -1),
+                    rune::Key::Right | rune::Key::Up => nudge(s, 1),
+                    rune::Key::Home => commit(s, low),
+                    rune::Key::End => commit(s, high),
+                    _ => return false,
+                }
+                true
             })
-            .absolute(x * u, row_y),
-        );
+            .on_drag(move |s: &mut Studio, d, tx| {
+                tx.instant();
+                let previous = s.drums.pad_drag.take();
+                if d.cancelled() || PadOwner::current(s, id) != owner {
+                    return;
+                }
+                let doc = Arc::downgrade(s.song.doc());
+                if d.phase != rune::Phase::Down
+                    && !previous.is_some_and(|drag| {
+                        drag.key == key && drag.owner == owner && drag.doc.ptr_eq(&doc)
+                    })
+                {
+                    return;
+                }
+                let fraction = ((d.x / u - 5.) / 100.).clamp(0., 1.);
+                let value = low + (fraction * (high - low) / step).round() * step;
+                if d.phase == rune::Phase::Up {
+                    commit(s, value);
+                } else {
+                    s.drums.pad_drag = Some(PadDrag {
+                        owner,
+                        doc,
+                        key,
+                        value,
+                    });
+                }
+            })
+            .child(
+                el().size(110. * u, 17. * u)
+                    .center()
+                    .absolute(0., 0.)
+                    .child(p.label(&text, 12., 650., p.ink)),
+            )
+            .child(
+                el().size(100. * u, 3. * u)
+                    .absolute(5. * u, 21. * u)
+                    .fill(p.grid),
+            )
+            .child(
+                el().size(pos, 3. * u)
+                    .absolute(5. * u, 21. * u)
+                    .fill(p.accent),
+            )
+            .child(
+                el().size(7. * u, 9. * u)
+                    .absolute(pos + 1.5 * u, 18. * u)
+                    .radius(2. * u)
+                    .fill(p.accent),
+            );
+        let group = el().size(170. * u, 28. * u).child(track);
+        panel = panel.child(step_buttons(group, p, key, &text, nudge).absolute(x * u, row_y));
     }
+    panel = panel.child(
+        adjust(p, "cycle", format!("Cycle {cycle}"), move |s, d| {
+            select(s);
+            s.run(|c| {
+                c.edit_drum_pad(id, selected, |p| {
+                    p.cycle = (i32::from(p.cycle) + d).rem_euclid(steps + 1) as u8
+                })
+            });
+        })
+        .absolute(392. * u, second),
+    );
     panel = panel
         .child(
             p.control("drum-fill", "Fill pad", 80., false, move |s| {
@@ -2044,6 +2200,55 @@ mod tests {
         assert_eq!(row(&rt.state), [40; 3]);
         assert!(rt.state.song.ctl.undo()?);
         assert_eq!(row(&rt.state), [100, 0, 0]);
+        Ok(())
+    }
+
+    #[test]
+    fn pad_track_previews_then_commits_once_only_for_the_original_pad() -> anyhow::Result<()> {
+        let (mut rt, _project) = studio_runtime()?;
+        rt.frame(0.);
+        let (_, _, id) = drum_clip(&rt.state).unwrap();
+        let (x, y) = rt.find("drum-pitch-track").unwrap();
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let target: i8 = if rt.state.song.ctl.drum_rack(id)?.pads[0].pitch == 12 {
+            -12
+        } else {
+            12
+        };
+        let end = x + f32::from(target) * 6.;
+        for attempt in 0..3 {
+            rt.update(|s, _| s.drums.row = 0);
+            rt.frame(0.016);
+            rt.pointer_down(x, y);
+            rt.pointer_move(end, y);
+            rt.frame(0.016);
+            assert_eq!(
+                rt.state.drums.pad_drag.as_ref().unwrap().value,
+                f32::from(target)
+            );
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+            match attempt {
+                0 => {
+                    rt.key(rune::KeyEvent::from(rune::Key::Escape));
+                }
+                1 => {
+                    rt.update(|s, _| s.drums.row = 1);
+                }
+                _ => {}
+            }
+            rt.frame(0.016);
+            rt.pointer_up(end, y);
+            rt.frame(0.016);
+            if attempt < 2 {
+                assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+                assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+            }
+        }
+        assert_eq!(rt.state.song.ctl.drum_rack(id)?.pads[0].pitch, target);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        assert!(rt.state.song.ctl.undo()?);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
         Ok(())
     }
 

@@ -1037,6 +1037,23 @@ impl Palette {
         let travel = width - thumb;
         let start = travel * s.left / max;
         let mut overview = Shape::new();
+        let project = |tick: i64| (tick as f32 / s.song.end.max(1.)).clamp(0., 1.) * width;
+        if let Some((a, b)) = s.song.doc().loop_range() {
+            let x = project(a.get());
+            let span = project(b.get()) - x;
+            if span > 0. {
+                let enabled = s.song.doc().loop_enabled();
+                overview = overview
+                    .rect(
+                        [x, 0., span, height],
+                        self.accent.alpha(if enabled { 0.12 } else { 0.04 }),
+                    )
+                    .rect(
+                        [x, height - 3. * u, span, 2. * u],
+                        self.accent.alpha(if enabled { 1. } else { 0.35 }),
+                    );
+            }
+        }
         let bin = width / s.song.activity.len() as f32;
         for (i, &v) in s.song.activity.iter().enumerate() {
             if v > 0. {
@@ -1050,7 +1067,31 @@ impl Palette {
                 overview = overview.rect([x, (height - h) / 2., bin * 0.76, h], color);
             }
         }
+        // Keep the song position visible even when the user scrolls away from it.
+        let cursor = project(s.position);
+        let head = (8. * u).min(width);
+        let line = (2. * u).min(width);
+        overview = overview
+            .rect(
+                [
+                    (cursor - line / 2.).clamp(0., width - line),
+                    0.,
+                    line,
+                    height,
+                ],
+                self.ink,
+            )
+            .rect(
+                [
+                    (cursor - head / 2.).clamp(0., width - head),
+                    0.,
+                    head,
+                    4. * u,
+                ],
+                self.ink,
+            );
         el().key("song-overview")
+            .help("Drag to move the visible timeline. The vertical marker shows the playhead; the line below shows the loop range.")
             .role("slider")
             .focusable(true)
             .label("Visible timeline start, in bars")

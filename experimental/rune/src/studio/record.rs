@@ -667,13 +667,10 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     }
     let width = (w - (right + 30.) * u).max(1.);
     let height = 106. * u;
+    let meter_y = if stacked { 421. } else { 87. };
     let mut trace = Shape::new()
         .rect([0., 0., width, height], p.bg)
-        .rect([0., height / 2., width, 1.], p.dim.alpha(0.35));
-    panel = panel.child(
-        p.label("INPUT WAVEFORM", 11., 700., p.dim)
-            .absolute(right * u, (if stacked { 421. } else { 87. }) * u),
-    );
+        .rect([0., (height - u) / 2., width, u], p.dim.alpha(0.85));
     if let Some((seconds, peaks)) = take.progress() {
         panel = panel.child(
             p.label(
@@ -682,14 +679,16 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 } else {
                     format!("{seconds:.1} s")
                 },
-                16.,
+                14.,
                 600.,
-                p.dim,
+                p.ink,
             )
-            .absolute(w - 158. * u, (85. + offset) * u),
+            .absolute(w - 146. * u, meter_y * u),
         );
         let step = width / peaks.len().max(64) as f32;
+        let mut peak_max = 0.0_f32;
         for (i, peak) in peaks.iter().enumerate() {
+            peak_max = peak_max.max(*peak);
             let bar = height * peak.clamp(0., 1.);
             if bar > 0. {
                 trace = trace.rect(
@@ -698,6 +697,31 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 );
             }
         }
+        let reading = if peaks.is_empty() {
+            "Waiting for input…".to_owned()
+        } else if peak_max == 0. {
+            "Input peak · Silence".to_owned()
+        } else {
+            let db = 20. * peak_max.log10();
+            let warning = if peak_max >= 1. {
+                " · Full scale"
+            } else if db >= -3. {
+                " · Low headroom"
+            } else {
+                ""
+            };
+            format!("Peak {db:.1} dBFS{warning}")
+        };
+        panel = panel.child(
+            p.label(reading, 13., 700., p.ink)
+                .help("Highest input peak in the visible waveform. Lower input gain near 0 dBFS.")
+                .absolute(right * u, meter_y * u),
+        );
+    } else {
+        panel = panel.child(
+            p.label("INPUT WAVEFORM", 11., 700., p.dim)
+                .absolute(right * u, meter_y * u),
+        );
     }
     panel = panel.child(
         canvas(trace.view_box(width, height))
