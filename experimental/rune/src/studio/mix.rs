@@ -5469,6 +5469,24 @@ mod tests {
         Ok(())
     }
 
+    fn wait_for_track_meter(
+        song: &mut super::super::score::Score,
+        track: TrackId,
+        operation: &str,
+    ) -> anyhow::Result<()> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            if song.ctl.telemetry().tracks.contains_key(&track) {
+                return Ok(());
+            }
+            anyhow::ensure!(
+                std::time::Instant::now() < deadline,
+                "null engine did not install {operation}"
+            );
+            std::thread::yield_now();
+        }
+    }
+
     fn routing_runtime(
         send_count: usize,
     ) -> anyhow::Result<(Runtime<Studio>, TrackId, Vec<TrackId>)> {
@@ -5486,8 +5504,10 @@ mod tests {
         let mut song = super::super::score::Score::load(path, true)?;
         let source = song.doc().tracks()[0].id();
         let mut returns = Vec::new();
-        for _ in 0..=send_count {
-            returns.push(song.ctl.add_return(ReturnKind::Empty)?);
+        for return_index in 0..=send_count {
+            let track = song.ctl.add_return(ReturnKind::Empty)?;
+            wait_for_track_meter(&mut song, track, &format!("fixture return {return_index}"))?;
+            returns.push(track);
         }
         for (index, target) in returns.iter().enumerate().take(send_count) {
             let strips = song.ctl.mixer_strips();
@@ -8047,19 +8067,15 @@ mod tests {
         let (mut rt, source, _) = routing_runtime(1)?;
         // Route to the last of 20 buses: page two, outside the initial four
         // visible rows. The route must survive Enter without a new gesture.
-        for _ in 0..17 {
-            rt.state.song.ctl.add_return(ReturnKind::Empty)?;
+        for return_index in 0..17 {
+            let track = rt.state.song.ctl.add_return(ReturnKind::Empty)?;
             // These edits bypass the UI loop. Drain buffered meters, then
             // wait for fresh null-engine progress before submitting more.
-            let serial = rt.state.song.ctl.telemetry().meter_serial;
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-            while rt.state.song.ctl.telemetry().meter_serial == serial {
-                anyhow::ensure!(
-                    std::time::Instant::now() < deadline,
-                    "null engine stopped producing meters during return setup"
-                );
-                std::thread::yield_now();
-            }
+            wait_for_track_meter(
+                &mut rt.state.song,
+                track,
+                &format!("send picker return {return_index}"),
+            )?;
         }
         let last = rt.state.song.ctl.add_return(ReturnKind::Empty)?;
         let strip = routing_strip(&rt.state, source).unwrap();
