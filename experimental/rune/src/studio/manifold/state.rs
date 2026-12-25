@@ -334,6 +334,17 @@ impl MediaTruth {
     }
 }
 
+/// U39: one control's device-certified truth — the connected device's own
+/// range and default, host-supplied wholesale. Interface descriptor ranges
+/// are the contract envelope; device truth is what the hardware actually
+/// does, and it is authoritative where it is narrower.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DeviceControlTruth {
+    pub min: f32,
+    pub max: f32,
+    pub default: f32,
+}
+
 /// Editor session for one instance.
 #[derive(Clone, Debug)]
 pub struct Editor {
@@ -363,6 +374,10 @@ pub struct Editor {
     /// Host-signalled modulation feed liveness. When false the panel shows
     /// the disconnected state instead of frozen values.
     pub modulation_connected: bool,
+    /// U39: device-certified per-control truth, keyed by contract key.
+    /// Absent key means the host has not certified that control — the
+    /// interface descriptor governs, documented honestly as the fallback.
+    pub device_truth: std::collections::HashMap<&'static str, DeviceControlTruth>,
     /// Supplied waveform data for region navigation; None until supplied.
     pub waveform: Option<Waveform>,
     /// U23: verification truth of the supplied peaks; resets to unverified
@@ -424,6 +439,7 @@ impl Editor {
             entry: None,
             entry_edit: TextEdit::default(),
             feedback: None,
+            device_truth: std::collections::HashMap::new(),
             lanes: std::collections::HashMap::new(),
             modulation: std::collections::HashMap::new(),
             modulation_connected: false,
@@ -642,6 +658,14 @@ pub enum Action {
     CommitRhythm,
     /// U26: discard the staged rhythm draft; baseline restored exactly.
     CancelRhythm,
+    /// U39: host certifies per-control device truth wholesale — range and
+    /// default for each key. Unknown keys, inverted ranges, non-finite or
+    /// out-of-range defaults refuse the whole supply: partial device truth
+    /// would mislabel the device.
+    SupplyDeviceTruth {
+        instance: InstanceId,
+        truth: Vec<(&'static str, DeviceControlTruth)>,
+    },
     /// U27: host certifies the media collection truth of the bound clip.
     SupplyMediaTruth {
         instance: InstanceId,
@@ -1254,6 +1278,25 @@ pub fn params_for(family: DeviceFamily) -> &'static [Param] {
 
 /// U24: whether one control key is supported under the editor's current
 /// support truth. Unsupplied truth means the full descriptor is supported.
+/// U39: the effective range for one control — device-certified truth where
+/// the host supplied it, the interface descriptor otherwise. Device truth
+/// is authoritative for the connected device; the descriptor is the
+/// documented fallback when certification is absent.
+pub fn effective_range(editor: &Editor, p: &super::descriptor::Param) -> (f32, f32) {
+    match editor.device_truth.get(p.key) {
+        Some(t) => (t.min, t.max),
+        None => (p.min, p.max),
+    }
+}
+
+/// U39: the effective reset default — device-certified where supplied.
+pub fn effective_default(editor: &Editor, p: &super::descriptor::Param) -> f32 {
+    match editor.device_truth.get(p.key) {
+        Some(t) => t.default,
+        None => p.default,
+    }
+}
+
 pub fn control_supported(editor: &Editor, key: &str) -> bool {
     match editor.control_support.as_ref() {
         Some(set) => set.contains(key),
@@ -1442,7 +1485,8 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
                     return Err(Refusal::UnsupportedControl { key: p.key });
                 }
                 let step = if fine { p.step / 10.0 } else { p.step };
-                draft[param] = p.clamp(draft[param] + step * delta);
+                let (min, max) = effective_range(editor, p);
+                draft[param] = (draft[param] + step * delta).clamp(min, max);
                 Ok(())
             })?;
             Ok(vec![])
@@ -1454,12 +1498,13 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
                 if !control_supported(editor, p.key) {
                     return Err(Refusal::UnsupportedControl { key: p.key });
                 }
-                if !p.in_range(value) {
+                let (min, max) = effective_range(editor, p);
+                if !value.is_finite() || value < min || value > max {
                     return Err(Refusal::OutOfRange {
                         key: p.key,
                         value,
-                        min: p.min,
-                        max: p.max,
+                        min,
+                        max,
                     });
                 }
                 draft[param] = value;
@@ -1474,7 +1519,7 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
                 if !control_supported(editor, p.key) {
                     return Err(Refusal::UnsupportedControl { key: p.key });
                 }
-                draft[param] = p.default;
+                draft[param] = effective_default(editor, p);
                 Ok(())
             })?;
             Ok(vec![])
@@ -1635,8 +1680,9 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             if !control_supported(editor, p.key) {
                 return Err(Refusal::UnsupportedControl { key: p.key });
             }
+            let (emin, emax) = effective_range(editor, p);
             match descriptor::parse_entry(p, &text) {
-                Ok(value) if p.in_range(value) => {
+                Ok(value) if value >= emin && value <= emax => {
                     editor.draft[index] = value;
                     editor.entry = None;
                     Ok(vec![])
@@ -1645,8 +1691,8 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
                     let refusal = Refusal::OutOfRange {
                         key: p.key,
                         value,
-                        min: p.min,
-                        max: p.max,
+                        min: emin,
+                        max: emax,
                     };
                     if let Some(entry) = editor.entry.as_mut() {
                         entry.error = Some(refusal.describe());
@@ -2664,6 +2710,34 @@ fn reduce_inner(state: &mut State, action: Action) -> Result<Vec<Intent>, Refusa
             // construction because edits only ever lived in the draft.
             let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
             editor.rhythm.cancel();
+            Ok(vec![])
+        }
+        SupplyDeviceTruth { instance, truth } => {
+            let editor = state.editor.as_mut().ok_or(Refusal::NoEditor)?;
+            if editor.instance != instance {
+                return Ok(vec![]);
+            }
+            let params = params_for(editor.family);
+            let mut certified = std::collections::HashMap::new();
+            for (key, t) in truth {
+                // Wholesale validation, exactly like support truth: unknown
+                // keys, inverted ranges or out-of-range/non-finite defaults
+                // refuse everything — partial device truth would mislabel.
+                if !params.iter().any(|p| p.key == key) {
+                    return Err(Refusal::BadSupportKeys);
+                }
+                let valid = t.min.is_finite()
+                    && t.max.is_finite()
+                    && t.min < t.max
+                    && t.default.is_finite()
+                    && t.default >= t.min
+                    && t.default <= t.max;
+                if !valid {
+                    return Err(Refusal::BadSupportKeys);
+                }
+                certified.insert(key, t);
+            }
+            editor.device_truth = certified;
             Ok(vec![])
         }
         SupplyMediaTruth { instance, truth } => {

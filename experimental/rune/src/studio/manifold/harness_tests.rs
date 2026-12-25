@@ -4456,3 +4456,164 @@ fn u38_fully_supported_batch_still_applies_after_truth_widens() {
     ));
 }
 
+// -- U39-41 device truth: defaults, minimums, percent storage --------------
+
+/// Supply the upstream device truth exactly as CONTROL_SPECS pins it at
+/// b5ad4036 — density min 1.0 default 20, spray default 0.2.
+fn supply_upstream_device_truth(rt: &mut Runtime<Preview>) {
+    use crate::manifold::state::DeviceControlTruth;
+    manifold::reduce(&mut rt.state.manifold, Action::SupplyDeviceTruth {
+        instance: InstanceId(2),
+        truth: vec![
+            ("grainSize", DeviceControlTruth { min: 1.0, max: 500.0, default: 80.0 }),
+            ("density", DeviceControlTruth { min: 1.0, max: 100.0, default: 20.0 }),
+            ("position", DeviceControlTruth { min: 0.0, max: 1.0, default: 0.5 }),
+            ("pitch", DeviceControlTruth { min: -24.0, max: 24.0, default: 0.0 }),
+            ("spray", DeviceControlTruth { min: 0.0, max: 1.0, default: 0.2 }),
+        ],
+    })
+    .unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+}
+
+#[test]
+fn u39_reset_targets_supplied_device_defaults_not_preview_seeds() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    supply_upstream_device_truth(&mut rt);
+    // density: interface descriptor default is 50 — the DEVICE default is 20.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 1, value: 66.0 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::ResetParam(1)).unwrap();
+    assert_eq!(
+        rt.state.manifold.editor.as_ref().unwrap().draft[1], 20.0,
+        "reset targets the supplied device default, never the preview seed"
+    );
+    // spray: device default 0.2 vs descriptor 0.0.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 4, value: 0.8 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::ResetParam(4)).unwrap();
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft[4], 0.2, "device default exact");
+}
+
+#[test]
+fn u39_uncertified_controls_fall_back_to_descriptor_defaults_honestly() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    // No device truth supplied at all: reset uses the descriptor default —
+    // the documented fallback, never a fabricated device claim.
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 1, value: 66.0 }).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::ResetParam(1)).unwrap();
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft[1], 50.0, "descriptor fallback exact");
+}
+
+#[test]
+fn u40_density_below_device_minimum_rejected_without_losing_draft() {
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    supply_upstream_device_truth(&mut rt);
+    // Density 0.5 is inside the interface envelope (0.1..=100) but below
+    // the device minimum 1.0 — the entry must refuse with device bounds.
+    manifold::reduce(&mut rt.state.manifold, Action::BeginEntry { param: 1, seed: String::new() }).unwrap();
+    rt.state.manifold.editor.as_mut().unwrap().entry_edit.replace_text("0.5");
+    let result = manifold::reduce(&mut rt.state.manifold, Action::CommitEntry);
+    match result {
+        Err(manifold::Refusal::OutOfRange { key, min, max, .. }) => {
+            assert_eq!(key, "density");
+            assert_eq!(min, 1.0, "refusal carries the DEVICE minimum, not the envelope's");
+            assert_eq!(max, 100.0);
+        }
+        other => panic!("expected device-minimum refusal, got {other:?}"),
+    }
+    // The draft is untouched — no work lost.
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft[1], 50.0, "draft preserved exactly");
+    // And a value at the device minimum commits fine.
+    manifold::reduce(&mut rt.state.manifold, Action::CancelEntry).unwrap();
+    manifold::reduce(&mut rt.state.manifold, Action::BeginEntry { param: 1, seed: String::new() }).unwrap();
+    rt.state.manifold.editor.as_mut().unwrap().entry_edit.replace_text("1.0");
+    manifold::reduce(&mut rt.state.manifold, Action::CommitEntry).unwrap();
+    assert_eq!(rt.state.manifold.editor.as_ref().unwrap().draft[1], 1.0, "device minimum boundary commits");
+}
+
+#[test]
+fn u40_device_truth_supply_validates_wholesale() {
+    use crate::manifold::state::DeviceControlTruth;
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    // Unknown keys refuse the whole supply.
+    let bad = manifold::reduce(&mut rt.state.manifold, Action::SupplyDeviceTruth {
+        instance: InstanceId(2),
+        truth: vec![("notAControl", DeviceControlTruth { min: 0.0, max: 1.0, default: 0.5 })],
+    });
+    assert!(bad.is_err(), "unknown keys refused wholesale");
+    // Out-of-range defaults refuse.
+    let bad = manifold::reduce(&mut rt.state.manifold, Action::SupplyDeviceTruth {
+        instance: InstanceId(2),
+        truth: vec![("density", DeviceControlTruth { min: 1.0, max: 100.0, default: 0.5 })],
+    });
+    assert!(bad.is_err(), "out-of-range default refused");
+    assert!(rt.state.manifold.editor.as_ref().unwrap().device_truth.is_empty(), "no partial truth installed");
+}
+
+#[test]
+fn u41_percent_display_never_changes_storage_on_reopen() {
+    // Spray storage 0.2 displayed as "20%" in the host panel: the percent
+    // is display-only scaling. Reopening — reading the STORAGE, never the
+    // display string — must yield the unchanged value bit-exactly.
+    use crate::manifold::mapping::round_trip;
+    for stored in [0.0f32, 0.2, 0.25, 0.5, 1.0] {
+        // Display path: scale for presentation only.
+        let display_percent = stored * 100.0;
+        // Reopen path: storage is authoritative — the display string never
+        // feeds back. Even if a host mistakenly round-tripped through the
+        // display value, the scaling must be exact for these values.
+        let reparsed = display_percent / 100.0;
+        assert_eq!(round_trip("spray", stored), Some(stored), "storage round-trips losslessly at {stored}");
+        assert_eq!(reparsed, stored, "percent scaling arithmetically exact at {stored}");
+    }
+    // The interface panel itself never presents percent — the readout is
+    // the plain stored fraction, so there is no second truth to drift.
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: 4, value: 0.2 }).unwrap();
+    rt.invalidate();
+    rt.frame(0.016);
+    let texts: Vec<String> = rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+    assert!(texts.iter().any(|t| t.trim() == "0.20"), "plain fraction readout: {texts:?}");
+    assert!(!texts.iter().any(|t| t.contains("20%")), "never a competing percent truth in storage surfaces");
+}
+
+#[test]
+fn u41_envelope_and_release_stay_unavailable() {
+    use crate::manifold::mapping::{GRANULAR_MAPPING, Mapping, round_trip};
+    // The unresolved mappings stay unresolved — no silent absorption.
+    assert!(matches!(GRANULAR_MAPPING[5].mapping, Mapping::Unresolved { .. }), "grainEnvelope stays unresolved");
+    assert!(matches!(GRANULAR_MAPPING[6].mapping, Mapping::Unresolved { .. }), "gateRelease stays unresolved");
+    assert_eq!(round_trip("grainEnvelope", 0.5), None);
+    assert_eq!(round_trip("gateRelease", 100.0), None);
+    // And the device-truth supply cannot smuggle them in as certified
+    // ranges that override the unavailability — they are descriptor keys,
+    // so supply validates, but the control-support surface stays the
+    // authority on availability: unsupported controls remain inert.
+    let mut rt = runtime();
+    rt.frame(0.0);
+    rt.settle_all();
+    open_granular(&mut rt);
+    supply_partial_support(&mut rt);
+    for index in [5usize, 6] {
+        assert!(
+            manifold::reduce(&mut rt.state.manifold, Action::SetExact { param: index, value: 0.5 }).is_err(),
+            "unsupported control stays inert for index {index}"
+        );
+    }
+}
+

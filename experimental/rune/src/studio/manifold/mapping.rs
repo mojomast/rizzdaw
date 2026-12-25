@@ -1,8 +1,12 @@
 //! U36: preview-only mapping table between the interface's seven granular
 //! primary keys and the upstream granular adapter's `CONTROL_SPECS` (the
-//! contract the 4k6 grain panel was built against, defined in
-//! `experimental/manifold-granular/src/lib.rs` on the upstream lane — it is
-//! not itself in the 4k6 tree). This table is evidence for the host
+//! contract the 4k6 grain panel was built against). U39: the comparison is
+//! pinned exactly — descriptor source `experimental/manifold-granular/src/
+//! lib.rs` CONTROL_SPECS (lines 35 onward, twelve ControlSpec entries) at
+//! `task/man-forge-native` commit `b5ad40363b6d3a31e8e4eef461ef52c236b9508f`;
+//! the pinned tree is byte-identical to the lane tip at comparison time.
+//! CONTROL_SPECS is not itself in the 4k6 tree — the grain panel references
+//! it as "F19 CONTROL_SPECS". This table is evidence for the host
 //! integration decision, not production dispatch: nothing here routes or
 //! rewrites any value. No guessed mappings — where the two contracts
 //! disagree the entry is honestly unresolved.
