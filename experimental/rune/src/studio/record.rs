@@ -100,6 +100,23 @@ fn scan(s: &mut Studio) {
     }
 }
 
+pub(crate) fn open_here(s: &mut Studio) {
+    s.switch(Page::Record);
+    if s.page != Page::Record {
+        return;
+    }
+    s.notice = if s.record.active() {
+        "Existing audio take · check the armed track before continuing"
+    } else if s.playing {
+        "Pause at the desired start before recording audio"
+    } else if s.record.settings.length == Length::PunchLoop {
+        "Punch uses the loop start · choose Manual to record at the cursor"
+    } else {
+        "Check the start below · Arm then Start for audio, or choose Record MIDI"
+    }
+    .into();
+}
+
 fn arm(s: &mut Studio) {
     let Some(target) = s.song.doc().tracks().get(s.track).map(|t| t.id()) else {
         s.notice = "Select a track first".into();
@@ -140,11 +157,11 @@ fn start(s: &mut Studio) {
         s.notice = reason;
         return;
     }
-    s.notice = match s
-        .record
-        .take
-        .start_configured(&mut s.song.ctl, s.record.settings.clone())
-    {
+    s.notice = match s.record.take.start_at_cursor(
+        &mut s.song.ctl,
+        s.record.settings.clone(),
+        Some(s.position),
+    ) {
         Ok(()) => {
             #[cfg(feature = "workspace-experimental")]
             {
@@ -296,33 +313,47 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         })
         .unwrap_or_else(|| "No target track".into());
     let cfg = &s.record.settings;
+    // Arm locks only the destination. Start samples the cursor or punch range.
+    let location = |tick: i64| {
+        let tick = tick.max(0);
+        let beat = tick / rizz_core::PPQ;
+        let sub = tick % rizz_core::PPQ;
+        let mut text = format!("Bar {} · Beat {}", beat / 4 + 1, beat % 4 + 1);
+        if sub != 0 {
+            text.push_str(&format!(" + {sub} ticks"));
+        }
+        text
+    };
+    let punch = cfg.length == Length::PunchLoop;
+    let range = s.song.doc().loop_range();
     let position = if let Some(tick) = take.tick() {
-        format!("Start    /    tick {tick}")
-    } else if cfg.length == Length::PunchLoop {
-        s.song.doc().loop_range().map_or_else(
-            || "Set a loop range in Arrange".to_owned(),
-            |(a, b)| format!("Punch    /    ticks {} – {}", a.get(), b.get()),
+        format!("Take start   /   {}", location(tick))
+    } else if punch {
+        range.map_or_else(
+            || "Punch · Set a loop range in Arrange".to_owned(),
+            |(a, b)| format!("Punch   /   {} → {}", location(a.get()), location(b.get())),
         )
     } else {
-        format!("Start    /    tick {}", s.position)
+        format!("Cursor start   /   {}", location(s.position))
     };
-    let blockers = input_blockers(s);
+    let blockers = input_blockers(s).or_else(|| {
+        (punch && range.is_none()).then(|| "Set a loop in Arrange or change Length.".into())
+    });
     let (status, hint) = match phase {
         Phase::Idle if offline => (
             "Input unavailable",
-            "Recording requires live audio. Check your device and open Studio without null audio.",
+            "Choose live audio in Settings to record.",
         ),
         Phase::Idle => (
             "Standby",
-            "Select the destination in Arrange. Arm reserves the track without opening the microphone.",
+            "Arm locks the track. Only Start recording opens the input.",
         ),
-        Phase::Armed if blockers.is_some() => (
-            "Armed · input unavailable",
-            blockers.as_deref().unwrap_or_default(),
-        ),
+        Phase::Armed if blockers.is_some() => {
+            ("Armed · not ready", blockers.as_deref().unwrap_or_default())
+        }
         Phase::Armed => (
             "Armed",
-            "Stop playback and position the playhead. Click uses the default output. Use headphones to avoid bleed.",
+            "Stop playback first. Start uses the current cursor or punch loop.",
         ),
         Phase::Opening if take.beats_left() > 0 => (
             "Count-in",
@@ -346,11 +377,11 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         ),
         Phase::Ready if take.pass() > 1 => (
             "Takes saved",
-            "Commit stacks all passes in one undo step. The last pass plays until you choose a comp.",
+            "Keep stacks all passes. Cancel leaves the WAVs on disk.",
         ),
         Phase::Ready => (
             "Take saved",
-            "Commit adds one undoable clip to the armed track. Cancel leaves the WAV on disk.",
+            "Keep adds an undoable clip. Cancel leaves the WAV on disk.",
         ),
         Phase::Unimportable => (
             "WAV saved · Not imported",
@@ -361,8 +392,8 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .size(w, h)
         .fill(p.panel)
         .child(
-            p.label("Record audio", 23., 700., p.accent)
-                .absolute(28. * u, 22. * u),
+            p.label(format!("Audio   /   {status}"), 19., 700., p.accent)
+                .absolute(28. * u, 12. * u),
         )
         .child(
             p.label(hint, 14., 500., p.dim)
@@ -370,38 +401,101 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 .wrap()
                 .max_lines(2)
                 .help(hint.to_owned())
-                .absolute(28. * u, 62. * u),
+                .absolute(28. * u, 41. * u),
         )
+        .child({
+            let target = if take.track().is_some() {
+                "Locked track"
+            } else {
+                "Target track"
+            };
+            p.label(format!("{target}   /   {name}"), 16., 650., p.accent)
+                .w(390. * u)
+                .truncate_middle()
+                .help(name)
+                .absolute(28. * u, 83. * u)
+        })
         .child(
-            p.label("DESTINATION", 11., 700., p.dim)
-                .absolute(28. * u, 111. * u),
-        )
-        .child(
-            p.label(name, 16., 650., p.accent)
-                .absolute(28. * u, 137. * u),
-        )
-        .child(
-            p.label(position, 14., 550., p.dim)
-                .absolute(28. * u, 172. * u),
+            p.label(position.clone(), 14., 550., p.dim)
+                .w(390. * u)
+                .truncate_middle()
+                .help(position)
+                .absolute(28. * u, 113. * u),
         )
         .child(
             p.label(
-                "32-BIT FLOAT    /    NO MONITORING    /    64 MiB PER WAV",
-                11.,
-                700.,
+                "Audio monitoring off · 32-bit float · 64 MiB per WAV",
+                13.,
+                550.,
                 p.dim,
             )
-            .absolute(28. * u, 216. * u),
-        )
-        .child(
-            p.label(status, 20., 700., p.accent)
-                .absolute(right * u, (109. + offset) * u),
+            .absolute(28. * u, 192. * u),
         );
+    type Action = (&'static str, &'static str, fn(&mut Studio));
+    let action: Option<Action> = match phase {
+        Phase::Idle if !offline => Some(("rec-arm", "Arm track", arm)),
+        Phase::Armed if blockers.is_none() => Some(("rec-start", "Start recording", start)),
+        Phase::Recording if cfg.length == Length::Manual => {
+            Some(("rec-stop", "Stop recording", |s| s.record.take.stop()))
+        }
+        Phase::Ready if take.pass() > 1 => Some(("rec-commit", "Keep takes", commit)),
+        Phase::Ready => Some(("rec-commit", "Keep take", commit)),
+        _ => None,
+    };
+    if let Some((key, label, handler)) = action {
+        panel = panel.child(
+            p.control(key, label, 162., true, handler)
+                .absolute(28. * u, 146. * u),
+        );
+    }
+    if phase == Phase::Unimportable
+        && let Some(path) = take.path()
+    {
+        if let Some((index, total)) = take.recovery_file()
+            && total > 1
+        {
+            panel = panel.child(
+                p.control(
+                    "rec-next-file",
+                    &format!("{index}/{total}  ›"),
+                    94.,
+                    false,
+                    |s| {
+                        s.record.take.next_recovery_file();
+                    },
+                )
+                .absolute(336. * u, 146. * u),
+            );
+        }
+        let path = path.to_owned();
+        panel = panel.child(
+            p.control("rec-reveal", "Reveal WAV", 162., true, |_| {})
+                .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                    if let Err(e) = tx.reveal_path(path.clone()) {
+                        s.notice = format!("Reveal WAV: {e}");
+                    }
+                })
+                .absolute(28. * u, 146. * u),
+        );
+    }
+    if phase != Phase::Idle {
+        let label = match phase {
+            Phase::Armed => "Disarm",
+            Phase::Unimportable => "Dismiss",
+            _ => "Cancel",
+        };
+        panel = panel.child(
+            p.control("rec-cancel", label, 124., false, cancel)
+                .absolute(202. * u, 146. * u),
+        );
+    }
+    let count_y = if stacked { 316. } else { 235. };
+    let length_y = count_y + 42.;
     let length = match cfg.length {
         Length::Manual => "Length: Manual".to_owned(),
         Length::Bars(1) => "Length: 1 bar".to_owned(),
         Length::Bars(n) => format!("Length: {n} bars"),
-        Length::PunchLoop => "Punch loop range".to_owned(),
+        Length::PunchLoop => "Length: Punch loop".to_owned(),
     };
     let device = match s.record.selected() {
         Some(i) => format!(
@@ -427,9 +521,9 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         _ => "Count-in: Off",
     };
     let click = if cfg.through_take {
-        "Take click: On"
+        "Metronome: On"
     } else {
-        "Take click: Off"
+        "Metronome: Off"
     };
     let level = if cfg.volume == 0 {
         "Click muted".into()
@@ -445,7 +539,16 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 cfg.length != Length::Manual,
                 |s| s.record.next_length(),
             )
-            .absolute(right * u, (344. + offset) * u),
+            .absolute(right * u, length_y * u),
+        );
+        panel = panel.child(
+            p.label(
+                "Length: manual → bars → loop punch. Use headphones.",
+                11.,
+                550.,
+                p.dim,
+            )
+            .absolute(right * u, (length_y + 36.) * u),
         );
         if s.record.pass_limit() > 1 {
             panel = panel.child(
@@ -459,24 +562,24 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         s.record.settings.passes = s.record.settings.passes % limit + 1;
                     },
                 )
-                .absolute((right + 173.) * u, (344. + offset) * u),
+                .absolute((right + 173.) * u, length_y * u),
             );
         }
         panel = panel.child(
             p.control("rec-scan", "Scan inputs", 105., false, scan)
-                .absolute(28. * u, 242. * u),
+                .absolute(28. * u, 225. * u),
         );
         if s.record.devices.is_empty() && !s.record.missing() {
             panel = panel.child(
                 p.label(device, 13., 550., p.dim)
-                    .absolute(145. * u, 247. * u),
+                    .absolute(145. * u, 230. * u),
             );
         } else {
             panel = panel.child(
                 p.control("rec-device", &format!("{device}  ›"), 273., false, |s| {
                     s.record.next_device()
                 })
-                .absolute(141. * u, 242. * u),
+                .absolute(141. * u, 225. * u),
             );
         }
         for (i, label) in routes.iter().enumerate() {
@@ -488,7 +591,7 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     cfg.stereo == (i == 1),
                     move |s| s.record.settings.stereo = i == 1,
                 )
-                .absolute((28. + i as f32 * 124.) * u, 284. * u),
+                .absolute((28. + i as f32 * 124.) * u, 267. * u),
             );
         }
         panel = panel
@@ -497,34 +600,34 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     let ch = &mut s.record.settings.channel;
                     *ch = ch.saturating_sub(1);
                 })
-                .absolute(276. * u, 284. * u),
+                .absolute(276. * u, 267. * u),
             )
             .child(
                 p.control("rec-channel-up", "Ch +", 65., false, |s| {
                     let ch = &mut s.record.settings.channel;
                     *ch = (*ch + 1).min(63);
                 })
-                .absolute(349. * u, 284. * u),
+                .absolute(349. * u, 267. * u),
             )
             .child(
                 p.control("rec-count", count, 140., cfg.count_bars != 0, |s| {
                     let bars = &mut s.record.settings.count_bars;
                     *bars = (*bars + 1) % 3;
                 })
-                .absolute(right * u, (284. + offset) * u),
+                .absolute(right * u, count_y * u),
             )
             .child(
-                p.control("rec-click", click, 130., cfg.through_take, |s| {
+                p.control("rec-click", click, 138., cfg.through_take, |s| {
                     s.record.settings.through_take ^= true;
                 })
-                .absolute((right + 148.) * u, (284. + offset) * u),
+                .absolute((right + 148.) * u, count_y * u),
             )
             .child(
-                p.control("rec-level", &level, 105., false, |s| {
+                p.control("rec-level", &level, 97., false, |s| {
                     let volume = &mut s.record.settings.volume;
                     *volume = (*volume + 25) % 125;
                 })
-                .absolute((right + 286.) * u, (284. + offset) * u),
+                .absolute((right + 294.) * u, count_y * u),
             );
     } else {
         let route = &routes[usize::from(cfg.stereo)];
@@ -532,7 +635,7 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         panel = panel
             .child(
                 p.label(device, 14., 600., p.dim)
-                    .absolute(28. * u, 242. * u),
+                    .absolute(28. * u, 225. * u),
             )
             .child(
                 p.label(summary, 14., 600., p.dim)
@@ -545,14 +648,18 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         let reason = error.chars().take(36).collect::<String>();
         panel = panel.child(
             p.label(format!("Click muted: {reason}"), 13., 650., p.accent)
-                .absolute(right * u, (316. + offset) * u),
+                .absolute(right * u, (310. + offset) * u),
         );
     }
     let width = (w - (right + 30.) * u).max(1.);
-    let height = 115. * u;
+    let height = 106. * u;
     let mut trace = Shape::new()
         .rect([0., 0., width, height], p.bg)
         .rect([0., height / 2., width, 1.], p.dim.alpha(0.35));
+    panel = panel.child(
+        p.label("INPUT WAVEFORM", 11., 700., p.dim)
+            .absolute(right * u, (if stacked { 421. } else { 87. }) * u),
+    );
     if let Some((seconds, peaks)) = take.progress() {
         panel = panel.child(
             p.label(
@@ -565,7 +672,7 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 600.,
                 p.dim,
             )
-            .absolute(w - 158. * u, (112. + offset) * u),
+            .absolute(w - 158. * u, (85. + offset) * u),
         );
         let step = width / peaks.len().max(64) as f32;
         for (i, peak) in peaks.iter().enumerate() {
@@ -581,7 +688,7 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     panel = panel.child(
         canvas(trace.view_box(width, height))
             .size(width, height)
-            .absolute(right * u, (153. + offset) * u),
+            .absolute(right * u, (if stacked { 448. } else { 116. }) * u),
     );
     if take.running() {
         panel = panel.child(
@@ -606,64 +713,6 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 .absolute(right * u, (350. + offset) * u),
         );
     }
-    type Action = (&'static str, &'static str, fn(&mut Studio));
-    let action: Option<Action> = match phase {
-        Phase::Idle if !offline => Some(("rec-arm", "Arm track", arm)),
-        Phase::Armed if blockers.is_none() => Some(("rec-start", "Start recording", start)),
-        Phase::Recording if cfg.length == Length::Manual => {
-            Some(("rec-stop", "Stop recording", |s| s.record.take.stop()))
-        }
-        Phase::Ready if take.pass() > 1 => Some(("rec-commit", "Commit takes", commit)),
-        Phase::Ready => Some(("rec-commit", "Commit take", commit)),
-        _ => None,
-    };
-    if let Some((key, label, handler)) = action {
-        panel = panel.child(
-            p.control(key, label, 162., true, handler)
-                .absolute(28. * u, 344. * u),
-        );
-    }
-    if phase == Phase::Unimportable
-        && let Some(path) = take.path()
-    {
-        if let Some((index, total)) = take.recovery_file()
-            && total > 1
-        {
-            panel = panel.child(
-                p.control(
-                    "rec-next-file",
-                    &format!("{index}/{total}  ›"),
-                    94.,
-                    false,
-                    |s| {
-                        s.record.take.next_recovery_file();
-                    },
-                )
-                .absolute(336. * u, 344. * u),
-            );
-        }
-        let path = path.to_owned();
-        panel = panel.child(
-            p.control("rec-reveal", "Reveal WAV", 162., true, |_| {})
-                .on_press(move |s: &mut Studio, tx: &mut Tx| {
-                    if let Err(e) = tx.reveal_path(path.clone()) {
-                        s.notice = format!("Reveal WAV: {e}");
-                    }
-                })
-                .absolute(28. * u, 344. * u),
-        );
-    }
-    if phase != Phase::Idle {
-        let label = match phase {
-            Phase::Armed => "Disarm",
-            Phase::Unimportable => "Dismiss",
-            _ => "Cancel",
-        };
-        panel = panel.child(
-            p.control("rec-cancel", label, 124., false, cancel)
-                .absolute(202. * u, 344. * u),
-        );
-    }
     let midi = super::midiin::section(s, p, u);
     let panel = panel.child(if stacked {
         midi.absolute(0., offset * u)
@@ -685,6 +734,33 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn configuring_a_bounded_take_does_not_arm_or_start() -> anyhow::Result<()> {
+        use crate::{Controller, Score};
+        use rune::{Env, Runtime};
+
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let project = Controller::create(&dir.path().join("Setup.rizz"))?;
+        let mut s = Studio::new(Score::load(&project, true)?);
+        s.layout = Default::default();
+        s.paths.local = dir.path().join("profile");
+        s.switch(Page::Record);
+        // Expose setup controls only; never request an input or arm the controller.
+        s.null = false;
+        s.record.settings.length = Length::Manual;
+        let mut rt = Runtime::new(s, crate::view, (1440., 1100.), Env::new(true, 1.));
+        rt.frame(0.016);
+        assert!(rt.find("rec-passes").is_none());
+        rt.click("rec-length");
+        rt.frame(0.016);
+        assert!(rt.find("rec-passes").is_some());
+        assert!(rt.find("rec-arm").is_some());
+        assert!(rt.find("rec-start").is_none());
+        assert!(!rt.state.record.active());
+        Ok(())
+    }
 
     #[test]
     fn rescan_tracks_the_id_even_with_duplicate_names_and_removal() {

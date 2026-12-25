@@ -94,6 +94,7 @@ impl Default for Settings {
 
 #[derive(Clone, Copy)]
 struct Plan {
+    cursor: Option<i64>,
     punch: Option<(i64, i64)>,
     duration: Option<i64>,
     passes: u16,
@@ -127,6 +128,7 @@ impl Settings {
             );
         }
         Ok(Plan {
+            cursor: None,
             punch,
             duration,
             passes: self.passes,
@@ -388,11 +390,22 @@ impl Capture {
     }
 
     pub fn start_configured(&mut self, ctl: &mut Controller, settings: Settings) -> Result<()> {
+        self.start_at_cursor(ctl, settings, None)
+    }
+
+    /// Use the displayed insertion point even when a stopped seek is still queued.
+    pub fn start_at_cursor(
+        &mut self,
+        ctl: &mut Controller,
+        settings: Settings,
+        cursor: Option<i64>,
+    ) -> Result<()> {
         // Bound before the shared worker adds the route width to a u16.
         ensure!(settings.channel < 64, "Choose a first channel from 1 to 64");
         ensure!(settings.count_bars <= 2, "Choose up to two count-in bars");
         ensure!(settings.volume <= 100, "Click level exceeds 100%");
-        let plan = settings.plan(ctl)?;
+        let mut plan = settings.plan(ctl)?;
+        plan.cursor = cursor;
         self.start_plan(ctl, plan, move |folder, bpm, tick| {
             #[cfg(not(test))]
             {
@@ -435,7 +448,10 @@ impl Capture {
             !frame.status.playing && !ctl.audio.playback_pending_or_active(),
             "Stop playback before recording"
         );
-        let tick = plan.punch.map_or(frame.position_ticks.max(0), |(a, _)| a);
+        let tick = plan.punch.map_or(
+            plan.cursor.unwrap_or(frame.position_ticks).max(0),
+            |(a, _)| a,
+        );
         if let Some(duration) = plan.duration {
             check_end(ctl, tick, duration)?;
         }
@@ -1039,6 +1055,24 @@ mod tests {
         assert!(take.phase() == Phase::Idle);
         assert!(take.commit(&mut ctl).is_err());
         assert!(!ctl.undo_stack().is_dirty());
+        Ok(())
+    }
+
+    #[test]
+    fn queued_seek_uses_the_displayed_take_start_before_render() -> Result<()> {
+        let (_folder, mut ctl, _backend) = setup()?;
+        let mut take = Capture::default();
+        let track = ctl.project().tracks()[0].id();
+        ctl.seek(2880)?;
+        take.arm(&mut ctl, track)?;
+        assert_ne!(ctl.telemetry().position_ticks, 2880);
+        let mut plan = Settings::default().plan(&ctl)?;
+        plan.cursor = Some(2880);
+        let err = take.start_plan(&mut ctl, plan, |_, _, tick| {
+            assert_eq!(tick, 2880);
+            anyhow::bail!("checked placement")
+        });
+        assert_eq!(err.unwrap_err().to_string(), "checked placement");
         Ok(())
     }
 

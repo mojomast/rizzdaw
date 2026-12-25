@@ -274,32 +274,36 @@ fn connect_selected(s: &mut Studio) {
     };
 }
 
-fn start(s: &mut Studio) {
+fn record_target(s: &Studio) -> Result<rizz_core::TrackId, &'static str> {
     if !s.midiin.input.connected() {
-        s.notice = "Connect a MIDI input first".into();
-        return;
+        return Err("Connect a MIDI input first");
     }
     if s.midiin.active() {
-        s.notice = "Finish the current take first".into();
-        return;
+        return Err("Finish the current take first");
     }
     if s.playing {
-        s.notice = "Stop playback before recording MIDI".into();
-        return;
+        return Err("Stop playback before recording MIDI");
     }
     let Some(target) = s.song.doc().tracks().get(s.track) else {
-        s.notice = "Select a track first".into();
-        return;
+        return Err("Select a track first");
     };
     // Strings can monitor live keys, but record_midi cannot commit a
     // generic MIDI clip into the part's reserved print slot.
     #[cfg(feature = "manifold-experimental")]
     if crate::typing::native_candidate(target) {
-        s.notice =
-            "Choose another track for MIDI recording · use Notes for the Strings score".into();
-        return;
+        return Err("Choose another track · edit Strings in Notes");
     }
-    let track = target.id();
+    Ok(target.id())
+}
+
+fn start(s: &mut Studio) {
+    let track = match record_target(s) {
+        Ok(track) => track,
+        Err(reason) => {
+            s.notice = reason.into();
+            return;
+        }
+    };
     let bpm = s.song.doc().tempo().get();
     let start = s.position.max(0);
     // start_take drains the pre-roll. Close its monitored gates too; keep
@@ -335,7 +339,7 @@ pub(super) fn stop(s: &mut Studio) {
                 pending.start = start;
                 pending.notes = notes;
             }
-            s.notice = "MIDI take pending · Commit or discard in Record".into();
+            s.notice = "Review MIDI in Record · Keep take or discard".into();
         }
         Err(e) => {
             s.midiin.pending = None;
@@ -528,12 +532,27 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     changed
 }
 
+fn destination(s: &Studio) -> String {
+    let tracks = s.song.doc().tracks();
+    let (index, tick) = match &s.midiin.pending {
+        Some(take) => (tracks.iter().position(|t| t.id() == take.track), take.start),
+        None => (Some(s.track), s.position.max(0)),
+    };
+    let Some((i, track)) = index.and_then(|i| tracks.get(i).map(|t| (i, t))) else {
+        return "No target track".into();
+    };
+    let name = track.name().chars().take(16).collect::<String>();
+    format!("Track {} · {name} · Start tick {tick}", i + 1)
+}
+
 /// The MIDI input section inside the Record page, laid out below the audio
 /// recording controls.
 pub fn section(s: &Studio, p: &Palette, u: f32) -> El {
     let input = &s.midiin.input;
     let connected = input.connected();
     let recording = input.recording();
+    let target = destination(s);
+    let ready = record_target(s);
     let device = if connected {
         input
             .device_label()
@@ -562,23 +581,34 @@ pub fn section(s: &Studio, p: &Palette, u: f32) -> El {
             .map(|(_, pos)| (pos / rizz_core::time::TICKS_PER_BAR as f64) as u32 + 1)
             .unwrap_or(1);
         format!(
-            "MIDI recording · bar {bars}/{MAX_TAKE_BARS} · {sounding} sounding · Sustain {}",
+            "Recording · {bars}/{MAX_TAKE_BARS} bars · {sounding} sounding · Sustain {}",
             if pedal { "on" } else { "off" }
         )
     } else if let Some(count) = s.midiin.pending_notes() {
-        format!("MIDI pending · {count} notes · Commit or discard")
+        let unit = if count == 1 { "note" } else { "notes" };
+        format!("Review · {count} {unit} · Keep take adds a MIDI clip")
+    } else if connected && let Err(reason) = ready {
+        reason.into()
     } else if connected {
         format!(
-            "Connected · {sounding} sounding · Sustain {}",
+            "Ready at playhead · {sounding} sounding · Sustain {}",
             if pedal { "on" } else { "off" }
         )
+    } else if s.midiin.scan.is_some() {
+        "Scanning for MIDI inputs…".into()
+    } else if s.midiin.ports.is_empty() {
+        "Scan for a MIDI input, then connect it.".into()
     } else {
-        "Scan and connect an input, then Record captures a take at the playhead.".into()
+        "Connect the selected input to record at the playhead.".into()
     };
     let mut sect = el()
         .child(
             p.label("MIDI input", 16., 700., p.accent)
-                .absolute(28. * u, 424. * u),
+                .absolute(28. * u, 402. * u),
+        )
+        .child(
+            p.label(target.clone(), 13., 600., p.ink)
+                .absolute(28. * u, 428. * u),
         )
         .child(
             p.label(status, 13., 550., p.dim)
@@ -586,7 +616,7 @@ pub fn section(s: &Studio, p: &Palette, u: f32) -> El {
         )
         .child(
             p.label(device, 13., 550., p.dim)
-                .absolute(146. * u, 427. * u),
+                .absolute(146. * u, 405. * u),
         );
     if connected && (recording || s.midiin.pending.is_none()) {
         let label = if !s.midiin.monitor {
@@ -613,6 +643,8 @@ pub fn section(s: &Studio, p: &Palette, u: f32) -> El {
     if !connected && !recording && s.midiin.pending.is_none() {
         sect = sect.child(
             p.control("midi-scan", "Scan", 70., false, scan)
+                .disabled(s.midiin.scan.is_some())
+                .label("Scan for MIDI inputs")
                 .absolute(28. * u, 476. * u),
         );
         if !s.midiin.ports.is_empty() {
@@ -636,7 +668,12 @@ pub fn section(s: &Studio, p: &Palette, u: f32) -> El {
     } else if connected && !recording && s.midiin.pending.is_none() {
         sect = sect
             .child(
-                p.control("midi-record", "Record", 90., true, start)
+                p.control("midi-record", "Record MIDI", 102., ready.is_ok(), start)
+                    .disabled(ready.is_err())
+                    .label(match ready {
+                        Ok(_) => format!("Record MIDI at playhead · {target}"),
+                        Err(reason) => format!("Record MIDI unavailable · {reason}"),
+                    })
                     .absolute(28. * u, 476. * u),
             )
             .child(
@@ -646,34 +683,40 @@ pub fn section(s: &Studio, p: &Palette, u: f32) -> El {
                     s.midiin.input.disconnect("");
                     s.notice = "MIDI input disconnected".into();
                 })
-                .absolute(126. * u, 476. * u),
+                .absolute(138. * u, 476. * u),
             )
             .child(
-                p.control("midi-panic", "Panic", 80., false, panic_input)
-                    .absolute(239. * u, 476. * u),
+                p.control("midi-panic", "Panic", 65., false, panic_input)
+                    .label("MIDI panic · release all keys")
+                    .absolute(251. * u, 476. * u),
             );
     } else if recording {
         sect = sect
             .child(
-                p.control("midi-stop", "Stop", 80., true, stop)
+                p.control("midi-stop", "Stop MIDI", 102., true, stop)
+                    .label(format!("Stop MIDI and review take · {target}"))
                     .absolute(28. * u, 476. * u),
             )
             .child(
                 p.control("midi-cancel-take", "Cancel", 85., false, cancel_recording)
-                    .absolute(116. * u, 476. * u),
+                    .label("Cancel MIDI recording and lose this take")
+                    .absolute(138. * u, 476. * u),
             )
             .child(
                 p.control("midi-panic", "Panic", 80., false, panic_input)
-                    .absolute(209. * u, 476. * u),
+                    .label("MIDI panic · release all keys and cancel take")
+                    .absolute(231. * u, 476. * u),
             );
     } else if s.midiin.pending_notes().is_some() {
         sect = sect
             .child(
-                p.control("midi-commit", "Commit take", 120., true, commit)
+                p.control("midi-commit", "Keep take", 120., true, commit)
+                    .label(format!("Keep take as a MIDI clip · {target}"))
                     .absolute(28. * u, 476. * u),
             )
             .child(
                 p.control("midi-discard", "Discard", 85., false, discard)
+                    .label("Discard MIDI take without adding a clip")
                     .absolute(156. * u, 476. * u),
             );
     }
@@ -917,7 +960,12 @@ mod tests {
         let mut writer = s.midiin.input.inject("Keys");
         start(&mut s);
         writer.receive(0, &[0x90, 60, 89], Instant::now());
+        let original = destination(&s);
+        s.position = 3840;
+        s.select_track(0);
+        assert_eq!(destination(&s), original);
         stop(&mut s);
+        assert_eq!(destination(&s), original);
         assert_eq!(s.midiin.pending_notes(), Some(1));
         let before = s.song.doc().clone();
         s.undo();

@@ -911,6 +911,19 @@ impl Palette {
             );
         let timeline = matches!(s.page, super::Page::Arrange | super::Page::Edit);
         if timeline {
+            let arrange = s.page == super::Page::Arrange;
+            if arrange && w >= 640. * u {
+                strip = strip.child(
+                    self.control(
+                        "record-here",
+                        "Record here",
+                        88.,
+                        true,
+                        crate::record::open_here,
+                    )
+                    .absolute(228. * u, 4. * u),
+                );
+            }
             strip = strip
                 .child(
                     self.control("tracks-up", "Up", 46., false, |s| s.scroll(-1))
@@ -919,16 +932,19 @@ impl Palette {
                 .child(
                     self.control("tracks-down", "Down", 56., false, |s| s.scroll(1))
                         .absolute(168. * u, 4. * u),
-                )
-                .child(
+                );
+            if w >= (if arrange { 780. } else { 700. }) * u {
+                strip = strip.child(
                     self.label(
                         format!("{} bars   /   {}x", (s.song.end / BAR) as u32, s.zoom),
                         12.,
                         550.,
                         self.dim,
                     )
-                    .absolute(252. * u, 10. * u),
-                )
+                    .absolute(if arrange { 330. } else { 252. } * u, 10. * u),
+                );
+            }
+            strip = strip
                 .child(
                     self.control("zoom-out", "Zoom out", 87., false, |s| {
                         s.zoom_at(false, None)
@@ -1584,6 +1600,36 @@ impl Palette {
                 el().size(width, 1.)
                     .absolute(x, y + rh - 1.)
                     .fill(self.grid),
+            );
+            // Behind clips and envelopes: let Rune suppress a press after drag travel.
+            body = body.child(
+                el().key(format!("lane-{}", t.id()))
+                    .absolute(x, y)
+                    .size(width, rh)
+                    .focusable(false)
+                    .on_drag(|_: &mut Studio, _: &mut rune::Drag, _: &mut rune::Tx| {})
+                    .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
+                        let Some(point) = tx.press_point() else {
+                            return;
+                        };
+                        let mods = tx.mods();
+                        if mods.alt || mods.shift || mods.ctrl || mods.cmd || tx.press_clicks() > 1
+                        {
+                            return;
+                        }
+                        let step = s.drag_step();
+                        let tick = ((left + point.x.clamp(0., width) / ppt) / step as f32).round()
+                            as i64
+                            * step;
+                        s.select_track(i);
+                        s.seek(tick);
+                        if s.notice.is_empty() {
+                            s.position = tick;
+                            s.cursor_position();
+                        }
+                        tx.instant();
+                        tx.focus("arrangement", false);
+                    }),
             );
             let mut visible = Vec::new();
             song.index.query(
@@ -3482,6 +3528,64 @@ mod tests {
             (1100., 620.),
             Env::new(true, 1.),
         ))
+    }
+
+    #[test]
+    fn compact_record_here_fits_between_scroll_and_zoom() -> anyhow::Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut state = Studio::new(Score::load(&path, true)?);
+        state.page = crate::Page::Arrange;
+        let mut rt = Runtime::new(
+            state,
+            |s: &Studio, _: &mut Cx<Studio>| Palette::new(s.style, 640., 620., 1.).header(s, 640.),
+            (640., 620.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        let rect = |key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap()
+                .rect
+        };
+        let down = rect("tracks-down");
+        let record = rect("record-here");
+        assert!(down[0] + down[2] <= record[0]);
+        assert!(record[0] + record[2] <= rect("zoom-out")[0]);
+        Ok(())
+    }
+
+    #[test]
+    fn empty_lane_click_places_snapped_cursor_without_editing() -> anyhow::Result<()> {
+        let mut rt = arrangement_drag_runtime()?;
+        rt.update(|s, _| {
+            s.song.end = 38400.;
+            s.zoom = 2;
+            s.left = 9600.;
+            s.select_track(0);
+        });
+        rt.frame(0.);
+        let doc = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let key = format!("lane-{}", doc.tracks()[2].id());
+        let lane = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key.as_str()))
+            .unwrap()
+            .rect;
+        // The fixture ends at 15360. Just beyond mid-screen snaps back to 19200.
+        let x = lane[0] + lane[2] * 0.503;
+        let y = lane[1] + lane[3] * 0.5;
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        assert_eq!((rt.state.track, rt.state.position), (2, 19200));
+        assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        Ok(())
     }
 
     #[test]
