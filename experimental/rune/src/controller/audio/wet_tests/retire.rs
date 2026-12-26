@@ -88,6 +88,59 @@ fn full_retirement_queue_keeps_sounding_then_installs_latest_plan() -> Result<()
 }
 
 #[test]
+fn drained_resume_remains_deferred_through_fade_and_halt_until_retirement() -> Result<()> {
+    let track = direct(TrackId::new(), DeviceId::new());
+    let mut studio = Studio::new(&track, true)?;
+    let capacity = studio.plan.config().retire_queue_capacity;
+    studio.block();
+    // Fill retirement and the holding slot, then leave a winner unread.
+    for _ in 0..=capacity {
+        studio.replace(None)?;
+        studio.block();
+    }
+    assert!(studio.renderer.engine.as_ref().unwrap().has_held_plan());
+    let before = studio.renderer.head.read().unwrap();
+    assert!(before.playing && !before.deferred);
+    studio.replace(None)?;
+    let short = |studio: &mut Studio| {
+        let mut left = [0.; 32];
+        let mut right = [0.; 32];
+        alloc_guard::assert_no_alloc(|| {
+            studio.renderer.process(&mut [&mut left, &mut right], 32);
+        });
+        studio.renderer.head.read().unwrap()
+    };
+    studio.handle.transport(TransportCmd::Stop)?;
+    studio
+        .handle
+        .transport(TransportCmd::Seek(rizz_core::Ticks(2)))?;
+    let stop = short(&mut studio);
+    assert!(stop.playing && stop.deferred);
+    assert_eq!(stop.samples, before.samples + 32);
+    studio.handle.transport(TransportCmd::Play)?;
+    let fade = short(&mut studio);
+    assert_eq!(fade.revision, before.revision + 3);
+    assert!(fade.playing && fade.deferred);
+    assert_eq!(fade.samples, before.samples + 64);
+
+    studio.block();
+    let halted = studio.renderer.head.read().unwrap();
+    assert_eq!(halted.revision, fade.revision);
+    assert!(!halted.playing && halted.deferred);
+    assert_eq!((halted.samples, halted.ticks), (50, 2));
+    assert_eq!(studio._retired.drain(), capacity);
+    let applied = short(&mut studio);
+    assert_eq!(applied.revision, fade.revision);
+    assert!(applied.playing && !applied.deferred);
+    assert_eq!(applied.samples, 82);
+    assert_eq!(
+        studio.handle.installed_generation(),
+        Some(studio.plan.generation())
+    );
+    Ok(())
+}
+
+#[test]
 #[ignore = "serialized release with external timeout: controlled drain and collector stop-to-join"]
 fn controlled_retirement_timing() -> Result<()> {
     const CAPACITY: usize = 64;

@@ -516,6 +516,13 @@ impl Engine {
         self.command_ticket
     }
 
+    /// A drained Play or Seek still awaits application. The previous graph
+    /// can be playing (including a stop fade) or stopped in the meantime.
+    #[must_use]
+    pub fn has_deferred_transport(&self) -> bool {
+        self.transport.pending_play || self.transport.pending_seek.is_some()
+    }
+
     /// Playhead in samples.
     #[must_use]
     pub fn position_samples(&self) -> i64 {

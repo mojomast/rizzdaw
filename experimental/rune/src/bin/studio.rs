@@ -1120,7 +1120,9 @@ fn publish_transport(
     // A stale playing edge or a drained Stop still fading isn't a new Play.
     // Conversely a resumed Play need not have an intervening stopped frame.
     let (revision, play) = s.song.ctl.requested_transport();
-    let awaiting = info.transport_revision != revision;
+    // Under retirement pressure a drained Play can outlive the old fade.
+    // Keep the projection and poll even at silent idle until it applies.
+    let awaiting = info.transport_revision != revision || info.transport_deferred;
     if !awaiting && play && s.playing {
         s.stopped_seek = None;
     }
@@ -1212,6 +1214,58 @@ fn publish_transport(
         || was != s.playing
         || docked_mixer_playing
         || matches!(s.page, Page::Mixer | Page::Settings)
+}
+
+#[test]
+fn deferred_resume_keeps_projection_and_silent_wake_until_applied() -> anyhow::Result<()> {
+    use rizzdaw_rune::controller::Telemetry;
+
+    fn frame(revision: u64, playing: bool, deferred: bool, tick: i64) -> Telemetry {
+        let mut info = Telemetry {
+            transport_revision: revision,
+            transport_deferred: deferred,
+            position_ticks: tick,
+            null_audio: true,
+            ..Default::default()
+        };
+        info.status.playing = playing;
+        info.status.position_samples = tick * 25;
+        info
+    }
+
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/afterglow/Afterglow.rizz.json");
+    let mut s = Studio::new(Score::load(&path, true)?);
+    let mut tx = Tx::default();
+    s.run(Controller::play);
+    let start = s.song.ctl.requested_transport().0;
+    publish_transport(&mut s, frame(start, true, false, 960), false, &mut tx);
+    s.stop_at(2);
+    s.run(Controller::play);
+    let revision = start + 3;
+    assert_eq!(s.song.ctl.requested_transport(), (revision, true));
+    publish_transport(&mut s, frame(revision, true, true, 963), false, &mut tx);
+    assert_eq!((s.position, s.stopped_seek), (2, Some(2)));
+
+    // No view timers: only the transport poll can schedule the next wake.
+    let mut rt = rune::Runtime::new(s, |_, _| el(), (100., 100.), rune::Env::new(true, 1.));
+    rt.poll = Some(|s, _, tx| {
+        let revision = s.song.ctl.requested_transport().0;
+        publish_transport(s, frame(revision, false, true, 2), false, tx)
+    });
+    for _ in 0..8 {
+        rt.frame(0.032);
+    }
+    assert!(rt.state.null && !rt.state.playing && rt.state.pending == 0);
+    assert_eq!(rt.state.stopped_seek, Some(2));
+    assert!(
+        rt.next_wake()
+            .is_some_and(|d| d <= std::time::Duration::from_millis(24))
+    );
+    let applied = frame(revision, true, false, 3);
+    publish_transport(&mut rt.state, applied, false, &mut tx);
+    assert_eq!((rt.state.position, rt.state.stopped_seek), (3, None));
+    Ok(())
 }
 
 #[test]

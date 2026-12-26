@@ -27,6 +27,8 @@ pub struct Telemetry {
     /// Commands drained by the renderer, not necessarily a completed fade.
     /// Only comparable within one output. Zero before the first plan block.
     pub transport_revision: u64,
+    /// A Play or Seek in this revision still awaits application.
+    pub transport_deferred: bool,
     pub master: Option<MeterFrame>,
     pub tracks: HashMap<TrackId, MeterFrame>,
     /// Advances once per drain that carried at least one engine meter frame.
@@ -68,6 +70,7 @@ impl MeterWindow {
 #[derive(Clone, Copy, Default)]
 struct Head {
     playing: bool,
+    deferred: bool,
     samples: i64,
     ticks: i64,
     revision: u64,
@@ -80,6 +83,7 @@ struct Head {
 struct PublishedHead {
     sequence: AtomicU64,
     playing: AtomicBool,
+    deferred: AtomicBool,
     samples: AtomicI64,
     ticks: AtomicI64,
     revision: AtomicU64,
@@ -90,6 +94,7 @@ impl PublishedHead {
         let seq = self.sequence.load(Ordering::Relaxed);
         self.sequence.store(seq.wrapping_add(1), Ordering::Relaxed);
         self.playing.store(head.playing, Ordering::Release);
+        self.deferred.store(head.deferred, Ordering::Release);
         self.samples.store(head.samples, Ordering::Release);
         self.ticks.store(head.ticks, Ordering::Release);
         self.revision.store(head.revision, Ordering::Release);
@@ -105,6 +110,7 @@ impl PublishedHead {
         }
         let head = Head {
             playing: self.playing.load(Ordering::Acquire),
+            deferred: self.deferred.load(Ordering::Acquire),
             samples: self.samples.load(Ordering::Acquire),
             ticks: self.ticks.load(Ordering::Acquire),
             revision: self.revision.load(Ordering::Acquire),
@@ -196,6 +202,7 @@ impl AudioRenderer for Renderer {
                 let samples = engine.position_samples();
                 self.head.publish(Head {
                     playing: engine.is_playing(),
+                    deferred: engine.has_deferred_transport(),
                     samples,
                     ticks: plan.time_map().samples_to_ticks(Samples(samples)).get(),
                     revision: engine.transport_revision(),
@@ -677,6 +684,7 @@ impl Audio {
             status,
             position_ticks: self.last_head.ticks,
             transport_revision: self.last_head.revision,
+            transport_deferred: self.last_head.deferred,
             tracks,
             master: self.meters.frames.get(&MeterTarget::Master).copied(),
             meter_serial: self.meters.serial,
