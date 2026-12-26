@@ -333,6 +333,11 @@ impl Audition {
         self.changed = None;
     }
 
+    pub(super) fn output_changed(&mut self, revision: u64) {
+        self.cancel_preview();
+        self.revision = revision;
+    }
+
     pub fn status(&self) -> Option<&str> {
         self.terminal.as_deref().or(self.status.as_deref())
     }
@@ -691,6 +696,26 @@ mod tests {
         audition.set_enabled(true);
         audition.maintain(body, 3, true);
         assert!(audition.request_output().is_some());
+    }
+
+    #[test]
+    fn output_change_consumes_unpolled_edit_until_a_fresh_gesture() {
+        for revision in [2, 1 + (1 << 32)] {
+            let doc = empty_doc();
+            let mut player =
+                Audition::with_warmup(&doc, TrackId::new(), DeviceId::new(), "{}".into(), false);
+            player.maintain(|| None, 1, true);
+            assert!(player.request_output().is_some());
+            player.output_changed(revision);
+            assert!(!player.output_requested());
+            assert!(!player.maintain(|| None, revision, true));
+            assert!(player.request_output().is_none());
+            assert!(player.maintain(|| None, revision + 1, true));
+            assert!(player.request_output().is_some());
+            player.output_changed(revision + 1);
+            player.restart();
+            assert!(player.request_output().is_some());
+        }
     }
 
     #[test]

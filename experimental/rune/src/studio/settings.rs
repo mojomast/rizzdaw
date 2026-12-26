@@ -5,6 +5,8 @@ use rune::{Color, El, Key, ScrollSpec, el, text};
 
 #[derive(Default)]
 pub struct State {
+    #[cfg(test)]
+    pub(super) test_output: Option<fn(Option<AudioSettings>) -> anyhow::Result<bool>>,
     devices: Vec<DeviceInfo>,
     /// Index of the synthetic not-present entry in `devices`, when the
     /// selected device is missing from the enumeration. Kept separate from
@@ -134,6 +136,25 @@ fn list(s: &mut Studio) {
     }
 }
 
+fn open_output(s: &mut Studio, request: Option<AudioSettings>) -> anyhow::Result<bool> {
+    #[cfg(test)]
+    if let Some(configure) = s.settings.test_output {
+        return configure(request);
+    }
+    s.song.ctl.configure_output(request)?;
+    Ok(s.song.ctl.telemetry().null_audio)
+}
+
+fn configure_output(s: &mut Studio, request: Option<AudioSettings>) -> anyhow::Result<()> {
+    s.null = open_output(s, request)?;
+    // Successful replacement retires independent streams and pending starts,
+    // even when both the old and the new driver are audible.
+    crate::forge::output_changed(s);
+    crate::browser::stop_preview(s);
+    crate::takes::revoke_preview(s);
+    Ok(())
+}
+
 fn apply(s: &mut Studio, silent: bool) {
     if s.playing || s.record.active() || s.output.busy() {
         s.notice = "Stop playback and finish any recording or export first".into();
@@ -147,7 +168,7 @@ fn apply(s: &mut Studio, silent: bool) {
         buffer_size: (state.buffer != 0).then_some(BUFFERS[state.buffer]),
     });
     let applied = request.clone();
-    if let Err(e) = s.song.ctl.configure_output(request) {
+    if let Err(e) = configure_output(s, request) {
         // A failed apply is non-destructive: the remembered output survives
         // so a later retry or the next launch can still restore it.
         s.notice = format!("Output unchanged: {e:#}");
@@ -182,10 +203,6 @@ fn apply(s: &mut Studio, silent: bool) {
     s.null_explicit = silent;
     s.lost = false;
     s.frame = None;
-    s.null = s.song.ctl.telemetry().null_audio;
-    if silent || s.null {
-        crate::revoke_previews(s);
-    }
     s.seek(s.position);
     if s.notice.is_empty() {
         s.notice = format!(
@@ -224,12 +241,11 @@ fn retry(s: &mut Studio) {
     } else {
         AudioSettings::default()
     };
-    match s.song.ctl.configure_output(Some(request)) {
+    match configure_output(s, Some(request)) {
         Ok(()) => {
             s.null_explicit = false;
             s.lost = false;
             s.frame = None;
-            s.null = s.song.ctl.telemetry().null_audio;
             s.seek(s.position);
             s.notice = format!(
                 "Output: {}  /  {} Hz",

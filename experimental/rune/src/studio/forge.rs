@@ -1119,6 +1119,18 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     panel.child(pedal.absolute(pedal_x, pedal_y))
 }
 
+pub(super) fn output_changed(s: &mut Studio) {
+    if let Some(e) = &mut s.forge.editor {
+        // Use the same edit + inspection key as poll_audition, even when
+        // the last edit has not been observed by a poll yet.
+        let revision = e
+            .draft
+            .edit_revision()
+            .wrapping_add(e.compare.compare_revision() << 32);
+        e.audition.output_changed(revision);
+    }
+}
+
 pub(super) fn revoke_output(s: &mut Studio) {
     if let Some(editor) = &mut s.forge.editor {
         editor.audition.revoke_output();

@@ -3409,6 +3409,58 @@ mod tests {
     }
 
     #[test]
+    fn hardware_apply_and_retry_retire_browser_playback_intent() -> anyhow::Result<()> {
+        for button in ["output-apply", "output-retry"] {
+            let (mut rt, _dir) = isolated_runtime()?;
+            rt.frame(0.016);
+            rt.update(|s, _| {
+                s.switch(crate::Page::Settings);
+                s.null = false;
+                s.null_explicit = false;
+                // Keep the controller silent; model a successful real driver
+                // replacement without opening the host's default device.
+                s.settings.test_output = Some(|request| {
+                    assert!(request.is_some());
+                    Ok(false)
+                });
+            });
+            rt.frame(0.016);
+            let row = row_at(&rt.state, 0).expect("project audio");
+            select_row(&mut rt.state, &row);
+            assert!(rt.state.browser.preview.playback_pending());
+            rt.click(button);
+            rt.frame(0.016);
+            let s = &mut rt.state;
+            assert!(crate::preview_allowed(s));
+            assert!(!s.browser.preview.playback_pending(), "{button}");
+
+            // Let the real decode finish after the switch. A playable buffer
+            // must survive without starting on the replacement device.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while s.browser.preview.is_busy() {
+                assert!(std::time::Instant::now() < deadline, "preview timed out");
+                s.browser.preview.poll();
+                std::thread::yield_now();
+            }
+            assert!(s.browser.preview.current().is_some());
+            assert!(!s.browser.preview.playback_pending());
+            commit_preview(s, &mut Tx::default(), true);
+            assert!(!s.browser.preview.is_playing());
+            assert!(s.browser.preview.playback_error().is_none());
+            s.browser.preview.request_toggle(crate::preview_allowed(s));
+            assert!(s.browser.preview.playback_pending());
+
+            // A failed Apply leaves the old audible output and intent intact.
+            s.settings.test_output = Some(|_| anyhow::bail!("device unavailable"));
+            rt.click("output-apply");
+            rt.frame(0.016);
+            assert!(rt.state.notice.starts_with("Output unchanged:"));
+            assert!(rt.state.browser.preview.playback_pending());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn delayed_project_preview_stays_stopped_after_output_loss() -> anyhow::Result<()> {
         delayed_project_preview_after_loss(false)
     }
