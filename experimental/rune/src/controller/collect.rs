@@ -47,8 +47,8 @@ pub enum ReviewMediaState {
     Present { path: PathBuf },
     /// Verified bytes at `path`, outside the project folder.
     External { path: PathBuf, volume: String },
-    /// A generated drum print still held in memory. Collection publishes it
-    /// into the project's owned generated folder before copying.
+    /// A generated drum print still held in memory. Collection writes the
+    /// verified print into the copy without changing the active session.
     PendingPrint { path: PathBuf },
     /// Absent at both the project-relative and recorded absolute paths. The
     /// controller has no candidate-search facility; callers must not invent
@@ -502,29 +502,39 @@ fn collect(
     (|| -> Result<()> {
         ensure!(plain_directory(&dir)?, "Collection folder redirected");
         fs::create_dir(&media_dir)?;
-        super::drums::pending(doc)?.publish()?;
+        let pending = super::drums::pending(doc)?;
         let mut copy = doc.clone();
         for media in doc.media().values() {
-            let path = match resolve_verified_media(media, Some(source))? {
-                MediaLocation::Relative(p) | MediaLocation::Absolute(p) => p,
-                MediaLocation::Missing => bail!("Missing media: {}", media.path_absolute()),
-            };
-            // Capture again after preflight. Only write the exact verified bytes,
-            // never re-encode PCM or reopen a path between the check and the copy.
-            let snapshot = VerifiedSnapshot::capture(&path, media, limit)?;
             let mut dest = media_dir.join(media.id().to_string());
-            if let Some(suffix) = path.extension() {
-                dest.set_extension(suffix);
-            }
-            ensure!(dest.to_str().is_some(), "Media path must be UTF-8");
-            ensure!(
-                plain_directory(&media_dir)?,
-                "Collection media folder redirected"
-            );
-            let mut file = File::create_new(&dest)?;
-            file.write_all(snapshot.bytes())?;
-            file.sync_all()?;
-            drop(snapshot);
+            let file = {
+                let print;
+                let snapshot;
+                let bytes = if let Some(wav) = pending.collection_wave(media, limit)? {
+                    dest.set_extension("wav");
+                    print = wav;
+                    print.as_slice()
+                } else {
+                    let path = match resolve_verified_media(media, Some(source))? {
+                        MediaLocation::Relative(p) | MediaLocation::Absolute(p) => p,
+                        MediaLocation::Missing => bail!("Missing media: {}", media.path_absolute()),
+                    };
+                    if let Some(suffix) = path.extension() {
+                        dest.set_extension(suffix);
+                    }
+                    snapshot = VerifiedSnapshot::capture(&path, media, limit)?;
+                    snapshot.bytes()
+                };
+                ensure!(dest.to_str().is_some(), "Media path must be UTF-8");
+                ensure!(
+                    plain_directory(&media_dir)?,
+                    "Collection media folder redirected"
+                );
+                let mut file = File::create_new(&dest)?;
+                file.write_all(bytes)?;
+                file.sync_all()?;
+
+                file
+            };
             generated::Scratch::verify_file(&file, &dest)?;
             // A matching hash alone does not prove the saved frame count,
             // channels or rate can be reopened. Exercise the real import path
@@ -591,6 +601,66 @@ mod tests {
         fs::write(&path, serde_json::to_vec(&file)?)?;
         let ctl = DocumentController::open(path, true)?;
         Ok((folder, ctl))
+    }
+
+    #[test]
+    fn detached_collect_pin_cannot_mask_a_missing_published_print() -> Result<()> {
+        let (folder, mut ctl) = fixture()?;
+        ctl.add_drum_track()?;
+        let before = ctl.project().clone();
+        let id = before.tracks().last().unwrap().clips()[0].media();
+        let media = &before.media()[&id];
+        let path = Path::new(media.path_absolute());
+        let limit = media.length_frames() * 8 + 44;
+        let snapshot = super::super::drums::pending(&before)?;
+        assert!(snapshot.collection_wave(media, limit - 1).is_err());
+        let bytes = snapshot.collection_wave(media, limit)?.unwrap();
+        assert!(!path.exists());
+        let writer = super::super::drums::pending(&before)?;
+        std::thread::spawn(move || writer.publish())
+            .join()
+            .unwrap()?;
+        assert_eq!(fs::read(path)?, bytes);
+        assert!(snapshot.collection_wave(media, limit)?.is_none());
+        let moved = folder.0.join("preserved.wav");
+        fs::rename(path, &moved)?;
+        assert!(snapshot.collection_wave(media, limit)?.is_none());
+        assert!(ctl.collect_copy(&folder.0).is_err());
+        assert!(!folder.0.join("song Collected/song.rizz").exists());
+        assert_eq!(fs::read(moved)?, bytes);
+        assert!(!path.exists());
+        assert!(Arc::ptr_eq(ctl.project(), &before));
+        assert!(ctl.undo_stack().is_dirty());
+        Ok(())
+    }
+
+    #[test]
+    fn collected_pending_print_does_not_publish_or_consume_the_source() -> Result<()> {
+        let (folder, mut ctl) = fixture()?;
+        let beat = ctl.add_drum_track()?;
+        let rack = ctl.drum_rack(beat)?;
+        let review = ctl.collection_review()?;
+        let item = review
+            .items
+            .iter()
+            .find(|item| matches!(item.state, ReviewMediaState::PendingPrint { .. }))
+            .unwrap();
+        let source = PathBuf::from(ctl.project().media()[&item.id].path_absolute());
+        let before = ctl.project().clone();
+        assert!(!source.exists());
+        let path = ctl.collect_copy(&folder.0)?;
+        assert!(!source.exists());
+        assert!(Arc::ptr_eq(ctl.project(), &before));
+        assert!(ctl.undo_stack().is_dirty());
+        assert_eq!(ctl.collection_review()?, review);
+        let reopened = DocumentController::open(&path, true)?;
+        assert_eq!(reopened.drum_rack(beat)?, rack);
+        let media = &reopened.project().media()[&item.id];
+        let copied = path.parent().unwrap().join(media.path_relative().unwrap());
+        assert_eq!(hash_file(&copied)?, item.content_hash);
+        ctl.save_as(&folder.0.join("after.rizz"))?;
+        assert_eq!(fs::read(source)?, fs::read(copied)?);
+        Ok(())
     }
 
     #[test]

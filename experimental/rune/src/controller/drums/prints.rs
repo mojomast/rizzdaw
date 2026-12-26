@@ -187,8 +187,7 @@ pub(in crate::controller) fn check_sources(
 }
 
 /// Read-only: media ids that are in-memory drum prints not yet on disk.
-/// Pre-collection review must not publish them; collection does that
-/// explicitly before copying.
+/// Neither review nor collection publishes a pending source file.
 pub(in crate::controller) fn pending_ids(doc: &Document) -> Vec<MediaId> {
     let prints = index();
     doc.media()
@@ -231,6 +230,66 @@ pub(in crate::controller) fn pending(doc: &Document) -> Result<Pending> {
 }
 
 impl Pending {
+    /// Only a live, identity-pinned drum print may supply an absent WAV.
+    /// Retain the source ownership and collision checks used by publication.
+    pub(in crate::controller) fn collection_wave(
+        &self,
+        media: &Arc<MediaRef>,
+        limit: u64,
+    ) -> Result<Option<Vec<u8>>> {
+        let Some((_, native)) = self.pins.iter().find(|(pin, _)| Arc::ptr_eq(pin, media)) else {
+            return Ok(None);
+        };
+        let dest = Destination::resume(self.owner, media)?;
+        if existing_wave(dest.io_path(), media.content_hash(), media.length_frames())? {
+            dest.check()?;
+            return Ok(None);
+        }
+        let len = native
+            .frames()
+            .checked_mul(8)
+            .and_then(|n| n.checked_add(44))
+            .context("Drum print size overflow")?;
+        ensure!(
+            u64::try_from(len)? <= limit && u32::try_from(len).is_ok(),
+            "Drum print exceeds snapshot budget"
+        );
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(len)
+            .context("Cannot allocate drum print snapshot")?;
+        let samples = native
+            .channel(0)
+            .iter()
+            .zip(native.channel(1))
+            .map(|(&l, &r)| [l, r]);
+        wave(&mut bytes, native.frames(), native.sample_rate(), samples)?;
+        ensure!(
+            bytes.len() == len
+                && rizz_media::to_hex(&blake3::hash(&bytes)) == *media.content_hash(),
+            "Drum print verification failed"
+        );
+        // A Save or checkpoint can publish this very pin while we encode it.
+        // Recheck the path and owner, then commit to the in-memory snapshot
+        // only if it is still the registered, unpublished generation. Never
+        // hold the index across encoding, filesystem access or verification.
+        let present = existing_wave(dest.io_path(), media.content_hash(), media.length_frames())?;
+        dest.check()?;
+        let published = {
+            let prints = index();
+            let current = prints
+                .get(&media.id())
+                .filter(|p| p.owns(media) && p.native.ptr_eq(&Arc::downgrade(native)))
+                .context("Pending drum print owner changed")?;
+            current.published
+        };
+        if present || published {
+            // A formerly pending file must now pass normal disk admission.
+            return Ok(None);
+        }
+        Ok(Some(bytes))
+    }
+
     pub(in crate::controller) fn publish(self) -> Result<()> {
         for (media, native) in self.pins {
             publish(self.owner, &media, &native)?;
