@@ -1119,6 +1119,12 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     panel.child(pedal.absolute(pedal_x, pedal_y))
 }
 
+pub(super) fn revoke_output(s: &mut Studio) {
+    if let Some(editor) = &mut s.forge.editor {
+        editor.audition.revoke_output();
+    }
+}
+
 pub fn poll(s: &mut Studio, tx: &mut rune::Tx) -> bool {
     // Visualization tables build off-thread; reap them here so the plot
     // appears without a user gesture, and keep the frames worker-fed.
@@ -1192,7 +1198,8 @@ pub fn poll(s: &mut Studio, tx: &mut rune::Tx) -> bool {
                 .and_then(|preview| preview.to_bounded_json().ok())
                 .and_then(|bytes| String::from_utf8(bytes).ok())
         };
-        if audition.maintain(body, revision) {
+        let output_allowed = !s.null && !s.null_explicit && !s.lost;
+        if audition.maintain(body, revision, output_allowed) {
             tx.wake_after(std::time::Duration::from_millis(32));
         }
     }

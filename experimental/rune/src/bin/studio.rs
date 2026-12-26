@@ -1085,6 +1085,7 @@ fn publish_transport(
 ) -> bool {
     mix::measure(s, Some(&info));
     if info.device_lost || info.status.fault_reset {
+        forge::revoke_output(s);
         typing::cancel(s);
         automation::cancel(s);
         s.frame = None;

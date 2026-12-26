@@ -52,7 +52,10 @@ pub struct Audition {
     revision: u64,
     changed: Option<Instant>,
     queued: u64,
-    output: Output,
+    // Once an edit has seen a silent driver it may finish rendering,
+    // but reconnecting output must not make that old edit start a loop.
+    audible_edit: bool,
+    output: Option<Output>,
     /// Score extraction or patch binding can never succeed for this session
     /// (pattern clips, removed media). Surfaced once, then silent.
     terminal: Option<String>,
@@ -267,11 +270,30 @@ impl Audition {
             revision: 0,
             changed: None,
             queued: 0,
-            output: Output::default(),
+            audible_edit: false,
+            output: None,
             terminal: None,
             status: None,
             output_status: None,
         }
+    }
+
+    // The independent stream belongs to this player, not to the transport.
+    // Drop it immediately on a driver transition, even between UI polls.
+    pub(super) fn revoke_output(&mut self) {
+        self.audible_edit = false;
+        self.output = None;
+        self.output_status = None;
+    }
+
+    fn request_output(&mut self) -> Option<&mut Output> {
+        self.audible_edit
+            .then(|| self.output.get_or_insert_default())
+    }
+
+    #[cfg(test)]
+    pub(super) fn output_requested(&self) -> bool {
+        self.output.is_some()
     }
 
     pub fn enabled(&self) -> bool {
@@ -283,7 +305,7 @@ impl Audition {
         if enabled {
             self.restart();
         } else {
-            self.output.stop();
+            self.revoke_output();
         }
     }
 
@@ -291,6 +313,7 @@ impl Audition {
     /// sound even before the next edit, and toggling an untouched draft
     /// auditions the original patch.
     pub fn restart(&mut self) {
+        self.audible_edit = true;
         self.queued = u64::MAX;
         self.changed = Some(Instant::now());
     }
@@ -299,7 +322,7 @@ impl Audition {
     /// draft has a fresh edit revision and will settle normally in poll.
     pub(super) fn cancel_preview(&mut self) {
         self.generation = self.generation.wrapping_add(1);
-        self.output.stop();
+        self.revoke_output();
         self.status = None;
         self.changed = None;
     }
@@ -321,7 +344,17 @@ impl Audition {
     /// `body` serializes the draft's current sound when it differs from the
     /// original; the original patch is the correct fallback because a
     /// revision bump can still land back on the opened state.
-    pub fn maintain(&mut self, mut body: impl FnMut() -> Option<String>, revision: u64) -> bool {
+    pub fn maintain(
+        &mut self,
+        mut body: impl FnMut() -> Option<String>,
+        revision: u64,
+        output_allowed: bool,
+    ) -> bool {
+        // This player owns a stream independent of the transport. Revoke
+        // before draining completions, even when there are no new edits.
+        if !output_allowed {
+            self.revoke_output();
+        }
         while let Ok((generation, play, result)) = self.rx.try_recv() {
             self.in_flight = self.in_flight.saturating_sub(1);
             if generation != self.generation
@@ -334,8 +367,11 @@ impl Audition {
             match result {
                 Ok(buffer) => {
                     if self.enabled {
-                        let frames = buffer.frames();
                         self.status = None;
+                        let Some(output) = self.request_output() else {
+                            continue;
+                        };
+                        let frames = buffer.frames();
                         // Headless tests still perform the real speculative render.
                         #[cfg(test)]
                         if std::env::var_os("RIZZ_TEST_HEADLESS").as_deref()
@@ -344,7 +380,7 @@ impl Audition {
                             assert!(frames > 0, "empty audition render");
                             continue;
                         }
-                        match self.output.play(buffer, true, 0.8, 0, frames) {
+                        match output.play(buffer, true, 0.8, 0, frames) {
                             Ok(()) => self.output_status = None,
                             Err(message) => self.output_status = Some(message),
                         }
@@ -365,6 +401,7 @@ impl Audition {
         }
         if revision != self.revision {
             self.revision = revision;
+            self.audible_edit = output_allowed;
             self.changed = Some(Instant::now());
         }
         if let Some(at) = self.changed {
@@ -388,12 +425,6 @@ impl Audition {
             }
         }
         self.in_flight > 0 || self.changed.is_some()
-    }
-}
-
-impl Drop for Audition {
-    fn drop(&mut self) {
-        self.output.stop();
     }
 }
 
@@ -550,11 +581,11 @@ mod tests {
         // A burst of rapid edits inside one settle window queues exactly one
         // generation no matter how often the revision moves.
         for revision in 1..=5 {
-            assert!(audition.maintain(body, revision));
+            assert!(audition.maintain(body, revision, false));
         }
         assert_eq!(audition.generation, 0, "nothing renders before the settle");
         std::thread::sleep(SETTLE + Duration::from_millis(80));
-        assert!(audition.maintain(body, 5));
+        assert!(audition.maintain(body, 5, false));
         assert_eq!(audition.generation, 1);
         // The empty document has no score: the worker finishes quickly with a
         // terminal extraction error, which must surface exactly once and stop
@@ -564,14 +595,17 @@ mod tests {
                 break;
             }
             std::thread::sleep(Duration::from_millis(20));
-            audition.maintain(body, 5);
+            audition.maintain(body, 5, false);
         }
         assert!(
             audition.terminal.is_some(),
             "extraction failure must surface"
         );
         assert_eq!(audition.in_flight, 0);
-        assert!(!audition.maintain(body, 6), "terminal sessions stay quiet");
+        assert!(
+            !audition.maintain(body, 6, false),
+            "terminal sessions stay quiet"
+        );
         assert_eq!(audition.generation, 1);
     }
 
@@ -629,18 +663,43 @@ mod tests {
     }
 
     #[test]
+    fn silent_edits_need_fresh_intent_after_output_returns() {
+        let doc = empty_doc();
+        let mut audition =
+            Audition::with_warmup(&doc, TrackId::new(), DeviceId::new(), "{}".into(), false);
+        let body = || None;
+        audition.maintain(body, 1, true);
+        assert!(audition.request_output().is_some());
+        audition.maintain(body, 1, false);
+        audition.maintain(body, 1, true);
+        assert!(!audition.output_requested());
+        assert!(audition.request_output().is_none());
+        audition.maintain(body, 2, false);
+        audition.maintain(body, 2, true);
+        assert!(!audition.output_requested());
+        assert!(audition.request_output().is_none());
+        audition.maintain(body, 3, true);
+        assert!(audition.request_output().is_some());
+        audition.maintain(body, 3, false);
+        audition.set_enabled(false);
+        audition.set_enabled(true);
+        audition.maintain(body, 3, true);
+        assert!(audition.request_output().is_some());
+    }
+
+    #[test]
     fn toggle_off_stops_and_restart_requeues() {
         let doc = empty_doc();
         let mut audition =
             Audition::with_warmup(&doc, TrackId::new(), DeviceId::new(), "{}".into(), false);
         let body = || None;
-        audition.maintain(body, 1);
+        audition.maintain(body, 1, false);
         std::thread::sleep(SETTLE + Duration::from_millis(80));
-        audition.maintain(body, 1);
+        audition.maintain(body, 1, false);
         assert_eq!(audition.generation, 1);
         audition.set_enabled(false);
         assert!(
-            !audition.maintain(body, 2),
+            !audition.maintain(body, 2, false),
             "disabled audition never queues"
         );
         assert_eq!(audition.generation, 1);

@@ -7062,6 +7062,19 @@ mod tests {
             "score extraction and render produced no error"
         );
 
+        // The isolated driver still renders the real score, but must not
+        // request the separate looping player, even before headless suppression.
+        assert!(rt.state.null && rt.state.song.ctl.telemetry().null_audio);
+        assert!(
+            !rt.state
+                .forge
+                .editor
+                .as_ref()
+                .unwrap()
+                .audition
+                .output_requested()
+        );
+
         // A second settled edit must queue a second generation: extraction
         // failure would have closed the session terminally after the first.
         rt.click("forge-deep-filter1.cutoff");

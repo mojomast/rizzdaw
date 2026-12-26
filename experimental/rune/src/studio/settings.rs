@@ -183,6 +183,9 @@ fn apply(s: &mut Studio, silent: bool) {
     s.lost = false;
     s.frame = None;
     s.null = s.song.ctl.telemetry().null_audio;
+    if silent || s.null {
+        crate::forge::revoke_output(s);
+    }
     s.seek(s.position);
     if s.notice.is_empty() {
         s.notice = format!(
@@ -236,6 +239,9 @@ fn retry(s: &mut Studio) {
         }
         Err(e) => {
             s.null = s.song.ctl.telemetry().null_audio;
+            if s.null {
+                crate::forge::revoke_output(s);
+            }
             s.notice = if remembered {
                 format!(
                     "Output still unavailable: {e:#} — the remembered device is kept; plug it in or choose another output"
