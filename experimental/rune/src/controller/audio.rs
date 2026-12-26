@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -24,6 +24,9 @@ use rizz_media::MediaCache;
 pub struct Telemetry {
     pub status: EngineStatusSnapshot,
     pub position_ticks: i64,
+    /// Commands drained by the renderer, not necessarily a completed fade.
+    /// Only comparable within one output. Zero before the first plan block.
+    pub transport_revision: u64,
     pub master: Option<MeterFrame>,
     pub tracks: HashMap<TrackId, MeterFrame>,
     /// Advances once per drain that carried at least one engine meter frame.
@@ -62,6 +65,54 @@ impl MeterWindow {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct Head {
+    playing: bool,
+    samples: i64,
+    ticks: i64,
+    revision: u64,
+}
+
+// One renderer writes. The UI makes one attempt, retaining its previous
+// complete head on overlap. The revision alone cannot fence a stop fade:
+// playing and position change again without another command being drained.
+#[derive(Default)]
+struct PublishedHead {
+    sequence: AtomicU64,
+    playing: AtomicBool,
+    samples: AtomicI64,
+    ticks: AtomicI64,
+    revision: AtomicU64,
+}
+
+impl PublishedHead {
+    fn publish(&self, head: Head) {
+        let seq = self.sequence.load(Ordering::Relaxed);
+        self.sequence.store(seq.wrapping_add(1), Ordering::Relaxed);
+        self.playing.store(head.playing, Ordering::Release);
+        self.samples.store(head.samples, Ordering::Release);
+        self.ticks.store(head.ticks, Ordering::Release);
+        self.revision.store(head.revision, Ordering::Release);
+        self.sequence.store(seq.wrapping_add(2), Ordering::Release);
+    }
+
+    fn read(&self) -> Option<Head> {
+        // Acquiring even excludes older data. Acquiring any newer field
+        // orders its preceding odd store before our final sequence check.
+        let seq = self.sequence.load(Ordering::Acquire);
+        if seq & 1 != 0 {
+            return None;
+        }
+        let head = Head {
+            playing: self.playing.load(Ordering::Acquire),
+            samples: self.samples.load(Ordering::Acquire),
+            ticks: self.ticks.load(Ordering::Acquire),
+            revision: self.revision.load(Ordering::Acquire),
+        };
+        (self.sequence.load(Ordering::Acquire) == seq).then_some(head)
+    }
+}
+
 struct Renderer {
     engine: Option<Engine>,
     #[cfg(test)]
@@ -69,7 +120,7 @@ struct Renderer {
     positions: Vec<i64>,
     monitor: super::monitor::Output,
     prepared: mpsc::Sender<Result<Prepared>>,
-    position_ticks: Arc<AtomicI64>,
+    head: Arc<PublishedHead>,
 }
 
 impl AudioRenderer for Renderer {
@@ -142,10 +193,13 @@ impl AudioRenderer for Renderer {
             // A submitted tempo may still be queued or skipped. Publish the
             // head using the installed map, borrowing the plan only in place.
             if let Some(plan) = engine.active_plan() {
-                let ticks = plan
-                    .time_map()
-                    .samples_to_ticks(Samples(engine.position_samples()));
-                self.position_ticks.store(ticks.get(), Ordering::Release);
+                let samples = engine.position_samples();
+                self.head.publish(Head {
+                    playing: engine.is_playing(),
+                    samples,
+                    ticks: plan.time_map().samples_to_ticks(Samples(samples)).get(),
+                    revision: engine.transport_revision(),
+                });
             }
         }
     }
@@ -171,7 +225,7 @@ fn renderer_follows_queued_seek_and_loop_with_one_live_attack() -> Result<()> {
         positions: Vec::new(),
         monitor,
         prepared,
-        position_ticks: Arc::new(AtomicI64::new(0)),
+        head: Arc::default(),
     };
     renderer.prepare(48_000, 128);
     let (config, mut handle, _retired) = rx.try_recv()??;
@@ -199,7 +253,7 @@ fn renderer_follows_queued_seek_and_loop_with_one_live_attack() -> Result<()> {
     renderer.process(&mut [&mut left, &mut right], 5280);
     let audible = |xs: &[f32]| xs.iter().any(|s| s.abs() > 1e-3);
     assert!(audible(&left[4400..]));
-    assert_eq!(renderer.position_ticks.load(Ordering::Acquire), 960);
+    assert_eq!(renderer.head.read().unwrap().ticks, 960);
     // Wrap at frame 1200. The same note crosses the opening a second time
     // at frame 4320, beyond the engine and voice scratch chunk boundaries.
     handle.transport(TransportCmd::SetLoop(Some((Ticks(856), Ticks(1000))), true))?;
@@ -210,7 +264,7 @@ fn renderer_follows_queued_seek_and_loop_with_one_live_attack() -> Result<()> {
         assert!(channel[1800..4320].iter().all(|&s| s == 0.));
         assert!(audible(&channel[4320..]));
     }
-    assert_eq!(renderer.position_ticks.load(Ordering::Acquire), 992);
+    assert_eq!(renderer.head.read().unwrap().ticks, 992);
     Ok(())
 }
 
@@ -227,7 +281,9 @@ pub(super) struct Audio {
     _collector: Collector,
     backend: Arc<EngineStatus>,
     config: EngineConfig,
-    position_ticks: Arc<AtomicI64>,
+    head: Arc<PublishedHead>,
+    last_head: Head,
+    accepted_revision: u64,
     // Validate queued seeks against the most recently submitted plan.
     pub map: ConstantTempoMap,
     pub cache: Arc<MediaCache>,
@@ -346,7 +402,7 @@ impl Audio {
         #[cfg(test)] cue: Option<super::export::selection::player::Bridge>,
     ) -> Result<Self> {
         let (tx, rx) = mpsc::channel();
-        let position_ticks = Arc::new(AtomicI64::new(0));
+        let head = Arc::<PublishedHead>::default();
         let (monitor, monitor_output) = super::monitor::channel();
         let renderer = Box::new(Renderer {
             #[cfg(test)]
@@ -355,7 +411,7 @@ impl Audio {
             positions: Vec::new(),
             engine: None,
             prepared: tx,
-            position_ticks: position_ticks.clone(),
+            head: head.clone(),
         });
         let backend = Arc::new(EngineStatus::new());
         let settings = AudioIoConfig {
@@ -403,7 +459,9 @@ impl Audio {
             _collector: collector,
             backend,
             config,
-            position_ticks,
+            head,
+            last_head: Head::default(),
+            accepted_revision: 1,
             map,
             cache,
             project: path.to_path_buf(),
@@ -460,6 +518,9 @@ impl Audio {
     pub fn send(&mut self, command: TransportCmd) -> Result<()> {
         self.ensure_ready()?;
         self.handle.transport(command)?;
+        // Mirror EngineHandle's nonzero command_ticket (starts at 1).
+        // All Rune transport submissions go through this successful push.
+        self.accepted_revision = self.accepted_revision.wrapping_add(1).max(1);
         // Only a successfully queued Stop can cancel a queued Play.
         match command {
             TransportCmd::Play => self.play_requested = true,
@@ -589,8 +650,12 @@ impl Audio {
                 ..Default::default()
             };
         }
-        let position_ticks = self.position_ticks.load(Ordering::Acquire);
+        if let Some(head) = self.head.read() {
+            self.last_head = head;
+        }
         let mut status = self.handle.status().snapshot();
+        status.playing = self.last_head.playing;
+        status.position_samples = self.last_head.samples;
         let backend = self.backend.snapshot();
         status.sample_rate = self.config.sample_rate;
         status.block_size = backend.block_size;
@@ -610,7 +675,8 @@ impl Audio {
         }
         Telemetry {
             status,
-            position_ticks,
+            position_ticks: self.last_head.ticks,
+            transport_revision: self.last_head.revision,
             tracks,
             master: self.meters.frames.get(&MeterTarget::Master).copied(),
             meter_serial: self.meters.serial,
@@ -625,6 +691,12 @@ impl Audio {
 }
 
 impl super::DocumentController {
+    /// Latest accepted transport revision and requested playback state.
+    /// Neither implies that a callback has run yet.
+    pub fn requested_transport(&self) -> (u64, bool) {
+        (self.audio.accepted_revision, self.audio.play_requested)
+    }
+
     pub fn output_name(&self) -> &str {
         match self.audio.io.as_ref().map(AudioIo::state) {
             Some(IoState::Running { device_name, .. }) => device_name,

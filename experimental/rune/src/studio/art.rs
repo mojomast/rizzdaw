@@ -3744,6 +3744,7 @@ mod tests {
         rt.frame(0.);
         let feedback = |s: &mut Studio, tx: &mut rune::Tx, playing, tick| {
             let mut info = s.song.ctl.telemetry();
+            info.transport_revision = s.song.ctl.requested_transport().0;
             info.status.playing = playing;
             info.position_ticks = tick;
             crate::publish_transport(s, info, false, tx);
@@ -3769,6 +3770,8 @@ mod tests {
         assert!(rt.state.page == crate::Page::Record);
         assert_eq!((rt.state.track, rt.state.position), (2, 3840));
         rt.update(|s, tx| {
+            s.toggle(); // accept Play before simulating its callback
+            assert!(s.song.ctl.requested_transport().1);
             feedback(s, tx, true, 4100);
             assert_eq!(s.position, 4100);
             s.toggle();

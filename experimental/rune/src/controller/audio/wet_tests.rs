@@ -99,7 +99,7 @@ impl Studio {
             positions: Vec::new(),
             monitor,
             prepared,
-            position_ticks: Arc::new(AtomicI64::new(0)),
+            head: Arc::default(),
         };
         renderer.prepare(48_000, FRAMES);
         let (config, mut handle, retired) = rx.try_recv()??;

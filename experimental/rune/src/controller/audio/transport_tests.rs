@@ -141,6 +141,84 @@ fn device(ctl: &mut Controller) -> Result<FakeBackend> {
     Ok(backend)
 }
 
+#[test]
+fn stop_ticket_precedes_halt_and_an_incomplete_publication_keeps_the_whole_head() -> Result<()> {
+    use std::sync::atomic::Ordering;
+
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let (mut ctl, _) = song(&dir)?;
+    let backend = device(&mut ctl)?;
+    backend.render(512).context("install")?;
+    assert_eq!(ctl.requested_transport(), (1, false));
+    ctl.seek(960)?;
+    ctl.play()?;
+    assert_eq!(ctl.requested_transport(), (3, true));
+    assert_eq!(ctl.telemetry().transport_revision, 1);
+    backend.render(6000).context("play")?;
+    let head = |ctl: &mut Controller| {
+        let t = ctl.telemetry();
+        (
+            t.transport_revision,
+            t.status.playing,
+            t.status.position_samples,
+            t.position_ticks,
+        )
+    };
+    assert_eq!(head(&mut ctl), (3, true, 30_000, 1200));
+    ctl.stop()?;
+    assert_eq!(ctl.requested_transport(), (4, false));
+    for _ in 0..8 {
+        assert_eq!(head(&mut ctl), (3, true, 30_000, 1200));
+    }
+    backend.render(1).context("fade")?;
+    let fading = (4, true, 30_001, 1200);
+    assert_eq!(head(&mut ctl), fading);
+    backend.render(4096).context("halt")?;
+
+    // The fake device is parked. Model a poll mid-publication, with engine
+    // status already stopped and the tick still from the previous callback.
+    let published = ctl.audio.head.clone();
+    let seq = published.sequence.load(Ordering::Relaxed);
+    published.sequence.store(seq + 1, Ordering::Relaxed);
+    published.ticks.store(1200, Ordering::Release);
+    assert_eq!(head(&mut ctl), fading);
+    published.ticks.store(960, Ordering::Release);
+    published.sequence.store(seq + 2, Ordering::Release);
+    assert_eq!(head(&mut ctl), (4, false, 24_000, 960));
+    Ok(())
+}
+
+#[test]
+fn full_queue_changes_neither_revision_nor_play_intent_on_refusal() -> Result<()> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let (mut ctl, _) = song(&dir)?;
+    let backend = device(&mut ctl)?;
+    backend.render(512).context("install")?;
+    let capacity = ctl.audio.config.command_queue_capacity;
+    ctl.play()?;
+    for _ in 1..capacity {
+        ctl.seek(960)?;
+    }
+    let playing = ctl.requested_transport();
+    assert!(playing.1 && ctl.stop().is_err());
+    assert_eq!(ctl.requested_transport(), playing);
+    backend.render(4096).context("drain")?;
+    assert_eq!(ctl.telemetry().transport_revision, playing.0);
+    for _ in 1..capacity {
+        ctl.play()?;
+    }
+    ctl.stop()?; // last slot: Stop accepted, follow-up Seek refused
+    let stopped = ctl.requested_transport();
+    assert!(!stopped.1 && ctl.seek(0).is_err() && ctl.play().is_err());
+    assert_eq!(ctl.requested_transport(), stopped);
+    backend.render(4096).context("rewind")?;
+    let t = ctl.telemetry();
+    assert_eq!(t.transport_revision, stopped.0);
+    assert!(!t.status.playing);
+    assert_eq!((t.status.position_samples, t.position_ticks), (24_000, 960));
+    Ok(())
+}
+
 fn device_window(mut ctl: Controller, id: TrackId, muted: bool) -> Result<()> {
     check_score(&ctl, id)?;
     let backend = device(&mut ctl)?;

@@ -249,8 +249,8 @@ pub struct Studio {
     viewport: Cell<(f32, f32, f32)>,
     playing: bool,
     position: i64,
-    // Telemetry has no command sequence: even a matching tick may be the
-    // first A in A → B → A. Keep the editor target across stopped frames.
+    // Even a matching tick may be the first A in A → B → A. Keep the
+    // editor target until acknowledged playback, including through fades.
     stopped_seek: Option<i64>,
     follow: bool,
     master: [Live<[f32; 2]>; 2],
@@ -1117,8 +1117,11 @@ fn publish_transport(
     }
     let was = s.playing;
     s.playing = info.status.playing;
-    // A trailing playing frame after Pause/Stop is not a new playback.
-    if !was && s.playing {
+    // A stale playing edge or a drained Stop still fading isn't a new Play.
+    // Conversely a resumed Play need not have an intervening stopped frame.
+    let (revision, play) = s.song.ctl.requested_transport();
+    let awaiting = info.transport_revision != revision;
+    if !awaiting && play && s.playing {
         s.stopped_seek = None;
     }
     // Resolve the footer's unknown transport once at boot or after a driver
@@ -1138,16 +1141,23 @@ fn publish_transport(
     // transport: its measured peaks belong on the track and master meters
     // even while stopped, so telemetry publication must not idle out.
     let monitoring = forge::monitor_live(s);
-    if !was && !s.playing && s.pending == 0 && !s.automation.active() && !monitoring {
+    // Six quick polls are a redraw budget, not a callback deadline. Even
+    // two stopped frames may straddle an entire Play/Stop or a late rewind.
+    let position = s.stopped_seek.unwrap_or(info.position_ticks);
+    let moved = position != s.position;
+    if !was && !s.playing && s.pending == 0 && !s.automation.active() && !monitoring && !moved {
         // Even at idle the running engine measures silence: publish it, or
         // strips would read a healthy engine as unavailable measurement.
         s.frame = Some(info);
-        if !s.null {
+        if awaiting {
+            tx.wake_after(std::time::Duration::from_millis(24));
+        } else if !s.null {
             tx.wake_after(std::time::Duration::from_millis(550));
         }
         return finished;
     }
-    s.position = s.stopped_seek.unwrap_or(info.position_ticks);
+    s.position = position;
+    finished |= moved && !s.playing;
     finished |= automation::poll(s, tx);
     // Page-style playhead follow: when the playhead leaves the visible
     // arrangement window during playback, re-anchor the scroll so it sits
@@ -1177,7 +1187,7 @@ fn publish_transport(
     ));
     s.pending = s.pending.saturating_sub(1);
     s.frame = Some(info);
-    if s.playing || s.pending > 0 || monitoring {
+    if s.playing || s.pending > 0 || monitoring || awaiting {
         tx.wake_after(std::time::Duration::from_millis(
             if s.page == Page::Mixer
                 || (s.bottom_tab_visible(layout::BottomTab::Mixer) && !s.layout.float_mixer)
@@ -1202,6 +1212,68 @@ fn publish_transport(
         || was != s.playing
         || docked_mixer_playing
         || matches!(s.page, Page::Mixer | Page::Settings)
+}
+
+#[test]
+fn late_halt_and_stale_play_edges_preserve_the_right_cursor() -> anyhow::Result<()> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/afterglow/Afterglow.rizz.json");
+    let mut s = Studio::new(Score::load(&path, true)?);
+    let mut tx = Tx::default();
+    let frame = |revision, playing, tick: i64| {
+        let mut t = rizzdaw_rune::controller::Telemetry::default();
+        t.status.playing = playing;
+        t.status.position_samples = tick * 25;
+        t.position_ticks = tick;
+        t.transport_revision = revision;
+        t
+    };
+    // Direct calls represent separate fresh actions, not repeated keydown.
+    s.seek(960);
+    s.play_stop();
+    let first = s.song.ctl.requested_transport();
+    assert!(first.1 && !s.playing);
+    // Existing Space policy: before a playing frame reaches Studio the
+    // next fresh action queues Play again. Check acceptance independently.
+    s.play_stop();
+    let (start, play) = s.song.ctl.requested_transport();
+    assert_eq!((start, play), (first.0 + 1, true));
+    publish_transport(&mut s, frame(start, true, 1200), false, &mut tx);
+    assert_eq!((s.stopped_seek, s.position), (None, 1200));
+    s.play_stop();
+    assert_eq!(s.song.ctl.requested_transport(), (start + 1, false));
+    for _ in 0..6 {
+        publish_transport(&mut s, frame(start, true, 1200), false, &mut tx);
+    }
+    assert_eq!(s.pending, 0);
+    // Even if Studio was already stopped at the old position, the idle
+    // path must still reconcile the actual rewind and request a redraw.
+    publish_transport(&mut s, frame(start, false, 1200), false, &mut tx);
+    assert!(publish_transport(
+        &mut s,
+        frame(start + 1, false, 960),
+        false,
+        &mut tx,
+    ));
+    assert_eq!(s.position, 960);
+    assert_eq!(s.frame.as_ref().unwrap().status.position_samples, 24_000);
+
+    for tick in [3840, 960, 3840, -1] {
+        s.seek(tick);
+    }
+    assert!(!s.notice.is_empty());
+    s.toggle();
+    let (resume, play) = s.song.ctl.requested_transport();
+    assert_eq!((resume, play), (start + 5, true));
+    publish_transport(&mut s, frame(start, true, 1200), false, &mut tx);
+    assert_eq!((s.position, s.stopped_seek), (3840, Some(3840)));
+    publish_transport(&mut s, frame(resume, true, 4100), false, &mut tx);
+    assert_eq!((s.position, s.stopped_seek), (4100, None));
+    s.toggle();
+    assert_eq!(s.song.ctl.requested_transport(), (resume + 2, false));
+    publish_transport(&mut s, frame(resume + 2, true, 4200), false, &mut tx);
+    assert_eq!((s.position, s.stopped_seek), (4100, Some(4100)));
+    Ok(())
 }
 
 /// Zone reflow spring: panel opens/closes and layout reflows ease over ~0.3s
