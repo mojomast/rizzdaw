@@ -381,4 +381,84 @@ mod tests {
         assert!(layout.audio_buffer_size.is_none());
         assert!(layout.browser_open);
     }
+    /// FRONTEND W094.1 item 6 — workspace layout restore: every arrangement
+    /// field a musician can change round-trips exactly through save→load, and
+    /// per-tab heights never migrate into the wrong tab.
+    #[test]
+    fn frontend_workspace_arrangement_round_trips_exactly() {
+        let dir = std::env::temp_dir().join(format!("layout-rt-{}", uuid::Uuid::new_v4()));
+        let mut layout = Layout::default();
+        layout.browser_open = true;
+        layout.browser_width = 333.;
+        layout.bottom_open = true;
+        layout.bottom_height = 260.;
+        layout.bottom_height_editor = 211.;
+        layout.bottom_height_mixer = 322.;
+        layout.bottom_height_devices = 183.;
+        layout.bottom_tab = BottomTab::Devices;
+        layout.float_mixer = true;
+        layout.float_editor = true;
+        layout.ui_zoom = Some(1.25);
+        layout.dirty = true;
+        layout.flush(&dir);
+        assert!(!layout.dirty, "flush must succeed in a writable temp dir");
+        let restored = Layout::load(&dir);
+        assert_eq!(restored.browser_open, layout.browser_open);
+        assert_eq!(restored.browser_width, layout.browser_width);
+        assert_eq!(restored.bottom_open, layout.bottom_open);
+        assert_eq!(restored.bottom_tab, layout.bottom_tab);
+        assert_eq!(
+            restored.bottom_tab_height(BottomTab::Editor),
+            211.,
+            "editor height must restore to the editor tab"
+        );
+        assert_eq!(
+            restored.bottom_tab_height(BottomTab::Mixer),
+            322.,
+            "mixer height must restore to the mixer tab"
+        );
+        assert_eq!(
+            restored.bottom_tab_height(BottomTab::Devices),
+            183.,
+            "devices height must restore to the devices tab"
+        );
+        assert!(restored.float_mixer);
+        assert!(restored.float_editor);
+        assert_eq!(restored.ui_zoom, Some(1.25));
+        // Legacy seeding: a file with only the shared height seeds every tab
+        // exactly once, without touching explicit per-tab values. Build the
+        // legacy file from the real serializer, then strip keys — hand-written
+        // JSON cannot drift from the schema.
+        let legacy = dir.join("legacy");
+        std::fs::create_dir_all(&legacy).unwrap();
+        let mut legacy_layout = Layout::default();
+        legacy_layout.bottom_height = 250.;
+        legacy_layout.bottom_height_mixer = 315.;
+        legacy_layout.dirty = true;
+        legacy_layout.flush(&legacy);
+        let text = std::fs::read_to_string(legacy.join("layout.json")).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        value
+            .as_object_mut()
+            .unwrap()
+            .retain(|k, _| k != "bottom_height_editor" && k != "bottom_height_devices");
+        std::fs::write(
+            legacy.join("layout.json"),
+            serde_json::to_vec(&value).unwrap(),
+        )
+        .unwrap();
+        let migrated = Layout::load(&legacy);
+        assert_eq!(
+            migrated.bottom_tab_height(BottomTab::Mixer),
+            315.,
+            "explicit per-tab wins"
+        );
+        assert_eq!(
+            migrated.bottom_tab_height(BottomTab::Editor),
+            250.,
+            "missing seeds from shared"
+        );
+        assert_eq!(migrated.bottom_tab_height(BottomTab::Devices), 250.);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

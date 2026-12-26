@@ -1647,3 +1647,142 @@ fn frontend_dirty_modal_focus_survives_resize() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+/// Item 8 — command/menu equivalence: the same operation reached through the
+/// command palette and through the menu bar must produce identical outcomes.
+/// The two surfaces are hand-mirrored dispatchers (not structurally shared),
+/// so this twin-session comparison is the drift guard.
+#[test]
+fn frontend_command_menu_equivalence() -> anyhow::Result<()> {
+    use crate::commands;
+    let fixture = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/afterglow/Afterglow-Mix.rizz.json");
+
+    let boot = || -> anyhow::Result<Runtime<Studio>> {
+        let mut rt = Runtime::new(
+            Studio::new(Score::load(&fixture, true)?),
+            crate::view,
+            (1280., 1080.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        Ok(rt)
+    };
+    let key = |rt: &mut Runtime<Studio>, k: Key| {
+        let event = KeyEvent::from(k);
+        rt.key(event.clone());
+        rt.key_up(event);
+        rt.frame(0.016);
+    };
+    let type_text = |rt: &mut Runtime<Studio>, text: &str| {
+        for ch in text.chars() {
+            key(rt, Key::Text(ch.to_string()));
+        }
+    };
+
+    // (palette query, menu key, state comparison)
+    // Zoom in.
+    let mut a = boot()?;
+    let mut b = boot()?;
+    a.update(|s, _| commands::open(s));
+    a.frame(0.016);
+    type_text(&mut a, "zoom in");
+    key(&mut a, Key::Enter);
+    a.frame(0.016);
+    b.click("menu-view");
+    b.frame(0.016);
+    b.click("menu-zoom-in");
+    b.frame(0.016);
+    assert_eq!(a.state.zoom, b.state.zoom, "zoom-in diverged");
+    assert!(a.state.zoom > 1, "zoom-in must zoom in");
+
+    // Reset zoom / fit.
+    for rt in [&mut a, &mut b] {
+        rt.frame(0.016);
+    }
+    a.update(|s, _| commands::open(s));
+    a.frame(0.016);
+    type_text(&mut a, "fit song");
+    key(&mut a, Key::Enter);
+    a.frame(0.016);
+    b.click("menu-view");
+    b.frame(0.016);
+    b.click("menu-zoom-fit");
+    b.frame(0.016);
+    assert_eq!(a.state.zoom, b.state.zoom, "zoom-fit diverged");
+    assert_eq!(a.state.left, b.state.left, "zoom-fit scroll diverged");
+
+    // Toggle follow playhead (twice — off then on).
+    for round in 0..2 {
+        a.update(|s, _| commands::open(s));
+        a.frame(0.016);
+        type_text(&mut a, "follow playhead");
+        key(&mut a, Key::Enter);
+        a.frame(0.016);
+        b.click("menu-view");
+        b.frame(0.016);
+        assert!(
+            b.find("menu-popup").is_some(),
+            "view menu must open before follow round {round}"
+        );
+        if b.find("menu-follow").is_none() {
+            let keys: Vec<_> = b
+                .elements()
+                .iter()
+                .filter(|e| !e.exiting)
+                .filter_map(|e| e.key.clone())
+                .filter(|k| k.starts_with("menu-"))
+                .collect();
+            panic!("menu-follow missing round {round}; menu keys present: {keys:?}");
+        }
+        b.click("menu-follow");
+        b.frame(0.016);
+        assert_eq!(
+            a.state.follow, b.state.follow,
+            "follow diverged on round {round}"
+        );
+    }
+
+    // Add audio track — document mutation must match exactly.
+    let mut a = boot()?;
+    let mut b = boot()?;
+    a.update(|s, _| commands::open(s));
+    a.frame(0.016);
+    type_text(&mut a, "add audio");
+    key(&mut a, Key::Enter);
+    a.frame(0.016);
+    b.state.switch(crate::session::Page::Arrange);
+    b.frame(0.016);
+    b.click("arrange-add-track");
+    b.frame(0.016);
+    b.click("menu-add-audio");
+    b.frame(0.016);
+    assert_eq!(
+        a.state.song.doc().tracks().len(),
+        b.state.song.doc().tracks().len(),
+        "add-audio track count diverged"
+    );
+    assert_eq!(
+        a.state.song.ctl.undo_stack().undo_len(),
+        b.state.song.ctl.undo_stack().undo_len(),
+        "add-audio undo depth diverged"
+    );
+    let names_a: Vec<_> = a
+        .state
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .map(|t| t.name().to_owned())
+        .collect();
+    let names_b: Vec<_> = b
+        .state
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .map(|t| t.name().to_owned())
+        .collect();
+    assert_eq!(names_a, names_b, "add-audio track naming diverged");
+    Ok(())
+}
