@@ -774,6 +774,7 @@ impl Studio {
         self.stop_at(0);
         browser::stop_preview(self);
         forge::stop_audition(self);
+        takes::revoke_preview(self);
     }
 
     fn play_stop(&mut self) {

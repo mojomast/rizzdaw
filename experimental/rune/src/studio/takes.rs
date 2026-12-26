@@ -66,6 +66,11 @@ pub(super) fn revoke_preview(s: &mut Studio) {
 }
 
 pub fn poll(s: &mut Studio) -> bool {
+    if s.takes.playing && current(s).is_none() {
+        s.takes.stop();
+        s.takes.status = "Audition stopped · source changed".into();
+        return true;
+    }
     s.takes.output.poll();
     if s.takes.playing && !s.takes.output.is_playing() {
         s.takes.playing = false;
@@ -496,6 +501,85 @@ mod tests {
         });
         rt.frame(0.016);
         Ok((dir, rt))
+    }
+
+    #[test]
+    fn global_stop_cancels_pending_and_active_take_auditions_on_press() -> anyhow::Result<()> {
+        let (_dir, mut rt) = runtime()?;
+        let before = rt.state.song.doc().clone();
+        let revision = rt.state.song.ctl.document_revision();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        rt.click("takes-choice-1");
+        rt.frame(0.016);
+        let variant = TakeVariant::Octave;
+        let comparison = current(&rt.state).expect("current comparison");
+        assert_eq!(comparison.active(), Some(variant));
+        let buffer = rt
+            .state
+            .song
+            .ctl
+            .audition_alternate_take(comparison, variant)?;
+        assert!(buffer.frames() > 0);
+
+        for menu in [false, true] {
+            for active in [false, true] {
+                // The silent driver never opens a device. Stage the two ownership
+                // states separately and check cancellation before the next poll.
+                if active {
+                    rt.state.takes.playing = true;
+                } else {
+                    rt.state.takes.pending = Some((variant, buffer.clone()));
+                }
+                let (x, y) = rt.find("stop").expect("header Stop");
+                if menu {
+                    rt.click("menu-file");
+                    rt.frame(0.016);
+                    assert!(rt.state.menus.is_open());
+                }
+                assert!(rt.state.takes.auditioning());
+                rt.pointer_down(x, y);
+                rt.frame(0.016);
+                assert!(!rt.state.menus.is_open());
+                assert!(!rt.state.takes.auditioning());
+                assert_eq!(rt.state.takes.status, "Audition stopped · source unchanged");
+                rt.pointer_up(x, y);
+                rt.frame(0.016);
+                assert!(!rt.state.takes.auditioning());
+                assert_eq!(current(&rt.state).and_then(|c| c.active()), Some(variant));
+            }
+        }
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        Ok(())
+    }
+
+    #[test]
+    fn undo_in_take_compare_retires_active_audition_without_rearming() -> anyhow::Result<()> {
+        let (_dir, mut rt) = runtime()?;
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        rt.state.song.ctl.set_tempo(118.)?;
+        prepare(&mut rt.state);
+        choose(&mut rt.state, TakeVariant::Octave);
+        rt.frame(0.016);
+        assert!(current(&rt.state).is_some());
+        // Stage active ownership without opening an output device. A stale
+        // source must cancel the audition, not report normal completion.
+        rt.state.takes.playing = true;
+        rt.click("menu-edit");
+        rt.frame(0.016);
+        rt.click("edit-undo");
+        rt.frame(0.016);
+        assert!(rt.state.page == Page::TakeCompare && current(&rt.state).is_none());
+        assert!(poll(&mut rt.state));
+        assert!(!rt.state.takes.auditioning());
+        assert_eq!(rt.state.takes.status, "Audition stopped · source changed");
+        assert!(!poll(&mut rt.state));
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        assert!(rt.state.song.ctl.undo_stack().can_redo());
+        Ok(())
     }
 
     #[test]
