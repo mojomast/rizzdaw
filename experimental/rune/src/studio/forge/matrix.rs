@@ -1232,10 +1232,17 @@ mod tests {
     fn queued_accessible_remove_cannot_follow_a_revised_route() -> anyhow::Result<()> {
         use rune::accesskit::Action;
 
+        let via = "forge-matrix-2-via";
         let remove = "forge-matrix-2-route";
         for docked in [false, true] {
             let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
             let mut rt = mounted(&folder, docked)?;
+            // Direct focus starts on the Matrix tab, where Right leaves the
+            // page. On Via it would make a second edit. Use a non-stepping
+            // button there; in the dock Right moves from Via to destination.
+            let start = if docked { via } else { "forge-matrix-16-route" };
+            focus_matrix(&mut rt, start);
+            assert_eq!(matrix_active(&rt, docked).as_deref(), Some(start));
             let old = remove_id(&rt, 2);
             let doc = rt.state.song.doc().clone();
             let doc_revision = rt.state.song.ctl.document_revision();
@@ -1258,13 +1265,19 @@ mod tests {
             };
 
             // The intervening key can rebuild handlers before the queue drains.
-            assert!(rt.accessibility_action("forge-matrix-2-via", Action::Click, None));
+            assert!(rt.accessibility_action(via, Action::Click, None));
             let right = KeyEvent::from(Key::Right);
             rt.key(right.clone());
             rt.key_up(right);
             assert!(rt.accessibility_action(remove, Action::Click, None));
+            let queued = &rt.state.forge.editor.as_ref().unwrap().draft;
+            assert_eq!(queued.edit_revision(), revision);
             rt.frame(0.016);
             check(&rt, &expected);
+            assert!(matches!(
+                rt.state.forge.editor.as_ref().unwrap().page,
+                super::super::editor::Page::Matrix
+            ));
             assert_ne!(remove_id(&rt, 2), old);
 
             // A new invocation on the replacement deletes only slot 2.
