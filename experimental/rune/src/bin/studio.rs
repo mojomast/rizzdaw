@@ -1073,11 +1073,28 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
     // Validate the editor before MIDI as usual, but only drain its independent
     // preview after this frame's single transport snapshot can veto playback.
     let info = (!s.lost).then(|| s.song.ctl.telemetry());
+    let allowed = preview_allowed(s)
+        && info
+            .as_ref()
+            .is_some_and(|t| !t.null_audio && !t.device_lost && !t.status.fault_reset);
+    finished |= browser::commit_preview(s, tx, allowed);
+    finished |= takes::commit_preview(s, allowed);
     forge::poll_audition(s, tx, info.as_ref());
     match info {
         Some(info) => publish_transport(s, info, finished, tx),
         None => finished,
     }
+}
+
+// Independent default-device previews must follow published transport loss.
+fn preview_allowed(s: &Studio) -> bool {
+    !s.null && !s.null_explicit && !s.lost
+}
+
+fn revoke_previews(s: &mut Studio) {
+    forge::revoke_output(s);
+    browser::stop_preview(s);
+    takes::revoke_preview(s);
 }
 
 fn publish_transport(
@@ -1088,7 +1105,7 @@ fn publish_transport(
 ) -> bool {
     mix::measure(s, Some(&info));
     if info.device_lost || info.status.fault_reset {
-        forge::revoke_output(s);
+        revoke_previews(s);
         typing::cancel(s);
         automation::cancel(s);
         s.frame = None;

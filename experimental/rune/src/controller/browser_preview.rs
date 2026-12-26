@@ -80,6 +80,57 @@ struct DecodeTask {
     handle: Option<JoinHandle<()>>,
 }
 
+type Converted = (Arc<DecodedBuffer>, f32);
+
+// One mismatch conversion per Browser, including cancelled work still retiring.
+// The worker never owns a host, device, stream, UI, or permission to play.
+struct Conversion {
+    generation: u64,
+    cancel: Arc<AtomicBool>,
+    // Stop drops the receiver, including any completed but undelivered PCM.
+    result: Option<mpsc::Receiver<Result<Converted, String>>>,
+    handle: JoinHandle<()>,
+}
+
+impl Conversion {
+    fn start(source: Arc<DecodedBuffer>, rate: u32, generation: u64) -> Result<Self, String> {
+        if !conversion_fits(&source, rate) {
+            return Err("preview exceeds output conversion limit".into());
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let (tx, result) = mpsc::sync_channel(1);
+        let handle = std::thread::Builder::new()
+            .name("browser-rate-conversion".into())
+            .spawn(move || {
+                let convert = move || {
+                    let cancelled = || flag.load(Ordering::Acquire);
+                    if cancelled() {
+                        return Err("preview cancelled".into());
+                    }
+                    let converted = if source.sample_rate() == rate {
+                        source
+                    } else {
+                        Arc::new(
+                            resample_buffer_with_progress(&source, rate, &mut |_| !cancelled())
+                                .map_err(|e| e.to_string())?,
+                        )
+                    };
+                    let trim = measure(&converted, cancelled)?;
+                    Ok((converted, trim))
+                };
+                let _ = tx.send(convert());
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            generation,
+            cancel,
+            result: Some(result),
+            handle,
+        })
+    }
+}
+
 struct ProjectRecording {
     anchor: PathBuf,
     media: Arc<rizz_core::MediaRef>,
@@ -91,6 +142,7 @@ pub struct BrowserPreview {
     peak_cache: Arc<PeakCache>,
     generation: u64,
     task: Option<DecodeTask>,
+    conversion: Option<Conversion>,
     current: Option<Arc<PreviewData>>,
     status: PreviewStatus,
     cache: HashMap<PreviewKey, Arc<PreviewData>>,
@@ -105,12 +157,20 @@ pub struct BrowserPreview {
     playback_error: Option<String>,
 }
 
+impl Drop for BrowserPreview {
+    fn drop(&mut self) {
+        self.stop();
+        self.cancel_task();
+    }
+}
+
 impl BrowserPreview {
     pub fn new(config_dir: impl Into<PathBuf>) -> Self {
         Self {
             peak_cache: Arc::new(PeakCache::new(config_dir.into().join("peaks"))),
             generation: 0,
             task: None,
+            conversion: None,
             current: None,
             status: PreviewStatus::Idle,
             cache: HashMap::new(),
@@ -208,7 +268,7 @@ impl BrowserPreview {
         self.select_with_output(path, size, modified_ms, true);
     }
 
-    /// Select a file, optionally allowing output-device probing for playback.
+    /// Select a file, optionally reusing the last successful playback rate.
     /// Silent/null environments must pass `false` so waveform decoding remains
     /// independent of an unavailable or slow audio device service.
     pub fn select_with_output(
@@ -289,6 +349,11 @@ impl BrowserPreview {
         let worker_key = key.clone();
         let worker_cancel = cancel.clone();
         let worker_progress = progress.clone();
+        let rate_hint = if output_enabled {
+            self.audition.last_rate
+        } else {
+            None
+        };
         let peaks = self.peak_cache.clone();
         let handle = std::thread::Builder::new()
             .name("rune-browser-preview".into())
@@ -299,7 +364,7 @@ impl BrowserPreview {
                     worker_cancel,
                     worker_progress,
                     peaks,
-                    output_enabled,
+                    rate_hint,
                     tx,
                 );
             })
@@ -373,6 +438,11 @@ impl BrowserPreview {
         let worker_key = key.clone();
         let worker_cancel = cancel.clone();
         let worker_progress = progress.clone();
+        let rate_hint = if output_enabled {
+            self.audition.last_rate
+        } else {
+            None
+        };
         let handle = std::thread::Builder::new()
             .name("rune-forge-preview".into())
             .spawn(move || {
@@ -383,7 +453,7 @@ impl BrowserPreview {
                     key_note,
                     cancel: worker_cancel,
                     progress: worker_progress,
-                    output_enabled,
+                    rate_hint,
                     tx,
                 });
             })
@@ -496,8 +566,7 @@ impl BrowserPreview {
     /// caller should keep repainting playback position.
     pub fn sync_playback(&mut self, audible: bool) -> bool {
         if !audible {
-            self.audition.stop();
-            self.wants_play = false;
+            self.stop();
             return false;
         }
         if self.wants_play && self.current.is_some() {
@@ -512,20 +581,70 @@ impl BrowserPreview {
         let Some(data) = self.current.as_ref().cloned() else {
             return;
         };
+        // A fresh request waits for an old cancelled worker to retire. Never
+        // consume its result, even on reselecting the same cached buffer.
+        let ready = if let Some(task) = self.conversion.take() {
+            if !task.handle.is_finished() {
+                self.conversion = Some(task);
+                self.wants_play = true;
+                return;
+            }
+            let obsolete =
+                task.cancel.load(Ordering::Acquire) || task.generation != self.generation;
+            if obsolete {
+                None
+            } else {
+                let result = task.result.and_then(|rx| rx.try_recv().ok());
+                match result.unwrap_or_else(|| Err("preview conversion worker failed".into())) {
+                    Ok(converted) => Some(converted),
+                    Err(error) => {
+                        self.playback_error = Some(error);
+                        return;
+                    }
+                }
+            }
+        } else {
+            None
+        };
+        let retry = ready.is_some();
+        let (audio, trim) = ready.unwrap_or_else(|| (data.playback.clone(), data.trim));
         let start = (self.start_fraction.clamp(0.0, 1.0) * data.audio.frames() as f64) as usize;
         match self.audition.play_inner(
-            data.playback.clone(),
+            audio,
             self.looping,
             self.volume,
             start,
             data.audio.frames(),
             Some(PreviewLevel {
-                trim: data.trim,
+                original: &data.audio,
+                trim,
                 enabled: self.normalize,
             }),
         ) {
-            Ok(()) => self.playback_error = None,
+            Ok(None) => self.playback_error = None,
+            Ok(Some(_)) if retry => {
+                self.playback_error =
+                    Some("Output rate changed again · press Play to retry".into());
+            }
+            Ok(Some(rate)) => match Conversion::start(data.audio.clone(), rate, self.generation) {
+                Ok(task) => {
+                    self.conversion = Some(task);
+                    self.wants_play = true;
+                    self.playback_error = None;
+                }
+                Err(error) => self.playback_error = Some(error),
+            },
             Err(error) => self.playback_error = Some(error),
+        }
+    }
+
+    /// Stop immediately, but let Studio authorize a start from its next
+    /// transport snapshot, even for a ready cached preview in a float.
+    pub fn request_toggle(&mut self, allowed: bool) {
+        if self.wants_play || self.audition.is_playing() {
+            self.toggle_playback(false);
+        } else if allowed && (self.task.is_some() || self.current.is_some()) {
+            self.wants_play = true;
         }
     }
 
@@ -551,6 +670,10 @@ impl BrowserPreview {
         // A pending decode may still populate the waveform, but it must
         // not restart playback after the musician pressed Stop.
         self.wants_play = false;
+        if let Some(task) = &mut self.conversion {
+            task.cancel.store(true, Ordering::Release);
+            task.result = None;
+        }
         self.audition.stop();
     }
 
@@ -630,12 +753,12 @@ fn measure(audio: &DecodedBuffer, cancelled: impl FnMut() -> bool) -> Result<f32
 
 fn prepare_playback(
     audio: &Arc<DecodedBuffer>,
-    output_enabled: bool,
+    rate_hint: Option<u32>,
     cancel: &AtomicBool,
 ) -> Result<(Arc<DecodedBuffer>, f32), String> {
     let cancelled = || cancel.load(Ordering::Relaxed);
-    let playback = if output_enabled && !cancelled() {
-        default_output_rate()
+    let playback = if !cancelled() {
+        rate_hint
             .filter(|&rate| {
                 !cancelled() && rate != audio.sample_rate() && conversion_fits(audio, rate)
             })
@@ -655,7 +778,7 @@ fn decode_preview(
     cancel: Arc<AtomicBool>,
     progress: Arc<AtomicU32>,
     peak_cache: Arc<PeakCache>,
-    output_enabled: bool,
+    rate_hint: Option<u32>,
     tx: mpsc::Sender<Result<PreviewData, String>>,
 ) {
     let outcome = (|| {
@@ -709,7 +832,7 @@ fn decode_preview(
             }
         }
         let peaks = preview_peaks(identity, &audio, &peak_cache);
-        let (playback, trim) = prepare_playback(&audio, output_enabled, &cancel)?;
+        let (playback, trim) = prepare_playback(&audio, rate_hint, &cancel)?;
         progress.store(1f32.to_bits(), Ordering::Relaxed);
         Ok(PreviewData {
             key,
@@ -737,7 +860,7 @@ struct ForgePreviewRequest {
     key_note: u8,
     cancel: Arc<AtomicBool>,
     progress: Arc<AtomicU32>,
-    output_enabled: bool,
+    rate_hint: Option<u32>,
     tx: mpsc::Sender<Result<PreviewData, String>>,
 }
 
@@ -749,7 +872,7 @@ fn render_forge_preview(request: ForgePreviewRequest) {
         key_note,
         cancel,
         progress,
-        output_enabled,
+        rate_hint,
         tx,
     } = request;
     let outcome = (|| {
@@ -798,7 +921,7 @@ fn render_forge_preview(request: ForgePreviewRequest) {
             DecodedBuffer::new(vec![left, right], rate).ok_or("invalid Forge preview buffer")?,
         );
         let peaks = Arc::new(PeakPyramid::from_buffer(&audio));
-        let (playback, trim) = prepare_playback(&audio, output_enabled, &cancel)?;
+        let (playback, trim) = prepare_playback(&audio, rate_hint, &cancel)?;
         progress.store(1f32.to_bits(), Ordering::Relaxed);
         Ok(PreviewData {
             key,
@@ -966,7 +1089,8 @@ struct Playing {
     drain: Option<Instant>,
 }
 
-struct PreviewLevel {
+struct PreviewLevel<'a> {
+    original: &'a Arc<DecodedBuffer>,
     trim: f32,
     enabled: bool,
 }
@@ -975,6 +1099,8 @@ struct PreviewLevel {
 #[derive(Default)]
 pub struct Audition {
     playing: Option<Playing>,
+    // A conversion hint only. Never used as permission to start a stream.
+    last_rate: Option<u32>,
 }
 
 impl Audition {
@@ -987,6 +1113,7 @@ impl Audition {
         source_frames: usize,
     ) -> Result<(), String> {
         self.play_inner(audio, looping, volume, start_frame, source_frames, None)
+            .map(|_| ())
     }
 
     fn play_inner(
@@ -996,8 +1123,8 @@ impl Audition {
         volume: f32,
         start_frame: usize,
         source_frames: usize,
-        mut level: Option<PreviewLevel>,
-    ) -> Result<(), String> {
+        level: Option<PreviewLevel<'_>>,
+    ) -> Result<Option<u32>, String> {
         self.stop();
         if audio.frames() == 0
             || source_frames == 0
@@ -1015,23 +1142,17 @@ impl Audition {
         }
         let converted = if audio.sample_rate() == config.sample_rate() {
             audio
-        } else {
-            // A device-rate change after worker preparation (including cache
-            // hits) invalidates the peak bound. Recheck before stream creation.
-            if level.is_some() && !conversion_fits(&audio, config.sample_rate()) {
+        } else if let Some(preview) = &level {
+            // Browser rate mismatch: no stream and no synchronous resampling.
+            // Reopen only after the next healthy snapshot and a completed job.
+            if !conversion_fits(preview.original, config.sample_rate()) {
                 return Err("preview exceeds output conversion limit".into());
             }
-            let converted =
-                resample_buffer(&audio, config.sample_rate()).map_err(|e| e.to_string())?;
-            if let Some(level) = &mut level {
-                level.trim = measure(&converted, || false)?;
-            }
-            Arc::new(converted)
+            return Ok(Some(config.sample_rate()));
+        } else {
+            Arc::new(resample_buffer(&audio, config.sample_rate()).map_err(|e| e.to_string())?)
         };
-        let PreviewLevel { trim, enabled } = level.unwrap_or(PreviewLevel {
-            trim: 1.0,
-            enabled: false,
-        });
+        let (trim, enabled) = level.map_or((1.0, false), |l| (l.trim, l.enabled));
         let shared = Arc::new(SharedPlayback {
             position: AtomicU64::new(0),
             seek: AtomicU64::new(NO_SEEK),
@@ -1048,6 +1169,7 @@ impl Audition {
         };
         let stream = build_stream(&device, &config, cursor)?;
         stream.play().map_err(|e| e.to_string())?;
+        self.last_rate = Some(config.sample_rate());
         self.playing = Some(Playing {
             _stream: stream,
             shared,
@@ -1057,7 +1179,7 @@ impl Audition {
             looping,
             drain: None,
         });
-        Ok(())
+        Ok(None)
     }
 
     pub fn stop(&mut self) {
@@ -1123,15 +1245,6 @@ impl Audition {
             playing.drain = None;
         }
     }
-}
-
-fn default_output_rate() -> Option<u32> {
-    audio_host()
-        .ok()?
-        .default_output_device()?
-        .default_output_config()
-        .ok()
-        .map(|config| config.sample_rate())
 }
 
 fn audio_host() -> Result<cpal::Host, String> {
@@ -1255,7 +1368,7 @@ mod tests {
         let audio = Arc::new(DecodedBuffer::new(vec![vec![0.1; 100_000]], 1_000).unwrap());
         assert!(!conversion_fits(&audio, 384_000));
         assert!(conversion_fits(&audio, 48_000));
-        assert!(prepare_playback(&audio, false, &AtomicBool::new(true)).is_err());
+        assert!(prepare_playback(&audio, None, &AtomicBool::new(true)).is_err());
     }
 
     #[test]

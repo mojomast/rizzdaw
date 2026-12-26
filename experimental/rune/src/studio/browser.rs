@@ -86,6 +86,7 @@ pub struct State {
     selection_membership: std::cell::RefCell<(Option<PathBuf>, bool)>,
     active_row: usize,
     polled_row: isize,
+    polled_preview_position: Option<f64>,
     selected_path: Option<PathBuf>,
     selected_media: Option<ProjectAudio>,
     selected_forge: Option<&'static str>,
@@ -137,6 +138,7 @@ impl State {
             selection_membership: std::cell::RefCell::new((None, false)),
             active_row: 0,
             polled_row: 0,
+            polled_preview_position: None,
             selected_path: None,
             selected_media: None,
             selected_forge: None,
@@ -689,9 +691,15 @@ fn select_row(s: &mut Studio, row: &Row) {
         if let Some(preset) = rizz_dsp::forge::presets::find(preset_name) {
             let key = super::browser_forge::audition_key(preset, &s.browser.query.key);
             let tempo = s.song.doc().tempo().get();
-            s.browser
-                .preview
-                .select_forge_preset(preset_name, tempo, key, !s.null);
+            s.browser.preview.select_forge_preset(
+                preset_name,
+                tempo,
+                key,
+                crate::preview_allowed(s),
+            );
+            if !crate::preview_allowed(s) {
+                stop_preview(s);
+            }
         }
         return;
     }
@@ -726,16 +734,26 @@ fn preview_audio(
             s.notice = "Project audio no longer available".into();
             return;
         };
-        s.browser
-            .preview
-            .select_project(path, s.song.ctl.source(), media, native, !s.null);
+        s.browser.preview.select_project(
+            path,
+            s.song.ctl.source(),
+            media,
+            native,
+            crate::preview_allowed(s),
+        );
+        if !crate::preview_allowed(s) {
+            stop_preview(s);
+        }
     } else {
         if s.browser.project_preview.is_some() {
             s.browser.preview.clear();
         }
         s.browser
             .preview
-            .select_with_output(path, size, modified_ms, !s.null);
+            .select_with_output(path, size, modified_ms, crate::preview_allowed(s));
+        if !crate::preview_allowed(s) {
+            stop_preview(s);
+        }
     }
     s.browser.project_preview = project;
 }
@@ -911,7 +929,7 @@ fn browser_entries(s: &Studio) -> Vec<ctxmenu::Entry> {
         let selected = preview_selected(s, path, *project);
         let playing = selected
             && (s.browser.preview.is_playing()
-                || (!s.null && s.browser.preview.playback_pending()));
+                || (crate::preview_allowed(s) && s.browser.preview.playback_pending()));
         list.extend([
             Menu::item(
                 "ctx-browser-import-selected",
@@ -992,7 +1010,7 @@ fn browser_execute(s: &mut Studio, tx: &mut Tx, key: &str, target: &ctxmenu::Tar
                 let (size, modified_ms) = s.browser.core.file_stamp(path).unwrap_or((0, 0));
                 preview_audio(s, path, *project, size, modified_ms);
             } else {
-                s.browser.preview.toggle_playback(!s.null);
+                s.browser.preview.request_toggle(crate::preview_allowed(s));
             }
         }
         "ctx-browser-favourite" | "ctx-browser-reveal" => {
@@ -1014,22 +1032,14 @@ pub(super) fn stop_preview(s: &mut Studio) {
     s.browser.preview.stop();
 }
 
-pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
-    let mut changed = s.browser.core.poll();
-    changed |= user_presets::poll(s, tx);
-    let row_height = s.browser.row_height.get().max(1.0);
-    let row = (s.browser.row_scroll.get() / row_height).floor() as isize;
-    if row != s.browser.polled_row {
-        s.browser.polled_row = row;
-        changed = true;
-    }
+fn invalidate_stale_preview(s: &mut Studio) -> bool {
+    let mut changed = false;
     if s.browser.project_preview.is_some_and(|source| {
         source.session != s.session_id || !s.song.doc().media().contains_key(&source.media)
     }) {
         clear_preview(s);
         changed = true;
     }
-    changed |= s.browser.preview.poll();
     // An audition belongs to a visible row: filtering the selection out —
     // above all into an empty filtered list — silences playback and pending
     // playback without wiping the selection or the decoded preview.
@@ -1043,7 +1053,40 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
         s.browser.preview.silence();
         changed = true;
     }
-    let auditioning = s.browser.preview.sync_playback(!s.null);
+    changed
+}
+
+// The float may collect results between main-window polls. Revalidate
+// ownership at the point of use, without consuming transport telemetry.
+pub(super) fn commit_preview(s: &mut Studio, tx: &mut Tx, allowed: bool) -> bool {
+    let stale = invalidate_stale_preview(s);
+    let preview = &mut s.browser.preview;
+    let pending = preview.playback_pending();
+    let playing = preview.is_playing();
+    let active = preview.sync_playback(allowed);
+    if active || preview.playback_pending() {
+        tx.wake_after(std::time::Duration::from_millis(16));
+    }
+    // A timer wakes the poll, but only a change repaints the waveform and
+    // wakes a floating Browser peer. Sample the cursor on the control thread.
+    let position = active.then(|| preview.position_fraction());
+    let moved = position != s.browser.polled_preview_position;
+    s.browser.polled_preview_position = position;
+    stale || moved || pending != preview.playback_pending() || playing != active
+}
+
+pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
+    let mut changed = s.browser.core.poll();
+    changed |= user_presets::poll(s, tx);
+    let row_height = s.browser.row_height.get().max(1.0);
+    let row = (s.browser.row_scroll.get() / row_height).floor() as isize;
+    if row != s.browser.polled_row {
+        s.browser.polled_row = row;
+        changed = true;
+    }
+    changed |= s.browser.preview.poll();
+    changed |= invalidate_stale_preview(s);
+    let auditioning = s.browser.preview.is_playing() || s.browser.preview.playback_pending();
     changed |= import::cancel_if_stale(s);
     #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
     {
@@ -1832,7 +1875,7 @@ fn clear_preview(s: &mut Studio) {
 fn preview_transport(s: &Studio, p: &Palette, width: f32) -> El {
     let u = p.scale;
     let preview = &s.browser.preview;
-    let playing = preview.is_playing() || (!s.null && preview.playback_pending());
+    let playing = preview.is_playing() || (crate::preview_allowed(s) && preview.playback_pending());
     let normalize = preview.normalize();
     let step = ((width / u - 80.) / 3.).min(66.);
     let label = if normalize {
@@ -1849,7 +1892,7 @@ fn preview_transport(s: &Studio, p: &Palette, width: f32) -> El {
                 if playing { "Stop" } else { "Play" },
                 step - 4.,
                 playing,
-                |s| s.browser.preview.toggle_playback(!s.null),
+                |s| s.browser.preview.request_toggle(crate::preview_allowed(s)),
             )
             .absolute(0., 0.),
         )
@@ -3317,6 +3360,62 @@ mod tests {
 
     fn isolated_runtime() -> anyhow::Result<(Runtime<Studio>, PathBuf)> {
         isolated_at((1280., 720.))
+    }
+
+    fn delayed_project_preview_after_loss(fault: bool) -> anyhow::Result<()> {
+        let (mut rt, _dir) = isolated_runtime()?;
+        let s = &mut rt.state;
+        let mut tx = rune::Tx::default();
+        let mut info = s.song.ctl.telemetry();
+        assert!(info.null_audio && !s.lost);
+        // Keep the real controller silent. Only the Studio mirror represents
+        // the output that was available when the musician selected the row.
+        s.null = false;
+        s.null_explicit = false;
+        let row = row_at(s, 0).expect("project audio");
+        assert!(row.media.is_some());
+        select_row(s, &row);
+        assert!(s.browser.preview.is_busy() && s.browser.preview.playback_pending());
+
+        // Publish loss before collecting the result, even if the worker has
+        // already finished. No scheduler timing is needed to force this order.
+        info.device_lost = !fault;
+        info.status.fault_reset = fault;
+        crate::publish_transport(s, info, false, &mut tx);
+        assert!(s.lost && !s.null);
+        assert!(!s.browser.preview.playback_pending());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while s.browser.preview.is_busy() {
+            assert!(std::time::Instant::now() < deadline, "preview timed out");
+            poll(s, &mut tx);
+            std::thread::yield_now();
+        }
+        assert!(s.browser.preview.current().is_some());
+        assert!(!s.browser.preview.is_playing() && !s.browser.preview.playback_pending());
+        assert!(s.browser.preview.playback_error().is_none());
+
+        // Recovery alone must not rearm the preview. A new Play request is
+        // deferred until the primary poll, where silent telemetry still wins.
+        s.lost = false;
+        assert!(crate::preview_allowed(s));
+        poll(s, &mut tx);
+        assert!(!s.browser.preview.playback_pending());
+        s.browser.preview.request_toggle(crate::preview_allowed(s));
+        assert!(s.browser.preview.playback_pending() && !s.browser.preview.is_playing());
+        crate::poll(s, 0.016, &mut tx);
+        assert!(!s.browser.preview.playback_pending() && !s.browser.preview.is_playing());
+        assert!(s.browser.preview.playback_error().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn delayed_project_preview_stays_stopped_after_output_loss() -> anyhow::Result<()> {
+        delayed_project_preview_after_loss(false)
+    }
+
+    #[test]
+    fn delayed_project_preview_stays_stopped_after_fault_reset() -> anyhow::Result<()> {
+        delayed_project_preview_after_loss(true)
     }
 
     #[test]

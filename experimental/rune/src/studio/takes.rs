@@ -15,13 +15,19 @@ pub struct State {
     status: String,
     output: Audition,
     playing: bool,
+    pending: Option<(TakeVariant, Arc<rizz_media::DecodedBuffer>)>,
     /// Last rendered alternate and frame count. The silent driver and focused
     /// tests still run the real offline render; source stays untouched.
     last_audition: Option<(TakeVariant, usize)>,
 }
 
 impl State {
+    fn auditioning(&self) -> bool {
+        self.playing || self.pending.is_some()
+    }
+
     fn stop(&mut self) {
+        self.pending = None;
         self.output.stop();
         self.playing = false;
     }
@@ -50,6 +56,13 @@ fn current(s: &Studio) -> Option<&TakeComparison> {
 
 pub fn stop(s: &mut Studio) {
     s.takes.stop();
+}
+
+pub(super) fn revoke_preview(s: &mut Studio) {
+    if s.takes.auditioning() || s.takes.output.is_playing() {
+        s.takes.stop();
+        s.takes.status = "Audition stopped · source unchanged".into();
+    }
 }
 
 pub fn poll(s: &mut Studio) -> bool {
@@ -102,7 +115,7 @@ fn choose(s: &mut Studio, variant: TakeVariant) {
     };
     match result {
         Ok(()) => {
-            let was_playing = s.takes.playing;
+            let was_playing = s.takes.auditioning();
             s.takes.stop();
             s.takes.last_audition = None;
             s.takes.feedback.clear();
@@ -120,7 +133,7 @@ fn audition(s: &mut Studio) {
     if s.page != Page::TakeCompare {
         return;
     }
-    if s.takes.playing {
+    if s.takes.auditioning() {
         s.takes.stop();
         s.takes.status = "Audition stopped · source unchanged".into();
         return;
@@ -144,26 +157,18 @@ fn audition(s: &mut Studio) {
             let frames = buffer.frames();
             let label = variant.label();
             s.takes.last_audition = Some((variant, frames));
-            if s.null || silent_output() {
+            if !crate::preview_allowed(s) || silent_output() {
                 s.takes.playing = false;
                 s.takes.status =
                     format!("Audition ready · {label} · {frames} frames · source unchanged");
                 s.takes.feedback =
                     "Alternate rendered · source unchanged · Apply keeps the selection".into();
             } else {
-                match s.takes.output.play(buffer, false, 0.8, 0, frames) {
-                    Ok(()) => {
-                        s.takes.playing = true;
-                        s.takes.status =
-                            format!("Auditioning · {label} · {frames} frames · source unchanged");
-                        s.takes.feedback.clear();
-                    }
-                    Err(e) => {
-                        s.takes.playing = false;
-                        s.takes.status.clear();
-                        s.takes.feedback = format!("Audition output unavailable: {e}");
-                    }
-                }
+                // Never open the independent stream from a UI action. Stop,
+                // choosing another variant, and page changes cancel this intent.
+                s.takes.pending = Some((variant, buffer));
+                s.takes.status = "Audition pending · source unchanged".into();
+                s.takes.feedback.clear();
             }
         }
         Err(e) => {
@@ -172,6 +177,40 @@ fn audition(s: &mut Studio) {
             s.takes.feedback = e.to_string();
         }
     }
+}
+
+pub(super) fn commit_preview(s: &mut Studio, allowed: bool) -> bool {
+    if !allowed || silent_output() {
+        let changed = s.takes.auditioning();
+        revoke_preview(s);
+        return changed;
+    }
+    let Some((variant, buffer)) = s.takes.pending.take() else {
+        return false;
+    };
+    if s.page != Page::TakeCompare
+        || s.prompt.is_some()
+        || current(s).and_then(|comparison| comparison.active()) != Some(variant)
+    {
+        s.takes.stop();
+        s.takes.status = "Audition cancelled · source unchanged".into();
+        return true;
+    }
+    let frames = buffer.frames();
+    let label = variant.label();
+    match s.takes.output.play(buffer, false, 0.8, 0, frames) {
+        Ok(()) => {
+            s.takes.playing = true;
+            s.takes.status = format!("Auditioning · {label} · {frames} frames · source unchanged");
+            s.takes.feedback.clear();
+        }
+        Err(e) => {
+            s.takes.playing = false;
+            s.takes.status.clear();
+            s.takes.feedback = format!("Audition output unavailable: {e}");
+        }
+    }
+    true
 }
 
 fn apply(s: &mut Studio) {
@@ -393,13 +432,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .child(
                 p.control(
                     "takes-audition",
-                    if s.takes.playing {
+                    if s.takes.auditioning() {
                         "Stop audition"
                     } else {
                         "Audition"
                     },
                     142.,
-                    s.takes.playing,
+                    s.takes.auditioning(),
                     audition,
                 )
                 .absolute(24. * u, bottom * u),
