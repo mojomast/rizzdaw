@@ -82,14 +82,67 @@ fn one_stop_press_rewinds_with_or_without_a_menu() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn transport_runtime() -> anyhow::Result<Runtime<Studio>> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/afterglow/Afterglow-Mix.rizz.json");
-    let mut rt = studio_input(
+struct TransportFixture {
+    rt: Runtime<Studio>,
+    // Drop the runtime before removing its project and relative media.
+    cleanup: Option<CopyFolder>,
+}
+
+impl Drop for TransportFixture {
+    fn drop(&mut self) {
+        // Loop edits can queue a checkpoint behind a previous write. Harvest
+        // both discovery and writes, bypassing the normal autosave delay.
+        let s = &mut self.rt.state;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut failure = None;
+        loop {
+            if let Err(e) = s.recovery.tick_result(&s.song.ctl) {
+                failure = Some(e);
+            }
+            if s.recovery.next_wake().is_none() {
+                break;
+            }
+            if Instant::now() >= deadline {
+                // Never remove a directory still owned by a worker.
+                std::mem::forget(self.cleanup.take());
+                failure = Some(anyhow::anyhow!("transport recovery timed out"));
+                break;
+            }
+            if let Err(e) = s.recovery.snapshot(&s.song.ctl) {
+                failure = Some(e);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if let Some(e) = failure
+            && !std::thread::panicking()
+        {
+            panic!("transport recovery: {e:#}");
+        }
+    }
+}
+
+fn transport_runtime() -> anyhow::Result<TransportFixture> {
+    let demo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow");
+    let root = std::env::temp_dir().join(format!("rune-transport-{}", rizz_core::ProjectId::new()));
+    fs::create_dir(&root)?;
+    let cleanup = CopyFolder(root.clone());
+    let source = root.join("Afterglow-Mix.rizz.json");
+    fs::copy(demo.join("Afterglow-Mix.rizz.json"), &source)?;
+    for wav in ["break.wav", "chords.wav", "glass.wav", "sub.wav"] {
+        fs::copy(demo.join(wav), root.join(wav))?;
+    }
+    let path = Controller::open(&source, true)?.save_copy_to(root.join("Transport.rizz"))?;
+    let rt = studio_input(
         rune::AppSpec::without_init("Studio", (1920., 1080.), view),
         Studio::new(Score::load(&path, true)?),
     )
     .headless_runtime((1920., 1080.), Env::new(true, 1.));
+    let mut fixture = TransportFixture {
+        rt,
+        cleanup: Some(cleanup),
+    };
+    let rt = &mut fixture.rt;
+    rt.state.paths.local = root.join("config");
     rt.poll = Some(poll);
     rt.frame(0.);
     rt.settle_all();
@@ -99,7 +152,7 @@ fn transport_runtime() -> anyhow::Result<Runtime<Studio>> {
         rt.click("menu-loop");
         rt.frame(0.016);
     }
-    Ok(rt)
+    Ok(fixture)
 }
 
 fn await_stopped(rt: &mut Runtime<Studio>, tick: i64) {
@@ -147,20 +200,21 @@ fn repeat_then_repress(rt: &mut Runtime<Studio>, event: rune::KeyEvent, focus: O
 
 #[test]
 fn held_space_cannot_restart_after_header_stop_or_keyboard_stop_or_pause() -> anyhow::Result<()> {
-    let mut rt = transport_runtime()?;
+    let mut fixture = transport_runtime()?;
+    let rt = &mut fixture.rt;
     for mods in [rune::Mods::NONE, rune::Mods::SHIFT] {
         let event = rune::KeyEvent {
             key: rune::Key::Text(" ".into()),
             mods,
         };
         rt.key(event.clone());
-        await_audio(&mut rt, |s| s.playing && s.position > 120 && s.pending == 0);
+        await_audio(rt, |s| s.playing && s.position > 120 && s.pending == 0);
         rt.repeat_key(event.clone());
         rt.frame(0.016);
         assert_eq!(rt.state.pending, 0, "repeat stopped playback");
         rt.click("stop");
-        await_stopped(&mut rt, 0);
-        repeat_then_repress(&mut rt, event.clone(), None);
+        await_stopped(rt, 0);
+        repeat_then_repress(rt, event.clone(), None);
 
         // Plain Space rewinds to play start; Shift+Space pauses at display time.
         rt.poll = None;
@@ -170,10 +224,10 @@ fn held_space_cannot_restart_after_header_stop_or_keyboard_stop_or_pause() -> an
         let pause = mods.shift.then_some(displayed);
         assert_eq!(rt.state.stopped_seek, pause);
         rt.poll = Some(poll);
-        await_stopped(&mut rt, pause.unwrap_or(0));
-        repeat_then_repress(&mut rt, event, None);
+        await_stopped(rt, pause.unwrap_or(0));
+        repeat_then_repress(rt, event, None);
         rt.click("stop");
-        await_stopped(&mut rt, 0);
+        await_stopped(rt, 0);
     }
     Ok(())
 }
@@ -210,7 +264,8 @@ fn focus_transport(rt: &mut Runtime<Studio>, target: &str) {
 #[test]
 fn held_keys_cannot_restart_playback_through_the_transport_menu() -> anyhow::Result<()> {
     use rune::{Key, Mods};
-    let mut rt = transport_runtime()?;
+    let mut fixture = transport_runtime()?;
+    let rt = &mut fixture.rt;
     for (item, mnemonic) in [("menu-play-stop", "p"), ("menu-play-pause", "a")] {
         for (key, mods, focus) in [
             (Key::Enter, Mods::NONE, item),
@@ -221,21 +276,21 @@ fn held_keys_cannot_restart_playback_through_the_transport_menu() -> anyhow::Res
         ] {
             let event = rune::KeyEvent { key, mods };
             if !matches!(&event.key, Key::Text(k) if k == " ") {
-                focus_transport(&mut rt, focus);
+                focus_transport(rt, focus);
             }
             // Hold the original activation across header Stop and Alt+T.
             rt.key(event.clone());
-            await_audio(&mut rt, |s| s.playing && s.position > 120);
+            await_audio(rt, |s| s.playing && s.position > 120);
             rt.click("stop");
-            await_stopped(&mut rt, 0);
-            focus_transport(&mut rt, focus);
-            repeat_then_repress(&mut rt, event, Some(focus));
+            await_stopped(rt, 0);
+            focus_transport(rt, focus);
+            repeat_then_repress(rt, event, Some(focus));
             rt.click("stop");
-            await_stopped(&mut rt, 0);
+            await_stopped(rt, 0);
         }
     }
     // A different mnemonic still works even when a playback row has focus.
-    focus_transport(&mut rt, "menu-play-stop");
+    focus_transport(rt, "menu-play-stop");
     let toggle_loop = rune::KeyEvent {
         key: Key::Text("l".into()),
         mods: Mods::NONE,
