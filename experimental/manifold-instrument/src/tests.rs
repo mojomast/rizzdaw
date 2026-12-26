@@ -364,6 +364,49 @@ fn note_off_release_reaches_silence() {
 }
 
 #[test]
+fn release_retires_on_the_exact_frame_at_supported_rates() {
+    for (rate, frames) in [
+        (8_000, 640),
+        (22_050, 1764),
+        (44_100, 3528),
+        (48_000, 3840),
+        (96_000, 7680),
+        (192_000, 15360),
+        (384_000, 30720),
+    ] {
+        for pedal in [false, true] {
+            let mut v = instrument(rate as f32, 257, 1);
+            let down = timed(0, InstrumentEvent::SustainPedal { down: true });
+            let on = timed(0, note_on(1, 69.0, 0.9));
+            let release = if pedal {
+                render(&mut v, &[down, on, timed(70, note_off(1))], 128);
+                InstrumentEvent::SustainPedal { down: false }
+            } else {
+                render(&mut v, &[on], 128);
+                note_off(1)
+            };
+            let (_, _, report) = render(&mut v, &[timed(13, release)], 113);
+            assert_eq!(report.notes_released, 1);
+            let mut remaining = frames - 100;
+            while remaining > 1 {
+                let n = (remaining - 1).min(257);
+                let (_, _, report) = render(&mut v, &[], n);
+                assert_eq!(report.voices_active_at_end, 1, "early at {rate}");
+                remaining -= n;
+            }
+            assert_eq!(
+                render(&mut v, &[], 1).2.voices_active_at_end,
+                0,
+                "late at {rate}"
+            );
+            let (l, r, report) = render(&mut v, &[], 16);
+            assert_eq!(report.voices_active_at_end, 0);
+            assert!(l.iter().chain(&r).all(|&x| x == 0.0));
+        }
+    }
+}
+
+#[test]
 fn sustain_pedal_up_releases_all_held_voices_without_sticking() {
     let mut instrument = instrument(48_000.0, 8192, 4);
     let events = [

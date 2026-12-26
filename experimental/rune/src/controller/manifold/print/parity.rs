@@ -7,6 +7,103 @@ use crate::controller::{
     monitor::Input,
 };
 
+// The cue and print share the adapter, so comparing them to each other alone
+// cannot detect a release that runs one sample long in both paths.
+#[test]
+fn strings_cue_idle_and_dry_wav_respect_the_80_ms_deadline() -> Result<()> {
+    let root = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = DocumentController::create(&root.path().join("Release.rizz"))?;
+    let mut ctl = DocumentController::open(path, true)?;
+    let snapshot = ctl.project().clone();
+    let track = ctl.add_manifold_track(&snapshot)?;
+    let Source::Native(initial) = inspect(ctl.project(), track, true)? else {
+        anyhow::bail!("Missing Strings")
+    };
+    let owner = initial.instance();
+    let rate = ctl.render_rate();
+    assert_eq!(rate, 48_000);
+    let map = ConstantTempoMap::new(ctl.project().tempo(), rate)?;
+    let frame = |tick| map.ticks_to_samples(Ticks(tick)).get() as usize;
+    let stop = 197;
+    let end = stop + 960;
+    let deadline = frame(stop) + 3840;
+    assert_ne!(deadline % BLOCK, 0);
+    let snapshot = ctl.project().clone();
+    ctl.replace_manifold_notes(
+        &snapshot,
+        track,
+        owner,
+        vec![Note {
+            occurrence: 1,
+            channel: 0,
+            key: 60,
+            velocity: 96,
+            start: 0,
+            duration: stop,
+        }],
+    )?;
+    let Source::Native(part) = inspect(ctl.project(), track, true)? else {
+        anyhow::bail!("Missing part after note edit")
+    };
+    let mut cue = Audition::prepare(&part, rate)?;
+    let on = Input::NoteOn {
+        sample: 0,
+        pitch: 60,
+        channel: 0,
+        note_id: 1,
+        velocity: 96. / 127.,
+    };
+    let off = Input::NoteOff {
+        sample: 0,
+        pitch: 60,
+        channel: 0,
+        note_id: 1,
+    };
+    let (mut l, mut r) = ([0.; BLOCK], [0.; BLOCK]);
+    for (frames, event) in [(frame(stop), on), (3839, off)] {
+        for pos in (0..frames).step_by(BLOCK) {
+            let n = (frames - pos).min(BLOCK);
+            let events = if pos == 0 {
+                std::slice::from_ref(&event)
+            } else {
+                &[]
+            };
+            cue.process(events, &mut l[..n], &mut r[..n]).unwrap();
+            assert!(!cue.is_idle());
+        }
+    }
+    cue.process(&[], &mut l[..1], &mut r[..1]).unwrap();
+    let idle = cue.is_idle();
+    cue.process(&[], &mut l, &mut r).unwrap();
+    let cue_silent = l.iter().chain(&r).all(|&s| s == 0.);
+
+    let rendered = ctl
+        .prepare_manifold_print(track, owner, end)?
+        .render_native()?;
+    ctl.commit_manifold_print(rendered)?;
+    let doc = ctl.project();
+    let id = doc.track(track).unwrap().clips()[0].media();
+    let mut wav = hound::WavReader::open(doc.media()[&id].path_absolute())?;
+    assert_eq!(wav.spec().channels, 2);
+    assert_eq!(wav.duration() as usize, frame(end));
+    let pcm = wav
+        .samples::<f32>()
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    assert!(pcm.iter().all(|x| x.is_finite()));
+    assert!(
+        pcm[2 * frame(stop)..2 * deadline]
+            .iter()
+            .any(|x| x.abs() > 1e-6)
+    );
+    let wav_silent = pcm[2 * deadline..].iter().all(|&s| s == 0.);
+    assert_eq!(
+        (idle, cue_silent, wav_silent),
+        (true, true, true),
+        "idle, cue silence and printed silence at sample {deadline}"
+    );
+    Ok(())
+}
+
 // Bend, pedal and panic are live inputs, not events in the stored note score.
 // Compare their translations to an independently scheduled adapter at the
 // worker's block size, without pretending those gestures are in the WAV.

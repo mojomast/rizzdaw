@@ -578,7 +578,7 @@ struct Voice {
     start_order: u64,
     held: bool,
     sustained: bool,
-    releasing: bool,
+    release_left: usize,
     gain: f32,
     release_step: f32,
     bow_pressure_scale: f32,
@@ -597,7 +597,7 @@ impl Voice {
             start_order: 0,
             held: false,
             sustained: false,
-            releasing: false,
+            release_left: 0,
             gain: 0.0,
             release_step: 0.0,
             bow_pressure_scale: 1.0,
@@ -1090,7 +1090,7 @@ impl PreparedInstrument {
         voice.start_order = order;
         voice.held = true;
         voice.sustained = false;
-        voice.releasing = false;
+        voice.release_left = 0;
         voice.gain = 1.0;
         voice.release_step = 0.0;
         voice.bow_pressure_scale = bow_pressure_scale;
@@ -1107,7 +1107,7 @@ impl PreparedInstrument {
             // Released voices are stolen before held/sustained voices; inside
             // each class the oldest start order wins. Index order is the final
             // deterministic tie-breaker.
-            let class = if voice.releasing {
+            let class = if voice.release_left != 0 {
                 0
             } else if voice.sustained {
                 1
@@ -1135,7 +1135,7 @@ impl PreparedInstrument {
                 scratch_l,
                 scratch_r,
                 active,
-                releasing,
+                release_left,
                 gain,
                 release_step,
                 ..
@@ -1146,30 +1146,42 @@ impl PreparedInstrument {
                 [&mut scratch_l[..frames], &mut scratch_r[..frames]],
             );
             let mut current_gain = *gain;
-            for frame in 0..frames {
+            // Keep the existing gain ramp, but use an integer deadline: f32
+            // subtraction can leave nonzero gain after the last release frame.
+            let releasing = *release_left != 0;
+            let audible = if releasing {
+                frames.min(*release_left)
+            } else {
+                frames
+            };
+            for frame in 0..audible {
                 let sample_gain = current_gain * output_level;
                 out_l[start + frame] += scratch_l[frame] * sample_gain;
                 out_r[start + frame] += scratch_r[frame] * sample_gain;
-                if *releasing {
+                if releasing {
                     current_gain = (current_gain - *release_step).max(0.0);
                 }
             }
             *gain = current_gain;
-            if *releasing && current_gain <= 0.0 {
-                *active = false;
+            if releasing {
+                *release_left -= audible;
+                if *release_left == 0 {
+                    *active = false;
+                    *gain = 0.0;
+                }
             }
         }
     }
 }
 
 fn start_release(voice: &mut Voice, release_samples: usize) {
-    if voice.releasing {
+    if voice.release_left != 0 {
         return;
     }
-    voice.releasing = true;
+    voice.release_left = release_samples.max(1);
     voice.held = false;
     voice.sustained = false;
-    voice.release_step = voice.gain / release_samples.max(1) as f32;
+    voice.release_step = voice.gain / voice.release_left as f32;
 }
 
 #[inline]
