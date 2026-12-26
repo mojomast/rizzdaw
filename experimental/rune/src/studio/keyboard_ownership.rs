@@ -1786,3 +1786,104 @@ fn frontend_command_menu_equivalence() -> anyhow::Result<()> {
     assert_eq!(names_a, names_b, "add-audio track naming diverged");
     Ok(())
 }
+
+/// Item 9 — offline missing-label inventory: every interactive element on the
+/// core surfaces must carry an accessible name (label or computed name).
+/// Interactive = focusable, or a control role. The inventory is exact output,
+/// written to a file for the receipt; the assertion fails on any unnamed
+/// interactive element inside FRONTEND-owned surfaces (welcome/dialogs).
+#[test]
+fn frontend_missing_label_inventory() -> anyhow::Result<()> {
+    let mut report = String::new();
+    let interactive = |e: &rune::ElementInfo| {
+        !e.exiting
+            && !e.inert
+            && (e.focusable
+                || matches!(
+                    e.role,
+                    "button"
+                        | "checkbox"
+                        | "radio"
+                        | "tab"
+                        | "menuitem"
+                        | "slider"
+                        | "spinbutton"
+                        | "textbox"
+                        | "link"
+                        | "switch"
+                ))
+    };
+    let unnamed = |e: &rune::ElementInfo| e.label.is_none() && e.accessible_name.is_none();
+
+    let mut owned_missing: Vec<String> = Vec::new();
+    let mut scan = |name: &str, rt: &Runtime<Studio>, report: &mut String, owned: bool| {
+        let elements = rt.elements();
+        let mut total = 0usize;
+        let mut missing: Vec<String> = Vec::new();
+        for e in elements.iter().filter(|e| interactive(e)) {
+            total += 1;
+            if unnamed(e) {
+                missing.push(format!("  key={:?} role={} path={}", e.key, e.role, e.path));
+            }
+        }
+        report.push_str(&format!(
+            "{name}: {total} interactive, {} missing names\n",
+            missing.len()
+        ));
+        for line in missing.iter().take(12) {
+            report.push_str(line);
+            report.push('\n');
+        }
+        if missing.len() > 12 {
+            report.push_str(&format!("  … and {} more\n", missing.len() - 12));
+        }
+        if owned {
+            owned_missing.extend(missing.iter().map(|m| format!("{name}{m}")));
+        }
+    };
+
+    let (_dir, mut rt) = mount_studio(Page::Arrange, (1280., 720.), |s| {
+        s.layout = Default::default();
+        s.layout.bottom_open = true;
+    })?;
+    scan("arrange+bottom", &rt, &mut report, false);
+    press(&mut rt, Key::Command('2'), primary());
+    rt.settle_all();
+    rt.frame(0.016);
+    scan("mixer page", &rt, &mut report, false);
+    press(&mut rt, Key::Command('1'), primary());
+    rt.settle_all();
+    rt.frame(0.016);
+    // Dirty dialog up.
+    rt.state
+        .song
+        .ctl
+        .append_midi(rt.state.song.doc().tracks()[0].id())?;
+    rt.update(|s, tx| s.request(crate::session::Transition::Quit, tx));
+    rt.frame(0.016);
+    rt.frame(0.016);
+    scan("dirty dialog", &rt, &mut report, true);
+
+    // Welcome screen (FRONTEND-owned) at both sizes.
+    let seed_dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let seed = Controller::create(&seed_dir.path().join("Welcome.rizz"))?;
+    for (label, size) in [
+        ("welcome 1280x720", (1280., 720.)),
+        ("welcome compact 560x360", (560., 360.)),
+    ] {
+        let mut ws = Studio::new(Score::load(&seed, true)?);
+        ws.layout = Default::default();
+        ws.welcome = Some(crate::welcome::State::default());
+        let mut wrt = Runtime::new(ws, crate::view, size, Env::new(true, 1.));
+        wrt.frame(0.);
+        wrt.frame(0.016);
+        scan(label, &wrt, &mut report, true);
+    }
+    std::fs::write("/tmp/label-inventory.txt", &report)?;
+    eprintln!("{report}");
+    assert!(
+        owned_missing.is_empty(),
+        "unnamed interactive elements in FRONTEND-owned surfaces: {owned_missing:?}"
+    );
+    Ok(())
+}
