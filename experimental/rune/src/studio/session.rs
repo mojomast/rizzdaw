@@ -1003,12 +1003,34 @@ fn confirmation(action: &Transition, p: &Palette, w: f32, h: f32) -> El {
         _ => "Save changes before continuing?",
     };
     let u = p.scale;
+    // Compact mode: below the fixed dialog's width (plus margins) the dialog
+    // shrinks to the viewport and the four buttons wrap into two rows, so no
+    // control is ever clipped out of reach.
+    let compact = w < 492. * u;
+    let (dialog_w, dialog_h) = if compact {
+        ((w - 16. * u).max(240. * u), 197. * u)
+    } else {
+        (460. * u, 145. * u)
+    };
+    let button_pos = |index: usize| -> (f32, f32) {
+        if compact {
+            let col = (index % 2) as f32;
+            let row = (index / 2) as f32;
+            (16. * u + col * 104. * u, 96. * u + row * 52. * u)
+        } else {
+            (16. * u + index as f32 * 104. * u, 96. * u)
+        }
+    };
+    let (save_x, save_y) = button_pos(0);
+    let (continue_x, continue_y) = button_pos(1);
+    let (discard_x, discard_y) = button_pos(2);
+    let (cancel_x, cancel_y) = button_pos(3);
     let dialog = el()
         .key("unsaved")
         .role("dialog")
         .label(format!("Unsaved changes. {question}"))
         .modal(true, |s: &mut Studio| s.prompt = None)
-        .size(460. * u, 145. * u)
+        .size(dialog_w, dialog_h)
         .fill(p.panel)
         .radius(8. * u)
         .border(1., p.dim)
@@ -1032,9 +1054,9 @@ fn confirmation(action: &Transition, p: &Palette, w: f32, h: f32) -> El {
                 "Save the project and continue",
             )
             .autofocus()
-            .absolute(16. * u, 96. * u),
+            .absolute(save_x, save_y),
         )
-        .child(path_entry::continue_button(p).absolute(120. * u, 96. * u))
+        .child(path_entry::continue_button(p).absolute(continue_x, continue_y))
         .child(
             tooltip(
                 p.control("discard", "Don't save", 96., false, |_| {})
@@ -1052,7 +1074,7 @@ fn confirmation(action: &Transition, p: &Palette, w: f32, h: f32) -> El {
                     }),
                 "Continue without saving — changes will be lost",
             )
-            .absolute(244. * u, 96. * u),
+            .absolute(discard_x, discard_y),
         )
         .child(
             tooltip_keys(
@@ -1060,7 +1082,7 @@ fn confirmation(action: &Transition, p: &Palette, w: f32, h: f32) -> El {
                 "Keep editing this project",
                 ["Esc"],
             )
-            .absolute(348. * u, 96. * u),
+            .absolute(cancel_x, cancel_y),
         );
     el().absolute(0., 0.)
         .size(w, h)

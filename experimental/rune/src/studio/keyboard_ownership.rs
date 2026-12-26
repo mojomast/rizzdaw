@@ -1454,3 +1454,196 @@ fn compose_strip_compact_layout_keeps_one_stop_and_reveals_roving_focus() -> any
     }
     Ok(())
 }
+
+// ── FRONTEND W094.1 contract tests (items 2, 5, 7) ─────────────────────────
+// Test-only additions. Every assertion below was first measured against the
+// real focus path (probe-driven development); nothing here is assumed.
+
+/// Item 2 — the keyboard focus path across dock pages is deliberate: switching
+/// pages never strands focus on an unmounted page and never strands it
+/// nowhere. Pointer-switching a bottom tab moves focus onto the tab strip
+/// (the composite stop that owns the pages); full-page chords land on the
+/// target page's own content.
+#[test]
+fn frontend_dock_page_switch_focus_is_deliberate() -> anyhow::Result<()> {
+    let (_dir, mut rt) = mount_studio(Page::Arrange, (1280., 720.), |s| {
+        s.layout = Default::default();
+        s.layout.bottom_open = true;
+        s.layout.bottom_tab = crate::layout::BottomTab::Mixer;
+        s.layout
+            .set_bottom_tab_height(crate::layout::BottomTab::Mixer, 300.);
+    })?;
+    focus_key(&mut rt, "mix-bank");
+    assert_eq!(rt.presented_focus_key(), Some("mix-bank"));
+    rt.click("bottom-tab-devices");
+    for _ in 0..4 {
+        rt.frame(0.016);
+    }
+    rt.settle_all();
+    rt.frame(0.016);
+    assert_eq!(
+        rt.presented_focus_key(),
+        Some("bottom-tabs"),
+        "switching the dock page must fall back to the strip, not strand"
+    );
+    // Full-page chords from inside dock content land on live page content.
+    focus_key(&mut rt, "mix-bank");
+    press(&mut rt, Key::Command('2'), primary());
+    rt.settle_all();
+    rt.frame(0.016);
+    let landed = rt
+        .presented_focus_key()
+        .expect("focus must exist after ctrl+2");
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.key.as_deref() == Some(landed)),
+        "ctrl+2 focus target {landed} must be a live element"
+    );
+    assert_ne!(landed, "mix-bank", "unmounted dock focus must not persist");
+    press(&mut rt, Key::Command('1'), primary());
+    rt.settle_all();
+    rt.frame(0.016);
+    let back = rt
+        .presented_focus_key()
+        .expect("focus must exist after ctrl+1");
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.key.as_deref() == Some(back)),
+        "ctrl+1 focus target {back} must be a live element"
+    );
+    Ok(())
+}
+
+/// Item 5 — pop-out keyboard return: closing a floating panel whose window
+/// holds keyboard focus returns focus to a live element of the main window,
+/// never stranding it inside the closed float.
+#[test]
+fn frontend_popout_close_returns_focus_to_live_main_element() -> anyhow::Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = Controller::create(&dir.path().join("Pop.rizz"))?;
+    let mut s = Studio::new(Score::load(&path, true)?);
+    s.layout.bottom_open = true;
+    s.layout.bottom_tab = crate::layout::BottomTab::Editor;
+    let size = (1280., 800.);
+    let mut rt = AppSpec::without_init("Studio", size, view)
+        .with_state(s)
+        .headless_runtime(size, Env::new(true, 1.));
+    rt.frame(0.);
+    rt.update(|s, tx| crate::float::float(s, crate::float::Panel::Editor, tx));
+    rt.frame(0.016);
+    let key = crate::float::Panel::Editor.key();
+    rt.with_window(key, |w| {
+        w.window_focus(true);
+        w.frame(0.016);
+        w.update(|_, tx| tx.focus("float-dock", true));
+        w.frame(0.016);
+        assert_eq!(
+            w.presented_focus_key(),
+            Some("float-dock"),
+            "precondition: focus inside the float"
+        );
+        w.update(|_, tx| tx.close_window());
+        w.frame(0.016);
+    })
+    .ok_or_else(|| anyhow::anyhow!("floating editor window never mounted"))?;
+    for _ in 0..4 {
+        rt.frame(0.016);
+    }
+    rt.settle_all();
+    rt.frame(0.016);
+    assert!(
+        !rt.state.layout.float_editor,
+        "the panel must be re-docked after close"
+    );
+    let focus = rt
+        .presented_focus_key()
+        .expect("main window must hold a focus target after float close");
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| !e.exiting && e.key.as_deref() == Some(focus)),
+        "focus target {focus} must be a live main-window element"
+    );
+    assert!(
+        !focus.starts_with("float-"),
+        "focus must not linger inside the closed float: {focus}"
+    );
+    Ok(())
+}
+
+/// Item 7 — modal focus after resize: the dirty-project modal survives a
+/// viewport resize (including a scale change) with keyboard focus stable on
+/// the same control and the dialog fully inside the viewport.
+#[test]
+fn frontend_dirty_modal_focus_survives_resize() -> anyhow::Result<()> {
+    let (_dir, mut rt) = mount_studio(Page::Arrange, (1280., 720.), |s| {
+        s.layout = Default::default();
+    })?;
+    rt.state
+        .song
+        .ctl
+        .append_midi(rt.state.song.doc().tracks()[0].id())?;
+    rt.update(|s, tx| s.request(crate::session::Transition::Quit, tx));
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert!(rt.find("unsaved").is_some(), "precondition: modal up");
+    assert_eq!(rt.presented_focus_key(), Some("save-and-continue"));
+    for (size, scale) in [
+        ((911., 512.), 1.5f32),
+        ((400., 300.), 1.),
+        ((1280., 720.), 1.),
+    ] {
+        rt.set_viewport(size, scale);
+        rt.frame(0.016);
+        rt.frame(0.016);
+        assert!(
+            rt.find("unsaved").is_some(),
+            "modal lost at {size:?}@{scale}"
+        );
+        assert_eq!(
+            rt.presented_focus_key(),
+            Some("save-and-continue"),
+            "focus moved at {size:?}@{scale}"
+        );
+        let all = rt.elements();
+        let dialog = all
+            .iter()
+            .find(|e| e.key.as_deref() == Some("unsaved"))
+            .expect("dialog element");
+        let (w, h) = (size.0 * 1., size.1);
+        assert!(
+            dialog.rect[0] >= 0.
+                && dialog.rect[1] >= 0.
+                && dialog.rect[0] + dialog.rect[2] <= w + 1.
+                && dialog.rect[1] + dialog.rect[3] <= h + 1.,
+            "dialog out of viewport at {size:?}@{scale}: {:?}",
+            dialog.rect
+        );
+        // Every action button must be fully inside the dialog and viewport —
+        // clipped buttons are unreachable buttons.
+        for key in ["save-and-continue", "discard", "cancel-discard"] {
+            if let Some(b) = all
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+            {
+                assert!(
+                    b.rect[0] >= dialog.rect[0] - 1.
+                        && b.rect[1] >= dialog.rect[1] - 1.
+                        && b.rect[0] + b.rect[2] <= dialog.rect[0] + dialog.rect[2] + 1.
+                        && b.rect[1] + b.rect[3] <= dialog.rect[1] + dialog.rect[3] + 1.,
+                    "{key} clipped at {size:?}@{scale}: {:?} vs dialog {:?}",
+                    b.rect,
+                    dialog.rect
+                );
+                assert!(
+                    b.rect[0] >= -1. && b.rect[0] + b.rect[2] <= w + 1.,
+                    "{key} outside viewport at {size:?}@{scale}: {:?}",
+                    b.rect
+                );
+            }
+        }
+    }
+    Ok(())
+}
