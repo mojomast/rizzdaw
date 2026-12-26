@@ -240,6 +240,23 @@ pub(super) fn overlay(s: &Studio, w: f32, h: f32, t: Tokens) -> Option<El> {
     })
     .on_submit(move |s: &mut Studio, tx| finish(s, target, generation, Finish::Submit, tx))
     .on_focus_change(move |s: &mut Studio, focused, tx| {
+        if let Some(entry) = s
+            .mix
+            .routing_entry
+            .as_mut()
+            .filter(|entry| entry.target == target)
+        {
+            if focused {
+                entry.blur_pending = false;
+                entry.menu_suspended = false;
+            } else {
+                // As with precision entries, menu presses blur before their
+                // open command. Let the mixer poll decide whether this is a
+                // transient menu suspension or an ordinary blur cancellation.
+                entry.blur_pending = true;
+                return;
+            }
+        }
         if !focused {
             finish(s, target, generation, Finish::Blur, tx);
         }
