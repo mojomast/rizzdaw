@@ -48,6 +48,16 @@ fn press(rt: &mut Runtime<Studio>, key: Key) {
     rt.frame(0.016);
 }
 
+/// These mounted tests intentionally use a lightweight AppSpec without the
+/// application's poll callback. Drive the mixer portion explicitly where the
+/// behavior under test is poll-owned, matching the production frame loop.
+fn mixer_poll_frame(rt: &mut Runtime<Studio>) {
+    rt.update(|s, tx| {
+        poll(s, tx);
+    });
+    rt.frame(0.016);
+}
+
 #[test]
 fn r12_pan_entry_owns_text_before_first_mount_commit() -> anyhow::Result<()> {
     let mut rt = mounted(None)?;
@@ -374,6 +384,262 @@ fn r10_pan_signed_entry_and_knob_reset_leave_offset_alone() -> anyhow::Result<()
     assert!(element(&rt, &knob).help.unwrap().contains("Double-click"));
     let help = element(&rt, &readout).help.unwrap();
     assert!(help.contains("-0.25") && help.contains("+0.25") && help.contains("0 to reset"));
+    Ok(())
+}
+
+#[test]
+fn w094_pan_ctrl_a_replacement_escape_never_reaches_arrangement() -> anyhow::Result<()> {
+    let mut rt = mounted(Some(520.))?;
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let id = before.tracks()[0].id();
+    let field = format!("mix-entry-pan-{id}");
+    rt.click(&format!("mix-readout-pan-{id}"));
+    rt.frame(0.016);
+    assert!(element(&rt, &field).focused);
+    rt.paste("+1.1");
+    press(&mut rt, Key::Command('a'));
+    assert!(
+        rt.state.edit.group.is_empty(),
+        "Ctrl+A inside the numeric pan entry must not select arrangement clips"
+    );
+    rt.paste("-0.375");
+    rt.frame(0.016);
+    assert_eq!(rt.state.mix.entry.as_ref().unwrap().edit.text, "-0.375");
+    assert!(element(&rt, &field).focused);
+
+    press(&mut rt, Key::Escape);
+    assert!(rt.state.mix.entry.is_none());
+    assert_eq!(rt.presented_focus_key(), Some("mix-bank"));
+    assert!(element(&rt, "mix-bank").focused);
+    assert!(rt.state.edit.group.is_empty());
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    Ok(())
+}
+
+#[test]
+fn w094_menu_close_preserves_pan_entry_text_and_focus() -> anyhow::Result<()> {
+    let mut rt = mounted(Some(520.))?;
+    let before = rt.state.song.doc().clone();
+    let id = before.tracks()[0].id();
+    let field = format!("mix-entry-pan-{id}");
+    rt.click(&format!("mix-readout-pan-{id}"));
+    rt.frame(0.016);
+    assert!(element(&rt, &field).focused);
+    rt.paste("25");
+    rt.frame(0.016);
+
+    rt.click("menu-edit");
+    rt.frame(0.016);
+    assert!(rt.state.menus.is_open());
+    mixer_poll_frame(&mut rt);
+    press(&mut rt, Key::Escape);
+    assert!(!rt.state.menus.is_open());
+    mixer_poll_frame(&mut rt);
+    assert_eq!(rt.state.mix.entry.as_ref().unwrap().edit.text, "25");
+    assert!(element(&rt, &field).focused);
+
+    press(&mut rt, Key::Text("R".into()));
+    assert_eq!(rt.state.mix.entry.as_ref().unwrap().edit.text, "25R");
+    press(&mut rt, Key::Escape);
+    assert!(rt.state.mix.entry.is_none());
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+
+    rt.click(&format!("mix-readout-pan-{id}"));
+    rt.frame(0.016);
+    rt.paste("33");
+    rt.click(&format!("mix-mute-{id}"));
+    rt.frame(0.016);
+    mixer_poll_frame(&mut rt);
+    assert!(
+        rt.state.mix.entry.is_none(),
+        "an ordinary outside click must still cancel the draft after one poll"
+    );
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn w094_menu_close_preserves_send_entry_text_and_focus() -> anyhow::Result<()> {
+    use rizzdaw_rune::mixer::ReturnKind;
+
+    let mut rt = mounted(Some(520.))?;
+    let source = rt.state.song.doc().tracks()[0].id();
+    let bus = rt.state.song.ctl.add_return(ReturnKind::Empty)?;
+    let strips = rt.state.song.ctl.mixer_strips();
+    let owner = strips
+        .iter()
+        .find(|strip| strip.track == source)
+        .expect("source projection");
+    let intent = owner
+        .intent(Action::Send {
+            index: 0,
+            value: Some(SendSlot {
+                target: bus,
+                db: -12.,
+                pre: false,
+            }),
+        })
+        .expect("fixture send intent");
+    rt.state.song.ctl.apply_mixer_intent(intent)?;
+    rt.frame(0.016);
+    let before = rt.state.song.doc().clone();
+    let target = RoutingTarget::SendLevel {
+        track: source,
+        index: 0,
+    };
+    let field = routing_entry_key(target);
+    rt.update(|s, tx| open_routing_entry(s, target, "-12".into(), tx));
+    rt.frame(0.016);
+    assert!(element(&rt, &field).focused);
+    rt.paste("-8");
+    rt.frame(0.016);
+    assert_eq!(rt.state.mix.send_entry.ui.draft.text, "-8");
+
+    rt.click("menu-edit");
+    rt.frame(0.016);
+    assert!(rt.state.menus.is_open());
+    mixer_poll_frame(&mut rt);
+    press(&mut rt, Key::Escape);
+    assert!(!rt.state.menus.is_open());
+    mixer_poll_frame(&mut rt);
+    assert_eq!(rt.state.mix.send_entry.ui.draft.text, "-8");
+    assert!(rt.state.mix.routing_entry.is_some());
+    assert!(element(&rt, &field).focused);
+
+    press(&mut rt, Key::Escape);
+    assert!(rt.state.mix.routing_entry.is_none());
+    assert!(!rt.state.mix.send_entry.ui.active);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
+fn w094_floating_send_activation_matrix() -> anyhow::Result<()> {
+    use rizzdaw_rune::mixer::ReturnKind;
+
+    let mut rt = mounted(None)?;
+    let source = rt.state.song.doc().tracks()[0].id();
+    let bus = rt.state.song.ctl.add_return(ReturnKind::Empty)?;
+    let strips = rt.state.song.ctl.mixer_strips();
+    let owner = strips
+        .iter()
+        .find(|strip| strip.track == source)
+        .expect("source projection");
+    let intent = owner
+        .intent(Action::Send {
+            index: 0,
+            value: Some(SendSlot {
+                target: bus,
+                db: -12.,
+                pre: false,
+            }),
+        })
+        .expect("fixture send intent");
+    rt.state.song.ctl.apply_mixer_intent(intent)?;
+    rt.frame(0.016);
+    rt.update(|s, tx| crate::float::float(s, crate::float::Panel::Mixer, tx));
+    rt.frame(0.016);
+    let host = rt.state.float_handles[crate::float::Panel::Mixer.key()]
+        .key()
+        .to_owned();
+    rt.with_window(&host, |w| {
+        let popup_open = |w: &Runtime<Studio>| {
+            matches!(
+                w.state.mix.popup,
+                Some(RoutingPopup::Send { track, index: 0 }) if track == source
+            )
+        };
+        let escape = |w: &mut Runtime<Studio>| {
+            let event = KeyEvent::from(Key::Escape);
+            w.key(event.clone());
+            w.key_up(event);
+            w.frame(0.016);
+        };
+        w.window_focus(false);
+        w.frame(0.016);
+        let target_key = send_target_key(source, 0);
+        w.click(&target_key);
+        w.frame(0.016);
+        assert!(
+            popup_open(w),
+            "inactive floating mixer first click did not activate the send target"
+        );
+        escape(w);
+        escape(w);
+        assert!(!popup_open(w));
+        w.window_focus(true);
+        w.frame(0.016);
+        assert!(w.find(&target_key).is_some());
+        w.click(&target_key);
+        w.frame(0.016);
+        assert!(popup_open(w));
+        escape(w);
+        escape(w);
+        assert!(!popup_open(w));
+
+        w.click(&format!("mix-select-{source}"));
+        w.frame(0.016);
+        for _ in 0..3 {
+            let event = KeyEvent::from(Key::Down);
+            w.key(event.clone());
+            w.key_up(event);
+            w.frame(0.016);
+        }
+        assert_eq!(w.state.mix.control_row, MixerControlRow::Send(0));
+        let enter = |w: &mut Runtime<Studio>| {
+            let event = KeyEvent::from(Key::Enter);
+            w.key(event.clone());
+            w.key_up(event);
+            w.frame(0.016);
+        };
+        enter(w);
+        assert!(popup_open(w));
+        escape(w);
+        escape(w);
+        assert!(!popup_open(w));
+
+        let target = RoutingTarget::SendLevel {
+            track: source,
+            index: 0,
+        };
+        w.click(&target.control_key());
+        w.frame(0.016);
+        assert_eq!(w.state.mix.control_row, MixerControlRow::Send(0));
+        assert_eq!(w.state.mix.control_column, 1);
+        enter(w);
+        assert!(w.state.mix.routing_entry.is_some());
+        assert!(element(w, &routing_entry_key(target)).focused);
+    })
+    .expect("floating mixer host");
+    Ok(())
+}
+
+#[test]
+fn w094_pointer_bus_selection_owns_keyboard_focus() -> anyhow::Result<()> {
+    use rizzdaw_rune::mixer::ReturnKind;
+
+    let mut rt = mounted(Some(520.))?;
+    let bus = rt.state.song.ctl.add_return(ReturnKind::Empty)?;
+    rt.frame(0.016);
+    rt.click(&format!("mix-select-{bus}"));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("mix-bank"));
+    assert!(element(&rt, "mix-bank").focused);
+    assert_eq!(rt.state.mix.cursor, Some(MixerStrip::Track(bus)));
+    assert!(element(&rt, &format!("mix-select-{bus}")).item_selected);
+
+    press(&mut rt, Key::Down);
+    assert_eq!(rt.state.mix.control_row, MixerControlRow::Pan);
+    assert!(element(&rt, &format!("mix-pan-{bus}")).item_selected);
+    press(&mut rt, Key::Enter);
+    let field = format!("mix-entry-pan-{bus}");
+    assert!(element(&rt, &field).focused);
+    press(&mut rt, Key::Escape);
+    assert_eq!(rt.presented_focus_key(), Some("mix-bank"));
+    assert_eq!(rt.state.mix.cursor, Some(MixerStrip::Track(bus)));
     Ok(())
 }
 

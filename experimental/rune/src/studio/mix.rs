@@ -186,6 +186,8 @@ struct Entry {
     binding: precision::Binding,
     edit: TextEdit,
     error: Option<EntryError>,
+    blur_pending: bool,
+    menu_suspended: bool,
 }
 
 struct RoutingEntry {
@@ -193,6 +195,26 @@ struct RoutingEntry {
     send: Option<sends::Binding>,
     edit: TextEdit,
     error: Option<EntryError>,
+    blur_pending: bool,
+    menu_suspended: bool,
+}
+
+/// Menus borrow keyboard focus transiently. They do not count as the user
+/// choosing another editor, even though Rune necessarily blurs the text field
+/// while the menu is active.
+fn menu_focus_transient(s: &Studio) -> bool {
+    s.menus.is_open() || s.menus.access_keys_active()
+}
+
+fn menu_focus_restore_safe(s: &Studio) -> bool {
+    !menu_focus_transient(s)
+        && s.prompt.is_none()
+        && !s.commands.is_open()
+        && !s.dock.modal()
+        && s.forge.replace.is_none()
+        && !s.project_path.active()
+        && !s.collect.reviewing()
+        && !s.link.open
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -877,6 +899,8 @@ fn open_routing_entry(s: &mut Studio, target: RoutingTarget, seed: String, tx: &
         send,
         edit,
         error: None,
+        blur_pending: false,
+        menu_suspended: false,
     });
     let key = routing_entry_key(target);
     tx.focus(key.clone(), false);
@@ -1010,6 +1034,8 @@ fn open_entry(s: &mut Studio, target: Target, seed: String, tx: &mut Tx) {
         binding: precision::Binding::capture(s, target),
         edit,
         error: None,
+        blur_pending: false,
+        menu_suspended: false,
     });
     let key = entry_key(target);
     tx.focus(key.clone(), false);
@@ -1271,6 +1297,23 @@ pub fn cancel_gestures(s: &mut Studio) {
 }
 
 /// Finish idle wheel bursts. Rune wakes this poll from the control adapter.
+fn discard_routing_entry_draft(s: &mut Studio, tx: &mut Tx) {
+    #[cfg(feature = "workspace-experimental")]
+    if s.mix.send_entry.ui.active {
+        if let Some(entry) = s.mix.routing_entry.as_ref() {
+            let target = entry.target;
+            let generation = s.mix.send_entry.ui.session_seq;
+            send_entry::finish(s, target, generation, send_entry::Finish::Blur, tx);
+        }
+    } else {
+        s.mix.routing_entry = None;
+    }
+    #[cfg(not(feature = "workspace-experimental"))]
+    {
+        s.mix.routing_entry = None;
+    }
+}
+
 pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     let stale_group = group::discard_stale(s, tx);
     #[cfg(feature = "workspace-experimental")]
@@ -1342,6 +1385,79 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
         s.mix.routing_entry = None;
         s.notice = sends::STALE.into();
         tx.focus("mix-bank", false);
+        tx.instant();
+    }
+    let menu_transient = menu_focus_transient(s);
+    let restore_safe = menu_focus_restore_safe(s);
+    let mut discard_precision = false;
+    if let Some(entry) = s.mix.entry.as_mut()
+        && entry.blur_pending
+    {
+        if menu_transient {
+            entry.blur_pending = false;
+            entry.menu_suspended = true;
+        } else {
+            // Menu activation reaches the text blur before the menu-open
+            // command. One poll later the state is authoritative; an ordinary
+            // outside click still cancels the draft exactly as before.
+            discard_precision = true;
+        }
+    }
+    if discard_precision {
+        s.mix.entry = None;
+    }
+    let mut restore_entry = None;
+    let mut discard_suspended_precision = false;
+    if let Some(entry) = s.mix.entry.as_mut()
+        && entry.menu_suspended
+        && !menu_transient
+    {
+        if restore_safe {
+            entry.menu_suspended = false;
+            restore_entry = Some(entry_key(entry.target));
+        } else {
+            discard_suspended_precision = true;
+        }
+    }
+    if discard_suspended_precision {
+        s.mix.entry = None;
+    }
+    if let Some(key) = restore_entry {
+        tx.focus(key, false);
+        tx.instant();
+    }
+    let mut discard_routing = false;
+    if let Some(entry) = s.mix.routing_entry.as_mut()
+        && entry.blur_pending
+    {
+        if menu_transient {
+            entry.blur_pending = false;
+            entry.menu_suspended = true;
+        } else {
+            discard_routing = true;
+        }
+    }
+    if discard_routing {
+        discard_routing_entry_draft(s, tx);
+    }
+    let mut restore_routing_entry = None;
+    let mut discard_suspended_routing = false;
+    if let Some(entry) = s.mix.routing_entry.as_mut()
+        && entry.menu_suspended
+        && !menu_transient
+    {
+        if restore_safe {
+            entry.menu_suspended = false;
+            restore_routing_entry = Some(routing_entry_key(entry.target));
+        } else {
+            discard_suspended_routing = true;
+        }
+    }
+    if discard_suspended_routing {
+        discard_routing_entry_draft(s, tx);
+    }
+    if let Some(key) = restore_routing_entry {
+        tx.focus(key, false);
         tx.instant();
     }
     let now = tx.clock();
@@ -1560,13 +1676,21 @@ fn routing_entry_field(
         })
         .on_submit(move |s: &mut Studio, tx: &mut Tx| submit_routing_entry(s, target, tx))
         .on_focus_change(move |s: &mut Studio, focused, _| {
-            if !focused
-                && s.mix
-                    .routing_entry
-                    .as_ref()
-                    .is_some_and(|entry| entry.target == target)
+            if !s
+                .mix
+                .routing_entry
+                .as_ref()
+                .is_some_and(|entry| entry.target == target)
             {
-                s.mix.routing_entry = None;
+                return;
+            }
+            if let Some(entry) = s.mix.routing_entry.as_mut() {
+                if focused {
+                    entry.blur_pending = false;
+                    entry.menu_suspended = false;
+                } else {
+                    entry.blur_pending = true;
+                }
             }
         })
         .on_key_preview(move |s: &mut Studio, event, tx: &mut Tx| {
@@ -2566,13 +2690,24 @@ fn entry_field(
         })
         .on_submit(move |s: &mut Studio, tx: &mut Tx| submit_entry(s, target, tx))
         .on_focus_change(move |s: &mut Studio, focused, _| {
-            if !focused
-                && s.mix
-                    .entry
-                    .as_ref()
-                    .is_some_and(|entry| entry.target == target)
+            if !s
+                .mix
+                .entry
+                .as_ref()
+                .is_some_and(|entry| entry.target == target)
             {
-                s.mix.entry = None;
+                return;
+            }
+            if let Some(entry) = s.mix.entry.as_mut() {
+                if focused {
+                    entry.blur_pending = false;
+                    entry.menu_suspended = false;
+                } else {
+                    // Presses are offered to the newly hit element before the
+                    // menu command has opened it. Defer the blur decision to
+                    // the next mixer poll, when menu state is authoritative.
+                    entry.blur_pending = true;
+                }
             }
         })
         .on_key_preview(move |s: &mut Studio, event, tx: &mut Tx| {
@@ -8913,6 +9048,61 @@ mod tests {
     fn send_exact_entry_rejects_retarget_before_submit_and_on_poll() -> anyhow::Result<()> {
         send_exact_entry_rejects_live_edit(LiveSendEdit::Retarget, false)?;
         send_exact_entry_rejects_live_edit(LiveSendEdit::Retarget, true)
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn compact_peak_summary_and_send_exact_entry_reject_live_gain_together() -> anyhow::Result<()> {
+        let (mut rt, track, _) = routing_runtime(1)?;
+        open_send_exact_draft(&mut rt, track);
+        let mut frame = master_overload();
+        frame.tracks.insert(
+            track,
+            MeterFrame {
+                target: MeterTarget::Track(track),
+                peak_l: 0.5,
+                peak_r: 0.25,
+                rms_l: 0.1,
+                rms_r: 0.1,
+            },
+        );
+        rt.state.frame = Some(frame);
+        rt.set_viewport((1100., 220.), 1.);
+        rt.frame(0.016);
+        assert!(
+            rt.find(&format!("mix-peak-{track}")).is_none(),
+            "the cramped tier must replace its hidden peak row with the compact header"
+        );
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|element| element.text.as_deref() == Some("PK -6")),
+            "the compact header must carry the measured peak"
+        );
+        assert!(
+            rt.state.mix.routing_entry.is_some() && rt.state.mix.send_entry.ui.active,
+            "compacting the mixer must not discard the typed send draft"
+        );
+        assert_eq!(rt.state.mix.send_entry.ui.draft.text, "2.5");
+
+        let original = routing_strip(&rt.state, track).unwrap().sends[0];
+        let mut changed = original;
+        changed.db = -6.0;
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        apply_send_slot(&mut rt, track, 0, changed)?;
+        key(&mut rt, Key::Enter);
+        assert!(rt.state.mix.routing_entry.is_none());
+        assert!(!rt.state.mix.send_entry.ui.active);
+        assert_eq!(rt.state.notice, sends::STALE);
+        assert_eq!(routing_strip(&rt.state, track).unwrap().sends[0], changed);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|element| element.text.as_deref() == Some("PK -6")),
+            "the compact meter summary must remain mounted after the stale draft closes"
+        );
+        Ok(())
     }
 
     #[cfg(feature = "workspace-experimental")]
