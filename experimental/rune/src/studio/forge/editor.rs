@@ -4057,6 +4057,100 @@ mod tests {
     }
 
     #[test]
+    fn matrix_remove_rechecks_release_after_viewport_shrink() -> anyhow::Result<()> {
+        use rune::Key;
+        let (_folder, mut s, track) = instrument()?;
+        enable_both_history_actions(&mut s, track)?;
+        let slot = s
+            .song
+            .doc()
+            .track(track)
+            .unwrap()
+            .native_instrument()
+            .unwrap()
+            .id;
+        let revision = s.song.ctl.document_revision();
+        let target = Target {
+            track,
+            slot,
+            revision,
+        };
+        open(&mut s, target, None);
+        let preset = presets::ALL.iter().find(|p| p.has_macros()).unwrap();
+        assert!(select_for_editor(&mut s, track, preset.name));
+        s.switch(crate::Page::Arrange);
+        s.layout = Default::default();
+        s.layout.bottom_tab = crate::layout::BottomTab::Devices;
+        s.layout.bottom_open = true;
+        s.layout.bottom_height_devices = 360.;
+        let wide = (1280., 720.);
+        let compact = (560., 512.);
+        let mut rt = Runtime::new(s, crate::view, wide, Env::new(true, 1.));
+        rt.frame(0.016);
+        rt.frame(0.5);
+        reach(&mut rt, "forge-tab-Matrix");
+        key(&mut rt, Key::Enter);
+        reach(&mut rt, "forge-matrix-add");
+        key(&mut rt, Key::Enter);
+        settle(&mut rt);
+        let remove = "forge-matrix-2-route";
+        let document = rt.state.song.doc().clone();
+        let history = |s: &Studio| {
+            let stack = s.song.ctl.undo_stack();
+            (
+                stack.undo_len(),
+                stack.redo_len(),
+                s.song.ctl.document_revision(),
+            )
+        };
+        let before = history(&rt.state);
+        let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+        let patch = draft.patch().clone();
+        let generation = draft.edit_revision();
+        assert_eq!(draft.routes().len(), 2);
+        for offset in [0., 8.] {
+            rt.update(|s, tx| dock::focus(s, tx, remove));
+            settle(&mut rt);
+            assert_eq!(active_control(&rt), remove);
+            let (x, y) = rt.find(remove).unwrap();
+            assert!(x + offset > compact.0);
+            rt.pointer_down(x + offset, y + offset);
+            rt.frame(0.016);
+            let stamp = rt.state.forge.controls.matrix_remove_down;
+            assert_eq!(stamp.map(|(_, id, rev)| (id, rev)), Some((2, generation)));
+            rt.set_viewport(compact, 1.);
+            rt.frame(0.5);
+            settle(&mut rt);
+            // No move/leave event intervenes. The captured press can still
+            // activate even though the same point is outside the new window.
+            rt.pointer_up(x + offset, y + offset);
+            rt.frame(0.016);
+            settle(&mut rt);
+            let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+            assert_eq!(draft.patch().clone(), patch);
+            assert_eq!(draft.edit_revision(), generation);
+            assert_eq!(history(&rt.state), before);
+            assert!(std::sync::Arc::ptr_eq(&document, rt.state.song.doc()));
+            rt.set_viewport(wide, 1.);
+            rt.frame(0.5);
+            settle(&mut rt);
+        }
+        rt.update(|s, tx| dock::focus(s, tx, remove));
+        settle(&mut rt);
+        assert_eq!(active_control(&rt), remove);
+        rt.click(remove);
+        settle(&mut rt);
+        let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+        assert_eq!(draft.edit_revision(), generation + 1);
+        assert_eq!(draft.routes().len(), 1);
+        assert_eq!(draft.routes()[0]["slot"], 1);
+        assert_eq!(active_control(&rt), "forge-matrix-add");
+        assert_eq!(history(&rt.state), before);
+        assert!(std::sync::Arc::ptr_eq(&document, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[test]
     fn docked_matrix_overflow_keeps_tabs_and_apply_visible_at_1080p() -> anyhow::Result<()> {
         use rune::Key;
         let (_folder, mut s, track) = instrument()?;

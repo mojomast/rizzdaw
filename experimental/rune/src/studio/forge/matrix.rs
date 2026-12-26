@@ -590,8 +590,12 @@ pub(super) fn view(
                     }
                 })
                 .on_press(move |s: &mut Studio, tx: &mut Tx| {
-                    if tx.press_point().is_some()
-                        && s.forge.controls.matrix_remove_down.take() != Some(stamp)
+                    // A stationary captured pointer can outlive a resize. Check
+                    // the release against the button as drawn now, too.
+                    if let Some(point) = tx.press_point()
+                        && (s.forge.controls.matrix_remove_down.take() != Some(stamp)
+                            || !(0.0..point.w).contains(&point.x)
+                            || !(0.0..point.h).contains(&point.y))
                     {
                         return;
                     }
