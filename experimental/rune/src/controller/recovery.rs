@@ -319,6 +319,7 @@ pub struct Recovery {
     session: std::sync::Weak<()>,
     scan: Option<Scan>,
     candidate: Option<PathBuf>,
+    failure: Option<String>,
     write: Option<Write>,
     saved: Option<Checkpoint>,
     due: Option<Instant>,
@@ -414,7 +415,15 @@ impl Recovery {
     /// directly can repaint without treating the offer as an error or a new
     /// foreground action. Use this *instead* of `tick`, never in addition.
     pub fn tick_result(&mut self, ctl: &Controller) -> Result<bool> {
-        self.poll(ctl, Instant::now())
+        self.poll(ctl, Instant::now()).inspect_err(|error| {
+            self.failure = Some(format!("Recovery: {error:#}"));
+        })
+    }
+
+    /// A quiet poll is not a successful retry. Keep the latest warning with
+    /// this source/session, independent of foreground notices and offers.
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
     }
 
     fn poll(&mut self, ctl: &Controller, now: Instant) -> Result<bool> {
@@ -423,6 +432,7 @@ impl Recovery {
         let dirty = ctl.undo_stack().is_dirty();
         if self.was_dirty && !dirty {
             self.dismiss();
+            self.failure = None;
             self.last_start = None;
             self.saved = None;
         }
@@ -440,6 +450,7 @@ impl Recovery {
                     // without writing duplicate files on every retry deadline.
                     self.saved = Some(written.checkpoint);
                     if dirty && self.checkpointed(ctl) {
+                        self.failure = None;
                         media = written.media;
                     }
                 }
@@ -987,6 +998,7 @@ mod tests {
         }
         let notice = state.tick(&ctl).expect("failure must surface");
         assert!(notice.contains("disk full") && notice.contains("Save As"));
+        assert_eq!(state.failure(), Some(notice.as_str()));
         let retry = state.due.unwrap();
         assert!(
             state
@@ -998,7 +1010,9 @@ mod tests {
         assert!(state.write.is_none());
         state.poll(&ctl, retry)?;
         assert!(state.write.is_some());
+        assert_eq!(state.failure(), Some(notice.as_str()));
         settle(&mut state, &ctl)?;
+        assert_eq!(state.failure(), None);
         let offer = recent_candidate(&[source]).unwrap();
         assert_eq!(project::load(&offer)?.document.tempo().get(), 152.);
         Ok(())

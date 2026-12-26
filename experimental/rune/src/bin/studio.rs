@@ -1059,15 +1059,11 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
     if s.welcome.as_ref().is_some_and(|w| !w.idle()) {
         tx.wake_after(std::time::Duration::from_millis(150));
     }
-    // The candidate is persistent File-menu state. Background discovery must
-    // not replace a foreground notice, including Output's worker ownership.
-    match s.recovery.tick_result(&s.song.ctl) {
-        Ok(offered) => finished |= offered,
-        Err(error) => {
-            s.notice = format!("Recovery: {error:#}");
-            finished = true;
-        }
-    }
+    // Offers and failures belong to Recovery, not the foreground notice
+    // shared by Save and Output. Repaint on error and on successful retry.
+    let had_failure = s.recovery.failure().is_some();
+    finished |= s.recovery.tick_result(&s.song.ctl).unwrap_or(true);
+    finished |= had_failure && s.recovery.failure().is_none();
     if let Some(delay) = s.recovery.next_wake() {
         tx.wake_after(delay);
     }
@@ -1506,7 +1502,15 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                 .absolute(0., top),
         );
     }
-    let footer_text = if s.output.busy() {
+    let footer_text = if let Some(failure) = s.recovery.failure() {
+        if s.notice.is_empty() {
+            failure.to_owned()
+        } else {
+            // Identify both even when a long path truncates the one-line
+            // footer. Keep the complete messages in its label and help.
+            format!("Recovery! · {}    /    {failure}", s.notice)
+        }
+    } else if s.output.busy() {
         "Rendering WAV snapshot…    /    You can keep editing".to_string()
     } else if !s.notice.is_empty() {
         s.notice.clone()
@@ -1568,6 +1572,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
             palette
                 .label(&footer_text, 11., 500., palette.dim)
                 .key("footer-message")
+                .label(footer_text.clone())
                 .size(footer_text_w, 15. * scale)
                 .truncate()
                 .help_when_truncated(footer_text)

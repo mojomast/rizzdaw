@@ -113,6 +113,9 @@ fn settle(rt: &mut Runtime<Studio>) -> Result<()> {
         rt.frame(0.16);
         let s = &rt.state;
         ensure!(!s.notice.starts_with("Recovery:"), "{}", s.notice);
+        if let Some(error) = s.recovery.failure() {
+            bail!("{error}");
+        }
         let wake = s.recovery.next_wake();
         // Only worker harvesting is expected here. Never wait through a
         // failed write's retry or let a delayed first checkpoint pass.

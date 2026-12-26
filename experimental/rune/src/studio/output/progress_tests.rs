@@ -636,7 +636,28 @@ fn cancelled_worker_does_not_erase_a_newer_notice_during_cleanup() -> anyhow::Re
 #[test]
 fn delayed_success_keeps_newer_notice_and_extensionless_retry_cannot_replace_wav()
 -> anyhow::Result<()> {
-    let mut rt = runtime()?;
+    // This test edits a live document with recovery enabled. The checkpoint
+    // writer needs a writable sibling directory even when examples are read-only.
+    let project = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let examples =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow");
+    for name in [
+        "Afterglow.rizz.json",
+        "break.wav",
+        "sub.wav",
+        "chords.wav",
+        "glass.wav",
+    ] {
+        std::fs::copy(examples.join(name), project.path().join(name))?;
+    }
+    let source = project.path().join("Afterglow.rizz.json");
+    let mut studio = Studio::new(crate::Score::load(&source, true)?);
+    studio.switch(Page::Output);
+    // Retain the private project on error or panic; never remove it while a
+    // background worker may still be running. Clean up only after success.
+    let project = std::mem::ManuallyDrop::new(project);
+    let mut rt = Runtime::new(studio, crate::view, (1280., 720.), rune::Env::new(true, 1.));
+    rt.frame(0.);
     let base = std::env::temp_dir().join(format!("snapshot-{}", rizz_core::ProjectId::new()));
     let target = base.with_extension("wav");
     rt.state.song.ctl.set_loop(Some((240, 480)), true)?;
@@ -657,6 +678,25 @@ fn delayed_success_keeps_newer_notice_and_extensionless_retry_cannot_replace_wav
     rt.poll = Some(crate::poll);
     finish(&mut rt);
     assert_eq!(rt.state.notice, error);
+    // Failure must leave the disposable source intact for a detached writer.
+    // A retry or coalescing delay is not successful completion. Without the
+    // workspace feature the first autosave is intentionally deferred.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while let Some(delay) = rt.state.recovery.next_wake() {
+        if delay > Duration::from_millis(150) {
+            assert!(
+                !cfg!(feature = "workspace-experimental"),
+                "unexpected recovery delay: {delay:?}"
+            );
+            break;
+        }
+        assert!(Instant::now() < deadline, "{}", rt.state.notice);
+        thread::yield_now();
+        rt.frame(0.11);
+        assert_eq!(rt.state.notice, error);
+    }
+    assert_eq!(rt.state.recovery.failure(), None);
+    assert!(rt.state.song.ctl.undo_stack().is_dirty());
     assert_eq!(rt.state.output.last.as_ref(), Some(&target));
     let original = std::fs::read(&target)?;
     assert!(original.starts_with(b"RIFF"));
@@ -680,6 +720,181 @@ fn delayed_success_keeps_newer_notice_and_extensionless_retry_cannot_replace_wav
     assert!(!base.exists());
     assert_eq!(std::fs::read(&target)?, original);
     std::fs::remove_file(target)?;
+    #[cfg(feature = "workspace-experimental")]
+    {
+        let expected = rt.state.song.ctl.project().clone();
+        assert_eq!(expected.master().volume_db().get(), -6.0);
+        assert_eq!(
+            expected.loop_range().map(|(a, b)| (a.0, b.0)),
+            Some((240, 480))
+        );
+        assert!(expected.loop_enabled());
+        drop(rt);
+        let mut checkpoints = Vec::new();
+        for entry in std::fs::read_dir(project.path())? {
+            let entry = entry?;
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("Afterglow.rizz.json.rune_")
+            {
+                checkpoints.push(entry.path());
+            }
+        }
+        assert_eq!(checkpoints.len(), 1);
+        let recovered = crate::Controller::open(&checkpoints[0], true)?;
+        let actual = recovered.project();
+        assert_eq!(actual.meta().id, expected.meta().id);
+        assert_eq!(actual.loop_range(), expected.loop_range());
+        assert_eq!(actual.loop_enabled(), expected.loop_enabled());
+        assert_eq!(
+            actual.master().volume_db().get(),
+            expected.master().volume_db().get()
+        );
+        assert_eq!(actual.media().len(), 4);
+        assert!(
+            expected
+                .media()
+                .keys()
+                .all(|id| actual.media().contains_key(id))
+        );
+    }
+    #[cfg(not(feature = "workspace-experimental"))]
+    drop(rt);
+    drop(std::mem::ManuallyDrop::into_inner(project));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn save_then_checkpoint_failure_survives_export_join() -> anyhow::Result<()> {
+    competing_failures(true)
+}
+
+#[cfg(unix)]
+#[test]
+fn checkpoint_then_save_failure_survives_export_join() -> anyhow::Result<()> {
+    competing_failures(false)
+}
+
+#[cfg(unix)]
+fn competing_failures(save_first: bool) -> anyhow::Result<()> {
+    use std::{fs, mem::ManuallyDrop};
+
+    let root = ManuallyDrop::new(rizzdaw_cli::Staging::new(&std::env::temp_dir())?);
+    let dir = root.path().join("source");
+    let moved = root.path().join("offline");
+    fs::create_dir(&dir)?;
+    let source = crate::Controller::create(&dir.join("Song.rizz"))?;
+    let original = fs::read(&source)?;
+    let mut studio = Studio::new(crate::Score::load(&source, true)?);
+    assert!(studio.target.is_some());
+    // Finish discovery while the original is online, so the failure below
+    // must come from a real checkpoint write, not a failed directory scan.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        studio.recovery.tick_result(&studio.song.ctl)?;
+        if studio.recovery.next_wake().is_none() {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
+    }
+    let mut rt = Runtime::new(studio, crate::view, (1280., 720.), rune::Env::new(true, 1.));
+    rt.frame(0.);
+    let target = root.path().join("mix.wav");
+    let progress = ExportProgress::default();
+    rt.state.song.ctl.set_loop(Some((240, 480)), true)?;
+    let render = rt.state.song.ctl.export_wav_tracked_to(
+        &target,
+        super::WavRange::Loop,
+        super::WavDepth::Float32,
+        progress.clone(),
+    )?;
+    // Hold delivery of the successful result until both errors are visible.
+    let (release, wait) = mpsc::channel::<()>();
+    let job = thread::spawn(move || {
+        let result = render.join().unwrap();
+        let _ = wait.recv();
+        result
+    });
+    super::begin_job(&mut rt.state, progress, job);
+    rt.state.song.ctl.set_master_volume(-6.)?;
+    let edited = rt.state.song.ctl.project().clone();
+    let revision = rt.state.song.ctl.document_revision();
+    // Unix permits moving the pinned source. Block recreation of its parent
+    // even under privileged test users, without changing host permissions.
+    fs::rename(&dir, &moved)?;
+    fs::write(&dir, b"offline")?;
+    let fail_save = |rt: &mut Runtime<Studio>| {
+        rt.update(Studio::save_current);
+        crate::session::settle_save(rt);
+        assert!(
+            rt.state.notice.starts_with("Save failed:"),
+            "{}",
+            rt.state.notice
+        );
+        rt.state.notice.clone()
+    };
+    let save = save_first.then(|| fail_save(&mut rt));
+    let s = &mut rt.state;
+    assert!(s.recovery.snapshot(&s.song.ctl)?);
+    rt.poll = Some(crate::poll);
+    rt.update(|_, tx| tx.request_poll());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while rt.state.recovery.failure().is_none() {
+        assert!(Instant::now() < deadline);
+        rt.frame(0.16);
+        thread::yield_now();
+    }
+    let failure = rt.state.recovery.failure().unwrap().to_owned();
+    assert!(failure.contains("checkpoint failed"), "{failure}");
+    let save = save.unwrap_or_else(|| fail_save(&mut rt));
+    let check = |rt: &Runtime<Studio>| {
+        assert_eq!(rt.state.notice, save);
+        assert_eq!(rt.state.recovery.failure(), Some(failure.as_str()));
+        let footer = rt
+            .elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some("footer-message"))
+            .unwrap();
+        let text = footer.text.as_deref().unwrap();
+        assert!(text.contains(&save) && text.contains(&failure), "{text}");
+        assert_eq!(footer.label.as_deref(), Some(text));
+    };
+    rt.frame(0.16);
+    assert!(rt.state.output.busy());
+    check(&rt);
+    drop(release);
+    finish(&mut rt);
+    check(&rt);
+    assert_eq!(rt.state.output.last.as_ref(), Some(&target));
+    let wav = fs::read(&target)?;
+    assert!(wav.starts_with(b"RIFF"));
+
+    // A successful checkpoint retry clears only its own warning. It is
+    // neither a successful Save nor a reason to lose the foreground error.
+    assert_eq!(fs::read(&dir)?, b"offline");
+    fs::remove_file(&dir)?;
+    fs::rename(&moved, &dir)?;
+    let s = &mut rt.state;
+    assert!(s.recovery.snapshot(&s.song.ctl)?);
+    rt.update(|_, tx| tx.request_poll());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while rt.state.recovery.next_wake().is_some() {
+        assert!(Instant::now() < deadline);
+        rt.frame(0.16);
+        thread::yield_now();
+    }
+    assert_eq!(rt.state.recovery.failure(), None);
+    assert_eq!(rt.state.notice, save);
+    assert!(rt.state.song.ctl.undo_stack().is_dirty());
+    assert_eq!(rt.state.song.ctl.document_revision(), revision);
+    assert!(std::sync::Arc::ptr_eq(rt.state.song.ctl.project(), &edited));
+    assert_eq!(fs::read(&source)?, original);
+    assert_eq!(fs::read(&target)?, wav);
+    drop(rt);
+    drop(ManuallyDrop::into_inner(root));
     Ok(())
 }
 
