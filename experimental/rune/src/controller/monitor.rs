@@ -613,6 +613,16 @@ impl TrackMonitor for Routed<'_> {
 }
 
 impl super::DocumentController {
+    /// A new preview must not overtake a previous block's inputs. Reclaim
+    /// retired players here on the control thread so a full return ring
+    /// cannot prevent the consumer from making progress while we wait.
+    #[cfg(feature = "manifold-experimental")]
+    pub fn monitor_block_drained(&mut self) -> bool {
+        let monitor = &mut self.audio.monitor;
+        while monitor.returned.pop().is_ok() {}
+        monitor.tx.slots() == EVENTS
+    }
+
     pub fn update_forge_preview(
         &mut self,
         track: TrackId,

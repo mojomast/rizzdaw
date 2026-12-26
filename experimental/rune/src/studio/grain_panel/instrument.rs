@@ -184,6 +184,7 @@ impl PrintOwner {
 struct Job {
     stamp: Stamp,
     handle: JoinHandle<Result<Output>>,
+    drain_deadline: Option<Instant>,
 }
 
 enum Output {
@@ -531,7 +532,11 @@ fn start_for(s: &mut Studio, revision: u64, request: Option<PrintSource>) -> Res
             }
         })?;
     let state = &mut s.grain_panel.instrument;
-    state.job = Some(Job { stamp, handle });
+    state.job = Some(Job {
+        stamp,
+        handle,
+        drain_deadline: None,
+    });
     state.message = if printing {
         "Printing phrase…"
     } else {
@@ -542,7 +547,11 @@ fn start_for(s: &mut Studio, revision: u64, request: Option<PrintSource>) -> Res
 }
 
 fn finish(s: &mut Studio, job: Job) -> Result<()> {
-    let Job { stamp, handle } = job;
+    let Job {
+        stamp,
+        handle,
+        drain_deadline,
+    } = job;
     let output = handle
         .join()
         .map_err(|_| anyhow::anyhow!("Grain worker stopped"))?;
@@ -556,6 +565,10 @@ fn finish(s: &mut Studio, job: Job) -> Result<()> {
     match output? {
         Output::Prepared(voice) => {
             ensure!(monitor_free(s), "Monitor busy · prepare again");
+            ensure!(
+                drain_deadline.is_none(),
+                "Finish the current keyboard block first"
+            );
             typing::cancel(s);
             let cue = s
                 .song
@@ -797,14 +810,44 @@ pub(super) fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
 }
 
 pub(super) fn poll_job(s: &mut Studio, tx: &mut Tx) -> bool {
+    poll_completion(s, tx, Instant::now(), |s| {
+        s.song.ctl.monitor_block_drained()
+    })
+}
+
+fn poll_completion(
+    s: &mut Studio,
+    tx: &mut Tx,
+    now: Instant,
+    drained: impl FnOnce(&mut Studio) -> bool,
+) -> bool {
     let mut changed = false;
     if s.grain_panel
         .instrument
         .job
         .as_ref()
         .is_some_and(|job| job.handle.is_finished())
-        && let Some(job) = s.grain_panel.instrument.job.take()
+        && let Some(mut job) = s.grain_panel.instrument.job.take()
     {
+        // Losing focus cancels the old epoch immediately, but its queued
+        // events are consumed only at the next audio block. Keep the fresh
+        // worker in its original slot; never rebase it after a focus change.
+        if job.stamp.monitor_epoch.is_some()
+            && job.stamp.current(s)
+            && monitor_free(s)
+            && !drained(s)
+        {
+            let deadline = job
+                .drain_deadline
+                .get_or_insert(now + Duration::from_millis(250));
+            if now < *deadline {
+                s.grain_panel.instrument.job = Some(job);
+                wake(s, tx);
+                return false;
+            }
+        } else {
+            job.drain_deadline = None;
+        }
         s.grain_panel.instrument.message.clear();
         if let Err(err) = finish(s, job) {
             report(s, err);

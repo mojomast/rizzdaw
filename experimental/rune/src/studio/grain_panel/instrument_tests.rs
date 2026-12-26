@@ -3444,6 +3444,71 @@ fn mounted_grain_dirty_close_quit_cancel_retires_gate_and_pending_prepare() -> R
 }
 
 #[test]
+fn grain_prepare_waits_one_worker_slot_and_never_revives_a_cancelled_request() -> Result<()> {
+    for outcome in ["drain", "blur", "timeout"] {
+        let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let mut rt = grain_focus_panel(folder.path())?;
+        rt.poll = None;
+        rt.click("grain-prepare");
+        let until = Instant::now() + Duration::from_secs(15);
+        while !rt
+            .state
+            .grain_panel
+            .instrument
+            .job
+            .as_ref()
+            .unwrap()
+            .handle
+            .is_finished()
+        {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let start = Instant::now();
+        for ms in [0, 12, 249] {
+            rt.update(|s, tx| {
+                assert!(!poll_completion(
+                    s,
+                    tx,
+                    start + Duration::from_millis(ms),
+                    |_| false
+                ));
+            });
+            assert!(rt.state.grain_panel.instrument.busy() && !ready(&rt.state));
+        }
+        if outcome == "blur" {
+            rt.window_focus(false);
+            rt.frame(0.016);
+            rt.window_focus(true);
+            rt.frame(0.016);
+        }
+        rt.update(|s, tx| {
+            let ms = if outcome == "timeout" { 250 } else { 249 };
+            assert!(poll_completion(
+                s,
+                tx,
+                start + Duration::from_millis(ms),
+                |_| {
+                    assert_ne!(outcome, "blur", "stale worker queried monitor");
+                    outcome == "drain"
+                }
+            ));
+        });
+        let state = &rt.state.grain_panel.instrument;
+        assert!(!state.busy() && state.gate.is_none());
+        assert_eq!(ready(&rt.state), outcome == "drain");
+        assert_eq!(state.cue.is_some(), outcome == "drain");
+        assert_eq!(
+            rt.state
+                .notice
+                .contains("Finish the current keyboard block first"),
+            outcome == "timeout"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn grain_focus_pending_prepare_cannot_install_after_exit_and_return() -> Result<()> {
     for window_blur in [false, true] {
         let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
