@@ -609,6 +609,14 @@ pub(super) fn view(
         } else {
             remove_face
         };
+        // A queued assistive press resolves the mounted path again at dispatch.
+        // Keep the focus key, but retire that path when what Remove would
+        // delete changes. An unrelated row edit must not unmount this button.
+        let manual = draft.patch()["set"].get(format!("matrix.{slot}.depth"));
+        let remove = el()
+            .key(format!("remove-{target:?}-{route_value}-{manual:?}"))
+            .size(64., 30.)
+            .child(remove);
         let row_el = if compact {
             col()
                 .gap(MATRIX_SECTION_CONTROL_SPACING)
@@ -1157,6 +1165,62 @@ mod tests {
             rt.state.forge.dock_cursor.as_deref(),
             Some("forge-matrix-16-via")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn queued_accessible_remove_cannot_follow_a_revised_route() -> anyhow::Result<()> {
+        use rune::accesskit::Action;
+
+        let remove = "forge-matrix-2-route";
+        let button_id = |rt: &Runtime<Studio>| {
+            rt.accessibility_tree()
+                .nodes
+                .iter()
+                .find(|(_, node)| node.author_id() == Some(remove))
+                .expect("Remove is exposed")
+                .0
+        };
+        for docked in [false, true] {
+            let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+            let mut rt = mounted(&folder, docked)?;
+            let old = button_id(&rt);
+            let doc = rt.state.song.doc().clone();
+            let doc_revision = rt.state.song.ctl.document_revision();
+            let undo = rt.state.song.ctl.undo_stack().undo_len();
+            let redo = rt.state.song.ctl.undo_stack().redo_len();
+            let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+            let revision = draft.edit_revision();
+            let mut expected = Draft::new(draft.target(), draft.patch().clone()).unwrap();
+            cycle(&mut expected, 2, "via", false).unwrap();
+            let check = |rt: &Runtime<Studio>, expected: &Draft| {
+                navigation_unchanged(
+                    rt,
+                    &doc,
+                    expected.patch(),
+                    revision + expected.edit_revision(),
+                    doc_revision,
+                    undo,
+                    redo,
+                );
+            };
+
+            // The intervening key can rebuild handlers before the queue drains.
+            assert!(rt.accessibility_action("forge-matrix-2-via", Action::Click, None));
+            let right = KeyEvent::from(Key::Right);
+            rt.key(right.clone());
+            rt.key_up(right);
+            assert!(rt.accessibility_action(remove, Action::Click, None));
+            rt.frame(0.016);
+            check(&rt, &expected);
+            assert_ne!(button_id(&rt), old);
+
+            // A new invocation on the replacement deletes only slot 2.
+            assert!(rt.accessibility_action(remove, Action::Click, None));
+            rt.frame(0.016);
+            populate(&mut expected, 2, false).unwrap();
+            check(&rt, &expected);
+        }
         Ok(())
     }
 
