@@ -98,6 +98,8 @@ struct Transport {
     loop_override: Option<(Option<(Ticks, Ticks)>, bool)>,
     /// Resolved loop in samples, if enabled and valid.
     loop_samples: Option<(i64, i64)>,
+    // Also holds the last return intent while fading. A fresh Play resolves
+    // it on the winning plan; without a seek, Play reverses the fade in place.
     pending_seek: Option<Ticks>,
     pending_play: bool,
     reset_mix: bool,
@@ -343,6 +345,11 @@ impl Transport {
                 self.position = ls;
             }
             if self.stopping && self.fade_pos == 0 {
+                // Commit on the last fade frame, before monitor and stream
+                // bookkeeping. Retain the tick for a possibly blocked winner.
+                if let Some(t) = self.pending_seek {
+                    self.play_start = plan.time_map().ticks_to_samples(t).get().max(0);
+                }
                 self.halt();
             }
         }
@@ -580,6 +587,9 @@ impl Engine {
         self.prepared.invalidate();
         // Direct driver seeks bypass the handle's transport queue.
         self.receipt.invalidate_rolling();
+        if self.transport.stopping {
+            self.transport.pending_seek = None;
+        }
         self.transport.seek_samples(pos);
     }
 
@@ -588,6 +598,9 @@ impl Engine {
     /// full gain (R-ENG-06; the fade exists to avoid clicks in live play).
     pub fn start_without_fade(&mut self) {
         self.prepared.invalidate();
+        if self.transport.stopping {
+            self.transport.pending_seek = None;
+        }
         self.transport.playing = true;
         self.transport.stopping = false;
         self.transport.play_start = self.transport.position;
@@ -744,7 +757,7 @@ impl Engine {
     /// previous *submitted* plan may own processors needed by the next one.
     /// Returns whether the entire snapshot has been resolved. A held old
     /// graph alone does not prevent commands for an already installed plan.
-    fn swap_plans(&mut self, count: usize) -> bool {
+    fn swap_plans(&mut self, count: usize, defer: bool) -> bool {
         if let Some(p) = self.holding.take()
             && let Err(PushError::Full(p)) = self.retire.push(p)
         {
@@ -781,7 +794,7 @@ impl Engine {
                 self.retire_plan(skipped);
             }
         }
-        if self.holding.is_none() {
+        if !defer && self.holding.is_none() {
             self.install_staged();
         }
         self.staged.is_none()
@@ -872,6 +885,9 @@ impl Engine {
         // using the linear prefix that was replayed without any wraps.
         transport.loop_override = self.transport.loop_override;
         transport.resolve_loop(Some(&plan));
+        if let Some((order, cmd)) = self.transport.pending_loop.take() {
+            transport.apply(order, cmd, Some(&plan), self.installed);
+        }
         transport.position = sample;
         transport.play_start = self.transport.start_position(Some(&plan), sample);
         transport.playing = true;
@@ -883,22 +899,48 @@ impl Engine {
         self.faulted = false;
     }
 
-    fn process_inner(
-        &mut self,
-        out: &mut [&mut [f32]],
-        frames: usize,
-        taps: &mut [(TrackId, &mut [[f32; 2]])],
-        positions: &mut [i64],
-        source: Option<&mut dyn TrackMonitor>,
-        mut measurement: Option<&mut crate::offline::MasterWindow>,
-    ) -> bool {
-        // 1. Bound both drains even under concurrent refills. Snapshot
-        // commands first so plans submitted before them are visible too.
-        let prepared = self.prepared.pending();
-        let commands = self.cmds.slots();
-        let ready = self.swap_plans(self.plans.slots());
-        // 2. Transport commands.
-        let plan = self.active.as_deref().filter(|_| ready && !self.faulted);
+    /// Inspect exactly the readable command prefix that will be drained.
+    /// Plans are sampled first: acquiring a later edit must also see any
+    /// preceding Stop. Conversely, a command arriving between reads carries
+    /// the producer's successful plan count. Extend only through that count,
+    /// never to a fresh queue tail (which could follow an unseen Stop).
+    fn command_boundary(&mut self, mut plans: usize, commands: usize) -> (usize, bool) {
+        let mut stop = self.transport.stopping && !self.transport.pending_play;
+        if commands != 0
+            && let Ok(chunk) = self.cmds.read_chunk(commands)
+        {
+            let (a, b) = chunk.as_slices();
+            if let Some((order, _)) = b.last().or_else(|| a.last()) {
+                let needed = order.wrapping_sub(self.consumed);
+                if needed <= self.cfg.plan_queue_capacity as u64 {
+                    plans = plans.max(needed as usize);
+                }
+            }
+            for (_, cmd) in a.iter().chain(b).rev() {
+                match cmd {
+                    TransportCmd::Stop => stop = true,
+                    TransportCmd::Play => stop = false,
+                    _ => continue,
+                }
+                break;
+            }
+        }
+        let fading = self.transport.playing && self.transport.fade_pos != 0;
+        (
+            plans,
+            stop && fading && self.active.is_some() && !self.faulted,
+        )
+    }
+
+    fn apply_boundary(&mut self, prepared: bool, plans: usize, commands: usize) -> (bool, bool) {
+        let (plans, defer) = self.command_boundary(plans, commands);
+        let ready = self.swap_plans(plans, defer);
+        // 2. Stop still reaches the audible graph. Until halt, keep seeks
+        // and loop edits in musical time, just like a blocked plan swap.
+        let plan = self
+            .active
+            .as_deref()
+            .filter(|_| ready && !defer && !self.faulted);
         if let Some(plan) = plan {
             self.transport.resume_pending(plan, self.installed);
         }
@@ -912,6 +954,23 @@ impl Engine {
         if prepared && ready {
             self.install_prepared();
         }
+        (ready, defer)
+    }
+
+    fn process_inner(
+        &mut self,
+        out: &mut [&mut [f32]],
+        frames: usize,
+        taps: &mut [(TrackId, &mut [[f32; 2]])],
+        positions: &mut [i64],
+        source: Option<&mut dyn TrackMonitor>,
+        mut measurement: Option<&mut crate::offline::MasterWindow>,
+    ) -> bool {
+        // 1. Prepared results are cancellable by both ordinary queues.
+        let prepared = self.prepared.pending();
+        let plans = self.plans.slots();
+        let commands = self.cmds.slots();
+        let (ready, defer) = self.apply_boundary(prepared, plans, commands);
         // 3. Never-stall fallback (R-RT-03).
         if self.faulted || self.active.is_none() {
             silence(out, frames);
@@ -1040,6 +1099,19 @@ impl Engine {
         }
         if clipped > 0 {
             status.add_master_clips(clipped);
+        }
+        // Hand over only after the last borrow of the retiring RT state.
+        // A held retirement can block a staged or even unread winner, but
+        // must not block commands if the current map was already final.
+        if defer && !self.transport.playing && (ready || self.holding.is_none()) {
+            if ready {
+                self.transport.pending_seek = None; // committed at halt
+            } else {
+                self.install_staged();
+            }
+            if let Some(plan) = self.active.as_deref() {
+                self.transport.resume_pending(plan, self.installed);
+            }
         }
         routed
     }
