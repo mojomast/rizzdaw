@@ -1070,11 +1070,14 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
     if let Some(delay) = s.recovery.next_wake() {
         tx.wake_after(delay);
     }
-    if s.lost {
-        return finished;
+    // Validate the editor before MIDI as usual, but only drain its independent
+    // preview after this frame's single transport snapshot can veto playback.
+    let info = (!s.lost).then(|| s.song.ctl.telemetry());
+    forge::poll_audition(s, tx, info.as_ref());
+    match info {
+        Some(info) => publish_transport(s, info, finished, tx),
+        None => finished,
     }
-    let info = s.song.ctl.telemetry();
-    publish_transport(s, info, finished, tx)
 }
 
 fn publish_transport(

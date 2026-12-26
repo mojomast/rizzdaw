@@ -1175,33 +1175,6 @@ pub fn poll(s: &mut Studio, tx: &mut rune::Tx) -> bool {
         if !editor_current && e.compare.comparing() {
             let _ = e.compare.restore(&e.draft);
         }
-        // Entering or restoring inspection does not bump the draft's edit
-        // revision, yet the inspected patch flips; the compare revision joins
-        // the render key so the audition hears exactly what the surface shows.
-        let revision = e
-            .draft
-            .edit_revision()
-            .wrapping_add(e.compare.compare_revision() << 32);
-        let draft = &e.draft;
-        let compare = &mut e.compare;
-        let audition = &mut e.audition;
-        // The worker input is the whole validated canonical patch through
-        // DraftPreview, never the Apply request body: that payload uses JSON
-        // null deletions for inherited rate patterns and can misrender a
-        // perfectly valid draft. 64 KiB bounded, owned, immutable. Compare
-        // preview returns the draft patch outside inspection, so this one
-        // path serves both phases.
-        let body = || {
-            compare
-                .preview(draft)
-                .ok()
-                .and_then(|preview| preview.to_bounded_json().ok())
-                .and_then(|bytes| String::from_utf8(bytes).ok())
-        };
-        let output_allowed = !s.null && !s.null_explicit && !s.lost;
-        if audition.maintain(body, revision, output_allowed) {
-            tx.wake_after(std::time::Duration::from_millis(32));
-        }
     }
     let viz = viz_landed;
     let printed = match s.song.ctl.poll_forge_edit() {
@@ -1243,4 +1216,49 @@ pub fn poll(s: &mut Studio, tx: &mut rune::Tx) -> bool {
         }
     };
     printed || viz
+}
+
+pub(super) fn poll_audition(
+    s: &mut Studio,
+    tx: &mut rune::Tx,
+    info: Option<&rizzdaw_rune::controller::Telemetry>,
+) {
+    // A print can replace the document between editor validation and
+    // transport sampling. Retire that session before consuming a result.
+    let current = s.forge.editor.as_ref().is_some_and(|e| e.current(s));
+    if let Some(e) = &mut s.forge.editor {
+        if !current {
+            e.audition.set_enabled(false);
+        }
+        // Entering or restoring inspection does not bump the draft's edit
+        // revision, yet the inspected patch flips; the compare revision joins
+        // the render key so the audition hears exactly what the surface shows.
+        let revision = e
+            .draft
+            .edit_revision()
+            .wrapping_add(e.compare.compare_revision() << 32);
+        let draft = &e.draft;
+        let compare = &mut e.compare;
+        let audition = &mut e.audition;
+        // The worker input is the whole validated canonical patch through
+        // DraftPreview, never the Apply request body: that payload uses JSON
+        // null deletions for inherited rate patterns and can misrender a
+        // perfectly valid draft. 64 KiB bounded, owned, immutable. Compare
+        // preview returns the draft patch outside inspection, so this one
+        // path serves both phases.
+        let body = || {
+            compare
+                .preview(draft)
+                .ok()
+                .and_then(|preview| preview.to_bounded_json().ok())
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+        };
+        let output_allowed = !s.null
+            && !s.null_explicit
+            && !s.lost
+            && info.is_some_and(|t| !t.null_audio && !t.device_lost && !t.status.fault_reset);
+        if audition.maintain(body, revision, output_allowed) {
+            tx.wake_after(std::time::Duration::from_millis(32));
+        }
+    }
 }

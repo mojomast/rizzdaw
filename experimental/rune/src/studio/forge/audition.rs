@@ -292,6 +292,12 @@ impl Audition {
     }
 
     #[cfg(test)]
+    pub(super) fn claim_test_player(&mut self) {
+        self.audible_edit = true;
+        assert!(self.request_output().is_some());
+    }
+
+    #[cfg(test)]
     pub(super) fn output_requested(&self) -> bool {
         self.output.is_some()
     }

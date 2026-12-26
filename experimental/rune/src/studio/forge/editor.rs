@@ -6978,6 +6978,64 @@ mod tests {
     }
 
     #[test]
+    fn audition_rechecks_transport_and_owner_after_editor_poll() -> anyhow::Result<()> {
+        let (_folder, mut s, track) = instrument()?;
+        s.song.reindex();
+        let mut rt = Runtime::new(
+            s,
+            |s, _: &mut Cx<Studio>| fx::view(s, 1100., 760.),
+            (1100., 760.),
+            Env::new(true, 1.),
+        );
+        rt.poll = Some(crate::poll);
+        rt.click("forge-edit");
+        rt.frame(0.016);
+        let s = &mut rt.state;
+        let mut tx = rune::Tx::default();
+        let mut info = s.song.ctl.telemetry();
+        assert!(info.null_audio && !info.device_lost && !info.status.fault_reset);
+        // Simulate a previously healthy UI mirror. The controller stays on
+        // the silent driver; claiming the player never opens a device.
+        s.null = false;
+        s.null_explicit = false;
+        let claim = |s: &mut Studio| {
+            let a = &mut s.forge.editor.as_mut().unwrap().audition;
+            a.claim_test_player();
+            assert!(a.output_requested());
+        };
+        let requested = |s: &Studio| s.forge.editor.as_ref().unwrap().audition.output_requested();
+        claim(s);
+        crate::poll(s, 0.016, &mut tx);
+        assert!(
+            !requested(s),
+            "current null snapshot overrides the old UI mirror"
+        );
+        info.null_audio = false;
+        for (loss, fault) in [(true, false), (false, true)] {
+            claim(s);
+            info.device_lost = loss;
+            info.status.fault_reset = fault;
+            crate::forge::poll_audition(s, &mut tx, Some(&info));
+            assert!(!requested(s));
+        }
+        claim(s);
+        crate::forge::poll_audition(s, &mut tx, None);
+        assert!(!requested(s));
+        info.status.fault_reset = false;
+        claim(s);
+        crate::forge::poll_audition(s, &mut tx, Some(&info));
+        assert!(requested(s), "healthy snapshot preserves the player");
+        crate::forge::poll(s, &mut tx);
+        assert!(s.forge.editor.as_ref().unwrap().current(s));
+        s.song.ctl.rename_track(track, "Changed between polls")?;
+        assert!(!s.forge.editor.as_ref().unwrap().current(s));
+        crate::forge::poll_audition(s, &mut tx, Some(&info));
+        assert!(!requested(s), "stale editor must not keep its player");
+        assert!(!s.forge.editor.as_ref().unwrap().audition.enabled());
+        Ok(())
+    }
+
+    #[test]
     fn audition_renders_settled_edits_against_the_clip_score() -> anyhow::Result<()> {
         let (_folder, mut s, _track) = instrument()?;
         s.song.reindex();
