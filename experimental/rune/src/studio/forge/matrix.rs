@@ -612,9 +612,13 @@ pub(super) fn view(
         // A queued assistive press resolves the mounted path again at dispatch.
         // Keep the focus key, but retire that path when what Remove would
         // delete changes. An unrelated row edit must not unmount this button.
+        // A slot can be deleted and recreated with identical data in one update.
+        let written = draft.route_revision(slot);
         let manual = draft.patch()["set"].get(format!("matrix.{slot}.depth"));
         let remove = el()
-            .key(format!("remove-{target:?}-{route_value}-{manual:?}"))
+            .key(format!(
+                "remove-{target:?}-{written:?}-{route_value}-{manual:?}"
+            ))
             .size(64., 30.)
             .child(remove);
         let row_el = if compact {
@@ -1168,23 +1172,71 @@ mod tests {
         Ok(())
     }
 
+    fn remove_id(rt: &Runtime<Studio>, slot: u64) -> rune::accesskit::NodeId {
+        let key = format!("forge-matrix-{slot}-route");
+        rt.accessibility_tree()
+            .nodes
+            .iter()
+            .find(|(_, node)| node.author_id() == Some(key.as_str()))
+            .expect("Remove is exposed")
+            .0
+    }
+
+    #[test]
+    fn queued_remove_cannot_follow_identical_slot_recreation() -> anyhow::Result<()> {
+        use rune::accesskit::Action;
+
+        let remove = "forge-matrix-2-route";
+        for docked in [false, true] {
+            let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+            let mut rt = mounted(&folder, docked)?;
+            focus_matrix(&mut rt, "forge-matrix-16-route");
+            let old = remove_id(&rt, 2);
+            let survivor = remove_id(&rt, 16);
+            let doc = rt.state.song.doc().clone();
+            let doc_revision = rt.state.song.ctl.document_revision();
+            let undo = rt.state.song.ctl.undo_stack().undo_len();
+            let redo = rt.state.song.ctl.undo_stack().redo_len();
+            let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+            let revision = draft.edit_revision();
+            let patch = draft.patch().clone();
+
+            // Queue against the old tree, then replace the route without an
+            // intervening frame in which the slot is visibly empty.
+            let right = KeyEvent::from(Key::Right);
+            rt.key(right.clone());
+            rt.key_up(right);
+            assert!(rt.accessibility_action(remove, Action::Click, None));
+            rt.update(|s, _| {
+                let draft = &mut s.forge.editor.as_mut().unwrap().draft;
+                populate(draft, 2, false).unwrap();
+                populate(draft, 2, true).unwrap();
+                assert_eq!(draft.patch(), &patch);
+            });
+            rt.frame(0.016);
+            navigation_unchanged(&rt, &doc, &patch, revision + 2, doc_revision, undo, redo);
+            assert_ne!(remove_id(&rt, 2), old);
+            assert_eq!(remove_id(&rt, 16), survivor);
+
+            assert!(rt.accessibility_action(remove, Action::Click, None));
+            rt.frame(0.016);
+            let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+            assert_eq!(draft.edit_revision(), revision + 3);
+            assert!(route(draft, 2).is_none());
+            assert!(route(draft, 16).is_some());
+        }
+        Ok(())
+    }
+
     #[test]
     fn queued_accessible_remove_cannot_follow_a_revised_route() -> anyhow::Result<()> {
         use rune::accesskit::Action;
 
         let remove = "forge-matrix-2-route";
-        let button_id = |rt: &Runtime<Studio>| {
-            rt.accessibility_tree()
-                .nodes
-                .iter()
-                .find(|(_, node)| node.author_id() == Some(remove))
-                .expect("Remove is exposed")
-                .0
-        };
         for docked in [false, true] {
             let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
             let mut rt = mounted(&folder, docked)?;
-            let old = button_id(&rt);
+            let old = remove_id(&rt, 2);
             let doc = rt.state.song.doc().clone();
             let doc_revision = rt.state.song.ctl.document_revision();
             let undo = rt.state.song.ctl.undo_stack().undo_len();
@@ -1213,7 +1265,7 @@ mod tests {
             assert!(rt.accessibility_action(remove, Action::Click, None));
             rt.frame(0.016);
             check(&rt, &expected);
-            assert_ne!(button_id(&rt), old);
+            assert_ne!(remove_id(&rt, 2), old);
 
             // A new invocation on the replacement deletes only slot 2.
             assert!(rt.accessibility_action(remove, Action::Click, None));

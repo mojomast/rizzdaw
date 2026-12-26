@@ -467,6 +467,14 @@ impl Draft {
         self.current["route"].as_array().map_or(&[], Vec::as_slice)
     }
 
+    /// Last successful `route` write per slot in this draft. Even an identical
+    /// replacement must retire actions targeting the previous occupant.
+    pub fn route_revision(&self, slot: u64) -> Option<u64> {
+        (1..=16)
+            .contains(&slot)
+            .then(|| self.route_revisions[slot as usize - 1])
+    }
+
     pub fn first_free_route_slot(&self) -> Option<u64> {
         (1..=16).find(|slot| !self.routes().iter().any(|row| row["slot"] == *slot))
     }
@@ -585,6 +593,7 @@ impl Draft {
         check(&next)?;
         self.current = next;
         self.bumped();
+        self.route_revisions[slot as usize - 1] = self.edit_revision;
         Ok(())
     }
 }

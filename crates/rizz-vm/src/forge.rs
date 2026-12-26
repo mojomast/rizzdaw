@@ -349,6 +349,7 @@ pub struct Draft {
     last: Option<&'static str>,
     grit: Option<f64>,
     edit_revision: u64,
+    route_revisions: [u64; 16],
 }
 
 pub const WOBBLE_RATES: &[&str] = &["1/4", "1/8", "1/8T", "1/16"];
@@ -417,6 +418,7 @@ impl Draft {
             last: None,
             grit: None,
             edit_revision: 0,
+            route_revisions: [0; 16],
         })
     }
     pub fn target(&self) -> Target {
