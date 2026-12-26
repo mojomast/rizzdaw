@@ -176,6 +176,10 @@ fn repeat_then_repress(rt: &mut Runtime<Studio>, event: rune::KeyEvent, focus: O
     // dispatch (including a rejected command) would leave Studio::run pending.
     rt.poll = None;
     for _ in 0..2 {
+        if let Some(target) = focus {
+            assert!(rt.state.menus.is_open());
+            assert_eq!(rt.presented_focus_key(), Some(target));
+        }
         rt.repeat_key(event.clone());
         rt.frame(0.016);
         assert_eq!(rt.state.pending, 0, "repeat dispatched {event:?}");
@@ -233,6 +237,10 @@ fn held_space_cannot_restart_after_header_stop_or_keyboard_stop_or_pause() -> an
 }
 
 fn focus_transport(rt: &mut Runtime<Studio>, target: &str) {
+    // The setup click leaves the pointer over Loop. Reopening under it gives
+    // hover the roving focus, so Down would step from Loop to Increase tempo.
+    rt.pointer_move(-1., -1.);
+    rt.frame(0.016);
     let open = rune::KeyEvent {
         key: rune::Key::Text("t".into()),
         mods: rune::Mods::ALT,
