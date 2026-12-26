@@ -3607,19 +3607,23 @@ fn invert_toolbar_hides_in_compact_tiers_and_roves_by_keyboard() -> anyhow::Resu
         assert!(rt.find("notes-invert-entry").is_none(), "{w}x{h}");
         Ok(())
     }
+    // Keep the wide runtime out of the caller's debug stack frame during compact checks.
+    fn check_wide() -> anyhow::Result<()> {
+        // Keyboard toolbar roving stop at 1440x620 activates notes-invert via Enter.
+        let mut rt = select_pair_in(super::tests::studio_runtime_sized(1440., 620.)?)?;
+        rt.update(|s, tx| {
+            s.notes.toolbar_cursor = Some("notes-invert".to_owned());
+            tx.focus("notes-toolbar", true);
+        });
+        rt.frame(0.016);
+        key(&mut rt, rune::Key::Enter);
+        assert!(rt.find("notes-invert-entry").is_some());
+        Ok(())
+    }
+
     check_compact(1280., 620.)?;
     check_compact(850., 480.)?;
-
-    // Keyboard toolbar roving stop at 1440x620 activates notes-invert via Enter.
-    let mut rt = select_pair_in(super::tests::studio_runtime_sized(1440., 620.)?)?;
-    rt.update(|s, tx| {
-        s.notes.toolbar_cursor = Some("notes-invert".to_owned());
-        tx.focus("notes-toolbar", true);
-    });
-    rt.frame(0.016);
-    key(&mut rt, rune::Key::Enter);
-    assert!(rt.find("notes-invert-entry").is_some());
-    Ok(())
+    check_wide()
 }
 
 #[cfg(feature = "workspace-experimental")]
