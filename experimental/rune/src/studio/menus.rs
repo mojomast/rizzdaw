@@ -857,6 +857,11 @@ fn appearance_entries(s: &Studio) -> Vec<Entry> {
 /// command palette entries already exposed — this is a reorganization of
 /// existing functionality, not new behaviour.
 fn execute(s: &mut Studio, tx: &mut Tx, key: &str) {
+    // Enter, Space and mnemonics converge here. A held key can predate the
+    // popup; ignore it before dismissing the menu or moving focus.
+    if matches!(key, "menu-play-stop" | "menu-play-pause") && tx.key_repeat() {
+        return;
+    }
     // Appearance is a flyout parent, not an action: pressing it opens the
     // flyout in place instead of dismissing the menu it belongs to.
     if key == "appearance" {

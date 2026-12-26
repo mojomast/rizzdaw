@@ -1814,8 +1814,19 @@ pub(crate) fn studio_key_capture(s: &mut Studio, event: &rune::KeyEvent, tx: &mu
         rune::Key::Command('q') if !event.mods.alt && !event.mods.shift => {
             s.request(Transition::Quit, tx);
         }
-        rune::Key::Text(k) if k == " " && event.mods == rune::Mods::SHIFT => s.toggle(),
-        rune::Key::Text(k) if k == " " && event.mods.is_empty() => s.play_stop(),
+        rune::Key::Text(k)
+            if k == " " && (event.mods.is_empty() || event.mods == rune::Mods::SHIFT) =>
+        {
+            // Consume the whole hold, even if Stop was clicked since key-down.
+            if tx.key_repeat() {
+                return true;
+            }
+            if event.mods.shift {
+                s.toggle();
+            } else {
+                s.play_stop();
+            }
+        }
         _ => return false,
     }
     true

@@ -82,6 +82,172 @@ fn one_stop_press_rewinds_with_or_without_a_menu() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn transport_runtime() -> anyhow::Result<Runtime<Studio>> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/afterglow/Afterglow-Mix.rizz.json");
+    let mut rt = studio_input(
+        rune::AppSpec::without_init("Studio", (1920., 1080.), view),
+        Studio::new(Score::load(&path, true)?),
+    )
+    .headless_runtime((1920., 1080.), Env::new(true, 1.));
+    rt.poll = Some(poll);
+    rt.frame(0.);
+    rt.settle_all();
+    assert!(rt.state.null);
+    if rt.state.song.doc().loop_enabled() {
+        rt.click("menu-transport");
+        rt.click("menu-loop");
+        rt.frame(0.016);
+    }
+    Ok(rt)
+}
+
+fn await_stopped(rt: &mut Runtime<Studio>, tick: i64) {
+    await_audio(rt, |s| {
+        !s.playing
+            && s.pending == 0
+            && s.position == tick
+            && s.frame.as_ref().is_some_and(|f| {
+                f.null_audio
+                    && !f.device_lost
+                    && !f.status.fault_reset
+                    && !f.status.playing
+                    && f.position_ticks == tick
+            })
+    });
+    assert!(rt.state.notice.is_empty(), "{}", rt.state.notice);
+}
+
+fn repeat_then_repress(rt: &mut Runtime<Studio>, event: rune::KeyEvent, focus: Option<&str>) {
+    // After audio has acknowledged Stop, freeze polling so even a transient
+    // dispatch (including a rejected command) would leave Studio::run pending.
+    rt.poll = None;
+    for _ in 0..2 {
+        rt.repeat_key(event.clone());
+        rt.frame(0.016);
+        assert_eq!(rt.state.pending, 0, "repeat dispatched {event:?}");
+    }
+    rt.key_up(event.clone());
+    rt.frame(0.016);
+    assert_eq!(rt.state.pending, 0, "release dispatched {event:?}");
+    assert_eq!(rt.state.menus.is_open(), focus.is_some());
+    if let Some(target) = focus {
+        assert_eq!(rt.presented_focus_key(), Some(target));
+    }
+    rt.key(event.clone());
+    rt.key_up(event);
+    rt.frame(0.016);
+    assert!(!rt.state.menus.is_open());
+    assert!(rt.state.pending > 0);
+    rt.poll = Some(poll);
+    await_audio(rt, |s| {
+        s.playing && s.stopped_seek.is_none() && s.position > 120
+    });
+}
+
+#[test]
+fn held_space_cannot_restart_after_header_stop_or_keyboard_stop_or_pause() -> anyhow::Result<()> {
+    let mut rt = transport_runtime()?;
+    for mods in [rune::Mods::NONE, rune::Mods::SHIFT] {
+        let event = rune::KeyEvent {
+            key: rune::Key::Text(" ".into()),
+            mods,
+        };
+        rt.key(event.clone());
+        await_audio(&mut rt, |s| s.playing && s.position > 120 && s.pending == 0);
+        rt.repeat_key(event.clone());
+        rt.frame(0.016);
+        assert_eq!(rt.state.pending, 0, "repeat stopped playback");
+        rt.click("stop");
+        await_stopped(&mut rt, 0);
+        repeat_then_repress(&mut rt, event.clone(), None);
+
+        // Plain Space rewinds to play start; Shift+Space pauses at display time.
+        rt.poll = None;
+        let displayed = rt.state.position;
+        rt.key(event.clone());
+        rt.frame(0.016);
+        let pause = mods.shift.then_some(displayed);
+        assert_eq!(rt.state.stopped_seek, pause);
+        rt.poll = Some(poll);
+        await_stopped(&mut rt, pause.unwrap_or(0));
+        repeat_then_repress(&mut rt, event, None);
+        rt.click("stop");
+        await_stopped(&mut rt, 0);
+    }
+    Ok(())
+}
+
+fn focus_transport(rt: &mut Runtime<Studio>, target: &str) {
+    let open = rune::KeyEvent {
+        key: rune::Key::Text("t".into()),
+        mods: rune::Mods::ALT,
+    };
+    rt.key(open.clone());
+    rt.key_up(open);
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("menu-transport"));
+    let down = rune::KeyEvent {
+        key: rune::Key::Down,
+        mods: rune::Mods::NONE,
+    };
+    rt.key(down.clone());
+    rt.frame(0.016);
+    // Navigation still repeats, including across the two playback actions.
+    for row in ["menu-play-stop", "menu-play-pause", "menu-return"] {
+        assert_eq!(rt.presented_focus_key(), Some(row));
+        if row == target {
+            break;
+        }
+        rt.repeat_key(down.clone());
+        rt.frame(0.016);
+    }
+    rt.key_up(down);
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some(target));
+}
+
+#[test]
+fn held_keys_cannot_restart_playback_through_the_transport_menu() -> anyhow::Result<()> {
+    use rune::{Key, Mods};
+    let mut rt = transport_runtime()?;
+    for (item, mnemonic) in [("menu-play-stop", "p"), ("menu-play-pause", "a")] {
+        for (key, mods, focus) in [
+            (Key::Enter, Mods::NONE, item),
+            (Key::Text(" ".into()), Mods::NONE, item),
+            (Key::Text(" ".into()), Mods::SHIFT, item),
+            // Mnemonics must resolve by action, not by the focused row.
+            (Key::Text(mnemonic.into()), Mods::NONE, "menu-return"),
+        ] {
+            let event = rune::KeyEvent { key, mods };
+            if !matches!(&event.key, Key::Text(k) if k == " ") {
+                focus_transport(&mut rt, focus);
+            }
+            // Hold the original activation across header Stop and Alt+T.
+            rt.key(event.clone());
+            await_audio(&mut rt, |s| s.playing && s.position > 120);
+            rt.click("stop");
+            await_stopped(&mut rt, 0);
+            focus_transport(&mut rt, focus);
+            repeat_then_repress(&mut rt, event, Some(focus));
+            rt.click("stop");
+            await_stopped(&mut rt, 0);
+        }
+    }
+    // A different mnemonic still works even when a playback row has focus.
+    focus_transport(&mut rt, "menu-play-stop");
+    let toggle_loop = rune::KeyEvent {
+        key: Key::Text("l".into()),
+        mods: Mods::NONE,
+    };
+    rt.repeat_key(toggle_loop.clone());
+    rt.key_up(toggle_loop);
+    rt.frame(0.016);
+    assert!(!rt.state.menus.is_open());
+    assert!(rt.state.song.doc().loop_enabled());
+    Ok(())
+}
+
 #[test]
 fn wheel_accumulates_without_rebuilding_and_preserves_the_tick_under_the_pointer()
 -> anyhow::Result<()> {
