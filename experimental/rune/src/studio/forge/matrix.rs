@@ -577,10 +577,26 @@ pub(super) fn view(
                     tx.scroll_into_view("forge-matrix-add");
                 }
             };
+            // A stable row key preserves keyboard focus through reordering, but
+            // Rune resolves a held click against the newly mounted callback.
+            let stamp = (target, slot, revision);
             let button = r
                 .paging(remove_face, "route")
                 .press_on_return()
-                .on_press(remove);
+                .on_pressing_change(move |s: &mut Studio, down, _| {
+                    // The release notification precedes activation.
+                    if down {
+                        s.forge.controls.matrix_remove_down = r.current(s).then_some(stamp);
+                    }
+                })
+                .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                    if tx.press_point().is_some()
+                        && s.forge.controls.matrix_remove_down.take() != Some(stamp)
+                    {
+                        return;
+                    }
+                    remove(s, tx);
+                });
             dock.bind(button, remove_key, move |s, g, tx| match g {
                 Gesture::Press => remove(s, tx),
                 Gesture::Page(delta) => r.page(s, tx, "route", delta),
@@ -1140,6 +1156,140 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn retained_remove_preserves_surviving_focus_after_reorder() -> anyhow::Result<()> {
+        for docked in [false, true] {
+            for release in [false, true] {
+                let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+                let mut rt = if docked {
+                    mounted_slots::<580, 640>(&folder, true, &[2, 7, 16])?
+                } else {
+                    mounted_slots::<960, 640>(&folder, false, &[2, 7, 16])?
+                };
+                focus_matrix(&mut rt, "forge-matrix-16-source");
+                let remove = "forge-matrix-16-route";
+                let (x, y) = rt.find(remove).unwrap();
+                rt.pointer_down(x + 8., y + 8.);
+                rt.frame(0.016);
+                let down = matrix_active(&rt, docked);
+                rt.update(|s, _| {
+                    populate(&mut s.forge.editor.as_mut().unwrap().draft, 2, false).unwrap();
+                });
+                rt.frame(0.016);
+                let before = matrix_active(&rt, docked);
+                let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+                assert!(route(draft, 2).is_none());
+                assert!(route(draft, 7).is_some() && route(draft, 16).is_some());
+                let doc = rt.state.song.doc().clone();
+                let patch = draft.patch().clone();
+                let revision = draft.edit_revision();
+                let doc_revision = rt.state.song.ctl.document_revision();
+                let undo = rt.state.song.ctl.undo_stack().undo_len();
+                let redo = rt.state.song.ctl.undo_stack().redo_len();
+                if release {
+                    rt.pointer_up(x + 8., y + 8.);
+                }
+                rt.frame(0.016);
+                let after = matrix_active(&rt, docked);
+                rt.frame(0.016);
+                let settled = matrix_active(&rt, docked);
+                navigation_unchanged(&rt, &doc, &patch, revision, doc_revision, undo, redo);
+                assert!(down.is_some());
+                assert_eq!(before, down);
+                assert_eq!(after, before);
+                assert_eq!(settled, before);
+                if release {
+                    // A new click must still work when the last removal shrinks
+                    // the panel below the scroll threshold.
+                    focus_matrix(&mut rt, remove);
+                    let (x, y) = rt.find(remove).unwrap();
+                    rt.pointer_down(x + 8., y + 8.);
+                    rt.pointer_up(x + 8., y + 8.);
+                    rt.frame(0.016);
+                    let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+                    assert!(route(draft, 16).is_none() && route(draft, 7).is_some());
+                    assert_eq!(draft.edit_revision(), revision + 1);
+                    assert_eq!(
+                        matrix_active(&rt, docked).as_deref(),
+                        Some("forge-matrix-add")
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn matrix_original_activation_and_reorder_focus_contract() -> anyhow::Result<()> {
+        for (docked, mode) in [
+            (false, "fresh"),
+            (false, "instant"),
+            (false, "keys"),
+            (true, "fresh"),
+        ] {
+            let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+            let mut rt = if docked {
+                mounted_slots::<580, 640>(&folder, true, &[2, 7, 16])?
+            } else {
+                mounted_slots::<960, 640>(&folder, false, &[2, 7, 16])?
+            };
+            let remove = "forge-matrix-16-route";
+            let add = "forge-matrix-add";
+            focus_matrix(
+                &mut rt,
+                if mode == "fresh" {
+                    remove
+                } else {
+                    "forge-matrix-16-source"
+                },
+            );
+            let (x, y) = rt.find(remove).unwrap();
+            let state = |rt: &Runtime<Studio>| {
+                let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+                (
+                    draft.edit_revision(),
+                    [2, 7, 16].map(|i| route(draft, i).is_some()),
+                    matrix_active(rt, docked),
+                )
+            };
+            let start = state(&rt);
+            rt.pointer_down(x + 8., y + 8.);
+            rt.frame(0.016);
+            assert_eq!(state(&rt).2.as_deref(), Some(remove));
+            if mode == "instant" {
+                rt.update(|s, tx| {
+                    populate(&mut s.forge.editor.as_mut().unwrap().draft, 2, false).unwrap();
+                    tx.instant();
+                });
+                rt.frame(0.016);
+            } else if mode == "keys" {
+                // The pointer is still held on 16 while the keyboard removes 2.
+                key(&mut rt, Key::PageUp);
+                key(&mut rt, Key::PageUp);
+                key(&mut rt, Key::Enter);
+            }
+            let before = state(&rt);
+            rt.pointer_up(x + 8., y + 8.);
+            rt.frame(0.016);
+            let up = state(&rt);
+            rt.frame(0.016);
+            let next = state(&rt);
+            let expected = if mode == "fresh" {
+                (start.0 + 1, [true, true, false], Some(add.to_string()))
+            } else {
+                assert_eq!(before.1, [false, true, true], "{mode}");
+                assert_eq!(before.0, start.0 + 1, "{mode}");
+                assert_eq!(
+                    before.2.as_deref(),
+                    Some(if mode == "keys" { add } else { remove })
+                );
+                before
+            };
+            assert_eq!(up, expected, "{mode}");
+            assert_eq!(next, expected, "{mode}");
+        }
+        Ok(())
+    }
     #[test]
     fn owner_switch_retires_held_matrix_press_without_editing_the_new_owner() -> anyhow::Result<()>
     {

@@ -1120,7 +1120,9 @@ pub(super) fn view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32) -> El {
     } else {
         panel
     };
-    if width > w || height > h {
+    // Removing a route can shrink Matrix below the scroll threshold. Keep
+    // Add under the same parent so its focus request survives the rebuild.
+    if width > w || height > h || e.page == Page::Matrix {
         let inner = if width > w {
             row().size(w, height).min_h(height).scroll_x().child(panel)
         } else {

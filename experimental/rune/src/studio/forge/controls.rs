@@ -53,6 +53,7 @@ pub(super) struct State {
     pub(super) transaction: Option<ScalarCapture>,
     // A release can dispatch another callback after the transaction is gone.
     press: Option<(Target, &'static str, u64)>,
+    pub(super) matrix_remove_down: Option<(Target, u64, u64)>,
     /// Live envelope direct-manipulation gesture in the cohesive ADSR
     /// section: one shared `EnvelopeDrag` at a time, committed or cancelled
     /// with exact baseline restoration like the scalar transaction.
