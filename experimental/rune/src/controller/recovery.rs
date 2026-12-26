@@ -454,10 +454,13 @@ impl Recovery {
                         media = written.media;
                     }
                 }
-                Err(error) => {
-                    self.due = dirty.then_some(now + RETRY);
+                Err(error) if dirty => {
+                    self.due = Some(now + RETRY);
                     return Err(error.context("checkpoint failed; use Save As to protect edits"));
                 }
+                // Save or Undo already made this write obsolete. Still harvest
+                // discovery below: its errors matter even on a clean project.
+                Err(_) => {}
             }
         }
         if !dirty || self.checkpointed(ctl) {
@@ -1015,6 +1018,67 @@ mod tests {
         assert_eq!(state.failure(), None);
         let offer = recent_candidate(&[source]).unwrap();
         assert_eq!(project::load(&offer)?.document.tempo().get(), 152.);
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(any(unix, windows))]
+    fn late_checkpoint_failure_after_save_leaves_clean_session_quiet() -> Result<()> {
+        let folder = Folder::new()?;
+        let source = Controller::create(&folder.0.join("Saved.rizz"))?;
+        let mut ctl = Controller::open_preserving(&source, true)?;
+        let mut target = crate::controller::save::SaveTarget::adopt(&ctl)?;
+        let mut state = Recovery::default();
+        settle(&mut state, &ctl)?;
+        ctl.set_tempo(151.)?;
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        state.write = Some(std::thread::spawn(move || {
+            let _ = wait.recv();
+            Err(anyhow!("late disk failure"))
+        }));
+        assert!(!state.tick_result(&ctl)?);
+        assert!(ctl.undo_stack().is_dirty());
+        target.save(&mut ctl)?;
+        assert!(!ctl.undo_stack().is_dirty());
+        assert!(!state.tick_result(&ctl)?);
+        assert!(state.write.is_some());
+        drop(release);
+        let limit = Instant::now() + Duration::from_secs(10);
+        while state.write.is_some() {
+            assert!(Instant::now() < limit);
+            assert!(!state.tick_result(&ctl)?);
+            std::thread::yield_now();
+        }
+        assert_eq!(state.failure(), None);
+        assert_eq!(state.next_wake(), None);
+        assert!(!ctl.undo_stack().is_dirty());
+        assert_eq!(project::load(&source)?.document.tempo().get(), 151.);
+        Ok(())
+    }
+
+    #[test]
+    fn clean_session_still_reports_discovery_failure() -> Result<()> {
+        let folder = Folder::new()?;
+        let source = Controller::create(&folder.0.join("Scan.rizz"))?;
+        let ctl = Controller::open(&source, true)?;
+        let mut state = Recovery::default();
+        settle(&mut state, &ctl)?;
+        assert!(!ctl.undo_stack().is_dirty());
+        let missing = folder.0.join("Missing.rizz");
+        let doc = ctl.project().clone();
+        state.scan = Some(std::thread::spawn(move || {
+            discover(&missing, &doc, timestamp()).context("scan failed")
+        }));
+        let limit = Instant::now() + Duration::from_secs(10);
+        while !state.scan.as_ref().unwrap().is_finished() {
+            assert!(Instant::now() < limit);
+            std::thread::yield_now();
+        }
+        let error = state.tick_result(&ctl).unwrap_err();
+        assert_eq!(error.to_string(), "scan failed");
+        assert!(!state.tick_result(&ctl)?);
+        let expected = format!("Recovery: {error:#}");
+        assert_eq!(state.failure(), Some(expected.as_str()));
         Ok(())
     }
 
