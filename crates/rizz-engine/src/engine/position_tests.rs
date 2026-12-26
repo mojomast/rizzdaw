@@ -208,6 +208,39 @@ fn full_wrapped_commands_and_held_plans_do_not_displace_the_fading_source() {
 }
 
 #[test]
+fn direct_seek_after_halt_supersedes_the_retained_return_target() {
+    let mut cfg = EngineConfig::new(48_000, 17);
+    cfg.retire_queue_capacity = 1;
+    cfg.command_queue_capacity = 2;
+    let mut p = Engine::create(cfg).unwrap();
+    let old = submit(&mut p, 4, false);
+    p.engine.start_without_fade();
+    p.handle.transport(TransportCmd::Seek(Ticks(4))).unwrap();
+    capture::<20>(&mut p);
+    p.handle.transport(TransportCmd::Stop).unwrap();
+    p.handle.transport(TransportCmd::Seek(Ticks(2))).unwrap();
+    assert!(p.handle.transport(TransportCmd::Play).is_err());
+    for _ in 0..3 {
+        submit(&mut p, 10, false);
+    }
+    let winner = submit(&mut p, 10, false);
+    let (audio, pos) = capture::<256>(&mut p);
+    assert_eq!(audio, [0.; 256]);
+    assert!(pos[..240].iter().copied().eq(120..360));
+    assert_eq!(p.engine.position_samples(), 50);
+    assert_eq!(p.handle.installed_generation(), Some(old));
+    assert!(p.engine.has_held_plan());
+    p.engine.set_position_samples(175);
+    assert_eq!(p.engine.position_samples(), 175);
+    p.handle.transport(TransportCmd::Play).unwrap();
+    assert_eq!(p.retired.drain(), 1);
+    assert_eq!(capture::<1>(&mut p).1, [-1]);
+    assert_eq!(p.retired.drain(), 1);
+    assert_eq!(capture::<1>(&mut p).1, [175]);
+    assert_eq!(p.handle.installed_generation(), Some(winner));
+}
+
+#[test]
 fn split_stop_preserves_the_old_loop_and_the_last_seek_across_a_rate_change() {
     let mut p = fixture(false);
     p.engine.start_without_fade();

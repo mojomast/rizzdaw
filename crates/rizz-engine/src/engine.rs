@@ -587,9 +587,9 @@ impl Engine {
         self.prepared.invalidate();
         // Direct driver seeks bypass the handle's transport queue.
         self.receipt.invalidate_rolling();
-        if self.transport.stopping {
-            self.transport.pending_seek = None;
-        }
+        // Retirement backpressure can retain the return tick even after halt.
+        // A later driver seek supersedes it before the next plan can install.
+        self.transport.pending_seek = None;
         self.transport.seek_samples(pos);
     }
 
