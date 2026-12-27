@@ -190,6 +190,7 @@ fn queue(label: String) -> (Writer, Device) {
 /// One in-flight capture: epoch-anchored tick mapping plus every held gate.
 struct Take {
     epoch: Instant,
+    stop_cutoff: Option<Instant>,
     start_tick: i64,
     ticks: f64,
     bpm: f64,
@@ -566,6 +567,7 @@ impl Input {
         self.take_failure = None;
         self.take = Some(Take {
             epoch: now,
+            stop_cutoff: None,
             start_tick,
             ticks: 0.,
             bpm,
@@ -581,6 +583,12 @@ impl Input {
     /// Returns the arrangement start tick and the captured notes, or the
     /// failure reason when overflow, reset, panic or disconnect broke it.
     pub fn stop_take(&mut self, now: Instant) -> Result<(i64, Vec<Taken>), String> {
+        // The producer may append a packet after Stop was timestamped but
+        // before drain snapshots the queue. Keep processing device state and
+        // loss notifications, but close the take at the requested instant.
+        if let Some(take) = &mut self.take {
+            take.stop_cutoff = Some(now);
+        }
         self.drain();
         self.clear_monitor_events();
         let Some(mut take) = self.take.take() else {
@@ -776,6 +784,9 @@ impl Input {
         let Some(take) = &mut self.take else {
             return;
         };
+        if take.stop_cutoff.is_some_and(|cutoff| e.time > cutoff) {
+            return;
+        }
         let tick = take.position(e.time).round() as u64;
         let previous = take.held.remove(&id);
         if e.velocity > 0 {
@@ -856,6 +867,46 @@ mod tests {
             .collect();
         assert_eq!(edges, [(0, true), (40, false), (40, true), (80, false)]);
         assert!(input.take_monitor_events().unwrap().is_empty());
+    }
+
+    #[test]
+    fn recorder_stop_cut_does_not_extend_a_release_or_add_a_future_attack() {
+        let (mut input, mut writer, epoch) = started();
+        ms(0, &[0x90, 60, 95], &mut writer, epoch, 0);
+        ms(125, &[0x91, 64, 83], &mut writer, epoch, 125);
+        ms(250, &[0x81, 64, 0], &mut writer, epoch, 250);
+        let cutoff = epoch + Duration::from_millis(250);
+        // A callback can enqueue packets between the Stop gesture timestamp
+        // and the application's acquisition of the consumer prefix.
+        ms(300, &[0x80, 60, 0], &mut writer, epoch, 300);
+        ms(310, &[0x90, 67, 107], &mut writer, epoch, 310);
+        let (at, notes) = input.stop_take(cutoff).unwrap();
+        assert_eq!(at, 0);
+        let mut geometry: Vec<_> = notes.iter().map(|n| (n.key, n.start, n.duration)).collect();
+        geometry.sort_unstable();
+        assert_eq!(geometry, [(60, 0, 480), (64, 240, 240)]);
+        assert!(!input.recording());
+        assert!(input.take_monitor_events().unwrap().is_empty());
+    }
+
+    #[test]
+    fn recorder_stop_fences_deferred_pedal_release_but_still_reports_loss() {
+        let (mut input, mut writer, epoch) = started();
+        ms(0, &[0x90, 60, 70], &mut writer, epoch, 0);
+        ms(20, &[0xb0, 64, 127], &mut writer, epoch, 20);
+        ms(90, &[0x80, 60, 0], &mut writer, epoch, 90);
+        ms(500, &[0xb0, 64, 0], &mut writer, epoch, 500);
+        let (_, notes) = input.stop_take(epoch + Duration::from_millis(250)).unwrap();
+        assert_eq!((notes.len(), notes[0].duration), (1, 480));
+        assert_eq!(input.activity().0, 0, "device state still sees pedal lift");
+
+        let (mut input, mut writer, epoch) = started();
+        ms(0, &[0x90, 60, 70], &mut writer, epoch, 0);
+        ms(300, &[0xff], &mut writer, epoch, 300);
+        let error = input
+            .stop_take(epoch + Duration::from_millis(250))
+            .unwrap_err();
+        assert!(error.contains("reset"), "{error}");
     }
 
     #[test]
