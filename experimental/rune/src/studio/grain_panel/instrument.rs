@@ -286,6 +286,12 @@ impl Studio {
         self.grain_panel.instrument.clear_gate();
     }
 
+    /// A transport pointer press should not leave the prepared instrument.
+    /// Actual navigation, modals and window blur still retire its monitor.
+    pub(crate) fn preserve_grain_focus(&self) -> bool {
+        ready(self) && !self.grain_panel.editing() && self.grain_panel.ui.drag.is_none()
+    }
+
     // The modal can appear without a focus transition. Retire an audition
     // once, even if the subtree subsequently loses focus. Keep the worker
     // slot until join; independent print jobs have no monitor epoch.

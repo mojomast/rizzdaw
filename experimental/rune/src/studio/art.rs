@@ -851,6 +851,10 @@ impl Palette {
         );
         let (play_x, pos_x) = if narrow { (180., 321.) } else { (530., 671.) };
         let [stop_x, stop_y, _, _] = stop_bounds(w, u);
+        #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+        let preserve_grain_focus = s.preserve_grain_focus();
+        #[cfg(not(all(feature = "workspace-experimental", feature = "manifold-experimental")))]
+        let preserve_grain_focus = false;
         head = head
             .child(
                 self.control(
@@ -860,10 +864,12 @@ impl Palette {
                     s.playing,
                     Studio::toggle,
                 )
+                .preserve_focus_on_press(preserve_grain_focus)
                 .absolute(play_x * u, 44. * u),
             )
             .child(
                 self.control("stop", "Stop", 58., false, Studio::stop_transport)
+                    .preserve_focus_on_press(preserve_grain_focus)
                     .press_on_down()
                     .absolute(stop_x, stop_y),
             );
