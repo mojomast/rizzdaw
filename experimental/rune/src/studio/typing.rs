@@ -129,6 +129,13 @@ fn keyboard_focus(s: &Studio, tx: &Tx) -> bool {
 }
 
 fn selected(s: &Studio) -> Option<&Arc<Track>> {
+    if s.menus.input_cutoff().is_some() {
+        return None;
+    }
+    eligible_track(s)
+}
+
+fn eligible_track(s: &Studio) -> Option<&Arc<Track>> {
     if (!keyboard_page(s) && !keybed::eligible(s) && !crate::midiin::monitoring(s))
         || s.typing.suspended
         || s.lost
@@ -137,8 +144,6 @@ fn selected(s: &Studio) -> Option<&Arc<Track>> {
         || s.commands.is_open()
         || s.link.open
         || s.dock.modal()
-        || s.menus.is_open()
-        || s.menus.access_keys_active()
         || s.tour.is_some()
     {
         return None;
@@ -163,15 +168,29 @@ pub(crate) fn native_candidate(track: &Track) -> bool {
 }
 
 fn matches(s: &Studio) -> bool {
+    selected(s).is_some_and(|track| matches_track(s, track))
+}
+
+fn matches_track(s: &Studio, track: &Arc<Track>) -> bool {
     let Some(target) = &s.typing.target else {
         return false;
     };
-    selected(s).is_some_and(|track| {
-        Arc::ptr_eq(&target.track, track)
-            && target.keybed == keybed::eligible(s)
-            && target.rate == s.song.ctl.render_rate()
-            && target.bpm == s.song.doc().tempo().get()
-    })
+    Arc::ptr_eq(&target.track, track)
+        && target.keybed == keybed::eligible(s)
+        && target.rate == s.song.ctl.render_rate()
+        && target.bpm == s.song.doc().tempo().get()
+}
+
+/// Menu acquisition silenced the voice. Only a still-valid monitored take
+/// can retain its preparation; no keyboard or live MIDI is admitted here.
+pub(super) fn paused_take(s: &Studio, tx: &Tx) -> Option<std::time::Instant> {
+    let cutoff = s.menus.input_cutoff()?;
+    (s.performance_take.recording()
+        && !tx.text_focused()
+        && crate::midiin::monitoring(s)
+        && eligible_track(s)
+            .is_some_and(|track| s.typing.target.is_none() || matches_track(s, track)))
+    .then_some(cutoff)
 }
 
 pub fn ready(s: &Studio) -> bool {
@@ -384,6 +403,9 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
         reset_gates(s);
         s.notice="Plucked String · notes released · check pitch range or reduce simultaneous MIDI events".into();
         return true;
+    }
+    if paused_take(s, tx).is_some() {
+        return false;
     }
     let active = !tx.text_focused()
         && (keyboard_focus(s, tx) || keybed::eligible(s) || crate::midiin::monitoring(s));

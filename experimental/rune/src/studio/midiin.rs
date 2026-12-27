@@ -200,6 +200,11 @@ fn route_input(s: &mut Studio, tx: &mut Tx) -> bool {
             if events.is_empty() {
                 return Ok(false);
             }
+            if let Some(cutoff) = crate::typing::paused_take(s, tx) {
+                crate::performance_take::capture_gates(s, cutoff, events)
+                    .map_err(|err| err.to_string())?;
+                return Ok(true);
+            }
             if !crate::typing::begin(s, tx) {
                 return Ok(false);
             }

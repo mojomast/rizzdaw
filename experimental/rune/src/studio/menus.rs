@@ -143,6 +143,9 @@ impl State {
     pub fn access_keys_active(&self) -> bool {
         self.menu_keys
     }
+    pub(super) fn input_cutoff(&self) -> Option<std::time::Instant> {
+        (self.is_open() || self.access_keys_active()).then_some(self.input_until)
+    }
     pub fn close(&mut self) {
         self.open = None;
         self.appearance = false;
@@ -153,8 +156,8 @@ impl State {
 }
 
 fn claim_input(s: &mut Studio) -> std::time::Instant {
-    if s.menus.is_open() || s.menus.access_keys_active() {
-        return s.menus.input_until;
+    if let Some(cutoff) = s.menus.input_cutoff() {
+        return cutoff;
     }
     let cutoff = std::time::Instant::now();
     if s.performance_take.recording() && s.midiin.monitor {
@@ -398,10 +401,9 @@ pub fn keyboard(s: &mut Studio, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn release_input(s: &mut Studio, tx: &Tx) {
-    let cutoff = s.menus.input_until;
-    let owned = s.menus.is_open() || s.menus.access_keys_active();
+    let cutoff = s.menus.input_cutoff();
     s.menus.close();
-    if owned {
+    if let Some(cutoff) = cutoff {
         crate::performance_take::resume_after_menu(s, tx, cutoff);
     }
 }

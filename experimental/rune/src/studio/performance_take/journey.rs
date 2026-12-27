@@ -418,6 +418,45 @@ fn ready_typing_release(poll_menu: bool) -> Result<()> {
 }
 
 #[test]
+fn stop_dispatch_menu_polls_do_not_mask_reset_or_blur() -> Result<()> {
+    for reset in [false, true] {
+        let (_dir, mut rt) = sounds()?;
+        let mut writer = rt.state.midiin.input.inject("Menu interruption");
+        rt.update(|_, tx| tx.instant());
+        rt.frame(0.016);
+        click(&mut rt, "sounds-monitor");
+        start(&mut rt);
+        writer.receive(0, &[0x90, 60, 92], Instant::now());
+        click(&mut rt, "menu-file");
+        rt.update(|s, tx| {
+            assert!(s.midiin.input.injected());
+            crate::midiin::poll(s, tx);
+            typing::poll(s, tx);
+            assert!(s.performance_take.recording());
+        });
+        let cutoff = rt.state.menus.input_cutoff().unwrap();
+        assert_eq!(take(&rt).open.len(), 1);
+        if reset {
+            writer.receive(1, &[0xff], Instant::now());
+            rt.update(|s, tx| {
+                crate::midiin::poll(s, tx);
+                typing::poll(s, tx);
+            });
+            assert!(rt.state.notice.contains("reset"), "{}", rt.state.notice);
+        } else {
+            rt.window_focus(false);
+            rt.frame(0.016);
+        }
+        let review = take(&rt);
+        assert!(!review.recording && review.open.is_empty());
+        assert_eq!(review.notes.len(), 1);
+        let note = &review.notes[0];
+        assert_eq!(note.duration, (review.tick(cutoff) - note.start).max(1));
+    }
+    Ok(())
+}
+
+#[test]
 fn stop_dispatch_interrupted_snapshot_preserves_prior_notes_and_reports_loss() -> Result<()> {
     for reconnect in [false, true] {
         let (_dir, mut rt) = sounds()?;

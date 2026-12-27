@@ -351,6 +351,7 @@ pub(super) fn accept(s: &mut Studio, track: TrackId, at: Instant, events: &[Inpu
 /// take for review. Never call back into typing here: it owns that reset.
 pub(super) fn retire(s: &mut Studio, at: Instant) {
     let interrupted = s.performance_take.recording() && playback(s);
+    let at = s.menus.input_cutoff().map_or(at, |cutoff| at.min(cutoff));
     let Some(take) = s.performance_take.0.as_mut().filter(|t| t.recording) else {
         return;
     };
@@ -417,9 +418,27 @@ fn capture_stop(s: &mut Studio, tx: &rune::Tx, cutoff: Instant) -> Result<()> {
         .input
         .take_stop_gates(cutoff)
         .map_err(anyhow::Error::msg)?;
+    capture_gates(s, cutoff, events)
+}
+
+/// Reuse the ordinary poll's single drain when the menu spans frames.
+/// Delayed releases can still shorten a held note until dismissal or Stop.
+pub(super) fn capture_gates(
+    s: &mut Studio,
+    cutoff: Instant,
+    events: Vec<(Instant, Input)>,
+) -> Result<()> {
+    let take = s.performance_take.0.as_ref().context("Missing take")?;
+    ensure!(
+        take.recording && take.target.can_continue(s),
+        "Take changed"
+    );
     let take = s.performance_take.0.as_mut().context("Missing take")?;
     for (at, gate) in events {
-        if !take.remaining(at).is_zero() {
+        if at <= cutoff
+            && matches!(gate, Input::NoteOn { .. } | Input::NoteOff { .. })
+            && !take.remaining(at).is_zero()
+        {
             take.push(at, &[gate])?;
         }
     }
