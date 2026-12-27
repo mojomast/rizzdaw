@@ -269,15 +269,22 @@ fn stop_dispatch_escape_rejects_menu_tap_but_keeps_fresh_reattack() -> Result<()
         }
         send(inside, [0x90, 65, 105]);
         send(Instant::now(), [0x80, 65, 0]);
+        let late = Instant::now().duration_since(origin).as_micros() as u64;
         rt.key(Key::Escape.into());
         rt.key_up(Key::Escape.into());
         rt.frame(0.016);
         assert!(!rt.state.menus.is_open());
         assert!(rt.state.performance_take.recording(), "{}", rt.state.notice);
+        // Callback delivery can lag the device clock. Both of these packets
+        // belong to the menu despite arriving after its Escape handler.
+        writer.receive(late, &[0x90, 68, 77], Instant::now());
+        writer.receive(late, &[0x80, 68, 0], Instant::now());
         // No ordinary poll between the menu and Stop. Reuse the menu pitch
         // so a stale owner cannot eat a legitimate new attack.
-        send(Instant::now(), [0x90, 65, 93]);
-        send(Instant::now(), [0x80, 65, 0]);
+        for msg in [[0x90, 65, 93], [0x80, 65, 0]] {
+            let now = Instant::now();
+            writer.receive(now.duration_since(origin).as_micros() as u64, &msg, now);
+        }
         click(&mut rt, "stop");
         let review = take(&rt);
         assert!(!review.recording && review.open.is_empty());
@@ -312,6 +319,60 @@ fn stop_dispatch_escape_rejects_menu_tap_but_keeps_fresh_reattack() -> Result<()
         );
         assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
     }
+    Ok(())
+}
+
+#[test]
+fn stop_dispatch_escape_after_ready_typing_release_preserves_the_take() -> Result<()> {
+    let (_dir, mut rt) = sounds()?;
+    let mut writer = rt.state.midiin.input.inject("Typing boundary");
+    rt.update(|_, tx| tx.instant());
+    rt.frame(0.016);
+    click(&mut rt, "sounds-monitor");
+    start(&mut rt);
+    rt.key(key('a'));
+    rt.frame(0.016);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !typing::ready(&rt.state) {
+        anyhow::ensure!(Instant::now() < deadline, "{}", rt.state.notice);
+        rt.update(|s, tx| {
+            typing::poll(s, tx);
+        });
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    assert_eq!(take(&rt).open.len(), 1);
+    click(&mut rt, "menu-file");
+    rt.key_up(key('a'));
+    rt.frame(0.016);
+    assert!(rt.state.menus.is_open() && rt.state.performance_take.recording());
+    let menu_at = Instant::now();
+    writer.receive(0, &[0x90, 61, 79], menu_at);
+    writer.receive(0, &[0x80, 61, 0], menu_at);
+    rt.key(Key::Escape.into());
+    rt.key_up(Key::Escape.into());
+    rt.frame(0.016);
+    assert!(rt.state.performance_take.recording());
+    assert!(!typing::held_pitch(&rt.state, 60));
+    // Ordinary drain must also reject a late menu tap before voice delivery.
+    writer.receive(0, &[0x90, 62, 66], Instant::now());
+    rt.update(|s, tx| {
+        assert!(s.midiin.input.injected());
+        crate::midiin::poll(s, tx);
+        assert_eq!(crate::midiin::key_state(s, 62), (false, false));
+    });
+    let fresh = Instant::now();
+    writer.receive(
+        fresh.duration_since(menu_at).as_micros() as u64,
+        &[0x90, 67, 87],
+        fresh,
+    );
+    click(&mut rt, "stop");
+    let pitches: Vec<_> = take(&rt)
+        .notes
+        .iter()
+        .map(|n| (n.key, n.velocity))
+        .collect();
+    assert_eq!(pitches, [(60, 96), (67, 87)]);
     Ok(())
 }
 
