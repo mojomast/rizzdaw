@@ -1159,21 +1159,32 @@ impl Palette {
                     .absolute(228. * u, 4. * u),
                 );
             }
-            strip = strip
-                .child(
+            let mut nav = vec![
+                (
+                    "tracks-up",
+                    true,
                     self.control("tracks-up", "Up", 46., false, |s| s.scroll(-1))
+                        .press_on_return()
                         .label("Scroll tracks up")
                         .help("Scroll up one track")
                         .absolute(116. * u, 4. * u),
-                )
-                .child(
+                ),
+                (
+                    "tracks-down",
+                    true,
                     self.control("tracks-down", "Down", 56., false, |s| s.scroll(1))
+                        .press_on_return()
                         .label("Scroll tracks down")
                         .help("Scroll down one track")
                         .absolute(168. * u, 4. * u),
-                );
+                ),
+            ];
             if height_button {
-                strip = strip.child(s.lane_height.button(self).absolute(height_x, 4. * u));
+                nav.push((
+                    "lane-height",
+                    true,
+                    s.lane_height.button(self).absolute(height_x, 4. * u),
+                ));
             }
             if !tight && w >= (if arrange { 780. } else { 700. }) * u {
                 strip = strip.child(
@@ -1197,20 +1208,28 @@ impl Palette {
                     .absolute(if arrange { 330. } else { 252. } * u, 10. * u),
                 );
             }
-            strip = strip
-                .child(
+            nav.extend([
+                (
+                    "zoom-out",
+                    s.zoom != 1,
                     self.text_button("zoom-out", "Zoom out", 87., false, s.zoom != 1, |s| {
                         s.zoom_at(false, None)
                     })
+                    .press_on_return()
                     .absolute(w - 320. * u, 4. * u),
-                )
-                .child(
+                ),
+                (
+                    "zoom-in",
+                    s.zoom != 256,
                     self.text_button("zoom-in", "Zoom in", 80., false, s.zoom != 256, |s| {
                         s.zoom_at(true, None)
                     })
+                    .press_on_return()
                     .absolute(w - 228. * u, 4. * u),
-                )
-                .child(
+                ),
+                (
+                    "detail",
+                    true,
                     self.control(
                         "detail",
                         "Clip inspector",
@@ -1222,8 +1241,11 @@ impl Palette {
                             super::bottom::select_keep_editor(s);
                         },
                     )
+                    .press_on_return()
                     .absolute(w - 143. * u, 4. * u),
-                );
+                ),
+            ]);
+            strip = crate::timeline_tools::DockRow::Navigation.mount(s, strip, nav);
             if overview {
                 let start = if height_button {
                     height_x + 136. * u
@@ -1978,9 +2000,7 @@ impl Palette {
                         .truncate()
                         .absolute(32. * u, name_y),
                 );
-            if header_h >= 22. * u {
-                header = gutter.channel_switches(header, s, t, [switches_x, controls_y, control_h]);
-            }
+            let mut controls = Vec::with_capacity(6);
             if show_mix {
                 let left = if show_fx && !show_pan { 30. } else { 11. } * u;
                 let end = switches_x
@@ -1991,19 +2011,26 @@ impl Palette {
                     } else {
                         2.
                     } * u;
-                header = header.child(
+                controls.push((
+                    "Volume",
+                    true,
                     gutter
                         .channel_value(s, t, false, [end - left, control_h])
                         .absolute(left, controls_y),
-                );
+                ));
                 if show_pan {
-                    header = header.child(
+                    controls.push((
+                        "Pan",
+                        true,
                         gutter
                             .channel_value(s, t, true, [39. * u, control_h])
                             .absolute(switches_x - 42. * u, controls_y),
-                    );
+                    ));
                 }
                 header = header.child(gutter.lane_meter(s, track_id, header_h));
+            }
+            if header_h >= 22. * u {
+                gutter.channel_switches(&mut controls, s, t, [switches_x, controls_y, control_h]);
             }
             if show_fx {
                 let (fx_x, fx_y, fx_w) = if show_pan {
@@ -2011,7 +2038,9 @@ impl Palette {
                 } else {
                     (switches_x - 30. * u, controls_y, 28. * u)
                 };
-                header = header.child(
+                controls.push((
+                    "fx",
+                    true,
                     el().center()
                         .radius(3. * u)
                         .fill(gutter.bg)
@@ -2060,8 +2089,9 @@ impl Palette {
                             }
                         })
                         .absolute(fx_x, fx_y),
-                );
+                ));
             }
+            header = crate::timeline_tools::DockRow::Channel(track_id).mount(s, header, controls);
             body = body.child(header).child(
                 el().size(width, 1.)
                     .absolute(x, y + rh - 1.)

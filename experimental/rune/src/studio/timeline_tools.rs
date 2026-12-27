@@ -21,6 +21,91 @@ pub(super) struct State {
     selection: Option<Span>,
     dragging: Option<Span>,
     previous_zoom: Option<(usize, f32)>,
+    navigation: Option<&'static str>,
+    tools: Option<&'static str>,
+    channel: Option<(rizz_core::TrackId, &'static str)>,
+}
+
+pub(super) fn dock_focus(s: &Studio) -> bool {
+    s.page == Page::Arrange && s.forge_docked() && crate::forge::editing(s)
+}
+
+/// While editing a patch in Arrange, each surrounding control row gets one
+/// Tab stop. Move actual focus so Enter and slider keys use the same handlers
+/// as in the undocked view. Omit unavailable controls from the arrow cycle.
+#[derive(Clone, Copy)]
+pub(super) enum DockRow {
+    Navigation,
+    Tools,
+    Channel(rizz_core::TrackId),
+}
+
+impl DockRow {
+    pub(super) fn mount(
+        self,
+        s: &Studio,
+        mut parent: El,
+        items: Vec<(&'static str, bool, El)>,
+    ) -> El {
+        let current = match self {
+            Self::Navigation => s.timeline.navigation,
+            Self::Tools => s.timeline.tools,
+            Self::Channel(id) => s
+                .timeline
+                .channel
+                .filter(|(track, _)| *track == id)
+                .map(|(_, key)| key),
+        };
+        let enabled: Vec<_> = if dock_focus(s) {
+            items
+                .iter()
+                .filter(|(_, live, _)| *live)
+                .map(|(key, _, _)| *key)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let selected = current
+            .filter(|key| enabled.contains(key))
+            .or_else(|| enabled.first().copied());
+        for (key, live, mut face) in items {
+            if live && let Some(i) = enabled.iter().position(|&k| k == key) {
+                let prev = enabled[(i + enabled.len() - 1) % enabled.len()];
+                let next = enabled[(i + 1) % enabled.len()];
+                face = face.focusable(selected == Some(key)).on_key_preview(
+                    move |s: &mut Studio, event, tx| {
+                        if event.mods != rune::Mods::NONE || !dock_focus(s) {
+                            return false;
+                        }
+                        let dest = match event.key {
+                            rune::Key::Left => prev,
+                            rune::Key::Right => next,
+                            _ => return false,
+                        };
+                        let target = match self {
+                            Self::Navigation => {
+                                s.timeline.navigation = Some(dest);
+                                dest.to_owned()
+                            }
+                            Self::Tools => {
+                                s.timeline.tools = Some(dest);
+                                dest.to_owned()
+                            }
+                            Self::Channel(id) => {
+                                s.timeline.channel = Some((id, dest));
+                                format!("lane-{dest}-{id}")
+                            }
+                        };
+                        tx.focus_when_shown(target, true);
+                        tx.instant();
+                        true
+                    },
+                );
+            }
+            parent = parent.child(face);
+        }
+        parent
+    }
 }
 
 pub(super) fn mounted(s: &Studio) -> bool {
@@ -249,6 +334,7 @@ pub(super) fn strip(s: &Studio, p: &Palette, w: f32) -> El {
             |s| s.timeline.selection = None,
         ),
     ];
+    let mut tools = Vec::with_capacity(buttons.len());
     for (key, title, button_w, active, action) in buttons {
         if key == "arrange-clear" && !has_range {
             continue;
@@ -264,9 +350,10 @@ pub(super) fn strip(s: &Studio, p: &Palette, w: f32) -> El {
         if caption != title {
             button = button.label(title).help(title);
         }
-        row = row.child(button.press_on_return().absolute(x * u, 4. * u));
+        tools.push((key, true, button.press_on_return().absolute(x * u, 4. * u)));
         x += button_w + width(5., 4.);
     }
+    row = DockRow::Tools.mount(s, row, tools);
     let take_w = width(108., 90.);
     row = row.child(
         p.control("arrange-midi-take", "Record MIDI", take_w, false, |_| {})

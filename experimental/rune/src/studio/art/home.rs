@@ -120,11 +120,11 @@ impl Palette {
 
     pub(super) fn channel_switches(
         &self,
-        mut header: El,
+        controls: &mut Vec<(&'static str, bool, El)>,
         s: &Studio,
         t: &Track,
         [x, y, height]: [f32; 3],
-    ) -> El {
+    ) {
         let u = self.scale;
         let id = t.id();
         let session = s.session_id;
@@ -239,9 +239,8 @@ impl Palette {
                         .a11y_hidden(),
                 );
             }
-            header = header.child(button);
+            controls.push((letter, !disabled, button));
         }
-        header
     }
 
     pub(super) fn first_sound(&self, s: &Studio, panel: El, w: f32, h: f32) -> El {

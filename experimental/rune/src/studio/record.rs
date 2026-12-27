@@ -529,7 +529,7 @@ fn setup_blocker(s: &Studio) -> Option<String> {
         } else if s.lost {
             "Reconnect your device, then choose Retry output in Settings."
         } else {
-            "Choose a device in Settings, then select Apply output."
+            "Choose a live output in Settings, then select Apply output."
         };
         return Some(hint.into());
     }

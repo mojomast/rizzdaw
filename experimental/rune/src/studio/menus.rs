@@ -1504,7 +1504,24 @@ pub fn bar(s: &Studio, p: &Palette, w: f32) -> El {
             .key(key.clone())
             .role("menuitem")
             .label(format!("{name} menu"))
-            .focusable(true)
+            .focusable(!crate::timeline_tools::dock_focus(s) || MENUS[s.menus.bar_hot].0 == menu)
+            .on_key_preview(move |s: &mut Studio, event, tx| {
+                if !crate::timeline_tools::dock_focus(s)
+                    || s.menus.input_cutoff().is_some()
+                    || event.mods != rune::Mods::NONE
+                {
+                    return false;
+                }
+                let step = match event.key {
+                    Key::Left => MENUS.len() - 1,
+                    Key::Right => 1,
+                    _ => return false,
+                };
+                s.menus.bar_hot = (s.menus.bar_hot + step) % MENUS.len();
+                tx.focus_when_shown(trigger_key(MENUS[s.menus.bar_hot].0), true);
+                tx.instant();
+                true
+            })
             .expanded(shown)
             .has_popup(HasPopup::Menu)
             .size((rect[2] - rect[0]).max(1.), 24. * u)

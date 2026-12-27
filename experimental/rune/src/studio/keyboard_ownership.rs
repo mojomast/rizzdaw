@@ -931,6 +931,27 @@ fn forge_dock_is_one_roving_stop_and_tab_leaves_to_neighbour() -> anyhow::Result
     );
     assert!(cycle.iter().any(|k| k == "bottom-tabs"));
     assert!(cycle.iter().any(|k| k == "arrangement"));
+    for (first, second) in [
+        ("menu-file", "menu-edit"),
+        ("tracks-up", "tracks-down"),
+        ("arrange-sounds", "arrange-slice"),
+    ] {
+        focus_key(&mut rt, first);
+        assert_eq!(rt.presented_focus_key(), Some(first));
+        press_settle(&mut rt, Key::Right);
+        assert_eq!(rt.presented_focus_key(), Some(second));
+        press_settle(&mut rt, Key::Left);
+        assert_eq!(rt.presented_focus_key(), Some(first));
+    }
+    let volume = cycle
+        .iter()
+        .find(|k| k.starts_with("lane-Volume-"))
+        .unwrap();
+    focus_key(&mut rt, volume);
+    press_settle(&mut rt, Key::Right);
+    assert_ne!(rt.presented_focus_key(), Some(volume.as_str()));
+    press_settle(&mut rt, Key::Left);
+    assert_eq!(rt.presented_focus_key(), Some(volume.as_str()));
     assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
     Ok(())

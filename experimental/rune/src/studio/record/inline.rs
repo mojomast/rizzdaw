@@ -18,6 +18,31 @@ pub(super) struct Stamp {
     pub(super) recovery: Option<(usize, usize)>,
 }
 
+#[test]
+fn cancel_matches_only_the_same_capture_through_count_in() {
+    let opening = Stamp {
+        page: Page::Record,
+        session: rizz_core::ProjectId::new(),
+        revision: 4,
+        generation: 1,
+        phase: Phase::Opening,
+        target: Some(rizz_core::TrackId::new()),
+        midi_owner: None,
+        recovery: None,
+    };
+    let recording = Stamp {
+        phase: Phase::Recording,
+        ..opening
+    };
+    let rearmed = Stamp {
+        generation: 2,
+        ..recording
+    };
+    assert!(opening.action("rec-cancel") == recording.action("rec-cancel"));
+    assert!(opening.action("rec-cancel") != rearmed.action("rec-cancel"));
+    assert!(opening.action("rec-stop") != recording.action("rec-stop"));
+}
+
 impl Stamp {
     pub(super) fn new(s: &Studio, phase: Phase) -> Self {
         let take = &s.record.take;
