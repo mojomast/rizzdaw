@@ -1177,6 +1177,20 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                 .help_when_truncated(title)
                 .absolute(title_x, chrome_y + 5.0),
         );
+    // Zooming replaces the focused arrangement or dock. Only the full page
+    // owns this handoff; a dock or floating Rack can mount in the background.
+    if s.page == crate::Page::Devices && !crate::float::Panel::Devices.floated(s) {
+        panel = panel.on_mount(move |s: &mut Studio, tx| {
+            if !crate::local_keyboard(s, tx)
+                && !s.link.open
+                && !s.menus.is_open()
+                && s.tour.is_none()
+                && !tx.focus_within("fx-rack")
+            {
+                tx.focus(if master { "fx-master" } else { "fx-track" }, true);
+            }
+        });
+    }
     for (key, name, x, dest) in [
         ("fx-prev-track", "‹ Track", 196., s.track.checked_sub(1)),
         ("fx-next-track", "Track ›", 284., s.track.checked_add(1)),
@@ -2465,6 +2479,11 @@ impl Rack<'_> {
                     });
                     if added.is_some() {
                         s.fx.select(added);
+                        if tx.focus_visible() {
+                            let key = library_tile_key(kind);
+                            tx.focus(key.clone(), true);
+                            tx.scroll_into_view_in(LIBRARY_SCROLL, key);
+                        }
                     }
                 },
             )
@@ -2489,7 +2508,13 @@ impl Rack<'_> {
             bottom = y + ROW;
             grid = grid.child(add.absolute(12. + (i % columns) as f32 * 134., y + 4.));
         }
-        let mut library = el().size(width, h).fill(t.panel).radius(t.panel_radius);
+        // The first insert can add fx-flow ahead of this panel. Keep the
+        // scrollport and its focused tile attached across that sibling shift.
+        let mut library = el()
+            .key("fx-library")
+            .size(width, h)
+            .fill(t.panel)
+            .radius(t.panel_radius);
         if header > 0. {
             library = library.child(
                 text("ADD TO CHAIN")
@@ -5870,7 +5895,7 @@ mod tests {
         let (dir, mut s) = forge_fixture()?;
         s.paths.local = dir.0.join("profile");
         s.ui_zoom = 1.;
-        s.switch(crate::Page::Devices);
+        s.layout.bottom_open = false;
         let size = (1024., 576.);
         let spec = crate::AppSpec::without_init("Studio", size, crate::view);
         let mut rt = crate::studio_input(spec, s).headless_runtime(size, Env::new(true, 1.));
@@ -5881,6 +5906,24 @@ mod tests {
             rt.frame(0.016);
         };
         settle(&mut rt);
+        // The first shortcut opens the dock without stealing Arrange focus;
+        // the second zooms it and hands the keyboard to the active chain.
+        let devices = KeyEvent {
+            key: Key::Command('3'),
+            mods: Mods::CMD
+                | if cfg!(target_os = "macos") {
+                    Mods::LOGO
+                } else {
+                    Mods::CTRL
+                },
+        };
+        for expected in ["arrangement", "fx-track"] {
+            rt.key(devices.clone());
+            rt.key_up(devices.clone());
+            settle(&mut rt);
+            assert_eq!(rt.presented_focus_key(), Some(expected));
+        }
+        assert!(rt.state.page == crate::Page::Devices);
         let before = rt.state.song.doc().clone();
         let history = rt.state.song.ctl.undo_stack().undo_len();
         let master = rect(&rt, "fx-master").unwrap();
@@ -5911,9 +5954,7 @@ mod tests {
         check_tile(&mut rt, last);
         assert_eq!(rect(&rt, "fx-master"), Some(master));
 
-        // Re-enter from above while the wheel has left the first tile off-screen.
-        rt.update(|_, tx| tx.focus("fx-master", true));
-        settle(&mut rt);
+        // Tab into the library while the wheel has left the first tile off-screen.
         for _ in 0..12 {
             key_press(&mut rt, Key::Tab, false);
             if rt.presented_focus_key() == Some(first) {
@@ -5945,8 +5986,13 @@ mod tests {
         assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history + 1);
         assert!(rt.state.song.doc().master().devices().is_empty());
         assert_eq!(rt.presented_focus_key(), Some(last));
+        check_tile(&mut rt, last);
         key_press(&mut rt, Key::Tab, false);
-        assert_ne!(rt.presented_focus_key(), Some(last));
+        settle(&mut rt);
+        assert!(
+            rt.presented_focus_key()
+                .is_some_and(|k| !k.starts_with("fx-add-"))
+        );
         key_press(&mut rt, Key::Tab, true);
         settle(&mut rt);
         assert_eq!(rt.presented_focus_key(), Some(last));
