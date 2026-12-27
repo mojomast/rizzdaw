@@ -126,6 +126,104 @@ fn explicit_stop_accepts_a_complete_queued_tap_without_a_prior_poll() -> Result<
 }
 
 #[test]
+fn stop_dispatch_header_pending_tap() -> Result<()> {
+    stop_dispatch("stop", false, false)
+}
+
+#[test]
+fn stop_dispatch_header_pending_release() -> Result<()> {
+    stop_dispatch("stop", false, true)
+}
+
+#[test]
+fn stop_dispatch_menu_pending_tap() -> Result<()> {
+    stop_dispatch("stop", true, false)
+}
+
+#[test]
+fn stop_dispatch_menu_pending_release() -> Result<()> {
+    stop_dispatch("stop", true, true)
+}
+
+#[test]
+fn stop_dispatch_explicit_control() -> Result<()> {
+    stop_dispatch("arrange-midi-stop", false, false)?;
+    stop_dispatch("arrange-midi-stop", false, true)
+}
+
+fn stop_dispatch(button: &str, menu: bool, prior_attack: bool) -> Result<()> {
+    let (_dir, mut rt) = sounds()?;
+    let mut writer = rt.state.midiin.input.inject("Stop test");
+    rt.update(|_, tx| tx.instant());
+    rt.frame(0.016);
+    click(&mut rt, "sounds-monitor");
+    start(&mut rt);
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let (x, y) = rt.find(button).unwrap();
+    let origin = Instant::now() - Duration::from_millis(500);
+    let pending = rt.state.performance_take.0.as_mut().unwrap();
+    pending.origin = origin;
+    pending.device_edge = origin;
+    let ms = |n| origin + Duration::from_millis(n);
+    writer.receive(125_000, &[0x90, 60, 85], ms(125));
+    if prior_attack {
+        rt.update(|s, tx| {
+            assert!(s.midiin.input.injected());
+            crate::midiin::poll(s, tx);
+        });
+        assert_eq!(take(&rt).open.len(), 1);
+    }
+    if menu {
+        click(&mut rt, "menu-file");
+        assert!(rt.state.menus.is_open());
+    }
+    assert!(rt.state.performance_take.recording());
+    writer.receive(250_000, &[0x80, 60, 0], ms(250));
+    // Simulate an event appended between the timestamp and snapshot.
+    writer.receive(10_000_000, &[0x90, 67, 90], ms(10_000));
+    rt.pointer_down(x, y);
+    rt.frame(0.016);
+    if button == "stop" {
+        assert!(!rt.state.performance_take.recording());
+        assert!(!rt.state.menus.is_open());
+    }
+    rt.pointer_up(x, y);
+    rt.frame(0.25);
+    let review = take(&rt);
+    assert!(!review.recording && review.open.is_empty());
+    let geometry: Vec<_> = review
+        .notes
+        .iter()
+        .map(|n| (n.key, n.start, n.duration, n.velocity))
+        .collect();
+    assert_eq!(geometry, [(60, 240, 240, 85)]);
+    let notes = review.notes.clone();
+    rt.update(|s, tx| {
+        crate::midiin::poll(s, tx);
+    });
+    assert_eq!(take(&rt).notes, notes);
+    assert_eq!(crate::midiin::key_state(&rt.state, 67), (false, false));
+    rt.state.song.ctl.play()?;
+    click(&mut rt, "arrange-midi-keep");
+    assert!(
+        rt.state.notice.contains("retry Keep"),
+        "{}",
+        rt.state.notice
+    );
+    assert_eq!(take(&rt).notes, notes);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    stop_playback(&mut rt.state)?;
+    click(&mut rt, "arrange-midi-keep");
+    assert_eq!(
+        Controller::midi_grid(rt.state.selected().unwrap())?.notes,
+        notes
+    );
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    Ok(())
+}
+
+#[test]
 fn queued_play_cannot_backdate_a_held_key_to_a_refused_device_packet() -> Result<()> {
     let (_dir, mut rt) = sounds()?;
     start(&mut rt);
