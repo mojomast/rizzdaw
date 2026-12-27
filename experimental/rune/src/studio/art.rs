@@ -1486,13 +1486,12 @@ impl Palette {
         );
         body = body.child(
             el().key("ruler")
+                .help("Click to seek. Drag to select a time range on the current grid.")
                 .size(width, ruler)
                 .absolute(x, 0.)
                 .on_drag(move |s: &mut Studio, d, tx| {
-                    if d.phase == rune::Phase::Up && !d.cancelled() {
-                        s.seek((left + d.x.clamp(0., width) / ppt).round() as i64);
-                        tx.instant();
-                    }
+                    crate::timeline_tools::ruler(s, d, left, width, ppt);
+                    tx.instant();
                 }),
         );
         let mut lines = Shape::new();
@@ -1545,6 +1544,13 @@ impl Palette {
                     .size(24. * u, 24. * u)
                     .absolute(x + bx + 4. * u, 6. * u),
                 );
+            }
+        }
+        if let Some(span) = crate::timeline_tools::highlight(s) {
+            let a = ((span.start as f32 - left) * ppt).clamp(0., width);
+            let b = ((span.end as f32 - left) * ppt).clamp(0., width);
+            if b > a {
+                lines = lines.rect([a, 0., b - a, ruler - 4. * u], self.accent.alpha(0.26));
             }
         }
         if let Some((a, b)) = song.doc().loop_range() {

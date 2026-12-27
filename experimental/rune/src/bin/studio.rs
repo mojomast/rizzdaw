@@ -133,6 +133,10 @@ mod settings;
 mod stretch;
 #[path = "../studio/takes.rs"]
 mod takes;
+#[path = "../studio/time_selection.rs"]
+mod time_selection;
+#[path = "../studio/timeline_tools.rs"]
+mod timeline_tools;
 #[path = "../studio/tracks.rs"]
 mod tracks;
 use art::*;
@@ -185,6 +189,7 @@ pub struct Studio {
     stretch: stretch::State,
     browser: browser::State,
     sampler: sampler::State,
+    timeline: timeline_tools::State,
     routing: routing::State,
     commands: commands::State,
     menus: menus::State,
@@ -548,6 +553,7 @@ impl Studio {
             stretch: Default::default(),
             browser,
             sampler: Default::default(),
+            timeline: Default::default(),
             routing: Default::default(),
             commands: Default::default(),
             menus: Default::default(),
@@ -772,6 +778,7 @@ impl Studio {
     }
 
     fn stop_transport(&mut self) {
+        sampler::stop(self);
         typing::cancel(self);
         self.stop_at(0);
         browser::stop_preview(self);
@@ -780,6 +787,7 @@ impl Studio {
     }
 
     fn play_stop(&mut self) {
+        sampler::stop(self);
         if self.playing {
             typing::cancel(self);
             self.run(Controller::stop);
@@ -818,7 +826,10 @@ impl Studio {
     }
 
     fn bottom_tab_visible(&self, tab: layout::BottomTab) -> bool {
-        self.page == Page::Arrange && self.layout.bottom_open && self.layout.bottom_tab == tab
+        self.page == Page::Arrange
+            && !timeline_tools::mounted(self)
+            && self.layout.bottom_open
+            && self.layout.bottom_tab == tab
     }
 
     fn automation_visible(&self) -> bool {
@@ -1078,8 +1089,11 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
         && info
             .as_ref()
             .is_some_and(|t| !t.null_audio && !t.device_lost && !t.status.fault_reset);
+    timeline_tools::retire_hidden(s);
     finished |= browser::commit_preview(s, tx, allowed);
     finished |= takes::commit_preview(s, allowed);
+    let pad_allowed = allowed && timeline_tools::sampler_visible(s);
+    finished |= sampler::commit_preview(s, tx, pad_allowed);
     forge::poll_audition(s, tx, info.as_ref());
     match info {
         Some(info) => publish_transport(s, info, finished, tx),
@@ -1093,6 +1107,7 @@ fn preview_allowed(s: &Studio) -> bool {
 }
 
 fn revoke_previews(s: &mut Studio) {
+    sampler::stop(s);
     forge::revoke_output(s);
     browser::stop_preview(s);
     takes::revoke_preview(s);
@@ -1583,6 +1598,21 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
     if maximized {
         tree = tree.child(bottom::view(s, cx, &palette, w, avail).absolute(0., top));
     } else if matches!(s.page, Page::Arrange | Page::Edit) {
+        let strip = if home {
+            timeline_tools::strip_height(s, scale)
+        } else {
+            0.
+        };
+        if home {
+            tree = tree.child(timeline_tools::strip(s, &palette, w).absolute(0., top));
+        }
+        let top = top + strip;
+        let avail = (avail - strip).max(1.);
+        let bottom = if home && bottom > 0. {
+            s.layout.bottom_height(scale, avail)
+        } else {
+            bottom
+        };
         let arrange_h = (avail - bottom).max(1.0);
         if browser_w > 0.0 {
             tree = tree.child(
@@ -1601,11 +1631,9 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
             tree = tree.child(edit::dock(s, &palette, w, bottom).absolute(0., h - bottom - footer));
         } else if bottom > 0.0 {
             let slot_y = h - bottom - footer;
-            tree = tree.child(
-                bottom::view(s, cx, &palette, w, bottom)
-                    .motion(zone_spring())
-                    .absolute(0., slot_y),
-            );
+            let panel = timeline_tools::panel(s, &palette, w, bottom)
+                .unwrap_or_else(|| bottom::view(s, cx, &palette, w, bottom));
+            tree = tree.child(panel.motion(zone_spring()).absolute(0., slot_y));
         }
         // Splitters render last: their hit strips overlap zone edges and must win picking.
         if browser_w > 0.0 {
@@ -2102,6 +2130,13 @@ fn main() -> anyhow::Result<()> {
         min_size: Some((640., 400.)),
         poll: Some(poll),
         scenes: &[
+            ("arrange-sounds", |s| {
+                timeline_tools::show(s, timeline_tools::Tool::Sounds)
+            }),
+            ("arrange-input", |s| s.timeline.recording = true),
+            ("arrange-slice", |s| {
+                timeline_tools::show(s, timeline_tools::Tool::Sampler)
+            }),
             ("precision", |s: &mut Studio| s.set_style(Style::Precision)),
             ("instrument", |s| s.set_style(Style::Instrument)),
             ("minimal", |s| s.set_style(Style::Minimal)),

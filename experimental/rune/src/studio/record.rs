@@ -22,7 +22,6 @@ pub struct State {
     scan: Option<JoinHandle<Result<Vec<InputDevice>, String>>>,
     #[cfg(feature = "workspace-experimental")]
     timing: timing::State,
-    #[cfg(feature = "workspace-experimental")]
     generation: u64,
     #[cfg(feature = "workspace-experimental")]
     punch: Option<(f64, f64)>,
@@ -31,7 +30,6 @@ pub struct State {
 impl State {
     /// Shared header identity: a new audio arm or MIDI take can reuse the
     /// same device, track, start tick and unchanged document revision.
-    #[cfg(feature = "workspace-experimental")]
     pub(super) fn next_capture(&mut self) {
         self.generation = self.generation.wrapping_add(1);
     }
@@ -124,9 +122,9 @@ fn arm(s: &mut Studio) {
     };
     s.notice = match s.record.take.arm(&mut s.song.ctl, target) {
         Ok(()) => {
+            s.record.next_capture();
             #[cfg(feature = "workspace-experimental")]
             {
-                s.record.next_capture();
                 s.record.punch = None;
             }
             "Armed. Start will open the selected input.".into()
@@ -168,7 +166,7 @@ fn start(s: &mut Studio) {
                 s.record.punch = header::configured_punch(s);
             }
             if s.record.settings.length == Length::Manual {
-                "Input requested · Return to Record to stop".into()
+                "Input requested · Stop recording to finalize the WAV".into()
             } else {
                 "Input requested · Recording stops automatically".into()
             }
@@ -210,7 +208,7 @@ fn commit(s: &mut Studio) {
         s.select_clip(track, clip);
         s.first = track;
         s.scroll(0);
-        if !s.midiin.active() {
+        if s.page != Page::Arrange && !s.midiin.active() {
             s.switch(Page::Arrange);
         }
         s.notice = if count > 1 {
@@ -262,7 +260,7 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
         tx.wake_after(Duration::from_millis(75));
     } else if s.record.take.phase() == Phase::Ready {
         s.notice = format!(
-            "{} audio pass(es) saved · Commit or cancel in Record",
+            "{} audio pass(es) saved · Keep or cancel the take",
             s.record.take.pass()
         );
     }
@@ -297,6 +295,224 @@ pub(crate) fn location(tick: i64) -> String {
     text
 }
 
+fn target_name(s: &Studio) -> String {
+    let tracks = s.song.doc().tracks();
+    let index = match s.record.take.track() {
+        Some(id) => tracks.iter().position(|t| t.id() == id),
+        None => Some(s.track),
+    };
+    index
+        .and_then(|i| {
+            tracks.get(i).map(|t| {
+                format!(
+                    "{:02}    {}",
+                    i + 1,
+                    t.name().chars().take(28).collect::<String>()
+                )
+            })
+        })
+        .unwrap_or_else(|| "No target track".into())
+}
+
+fn start_position(s: &Studio) -> String {
+    // Arm locks only the destination. Start samples the cursor or punch range.
+    if let Some(tick) = s.record.take.tick() {
+        format!("Take start   /   {}", location(tick))
+    } else if s.record.settings.length == Length::PunchLoop {
+        s.song.doc().loop_range().map_or_else(
+            || "Punch · Set a loop range in Arrange".to_owned(),
+            |(a, b)| format!("Punch   /   {} → {}", location(a.get()), location(b.get())),
+        )
+    } else {
+        format!("Cursor start   /   {}", location(s.position))
+    }
+}
+
+fn start_blockers(s: &Studio) -> Option<String> {
+    input_blockers(s).or_else(|| {
+        (s.record.settings.length == Length::PunchLoop && s.song.doc().loop_range().is_none())
+            .then(|| "Set a loop in Arrange or change Length.".into())
+    })
+}
+
+type Action = (&'static str, &'static str, fn(&mut Studio));
+
+fn primary(
+    phase: Phase,
+    offline: bool,
+    blocked: bool,
+    length: Length,
+    passes: u16,
+) -> Option<Action> {
+    match phase {
+        Phase::Idle if !offline => Some(("rec-arm", "Arm track", arm)),
+        Phase::Armed if !blocked => Some(("rec-start", "Start recording", start)),
+        Phase::Recording if length == Length::Manual => {
+            Some(("rec-stop", "Stop recording", |s| s.record.take.stop()))
+        }
+        Phase::Ready if passes > 1 => Some(("rec-commit", "Keep takes", commit)),
+        Phase::Ready => Some(("rec-commit", "Keep take", commit)),
+        _ => None,
+    }
+}
+
+fn device_name(state: &State) -> String {
+    match state.selected() {
+        Some(i) => format!(
+            "{} · {}",
+            i + 1,
+            state.devices[i].name.chars().take(24).collect::<String>()
+        ),
+        None if state.settings.device.is_some() => "Missing input".into(),
+        None => "System default input".into(),
+    }
+}
+
+fn routes(cfg: &Settings) -> [String; 2] {
+    let first = cfg.channel + 1;
+    [
+        format!("Mono {first}"),
+        format!("Stereo {first} + {}", first + 1),
+    ]
+}
+
+fn inline_available(s: &Studio) -> bool {
+    #[cfg(feature = "workspace-experimental")]
+    if crate::workspace::menu_open(s) {
+        return false;
+    }
+    s.page == Page::Arrange
+        && s.welcome.is_none()
+        && s.prompt.is_none()
+        && !s.project_path.active()
+        && !s.commands.is_open()
+        && !s.dock.modal()
+        && !s.menus.is_open()
+        && !s.edit.context.is_open()
+        && !s.collect.reviewing()
+        && !s.link.open
+        && s.forge.replace.is_none()
+        && s.tour.is_none()
+}
+
+/// Arrangement owns placement. Reserve 44 * p.scale above the timeline.
+/// Reading the capture is passive: only an explicit Start can request input.
+pub(crate) fn inline(s: &Studio, p: &Palette, w: f32) -> El {
+    let u = p.scale;
+    let take = &s.record.take;
+    let phase = take.phase();
+    let cfg = &s.record.settings;
+    let blocked =
+        start_blockers(s).or_else(|| s.playing.then(|| "Stop playback before recording".into()));
+    let offline = s.null || s.lost || s.song.doc().tracks().get(s.track).is_none();
+    let action = primary(phase, offline, blocked.is_some(), cfg.length, take.pass());
+    let secondary: Option<Action> = match phase {
+        Phase::Idle | Phase::Finalizing => None,
+        Phase::Armed => Some(("rec-disarm", "Disarm", cancel)),
+        Phase::Unimportable => Some(("rec-dismiss", "Dismiss", cancel)),
+        _ => Some(("rec-cancel", "Cancel", cancel)),
+    };
+    let status = match phase {
+        Phase::Idle => "Audio target".into(),
+        Phase::Armed => "Armed".into(),
+        Phase::Opening if take.beats_left() > 0 => {
+            format!("Count-in · {} beats left", take.beats_left())
+        }
+        Phase::Opening => "Opening input…".into(),
+        Phase::Recording => "Recording".into(),
+        Phase::Finalizing => "Finalizing WAV…".into(),
+        Phase::Ready => format!("Saved · {} WAV(s)", take.pass()),
+        Phase::Unimportable => "WAV saved · Not imported".into(),
+    };
+    let title = format!("{status}   /   {}", target_name(s));
+    let position = start_position(s);
+    let detail = match phase {
+        Phase::Idle | Phase::Armed => blocked.unwrap_or_else(|| {
+            let route = &routes(cfg)[usize::from(cfg.stereo)];
+            format!(
+                "{} · {route}   /   {position}   /   Monitoring off",
+                device_name(&s.record)
+            )
+        }),
+        Phase::Recording => {
+            // Never substitute a transport or master level for the live input.
+            let peak = match take.progress().and_then(|(_, peaks)| peaks.last().copied()) {
+                None => "Waiting for input…".into(),
+                Some(level) if level >= 1. => "Input · Full scale".into(),
+                Some(level) if level > 0. => format!("Input {:.1} dBFS", 20. * level.log10()),
+                Some(_) => "Input · Silence".into(),
+            };
+            format!(
+                "{peak}   /   Pass {} of {}   /   {position}",
+                take.pass(),
+                cfg.passes
+            )
+        }
+        Phase::Unimportable => take
+            .import_error()
+            .unwrap_or("Review saved WAVs in Record")
+            .to_owned(),
+        Phase::Ready => format!("{position}   /   Cancel leaves WAVs on disk"),
+        _ => position,
+    };
+
+    // Bind presses to the displayed session, arm and phase. Selection is only
+    // relevant before Arm; changing lanes must never redirect a pending take.
+    let session = s.session_id;
+    let generation = s.record.generation;
+    let revision = s.song.ctl.document_revision();
+    let track = s.track;
+    let mut strip = el().key("arrange-record").size(w, 44. * u).fill(p.panel);
+    let mut x = w - 8. * u;
+    if secondary.is_some() {
+        x -= 72. * u;
+    }
+    if action.is_some() {
+        x -= 116. * u;
+    }
+    if secondary.is_some() && action.is_some() {
+        x -= 6. * u;
+    }
+    let width = (x - 18. * u).max(1.);
+    for (button, size, active) in [(action, 116., true), (secondary, 72., false)] {
+        let Some((key, label, handler)) = button else {
+            continue;
+        };
+        strip = strip.child(
+            p.control(&format!("arrange-{key}"), label, size, active, move |s| {
+                if inline_available(s)
+                    && s.session_id == session
+                    && s.record.generation == generation
+                    && s.song.ctl.document_revision() == revision
+                    && s.record.take.phase() == phase
+                    && (phase != Phase::Idle || s.track == track)
+                {
+                    handler(s);
+                }
+            })
+            .absolute(x, 8. * u),
+        );
+        x += (size + 6.) * u;
+    }
+    strip
+        .child(
+            p.label(&title, 13., 700., p.accent)
+                .key("arrange-rec-target")
+                .w(width)
+                .truncate_middle()
+                .help(title)
+                .absolute(10. * u, 4. * u),
+        )
+        .child(
+            p.label(&detail, 12., 500., p.dim)
+                .key("arrange-rec-detail")
+                .w(width)
+                .truncate_middle()
+                .help(detail)
+                .absolute(10. * u, 23. * u),
+        )
+}
+
 fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let u = p.scale;
     // Stack the waveform and timing controls below the device controls on
@@ -307,39 +523,10 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let take = &s.record.take;
     let phase = take.phase();
     let offline = s.null || s.lost;
-    let tracks = s.song.doc().tracks();
-    let index = match take.track() {
-        Some(id) => tracks.iter().position(|t| t.id() == id),
-        None => Some(s.track),
-    };
-    let name = index
-        .and_then(|i| {
-            tracks.get(i).map(|t| {
-                format!(
-                    "{:02}    {}",
-                    i + 1,
-                    t.name().chars().take(28).collect::<String>()
-                )
-            })
-        })
-        .unwrap_or_else(|| "No target track".into());
+    let name = target_name(s);
     let cfg = &s.record.settings;
-    // Arm locks only the destination. Start samples the cursor or punch range.
-    let punch = cfg.length == Length::PunchLoop;
-    let range = s.song.doc().loop_range();
-    let position = if let Some(tick) = take.tick() {
-        format!("Take start   /   {}", location(tick))
-    } else if punch {
-        range.map_or_else(
-            || "Punch · Set a loop range in Arrange".to_owned(),
-            |(a, b)| format!("Punch   /   {} → {}", location(a.get()), location(b.get())),
-        )
-    } else {
-        format!("Cursor start   /   {}", location(s.position))
-    };
-    let blockers = input_blockers(s).or_else(|| {
-        (punch && range.is_none()).then(|| "Set a loop in Arrange or change Length.".into())
-    });
+    let position = start_position(s);
+    let blockers = start_blockers(s);
     let (status, hint) = match phase {
         Phase::Idle if offline => (
             "Input unavailable",
@@ -432,17 +619,7 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             )
             .absolute(28. * u, 192. * u),
         );
-    type Action = (&'static str, &'static str, fn(&mut Studio));
-    let action: Option<Action> = match phase {
-        Phase::Idle if !offline => Some(("rec-arm", "Arm track", arm)),
-        Phase::Armed if blockers.is_none() => Some(("rec-start", "Start recording", start)),
-        Phase::Recording if cfg.length == Length::Manual => {
-            Some(("rec-stop", "Stop recording", |s| s.record.take.stop()))
-        }
-        Phase::Ready if take.pass() > 1 => Some(("rec-commit", "Keep takes", commit)),
-        Phase::Ready => Some(("rec-commit", "Keep take", commit)),
-        _ => None,
-    };
+    let action = primary(phase, offline, blockers.is_some(), cfg.length, take.pass());
     if let Some((key, label, handler)) = action {
         panel = panel.child(
             p.control(key, label, 162., true, handler)
@@ -498,24 +675,8 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         Length::Bars(n) => format!("Length: {n} bars"),
         Length::PunchLoop => "Length: Punch loop".to_owned(),
     };
-    let device = match s.record.selected() {
-        Some(i) => format!(
-            "{} · {}",
-            i + 1,
-            s.record.devices[i]
-                .name
-                .chars()
-                .take(24)
-                .collect::<String>()
-        ),
-        None if cfg.device.is_some() => "Missing input".into(),
-        None => "System default input".into(),
-    };
-    let first = cfg.channel + 1;
-    let routes = [
-        format!("Mono {first}"),
-        format!("Stereo {first} + {}", first + 1),
-    ];
+    let device = device_name(&s.record);
+    let routes = routes(cfg);
     let count = match cfg.count_bars {
         1 => "Count-in: 1 bar",
         2 => "Count-in: 2 bars",
@@ -772,6 +933,54 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inline_record_stays_on_timeline_and_respects_null_controller() -> anyhow::Result<()> {
+        use crate::{Controller, Score};
+        use rune::{Cx, Env, Runtime};
+
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let project = Controller::create(&dir.path().join("Inline.rizz"))?;
+        let mut s = Studio::new(Score::load(&project, true)?);
+        s.layout = Default::default();
+        s.paths.local = dir.path().join("profile");
+        s.switch(Page::Arrange);
+        let mut rt = Runtime::new(
+            s,
+            |s: &Studio, _: &mut Cx<Studio>| {
+                let p = Palette::new(s.style, 640., 400., 1.);
+                el().size(640., 400.)
+                    .child(inline(s, &p, 640.).absolute(0., 0.))
+                    .child(p.arrangement(s, 640., 356.).absolute(0., 44.))
+            },
+            (640., 400.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.016);
+        assert!(rt.find("arrangement").is_some());
+        assert!(rt.find("arrange-rec-arm").is_none());
+        assert!(rt.find("arrange-rec-start").is_none());
+        assert!(!rt.state.record.active() && rt.state.record.scan.is_none());
+
+        // Advertise a live output to the UI only. Real Arm must reject the
+        // null controller and must never fall through to Start or device scan.
+        rt.state.null = false;
+        rt.invalidate();
+        rt.frame(0.016);
+        assert!(rt.find("arrange-rec-arm").is_some());
+        rt.click("arrange-rec-arm");
+        rt.frame(0.016);
+        assert!(
+            rt.state.notice.contains("live audio device"),
+            "{}",
+            rt.state.notice
+        );
+        assert!(rt.state.page == Page::Arrange);
+        assert!(rt.find("arrangement").is_some());
+        assert!(rt.find("arrange-rec-start").is_none());
+        assert!(!rt.state.record.active() && rt.state.record.scan.is_none());
+        Ok(())
+    }
 
     #[cfg(feature = "workspace-experimental")]
     #[test]

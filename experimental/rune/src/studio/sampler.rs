@@ -2,7 +2,10 @@
 use super::{Page, Palette, Studio};
 use rizz_core::{ClipId, MediaId};
 use rizz_engine::rack::Rack;
+use rizz_media::DecodedBuffer;
+use rizzdaw_rune::controller::browser_preview::Audition;
 use rune::{El, Shape, canvas, el};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Source {
@@ -99,6 +102,9 @@ pub struct State {
     swing: u8,
     steps: [Option<Strike>; 16],
     drag_edge: Option<usize>,
+    preview: Option<Source>,
+    pending: Option<Arc<DecodedBuffer>>,
+    output: Audition,
 }
 
 impl Default for State {
@@ -117,6 +123,9 @@ impl Default for State {
             swing: 0,
             steps: ordered(),
             drag_edge: None,
+            preview: None,
+            pending: None,
+            output: Audition::default(),
         }
     }
 }
@@ -180,6 +189,241 @@ impl State {
         }
         Ok(rack)
     }
+}
+
+fn selected_region(s: &Studio) -> anyhow::Result<(Source, Arc<DecodedBuffer>)> {
+    let clip = s
+        .selected()
+        .ok_or_else(|| anyhow::anyhow!("Select an audio clip to play slices"))?;
+    let ticks = crate::timeline_tools::selection(s).map(|r| r.start..r.end);
+    let (audio, range) = s.song.ctl.sampler_selection(clip.id(), ticks)?;
+    Ok((
+        Source {
+            clip: clip.id(),
+            media: clip.media(),
+            offset: range.start,
+            frames: range.len(),
+        },
+        audio,
+    ))
+}
+
+// Match the single-pad print path: the Rack reads one of sixteen equal slots
+// and applies the pad's pitch, gain, envelope and de-click ramps itself.
+fn render_hit(s: &Studio, source: Source, pad: usize) -> anyhow::Result<DecodedBuffer> {
+    let (current, audio) = selected_region(s)?;
+    anyhow::ensure!(source == current, "Sampler source changed");
+    let a = &s.sampler;
+    let cuts = a.boundaries(source);
+    let width = cuts[pad + 1] - cuts[pad];
+    anyhow::ensure!(
+        width <= 187_500,
+        "Trim slices to at most 187,500 frames each"
+    );
+    let mut bank = vec![[0.; 2]; 16 * width];
+    let slot = &mut bank[pad * width..(pad + 1) * width];
+    let start = source.offset + cuts[pad];
+    let left = audio.channel(0);
+    let right = audio.channel(usize::from(audio.num_channels() > 1));
+    for (i, frame) in slot.iter_mut().enumerate() {
+        *frame = [left[start + i], right[start + i]];
+    }
+    if a.reverse[pad] {
+        slot.reverse();
+    }
+    let rate = audio.sample_rate();
+    let pcm = a
+        .rack()?
+        .hit(pad, rate, Some(&bank))
+        .map_err(anyhow::Error::msg)?;
+    let (left, right) = pcm.into_iter().map(|[l, r]| (l, r)).unzip();
+    DecodedBuffer::new(vec![left, right], rate).ok_or_else(|| anyhow::anyhow!("Invalid pad audio"))
+}
+
+pub(super) fn stop(s: &mut Studio) {
+    s.sampler.pending = None;
+    s.sampler.preview = None;
+    s.sampler.output.stop();
+}
+
+fn audition(s: &mut Studio, source: Source, pad: usize) {
+    stop(s);
+    match render_hit(s, source, pad) {
+        Ok(buffer) => {
+            s.sampler.pad = pad;
+            if crate::preview_allowed(s) || cfg!(test) {
+                s.sampler.preview = Some(source);
+                s.sampler.pending = Some(Arc::new(buffer));
+            } else {
+                s.notice = "Pad rendered · audio output unavailable".into();
+            }
+        }
+        Err(e) => s.notice = e.to_string(),
+    }
+}
+
+// As with Takes, only open the independent output after the transport poll.
+pub(super) fn commit_preview(s: &mut Studio, tx: &mut rune::Tx, allowed: bool) -> bool {
+    let Some(source) = s.sampler.preview else {
+        return false;
+    };
+    if !allowed
+        || cfg!(test)
+        || std::env::var_os("RIZZ_TEST_HEADLESS").as_deref() == Some(std::ffi::OsStr::new("1"))
+        || s.page != Page::Arrange
+        || s.prompt.is_some()
+        || !selected_region(s).is_ok_and(|(current, _)| current == source)
+    {
+        stop(s);
+        return true;
+    }
+    if let Some(buffer) = s.sampler.pending.take() {
+        let frames = buffer.frames();
+        if let Err(e) = s.sampler.output.play(buffer, false, 0.8, 0, frames) {
+            s.notice = format!("Pad output unavailable: {e}");
+            stop(s);
+            return true;
+        }
+    }
+    s.sampler.output.poll();
+    if s.sampler.output.is_playing() {
+        tx.wake_after(std::time::Duration::from_millis(32));
+        false
+    } else {
+        stop(s);
+        true
+    }
+}
+
+/// Arrange strip: 528 × 76 logical points, or 320 × 144 with wrapped rows.
+pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
+    let u = p.scale;
+    let mut panel = el().key("inline-sampler").size(w, h).fill(p.panel);
+    let source = match selected_region(s) {
+        Ok((source, _)) => source,
+        Err(e) => {
+            return panel.child(
+                p.label(e.to_string(), 12., 650., p.dim)
+                    .w((w - 16. * u).max(0.))
+                    .truncate()
+                    .absolute(8. * u, 12. * u),
+            );
+        }
+    };
+    let a = &s.sampler;
+    let wide = w >= 528. * u;
+    let columns = if wide { 16 } else { 8 };
+    let pitch = (w / u - 12.) / columns as f32;
+    for i in 0..16 {
+        panel = panel.child(
+            p.control(
+                &format!("inline-sampler-pad-{i}"),
+                &format!("{:02}", i + 1),
+                pitch - 4.,
+                a.pad == i,
+                move |s| audition(s, source, i),
+            )
+            .label(format!("Play slice {}", i + 1))
+            .press_on_return()
+            .absolute(
+                (8. + (i % columns) as f32 * pitch) * u,
+                (8. + (i / columns) as f32 * 34.) * u,
+            ),
+        );
+    }
+    let cuts = a.boundaries(source);
+    let y = if wide { 42. } else { 76. } * u;
+    for (k, name) in ["Start", "End"].into_iter().enumerate() {
+        let edge = a.pad + k;
+        let x = 8. + k as f32 * 154.;
+        panel = panel.child(
+            p.label(format!("{name} {}", cuts[edge]), 12., 650., p.ink)
+                .absolute((x + 32.) * u, y + 6. * u),
+        );
+        for (forward, sign, dx) in [(false, "−", 0.), (true, "+", 120.)] {
+            panel = panel.child(
+                p.control(
+                    &format!("inline-sampler-cut-{k}-{forward}"),
+                    sign,
+                    28.,
+                    false,
+                    move |s| s.sampler.move_cut(source, edge, forward),
+                )
+                .label(format!("{name} {sign} {} frames", a.nudge))
+                .press_on_return()
+                .absolute((x + dx) * u, y),
+            );
+        }
+    }
+    let y = if wide { y } else { y + 34. * u };
+    let at = s.position;
+    let session = s.session_id;
+    let revision = s.song.ctl.document_revision();
+    let info = format!(
+        "Raw source · {} frames · before fades, gain and effects",
+        source.frames
+    );
+    if h >= y + 62. * u {
+        panel = panel.child(
+            p.label(info, 11., 550., p.dim)
+                .w(w - 16. * u)
+                .truncate()
+                .absolute(8. * u, y + 34. * u),
+        );
+    }
+    panel
+        .child(
+            p.control(
+                "inline-sampler-stop",
+                "Stop pad",
+                84.,
+                a.preview.is_some(),
+                stop,
+            )
+            .press_on_return()
+            .absolute(w - 194. * u, y),
+        )
+        .child(
+            p.control("inline-sampler-print", "Place pad", 96., false, move |s| {
+                stop(s);
+                if s.record.active() || s.automation.active() || crate::forge::pending(s) {
+                    s.notice = "Finish the current pass or draft before placing a pad".into();
+                } else if s.session_id == session
+                    && revision == s.song.ctl.document_revision()
+                    && s.position == at
+                    && !s.playing
+                    && selected_region(s).is_ok_and(|(current, _)| current == source)
+                {
+                    let rack = s.sampler.rack();
+                    let pad = s.sampler.pad;
+                    let reverse = s.sampler.reverse;
+                    let ticks = crate::timeline_tools::selection(s).map(|r| r.start..r.end);
+                    let cuts = s.sampler.boundaries(source);
+                    s.run(|ctl| {
+                        ctl.place_sampler_cuts(
+                            source.clip,
+                            &rack?,
+                            Some(pad),
+                            cuts,
+                            reverse,
+                            Some((ticks, at)),
+                        )
+                        .map(|_| ())
+                    });
+                    if s.notice.is_empty() {
+                        s.notice =
+                            format!("Pad {} printed at tick {at} · Undo removes it", pad + 1);
+                    }
+                } else {
+                    s.notice = "Stop and check the playhead and source before placing a pad".into();
+                }
+            })
+            .help(format!(
+                "Print this pad to the source track at playhead tick {at}"
+            ))
+            .press_on_return()
+            .absolute(w - 104. * u, y),
+        )
 }
 
 fn print(s: &mut Studio, source: Source, single: bool) {
@@ -888,6 +1132,43 @@ mod tests {
             offset: range.start,
             frames: range.len(),
         })
+    }
+
+    #[test]
+    fn inline_first_click_renders_the_pad_and_stop_cancels_without_printing() -> anyhow::Result<()>
+    {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/night-market/Night Market.rizz.json");
+        let mut s = Studio::new(crate::Score::load(&path, true)?);
+        assert!(select_audio_clip(&mut s));
+        let before = s.song.doc().clone();
+        let src = source(&s)?;
+        let mut rt = Runtime::new(
+            s,
+            |s, _: &mut Cx<Studio>| {
+                let p = Palette::new(s.style, 1100., 620., 1.);
+                inline_view(s, &p, 800., 80.)
+            },
+            (800., 80.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        rt.click("inline-sampler-pad-5");
+        rt.frame(0.016);
+        assert_eq!(rt.state.sampler.pad, 5);
+        let frames = rt.state.sampler.pending.as_ref().unwrap().frames();
+        assert_eq!(frames, src.even()[6] - src.even()[5]);
+        rt.click("inline-sampler-cut-0-true");
+        rt.frame(0.016);
+        rt.click("inline-sampler-pad-5");
+        rt.frame(0.016);
+        assert!(rt.state.sampler.pending.as_ref().unwrap().frames() < frames);
+        rt.click("inline-sampler-stop");
+        rt.frame(0.016);
+        assert!(rt.state.sampler.pending.is_none());
+        assert!(rt.state.page == Page::Arrange);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
     }
 
     #[test]

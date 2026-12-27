@@ -227,6 +227,7 @@ impl Studio {
             return;
         }
         if self.page != page {
+            crate::timeline_tools::close(self);
             if self.page == Page::Plugins {
                 self.plugins.interrupt();
             }

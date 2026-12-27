@@ -4855,3 +4855,5 @@ mod tests {
         assert_eq!(segments.last(), Some(&leaf));
     }
 }
+#[path = "browser_forge/sounds.rs"]
+pub(crate) mod forge_sounds;

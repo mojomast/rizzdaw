@@ -26,6 +26,7 @@ pub fn toggle(s: &mut Studio) {
     if !can_leave(s) {
         return;
     }
+    crate::timeline_tools::close(s);
     let closing_mixer = s.layout.bottom_open && s.layout.bottom_tab == BottomTab::Mixer;
     s.layout.bottom_open = !s.layout.bottom_open;
     if closing_mixer && !s.layout.bottom_open {
@@ -38,7 +39,9 @@ pub fn select(s: &mut Studio, tab: BottomTab) {
     if !can_leave(s) {
         return;
     }
-    let was = s.layout.bottom_open && s.layout.bottom_tab == tab;
+    let was =
+        !crate::timeline_tools::mounted(s) && s.layout.bottom_open && s.layout.bottom_tab == tab;
+    crate::timeline_tools::close(s);
     s.layout.bottom_tab = tab;
     s.bottom_tab_cursor = None;
     s.layout.bottom_open = true;
@@ -246,6 +249,7 @@ pub fn select_keep_editor(s: &mut Studio) {
     if !can_leave(s) {
         return;
     }
+    crate::timeline_tools::close(s);
     if s.layout.bottom_open && s.layout.bottom_tab == BottomTab::Editor {
         s.layout.bottom_open = false;
     } else {
