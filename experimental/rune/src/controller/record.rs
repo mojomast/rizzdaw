@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 // The shared worker's own unit tests depend on the desktop composition root.
 // Rune library tests inject a deterministic input instead of opening hardware.
+#[cfg(test)]
+mod arrangement_markers;
 #[cfg(not(test))]
 mod native;
 

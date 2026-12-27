@@ -2,6 +2,8 @@
 //! track name follows the instrument in the same verified snapshot.
 
 use super::*;
+#[path = "add_live.rs"]
+mod add_live;
 use rizz_engine::forge_score::LIVE_MIDI_KEY as LIVE_KEY;
 
 const NAMING: &str = "org.rizzdaw.forge.naming";
