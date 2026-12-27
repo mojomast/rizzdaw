@@ -487,6 +487,98 @@ fn menu_boundary_stop(access_button: Option<&str>) -> Result<()> {
 }
 
 #[test]
+fn stop_dispatch_menu_pedal_cannot_sustain_a_new_tap() -> Result<()> {
+    pedal_gap(false, false)
+}
+
+#[test]
+fn stop_dispatch_delayed_menu_pedal_cannot_extend_a_tap_at_stop() -> Result<()> {
+    pedal_gap(true, false)
+}
+
+#[test]
+fn stop_dispatch_menu_pedal_cannot_latch_live_keys_after_stop() -> Result<()> {
+    pedal_gap(true, true)
+}
+
+fn pedal_gap(delayed: bool, stop_in_menu: bool) -> Result<()> {
+    let (_dir, mut rt) = sounds()?;
+    let mut writer = rt.state.midiin.input.inject("Menu pedal");
+    rt.update(|_, tx| tx.instant());
+    rt.frame(0.016);
+    click(&mut rt, "sounds-monitor");
+    start(&mut rt);
+    let drain = |rt: &mut Runtime<Studio>| {
+        rt.update(|s, tx| {
+            assert!(s.midiin.input.injected());
+            crate::midiin::poll(s, tx);
+            typing::poll(s, tx);
+            poll(s, tx);
+        });
+    };
+    let origin = Instant::now();
+    writer.receive(0, &[0x90, 60, 85], origin);
+    writer.receive(0, &[0x80, 60, 0], origin);
+    click(&mut rt, "menu-file");
+    assert!(rt.state.menus.is_open());
+    let inside = origin.elapsed().as_micros() as u64;
+    if !delayed {
+        writer.receive(inside, &[0xb0, 64, 127], Instant::now());
+        drain(&mut rt);
+    }
+    if stop_in_menu {
+        click(&mut rt, "stop");
+    } else {
+        rt.key(Key::Escape.into());
+        rt.key_up(Key::Escape.into());
+        rt.frame(0.016);
+    }
+    assert_eq!(rt.state.performance_take.recording(), !stop_in_menu);
+    if delayed {
+        writer.receive(inside, &[0xb0, 64, 127], Instant::now());
+    }
+    let tap = origin.elapsed().as_micros() as u64;
+    writer.receive(tap, &[0x90, 65, 93], Instant::now());
+    writer.receive(tap, &[0x80, 65, 0], Instant::now());
+    let mut send = |bytes: [u8; 3]| {
+        let now = Instant::now();
+        writer.receive(now.duration_since(origin).as_micros() as u64, &bytes, now);
+    };
+    if delayed && !stop_in_menu {
+        // Leave a measurable rest before Stop with no intervening drain.
+        std::thread::sleep(Duration::from_millis(30));
+        click(&mut rt, "stop");
+        assert_eq!(take(&rt).notes.len(), 2);
+        assert_eq!(take(&rt).notes[1].duration, 1);
+    } else {
+        drain(&mut rt);
+        assert_eq!(crate::midiin::key_state(&rt.state, 65), (false, false));
+        assert!(take(&rt).open.is_empty());
+    }
+    // A legitimate pedal gesture after the gap must still defer its release.
+    send([0xb0, 64, 127]);
+    send([0x90, 67, 89]);
+    send([0x80, 67, 0]);
+    drain(&mut rt);
+    assert_eq!(crate::midiin::key_state(&rt.state, 67), (false, true));
+    send([0xb0, 64, 0]);
+    drain(&mut rt);
+    assert_eq!(crate::midiin::key_state(&rt.state, 67), (false, false));
+    assert!(take(&rt).open.is_empty());
+    assert_eq!(
+        take(&rt).notes.len(),
+        if stop_in_menu {
+            1
+        } else if delayed {
+            2
+        } else {
+            3
+        }
+    );
+    Ok(())
+}
+
+#[test]
 fn stop_dispatch_menu_polls_do_not_follow_disconnect_or_track_change() -> Result<()> {
     for disconnect in [false, true] {
         let (_dir, mut rt) = sounds()?;
