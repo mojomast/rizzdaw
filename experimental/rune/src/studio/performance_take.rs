@@ -394,16 +394,50 @@ pub(super) fn stop(s: &mut Studio) {
     }
 }
 
+fn capture_stop(s: &mut Studio, tx: &rune::Tx, cutoff: Instant) -> Result<()> {
+    if !s.midiin.monitor {
+        return Ok(());
+    }
+    let target = s
+        .performance_take
+        .0
+        .as_ref()
+        .context("Missing take")?
+        .target;
+    ensure!(
+        target.can_continue(s)
+            && crate::midiin::monitoring(s)
+            && crate::typing::stop_eligible(s, tx),
+        "MIDI input or focus changed"
+    );
+    // The live route can prepare or enqueue a voice. A Stop snapshot belongs
+    // solely to this take, including when its first attack is still queued.
+    let events = s
+        .midiin
+        .input
+        .take_stop_gates(cutoff)
+        .map_err(anyhow::Error::msg)?;
+    let take = s.performance_take.0.as_mut().context("Missing take")?;
+    for (at, gate) in events {
+        if !take.remaining(at).is_zero() {
+            take.push(at, &[gate])?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn finish_input(s: &mut Studio, tx: &mut rune::Tx) {
     let cutoff = Instant::now();
-    let Some(take) = s.performance_take.0.as_ref().filter(|t| t.recording) else {
+    if !s.performance_take.recording() {
         return;
-    };
-    if take.target.can_continue(s) {
-        crate::midiin::finish_monitor_batch(s, tx, cutoff);
     }
+    s.song.ctl.panic_monitor();
+    let result = capture_stop(s, tx, cutoff);
     retire(s, cutoff);
     crate::typing::reset_gates(s);
+    if let Err(err) = result {
+        s.notice = format!("MIDI interrupted · {err} · {}", s.notice);
+    }
 }
 
 pub(super) fn cancel(s: &mut Studio) {

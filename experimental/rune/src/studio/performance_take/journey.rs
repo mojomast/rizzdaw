@@ -224,6 +224,45 @@ fn stop_dispatch(button: &str, menu: bool, prior_attack: bool) -> Result<()> {
 }
 
 #[test]
+fn stop_dispatch_interrupted_snapshot_preserves_prior_notes_and_reports_loss() -> Result<()> {
+    for reconnect in [false, true] {
+        let (_dir, mut rt) = sounds()?;
+        let mut writer = rt.state.midiin.input.inject("Stop loss");
+        rt.update(|_, tx| tx.instant());
+        rt.frame(0.016);
+        click(&mut rt, "sounds-monitor");
+        start(&mut rt);
+        rt.key(key('a'));
+        rt.frame(0.016);
+        rt.key_up(key('a'));
+        rt.frame(0.016);
+        let original = take(&rt).notes.clone();
+        assert_eq!(original.len(), 1);
+        if reconnect {
+            writer = rt.state.midiin.input.inject("Stop loss");
+        }
+        writer.receive(0, &[0x90, 62, 91], Instant::now());
+        if !reconnect {
+            writer.receive(1, &[0xff], Instant::now());
+        }
+        click(&mut rt, "stop");
+        assert!(
+            rt.state.notice.contains("MIDI interrupted"),
+            "{}",
+            rt.state.notice
+        );
+        assert!(!take(&rt).recording);
+        assert_eq!(take(&rt).notes, original);
+        click(&mut rt, "arrange-midi-keep");
+        assert_eq!(
+            Controller::midi_grid(rt.state.selected().unwrap())?.notes,
+            original
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn queued_play_cannot_backdate_a_held_key_to_a_refused_device_packet() -> Result<()> {
     let (_dir, mut rt) = sounds()?;
     start(&mut rt);

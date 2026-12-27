@@ -174,6 +174,11 @@ pub fn ready(s: &Studio) -> bool {
     s.typing.ready && matches(s)
 }
 
+/// A pending first tap need not have prepared a voice. Never start one at Stop.
+pub(super) fn stop_eligible(s: &Studio, tx: &Tx) -> bool {
+    !tx.text_focused() && selected(s).is_some() && (s.typing.target.is_none() || matches(s))
+}
+
 pub fn warming(s: &Studio) -> bool {
     s.typing.preparing.is_some() && matches(s)
 }

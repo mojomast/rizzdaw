@@ -1620,7 +1620,7 @@ pub fn overlay(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 (left..right).contains(&p.window_x) && (top..bottom).contains(&p.window_y)
             }) {
                 dismiss(s, tx, false);
-                s.stop_transport();
+                s.stop_from_ui(tx);
                 return;
             }
             let hit = tx.press_point().and_then(|point| {
