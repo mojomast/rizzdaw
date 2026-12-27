@@ -9,7 +9,7 @@ impl DocumentController {
     /// `at` is the absolute arrangement tick of frame zero. Supply half-open
     /// stereo *frame* ranges relative to the captured region, in pad order,
     /// before any rack padding, tuning or reversal. `frames` bounds the region;
-    /// the groove runs from frame zero through the final pad's release.
+    /// the selected span includes any rest after the final pad's release.
     ///
     /// Returned starts are relative to `at` for `record_midi`. As in the
     /// sampler's default slice mapping, pad 1 is middle C. These are trigger
@@ -21,6 +21,17 @@ impl DocumentController {
         frames: usize,
         slices: &[Range<usize>; 16],
     ) -> Result<Vec<MidiNote>> {
+        self.groove_with_span(at, rate, frames, slices)
+            .map(|(notes, _)| notes)
+    }
+
+    fn groove_with_span(
+        &self,
+        at: i64,
+        rate: u32,
+        frames: usize,
+        slices: &[Range<usize>; 16],
+    ) -> Result<(Vec<MidiNote>, i64)> {
         ensure!(at >= 0, "Place the groove at or after the song start");
         ensure!(
             (8_000..=192_000).contains(&rate) && (16..=MAX_FRAMES).contains(&frames),
@@ -86,7 +97,9 @@ impl DocumentController {
             });
             (previous_frame, previous_tick) = (slice.end, off);
         }
-        Ok(notes)
+        // Use the same absolute clock as the note edges. Never synthesize a
+        // dummy note to preserve the end of a loop or reserve its final bar.
+        Ok((notes, tick(frames)? - at))
     }
 
     /// Commit all sixteen notes in one normal MIDI take. Clipboard paste would
@@ -99,8 +112,8 @@ impl DocumentController {
         frames: usize,
         slices: &[Range<usize>; 16],
     ) -> Result<ClipId> {
-        let notes = self.sampler_groove_notes(at, rate, frames, slices)?;
-        self.record_midi(target, at, notes)
+        let (notes, span) = self.groove_with_span(at, rate, frames, slices)?;
+        self.record_midi_span(target, at, notes, span)
     }
 }
 
@@ -114,6 +127,45 @@ mod tests {
         let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
         let path = DocumentController::create(&dir.path().join("Groove.rizz"))?;
         Ok((dir, DocumentController::open(path, true)?))
+    }
+
+    #[test]
+    fn second_bar_rest_remains_part_of_the_editable_loop() -> Result<()> {
+        let (_dir, mut ctl) = session()?;
+        ctl.set_tempo(120.)?;
+        let id = ctl.add_track("Chops")?;
+        let before = ctl.project().clone();
+        let slices = std::array::from_fn(|i| i * 6000..(i + 1) * 6000);
+        let clip = ctl.record_sampler_groove(id, 15360, 48000, 192000, &slices)?;
+        let track = ctl.project().track(id).unwrap();
+        let result = track.clip(clip).unwrap();
+        let grid = DocumentController::editable_midi_grid(track, result)?;
+        assert_eq!(grid.notes.len(), 16);
+        assert_eq!(grid.notes.last().unwrap().start, 3600);
+        assert_eq!(result.start(), Ticks(15360));
+        assert_eq!(result.end(), Ticks(23040), "bar six is a deliberate rest");
+        assert_eq!(grid.bars, 2);
+        assert!(ctl.undo()?);
+        assert!(Arc::ptr_eq(&before, ctl.project()));
+        assert!(
+            ctl.record_sampler_groove(id, 15360, 48000, 1_536_001, &slices)
+                .is_err()
+        );
+        assert!(Arc::ptr_eq(&before, ctl.project()));
+        assert!(ctl.redo()?);
+        assert!(
+            ctl.record_sampler_groove(id, 19200, 48000, 96000, &slices)
+                .is_err()
+        );
+        let cold = DocumentController::open(ctl.save_copy()?, true)?;
+        let owner = cold.project().track(id).unwrap();
+        let restored = owner.clip(clip).unwrap();
+        assert_eq!(restored.end(), Ticks(23040));
+        assert_eq!(
+            DocumentController::editable_midi_grid(owner, restored)?.notes,
+            grid.notes
+        );
+        Ok(())
     }
 
     #[test]
