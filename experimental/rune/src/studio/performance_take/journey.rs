@@ -180,6 +180,16 @@ fn stop_dispatch(button: &str, menu: bool, prior_attack: bool) -> Result<()> {
     }
     assert!(rt.state.performance_take.recording());
     writer.receive(250_000, &[0x80, 60, 0], ms(250));
+    if menu {
+        // The older pair belongs to the instrument. Dismissing the menu to
+        // reach Stop cannot grant ownership of this later attack retroactively.
+        let now = Instant::now();
+        writer.receive(
+            now.duration_since(origin).as_micros() as u64,
+            &[0x90, 65, 99],
+            now,
+        );
+    }
     // Simulate an event appended between the timestamp and snapshot.
     writer.receive(10_000_000, &[0x90, 67, 90], ms(10_000));
     rt.pointer_down(x, y);
