@@ -435,6 +435,33 @@ pub(super) struct PadDrag {
 }
 
 impl PadDrag {
+    // A redraw may replace the release callback while the pointer is down.
+    // Retire the old hit target when the source, pad or destination changes.
+    fn scoped(
+        self,
+        action: &str,
+        destination: impl std::fmt::Debug,
+        width: f32,
+        u: f32,
+        face: El,
+    ) -> El {
+        let source = self.source;
+        el().key(format!(
+            "{action}-{}-{}-{}-{}-{}-{}-{}-{:?}-{:?}-{destination:?}",
+            self.session,
+            self.revision,
+            source.clip,
+            source.media,
+            source.offset,
+            source.frames,
+            self.pad,
+            self.cuts,
+            self.shape
+        ))
+        .size(width * u, 28. * u)
+        .child(face.absolute(0., 0.))
+    }
+
     fn capture(s: &Studio, source: Source, pad: usize) -> Self {
         let a = &s.sampler;
         Self {
@@ -682,6 +709,7 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         let target = target.map(|(_, t)| t.id());
         let rate = audio.sample_rate();
         panel = panel.child(
+            hit.scoped("cuts", (choice, target, at), 116., u,
             p.control_tx("sampler-midi-groove", "Cuts → MIDI", 116., false, move |s, tx| {
                 if tx.key_repeat() {
                     return;
@@ -718,7 +746,7 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .label("Cuts to MIDI: add 16 editable trigger notes at the playhead using the Forge instrument. Original mix unchanged.")
             .help("Copy cut timing only (C4–D#5). MIDI uses the track instrument. The original can still play alongside it. Solo the MIDI track to hear it alone.")
             .disabled(target.is_none())
-            .press_on_return()
+            .press_on_return())
             .absolute(468. * u, y),
         );
         if let Some(owner) = kit_owner {
@@ -868,7 +896,7 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .absolute(w - actions * u, y),
         )
         .child(
-            p.control_tx(
+            hit.scoped("place", (s.track, at), place - 8., u, p.control_tx(
                 "inline-sampler-print",
                 label,
                 place - 8.,
@@ -890,7 +918,7 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .help(format!(
                 "Print one-shot audio on the source track at tick {at}. Loop previews are excluded."
             ))
-            .press_on_return()
+            .press_on_return())
             .absolute(w - place * u, y),
         )
 }
@@ -1519,20 +1547,34 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .absolute(20. * u, print_y + 14. * u),
         )
         .child(
-            p.control("sampler-print-pad", "Print pad", 112., false, move |s| {
-                print(s, draft, true)
-            })
-            .help("Append the selected pad as audio at full velocity.")
-            .press_on_return()
-            .absolute(w - 272. * u, print_y),
+            draft
+                .scoped(
+                    "print-pad",
+                    s.track,
+                    112.,
+                    u,
+                    p.control("sampler-print-pad", "Print pad", 112., false, move |s| {
+                        print(s, draft, true)
+                    })
+                    .help("Append the selected pad as audio at full velocity.")
+                    .press_on_return(),
+                )
+                .absolute(w - 272. * u, print_y),
         )
         .child(
-            p.control("sampler-print-bar", "Print bar", 130., true, move |s| {
-                print(s, draft, false)
-            })
-            .help("Append one bar of audio using the step velocities, repeats and swing.")
-            .press_on_return()
-            .absolute(w - 150. * u, print_y),
+            draft
+                .scoped(
+                    "print-bar",
+                    s.track,
+                    130.,
+                    u,
+                    p.control("sampler-print-bar", "Print bar", 130., true, move |s| {
+                        print(s, draft, false)
+                    })
+                    .help("Append one bar of audio using the step velocities, repeats and swing.")
+                    .press_on_return(),
+                )
+                .absolute(w - 150. * u, print_y),
         )
 }
 
@@ -1908,6 +1950,17 @@ mod tests {
             rt.state.notice
         );
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.pointer_down(x, y);
+        rt.update(|s, _| s.sampler.groove_track = Some(first));
+        rt.frame(0.016);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        assert!(
+            Arc::ptr_eq(&before, rt.state.song.doc()),
+            "retargeted after redraw"
+        );
+        rt.update(|s, _| s.sampler.groove_track = Some(second));
+        rt.frame(0.016);
         rt.state.song.ctl.play()?;
         assert!(rt.state.song.ctl.playback_pending_or_active() && !rt.state.playing);
         rt.click("sampler-midi-groove");

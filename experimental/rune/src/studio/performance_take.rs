@@ -515,7 +515,8 @@ fn capture_stop(s: &mut Studio, tx: &rune::Tx, cutoff: Instant) -> Result<()> {
     ensure!(
         target.can_continue(s)
             && crate::midiin::monitoring(s)
-            && crate::typing::stop_eligible(s, tx),
+            && (crate::typing::stop_eligible(s, tx)
+                || crate::typing::paused_take(s, tx) == Some(cutoff)),
         "MIDI input or focus changed"
     );
     // The live route can prepare or enqueue a voice. A Stop snapshot belongs

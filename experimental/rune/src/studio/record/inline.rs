@@ -41,6 +41,20 @@ impl Stamp {
         super::controls_available(s) && self == Self::new(s, s.record.take.phase())
     }
 
+    // Only Cancel has the same meaning on either side of the count-in.
+    // Keep the generation, destination and every other ownership check.
+    fn action(mut self, key: &str) -> Self {
+        if key == "rec-cancel" && self.phase == Phase::Opening {
+            self.phase = Phase::Recording;
+        }
+        self
+    }
+
+    pub(super) fn current_action(self, s: &Studio, key: &str) -> bool {
+        super::controls_available(s)
+            && self.action(key) == Self::new(s, s.record.take.phase()).action(key)
+    }
+
     pub(super) fn setup(self, s: &Studio) -> bool {
         matches!(self.phase, Phase::Idle | Phase::Armed) && s.record.scan.is_none()
     }
@@ -69,7 +83,7 @@ impl Stamp {
     }
 
     pub(super) fn scoped(self, key: &str, width: f32, scale: f32, button: El) -> El {
-        el().key(self.scope_key(key))
+        el().key(self.action(key).scope_key(key))
             .size(width * scale, 28. * scale)
             .child(button.absolute(0., 0.))
     }

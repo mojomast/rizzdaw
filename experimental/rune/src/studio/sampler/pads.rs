@@ -787,6 +787,15 @@ mod tests {
             rt.frame(0.016);
             assert!(rt.state.notice.contains("Source or pad changed"));
             assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+            rt.pointer_down(x, y);
+            rt.update(|s, _| s.select_clip(0, 0));
+            rt.frame(0.016);
+            rt.pointer_up(x, y);
+            rt.frame(0.016);
+            assert!(
+                Arc::ptr_eq(&before, rt.state.song.doc()),
+                "{key} retargeted"
+            );
         }
         Ok(())
     }

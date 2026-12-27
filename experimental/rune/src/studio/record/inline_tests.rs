@@ -359,6 +359,49 @@ fn held_audio_action_cannot_follow_a_replacement_generation() -> Result<()> {
 }
 
 #[test]
+fn held_cancel_survives_count_in_but_not_a_new_capture() -> Result<()> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut rt = Runtime::new(
+        studio(&dir)?,
+        |s: &Studio, _: &mut Cx<Studio>| {
+            let phase = if s.position == 0 {
+                Phase::Opening
+            } else {
+                Phase::Recording
+            };
+            let stamp = strip::Stamp::new(s, phase);
+            let control = Palette::new(s.style, 640., 400., 1.).control(
+                "rec-cancel",
+                "Cancel",
+                72.,
+                false,
+                |s| s.notice = "cancelled".into(),
+            );
+            stamp.scoped("rec-cancel", 72., 1., control)
+        },
+        (640., 400.),
+        Env::new(true, 1.),
+    );
+    for replace in [true, false] {
+        rt.update(|s, _| s.position = 0);
+        rt.frame(0.016);
+        let (x, y) = rt.find("rec-cancel").unwrap();
+        rt.pointer_down(x, y);
+        rt.update(|s, _| {
+            s.position = 1;
+            if replace {
+                s.record.next_capture();
+            }
+        });
+        rt.frame(0.016);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        assert_eq!(rt.state.notice == "cancelled", !replace);
+    }
+    Ok(())
+}
+
+#[test]
 fn compact_countdown_keeps_cancel_visible_and_ignores_retired_capture() -> Result<()> {
     let dir = Staging::new(&std::env::temp_dir())?;
     let mut s = studio(&dir)?;

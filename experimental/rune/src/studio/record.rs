@@ -804,7 +804,7 @@ fn inline_frame(s: &Studio, p: &Palette, w: f32, phase: Phase, beats: u8) -> El 
         };
         let control = p
             .control(&format!("arrange-{key}"), caption, size, active, move |s| {
-                if stamp.current(s) && (key != "rec-start" || !s.playing) {
+                if stamp.current_action(s, key) && (key != "rec-start" || !s.playing) {
                     handler(s);
                 }
             })
@@ -1039,7 +1039,7 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         };
         let control = p
             .control("rec-cancel", label, width, false, move |s| {
-                if stamp.current(s) {
+                if stamp.current_action(s, "rec-cancel") {
                     cancel(s);
                 }
             })

@@ -916,6 +916,34 @@ fn mixer_pan_fine_motion_returns_to_centre_and_escape_preserves_redo() -> anyhow
 }
 
 #[test]
+fn mixer_wheel_follows_solo_to_single_column_volume() -> anyhow::Result<()> {
+    let mut rt = mounted(None)?;
+    let id = rt.state.song.doc().tracks()[0].id();
+    rt.click(&format!("mix-select-{id}"));
+    rt.frame(0.016);
+    for key in [Key::Down, Key::Down, Key::Right] {
+        press(&mut rt, key);
+    }
+    assert!(element(&rt, &format!("mix-solo-{id}")).item_selected);
+    let fader = format!("mix-volume-{id}");
+    for _ in 0..16 {
+        press(&mut rt, Key::Down);
+        if element(&rt, &fader).item_selected {
+            break;
+        }
+    }
+    assert!(element(&rt, &fader).item_selected);
+    let (x, y) = rt.find(&fader).unwrap();
+    rt.pointer_move(x, y);
+    rt.wheel_began();
+    rt.wheel_event(WheelEvent::new(0., -40.).at(x, y));
+    rt.frame(0.016);
+    assert!(input_control(&rt.state, Target::Volume(Some(id))).active());
+    rt.wheel_ended();
+    Ok(())
+}
+
+#[test]
 fn mixer_wheel_requires_the_active_cell_and_ignores_momentum() -> anyhow::Result<()> {
     let mut rt = mounted(None)?;
     let before = rt.state.song.doc().clone();

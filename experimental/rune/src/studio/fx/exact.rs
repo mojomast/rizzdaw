@@ -376,7 +376,12 @@ fn parse(desc: ParamDesc, input: &str) -> Option<f32> {
     };
     let value = number.parse::<f64>().ok()? * factor;
     let result = value as f32;
-    let within = (f64::from(desc.min)..=f64::from(desc.max)).contains(&value);
+    // Compare the shortest round-trip decimal endpoints as well as their
+    // binary values. Widening 0.1f32 alone excludes a typed Q of exactly 0.1.
+    let endpoint = |bound: f32| bound.to_string().parse::<f64>().ok();
+    let within = (f64::from(desc.min)..=f64::from(desc.max)).contains(&value)
+        || (result == desc.min && value == endpoint(desc.min)?)
+        || (result == desc.max && value == endpoint(desc.max)?);
     (value.is_finite() && result.is_finite() && within).then_some(result)
 }
 
@@ -408,6 +413,9 @@ mod tests {
                 "{input}"
             );
         }
+        let q = rizz_dsp::equalizer::ROWS[2][4];
+        assert_eq!(parse(q, "0.1"), Some(0.1));
+        assert_eq!(parse(q, "0.0999999999"), None);
         let desc = find_desc(rizz_dsp::builtin_params(GainPan), "pan");
         for invalid in [
             "1.000000001",

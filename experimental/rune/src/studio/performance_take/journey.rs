@@ -700,6 +700,87 @@ fn stop_dispatch_menu_pedal_clears_after_blur() -> Result<()> {
 }
 
 #[test]
+fn stop_dispatch_menu_limit_keeps_queued_tap_without_dismissing_menu() -> Result<()> {
+    for prior_attack in [false, true] {
+        for ordinary_poll in [false, true] {
+            menu_expiry(prior_attack, ordinary_poll)?;
+        }
+    }
+    Ok(())
+}
+
+fn menu_expiry(prior_attack: bool, ordinary_poll: bool) -> Result<()> {
+    let (_dir, mut rt) = sounds()?;
+    let mut writer = rt.state.midiin.input.inject("Menu expiry");
+    rt.update(|_, tx| tx.instant());
+    rt.frame(0.016);
+    click(&mut rt, "sounds-monitor");
+    start(&mut rt);
+    let pending = rt.state.performance_take.0.as_mut().unwrap();
+    let length = pending.remaining(pending.origin);
+    let origin = pending.origin - length - Duration::from_millis(250);
+    pending.origin = origin;
+    pending.device_edge = origin;
+    pending.last = origin;
+    let attack = origin + Duration::from_millis(125);
+    if prior_attack {
+        writer.receive(125_000, &[0x90, 60, 85], attack);
+    }
+    rt.update(|s, tx| {
+        crate::midiin::poll(s, tx);
+        typing::poll(s, tx);
+    });
+    assert_eq!(take(&rt).open.len(), usize::from(prior_attack));
+    click(&mut rt, "menu-file");
+    // The last MIDI poll has already returned. Delivery can lag the
+    // effective time, including for a complete tap before the menu.
+    if !prior_attack {
+        writer.receive(125_000, &[0x90, 60, 85], attack);
+    }
+    writer.receive(250_000, &[0x80, 60, 0], origin + Duration::from_millis(250));
+    let late = length + Duration::from_millis(50);
+    writer.receive(late.as_micros() as u64, &[0x90, 64, 99], origin + late);
+    let now = Instant::now();
+    writer.receive(
+        now.duration_since(origin).as_micros() as u64,
+        &[0x90, 65, 99],
+        now,
+    );
+    rt.update(|s, tx| {
+        if ordinary_poll {
+            crate::midiin::poll(s, tx);
+            typing::poll(s, tx);
+        }
+        assert!(poll(s, tx));
+    });
+    assert!(rt.state.menus.is_open());
+    assert!(!rt.state.performance_take.recording());
+    assert!(
+        !rt.state.notice.contains("interrupted"),
+        "{}",
+        rt.state.notice
+    );
+    let notes = &take(&rt).notes;
+    assert_eq!(notes.len(), 1);
+    let n = &notes[0];
+    assert_eq!((n.key, n.start, n.duration, n.velocity), (60, 240, 240, 85));
+    let expected = notes.clone();
+    rt.key(Key::Escape.into());
+    rt.key_up(Key::Escape.into());
+    rt.frame(0.016);
+    assert!(!rt.state.menus.is_open());
+    rt.update(|s, tx| {
+        crate::midiin::poll(s, tx);
+        typing::poll(s, tx);
+    });
+    assert_eq!(take(&rt).notes, expected);
+    for pitch in [60, 64, 65] {
+        assert_eq!(crate::midiin::key_state(&rt.state, pitch), (false, false));
+    }
+    Ok(())
+}
+
+#[test]
 fn stop_dispatch_menu_pedal_clears_after_automatic_limit() -> Result<()> {
     interrupted_pedal(Interruption::Limit)
 }

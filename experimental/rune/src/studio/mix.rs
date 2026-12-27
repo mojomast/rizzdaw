@@ -607,6 +607,7 @@ fn roving_item(
     let active = context.is_active(s, row, item);
     let row_index = context.rows.iter().position(|r| *r == row).unwrap_or(0) + 1;
     let column = context.item_column(row, item);
+    let last_column = context.item_count(row).saturating_sub(1);
     let strip = context.strip;
     let mut element = bank_child(element)
         .focus_selected(active)
@@ -658,7 +659,7 @@ fn roving_item(
                 || (!w.mods.shift && w.dx.abs() > dy.abs())
                 || s.mix.cursor != Some(strip)
                 || s.mix.control_row != row
-                || s.mix.control_column != column
+                || s.mix.control_column.min(last_column) != column
                 || s.mix.page_owner.is_some()
                 || s.mix.wheel_owner.is_some_and(|(owner, _)| owner != item)
                 || (matches!(item, MixerControlItem::SendLevel { .. })
