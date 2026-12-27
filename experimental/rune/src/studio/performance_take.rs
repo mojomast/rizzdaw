@@ -445,6 +445,17 @@ pub(super) fn capture_gates(
     Ok(())
 }
 
+// A delayed pedal packet must be rejected before the driver translates
+// key releases. Never fence the queue again after the recording snapshot.
+fn resume_monitor(s: &mut Studio, resumed: Instant) -> Result<()> {
+    s.midiin
+        .input
+        .resume_monitor_after_gap(resumed)
+        .map_err(anyhow::Error::msg)?;
+    s.midiin.resumed_at = Some(resumed);
+    Ok(())
+}
+
 /// The menu has just closed, but an ordinary poll has not necessarily run.
 /// Drain once, retaining only gates from before the menu took ownership.
 /// Close held notes there and leave the take clock running across the rest.
@@ -453,7 +464,7 @@ pub(super) fn resume_after_menu(s: &mut Studio, tx: &rune::Tx, cutoff: Instant) 
         return;
     }
     let resumed = Instant::now();
-    if let Err(err) = capture_stop(s, tx, cutoff) {
+    if let Err(err) = capture_stop(s, tx, cutoff).and_then(|_| resume_monitor(s, resumed)) {
         retire(s, cutoff);
         crate::typing::reset_gates(s);
         s.notice = format!("MIDI interrupted · {err} · {}", s.notice);
@@ -464,10 +475,6 @@ pub(super) fn resume_after_menu(s: &mut Studio, tx: &rune::Tx, cutoff: Instant) 
         take.sustain = false;
         take.device_edge = take.device_edge.max(resumed);
     }
-    // The snapshot already consumed the menu prefix. A second queue fence
-    // could swallow the first new attack arriving during this handoff.
-    s.midiin.resumed_at = Some(resumed);
-    s.midiin.input.clear_monitor_events();
 }
 
 pub(super) fn finish_input(s: &mut Studio, tx: &mut rune::Tx) {
@@ -491,11 +498,13 @@ pub(super) fn finish_input_at(s: &mut Studio, tx: &mut rune::Tx, cutoff: Instant
     let result = capture_stop(s, tx, cutoff);
     retire(s, cutoff);
     crate::typing::reset_gates(s);
-    if s.midiin.monitor {
-        // reset_gates fenced the pending queue. Drivers may deliver older
-        // packets later, including a note played under a now-closed menu.
-        s.midiin.resumed_at = Some(Instant::now());
-    }
+    let result = if s.midiin.monitor {
+        // reset_gates fenced the pending queue. Delayed controller events
+        // must not change the state of the next live performance.
+        result.and(resume_monitor(s, Instant::now()))
+    } else {
+        result
+    };
     if let Err(err) = result {
         s.notice = format!("MIDI interrupted · {err} · {}", s.notice);
     }
