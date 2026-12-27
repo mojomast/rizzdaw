@@ -1725,7 +1725,11 @@ pub(super) fn knob_face(
         if !major && size < 58. {
             continue;
         }
-        let length = if major { tick_space * 0.76 } else { tick_space * 0.36 };
+        let length = if major {
+            tick_space * 0.76
+        } else {
+            tick_space * 0.36
+        };
         let (a, b) = radial_arc_segment(size, inset, tick as f32 / 10., 0., length);
         value_shape = value_shape.segment(
             a,
@@ -1755,7 +1759,9 @@ pub(super) fn knob_face(
         let ring_arc = light(colors.accent, 0.28).alpha(if enabled { 0.92 } else { 0.42 });
         let ring_tick = colors.ink.alpha(if enabled { 0.88 } else { 0.38 });
         out = out.child(
-            canvas(modulation_ring_shape(size, range, ring_arc, ring_tick, observed))
+            canvas(modulation_ring_shape(
+                size, range, ring_arc, ring_tick, observed,
+            ))
             .key(format!("fx-mod-ring-{key}"))
             .size(size, size)
             .absolute(0., 0.)

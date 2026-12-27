@@ -159,9 +159,14 @@ pub fn reduce<S: PrecisionHost>(s: &mut S, action: PrecisionAction) -> Vec<Preci
             if s.precision_model(&control).map(|m| m.revision) != Some(revision) {
                 return vec![]; // stale echo never begins
             }
-            let Some(model) = s.precision_model(&control) else { return vec![] };
+            let Some(model) = s.precision_model(&control) else {
+                return vec![];
+            };
             let start = model.value;
-            let motion = crate::precision::Drag::new(fraction(model, start).into(), crate::precision::ROTARY);
+            let motion = crate::precision::Drag::new(
+                fraction(model, start).into(),
+                crate::precision::ROTARY,
+            );
             let ui = s.precision_ui_mut();
             ui.gesture_seq += 1;
             let id = ui.gesture_seq;
