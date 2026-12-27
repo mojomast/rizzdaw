@@ -17,7 +17,7 @@
 //! - panic, reset and disconnect end the take as failed and release every
 //!   held gate; no stuck notes survive any of them
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -187,15 +187,28 @@ fn queue(label: String) -> (Writer, Device) {
     )
 }
 
-/// One in-flight capture: epoch-anchored tick mapping plus every held gate.
-struct Take {
-    // Fixed admission edge. The tempo anchor below moves while recording.
-    started_at: Instant,
+/// One piece of the UI-side recording clock. A delayed driver packet can
+/// cross several tempo changes between its timestamp and the next drain.
+#[derive(Clone, Copy)]
+struct TempoAnchor {
     epoch: Instant,
-    stop_cutoff: Option<Instant>,
-    start_tick: i64,
     ticks: f64,
     bpm: f64,
+}
+
+impl TempoAnchor {
+    fn position(self, t: Instant) -> f64 {
+        self.ticks
+            + t.saturating_duration_since(self.epoch).as_secs_f64() * self.bpm / 60. * PPQ as f64
+    }
+}
+
+struct Take {
+    started_at: Instant,
+    anchor: TempoAnchor,
+    history: VecDeque<TempoAnchor>,
+    stop_cutoff: Option<Instant>,
+    start_tick: i64,
     held: BTreeMap<(u8, u8), (u64, u8)>,
     notes: Vec<Taken>,
     failed: Option<String>,
@@ -203,8 +216,35 @@ struct Take {
 
 impl Take {
     fn position(&self, t: Instant) -> f64 {
-        self.ticks
-            + t.saturating_duration_since(self.epoch).as_secs_f64() * self.bpm / 60. * PPQ as f64
+        if t >= self.anchor.epoch {
+            return self.anchor.position(t);
+        }
+        self.history
+            .iter()
+            .rev()
+            .find(|anchor| anchor.epoch <= t)
+            .map_or(0., |anchor| anchor.position(t))
+    }
+
+    fn reanchor(&mut self, now: Instant, bpm: f64) {
+        if now <= self.anchor.epoch {
+            if now == self.anchor.epoch {
+                self.anchor.bpm = bpm;
+            }
+            return;
+        }
+        let ticks = self.anchor.position(now);
+        // No history on the callback. Bound even pathological UI tempo churn;
+        // a packet outside retained coverage must not be mapped to tick zero.
+        if self.history.len() == 256 {
+            self.history.pop_front();
+        }
+        self.history.push_back(self.anchor);
+        self.anchor = TempoAnchor {
+            epoch: now,
+            ticks,
+            bpm,
+        };
     }
 }
 
@@ -569,11 +609,14 @@ impl Input {
         self.take_failure = None;
         self.take = Some(Take {
             started_at: now,
-            epoch: now,
+            anchor: TempoAnchor {
+                epoch: now,
+                ticks: 0.,
+                bpm,
+            },
+            history: VecDeque::new(),
             stop_cutoff: None,
             start_tick,
-            ticks: 0.,
-            bpm,
             held: BTreeMap::new(),
             notes: Vec::new(),
             failed: None,
@@ -637,10 +680,8 @@ impl Input {
     pub fn poll(&mut self, now: Instant, bpm: f64) -> bool {
         let ok = self.drain();
         if let Some(take) = &mut self.take {
-            if take.bpm != bpm && (20.0..=999.0).contains(&bpm) {
-                take.ticks = take.position(now);
-                take.epoch = now;
-                take.bpm = bpm;
+            if take.anchor.bpm != bpm && (20.0..=999.0).contains(&bpm) {
+                take.reanchor(now, bpm);
             }
             let end = f64::from(MAX_TAKE_BARS * TICKS_PER_BAR as u32);
             if take.position(now) >= end {
@@ -791,6 +832,15 @@ impl Input {
         // is received after it. Preserve live device state above, but never
         // fold a pre-roll attack into tick zero of this take.
         if e.time < take.started_at || take.stop_cutoff.is_some_and(|cutoff| e.time > cutoff) {
+            return;
+        }
+        if take
+            .history
+            .front()
+            .is_some_and(|anchor| e.time < anchor.epoch)
+        {
+            take.failed
+                .get_or_insert_with(|| "MIDI event predates retained tempo history".into());
             return;
         }
         let tick = take.position(e.time).round() as u64;
@@ -1381,6 +1431,46 @@ mod tests {
         let now = Instant::now();
         input.start_take(now, 120., 0).unwrap();
         assert!(input.take_failure().is_none());
+    }
+
+    #[test]
+    fn delayed_packet_uses_the_tempo_at_each_edge_not_the_last_poll() {
+        let (mut input, mut writer, epoch) = started();
+        ms(0, &[0xb0, 1, 0], &mut writer, epoch, 0);
+        assert!(input.poll(epoch + Duration::from_millis(100), 60.));
+        assert!(input.poll(epoch + Duration::from_millis(200), 240.));
+        // Two tempo changes have reached the UI by the time these delayed
+        // packets arrive. All timestamps remain inside the driver clock window.
+        ms(50, &[0x90, 60, 85], &mut writer, epoch, 225);
+        ms(150, &[0x80, 60, 0], &mut writer, epoch, 225);
+        ms(150, &[0x91, 64, 91], &mut writer, epoch, 225);
+        ms(250, &[0x81, 64, 0], &mut writer, epoch, 275);
+        let (_, notes) = input.stop_take(epoch + Duration::from_millis(300)).unwrap();
+        // 100 ms each at 120 and 60 BPM produces 192 + 96 ticks, then
+        // 50 ms at 240 BPM adds another 192 ticks.
+        let geometry: Vec<_> = notes.iter().map(|n| (n.key, n.start, n.duration)).collect();
+        assert_eq!(geometry, [(60, 96, 144), (64, 240, 240)]);
+    }
+
+    #[test]
+    fn tempo_history_exhaustion_refuses_incomplete_capture_without_retiming() {
+        let (mut input, mut writer, epoch) = started();
+        ms(0, &[0xb0, 1, 0], &mut writer, epoch, 0);
+        for i in 1..=257 {
+            let bpm = if i % 2 == 0 { 120. } else { 90. };
+            assert!(input.poll(epoch + Duration::from_micros(i * 500), bpm));
+        }
+        // Still inside the driver's late-arrival allowance, but the take
+        // no longer has the first tempo segment. Do not invent its timing.
+        assert_eq!(input.take.as_ref().unwrap().history.len(), 256);
+        ms(0, &[0x90, 60, 85], &mut writer, epoch, 130);
+        ms(132, &[0x80, 60, 0], &mut writer, epoch, 135);
+        let error = input
+            .stop_take(epoch + Duration::from_millis(150))
+            .unwrap_err();
+        assert!(error.contains("tempo history"), "{error}");
+        assert_eq!(input.activity().0, 0);
+        assert!(!input.recording());
     }
 
     #[test]
