@@ -415,8 +415,12 @@ impl Studio {
                 (path, None, None)
             }
             Transition::Relocate { missing, chosen } => (chosen, Some(missing), None),
-            Transition::New(path, template) => match Controller::create(&path) {
-                Ok(path) => (path, None, template),
+            Transition::New(path, template) => match Controller::create_reviewed(&path) {
+                Ok((path, generation)) => {
+                    // An intervening replacement must never inherit New's template.
+                    reviewed = Some(generation);
+                    (path, None, template)
+                }
                 Err(e) => {
                     self.notice = format!("New: {e:#}");
                     return;

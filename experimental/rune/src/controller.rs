@@ -181,14 +181,20 @@ pub type Controller = DocumentController;
 impl DocumentController {
     /// Publish a blank session through the same verified no-overwrite path as a copy.
     pub fn create(path: &Path) -> Result<PathBuf> {
+        Self::create_reviewed(path).map(|(path, _)| path)
+    }
+
+    /// Bind automatic startup to the bytes actually published by this call.
+    pub fn create_reviewed(path: &Path) -> Result<(PathBuf, blake3::Hash)> {
         let doc = Self::blank_document(path);
         let path = std::path::absolute(path)?;
-        project::publish(
+        let (published, digest) = project::publish_generation(
             &path.with_file_name(".rune-new"),
             &path,
             &doc,
             &Extensions::default(),
-        )
+        )?;
+        Ok((published, blake3::Hash::from_hex(digest)?))
     }
 
     fn blank_document(path: &Path) -> Document {

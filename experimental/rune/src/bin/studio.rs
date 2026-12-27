@@ -141,6 +141,9 @@ mod score;
 mod session;
 #[path = "../studio/settings.rs"]
 mod settings;
+#[cfg(test)]
+#[path = "../studio/startup_integrity.rs"]
+mod startup_integrity;
 #[path = "../studio/stretch.rs"]
 mod stretch;
 #[path = "../studio/takes.rs"]
@@ -339,6 +342,15 @@ fn blank_project_path() -> PathBuf {
     projects_dir().join(format!("New Project {stamp}.rizz"))
 }
 
+fn create_startup_project(path: &std::path::Path) -> anyhow::Result<Score> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let (published, generation) = Controller::create_reviewed(path)?;
+    let null = cfg!(test) || std::env::var("RIZZ_AUDIO").as_deref() == Ok("0");
+    Score::load_generation(&published, null, Some(generation))
+}
+
 // Only the implicit Welcome backdrop is optional. Never reinterpret a
 // musician's explicit or recent project as a request for a new document.
 fn welcome_backdrop(demo: PathBuf) -> anyhow::Result<Score> {
@@ -352,6 +364,81 @@ fn welcome_backdrop(demo: PathBuf) -> anyhow::Result<Score> {
 #[cfg(test)]
 mod backdrop_tests {
     use super::welcome_backdrop;
+
+    #[test]
+    fn startup_does_not_adopt_an_existing_generation() -> anyhow::Result<()> {
+        let root = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = root
+            .path()
+            .join("Projects/New Project 20261227T000000000Z.rizz");
+        let created = super::create_startup_project(&path)?;
+        let id = created.doc().meta().id;
+        drop(created);
+        let original = std::fs::read(&path)?;
+        assert!(super::create_startup_project(&path).is_err());
+        assert_eq!(std::fs::read(&path)?, original);
+        assert_eq!(super::Score::load(&path, true)?.doc().meta().id, id);
+        Ok(())
+    }
+
+    #[test]
+    fn startup_refuses_replacement_between_publish_and_open() -> anyhow::Result<()> {
+        let root = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let (path, generation) =
+            super::Controller::create_reviewed(&root.path().join("Boot.rizz"))?;
+        let original = root.path().join("Original.rizz");
+        std::fs::rename(&path, &original)?;
+        super::Controller::create(&path)?;
+        let replacement = std::fs::read(&path)?;
+        assert!(super::Score::load_generation(&path, true, Some(generation)).is_err());
+        assert_eq!(std::fs::read(&path)?, replacement);
+        super::Score::load_generation(&original, true, Some(generation))?;
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(any(unix, windows))]
+    fn template_without_a_target_keeps_an_editable_unsaved_document() -> anyhow::Result<()> {
+        let root = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = root.path().join("New.rizz");
+        let mut studio = super::Studio::new(super::create_startup_project(&path)?);
+        let original = std::fs::read(&path)?;
+        studio.target = None;
+        studio.pending_template = super::templates::by_id("electronic");
+        super::apply_pending_template(&mut studio);
+        assert!(studio.pending_template.is_none());
+        assert!(studio.notice.contains("Save As"));
+        assert_eq!(studio.song.doc().tempo().get(), 124.);
+        assert!(studio.song.ctl.undo_stack().is_dirty());
+        assert_eq!(std::fs::read(&path)?, original);
+        let copy = root.path().join("Rescued.rizz");
+        studio.song.ctl.save_as(&copy)?;
+        assert_eq!(super::Score::load(&copy, true)?.doc().tempo().get(), 124.);
+        assert_eq!(std::fs::read(&path)?, original);
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn template_does_not_overwrite_a_replacement_after_adoption() -> anyhow::Result<()> {
+        let root = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = root.path().join("New.rizz");
+        let mut studio = super::Studio::new(super::create_startup_project(&path)?);
+        assert!(studio.target.is_some());
+        let original = std::fs::read(&path)?;
+        let moved = root.path().join("Moved.rizz");
+        std::fs::rename(&path, &moved)?;
+        super::Controller::create(&path)?;
+        let replacement = std::fs::read(&path)?;
+        assert_ne!(replacement, original);
+        studio.pending_template = super::templates::by_id("electronic");
+        super::apply_pending_template(&mut studio);
+        assert!(studio.notice.contains("unconfirmed"));
+        assert!(studio.song.ctl.undo_stack().is_dirty());
+        assert_eq!(std::fs::read(&path)?, replacement);
+        assert_eq!(std::fs::read(&moved)?, original);
+        Ok(())
+    }
 
     #[test]
     fn portable_launch_has_no_published_backdrop() -> anyhow::Result<()> {
@@ -383,10 +470,14 @@ pub(crate) fn apply_pending_template(s: &mut Studio) {
     let outcome = templates::apply(&mut s.song.ctl, spec);
     match outcome {
         Ok(()) => {
-            if let Some(target) = &mut s.target
-                && let Err(e) = target.save(&mut s.song.ctl)
-            {
-                s.notice = format!("Template saved with a warning: {e:#}");
+            let Some(target) = &mut s.target else {
+                s.notice = "Template changes are in memory only. Use Save As.".into();
+                return;
+            };
+            if let Err(e) = target.save(&mut s.song.ctl) {
+                // A failed verification can occur after replacement. Don't claim
+                // either success or rollback when the on-disk result is unknown.
+                s.notice = format!("Template save unconfirmed. Use Save As. {e:#}");
             }
         }
         Err(e) => {
@@ -2078,18 +2169,11 @@ fn main() -> anyhow::Result<()> {
             behavior,
             layout::StartupBehavior::Blank | layout::StartupBehavior::Template
         );
-    if blank_boot {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        // If the musician relaunches within the same second the timestamped
-        // name can already exist; opening it is correct then, creating anew
-        // would fail — either outcome leaves a valid project to open.
-        if !path.is_file() {
-            Controller::create(&path)?;
-        }
-    }
-    let opened = if show_welcome {
+    let opened = if blank_boot {
+        // A collision is not consent to open or modify an existing project.
+        // Propagate failure before either the relink or template flows.
+        Ok(create_startup_project(&path)?)
+    } else if show_welcome {
         welcome_backdrop(path.clone())
     } else {
         Score::open(&path)
