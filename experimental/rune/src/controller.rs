@@ -38,6 +38,7 @@ pub mod recovery;
 pub mod relink;
 pub mod routing;
 mod sampler;
+pub use sampler::playback::Playback as SamplerPlayback;
 pub mod save;
 mod stretch;
 pub mod takes;

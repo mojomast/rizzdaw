@@ -107,74 +107,79 @@ fn handle(target: Target, which: EnvelopeHandle, n: usize, geom: HandleGeom, t: 
         total_s,
     } = geom;
     let caption = which.accessibility_caption();
-    let dot = el().size(7., 7.).radius(3.5).fill(t.text).child(
+    let dot = el().size(9., 9.).radius(4.5).fill(t.text).child(
         el().size(5., 5.)
             .radius(2.5)
             .fill(t.accent)
-            .absolute(1., 1.),
+            .absolute(2., 2.),
     );
     el().key(format!("forge-adsr-handle-{}", caption.replace(' ', "-")))
         .label(format!("Drag {}", caption))
-        .help(
-            "Drag horizontally for time, vertically for level where the shape has one. Escape cancels the drag.",
-        )
+        .help(match which {
+            EnvelopeHandle::AttackEnd => "Drag right for a slower attack. Escape cancels.",
+            EnvelopeHandle::DecayEnd => {
+                "Drag right for a longer decay, up for more sustain. Escape cancels."
+            }
+            EnvelopeHandle::ReleaseStart => "Drag left for a longer release. Escape cancels.",
+        })
         .size(18., 18.)
         .absolute(cx - 9., cy - 9.)
+        .radius(9.)
+        .hover_fill(t.accent.alpha(0.3))
         .center()
         .cursor(rune::Cursor::Grab)
         .child(dot.a11y_hidden())
         .on_drag(move |s: &mut Studio, d, tx| {
-            match d.phase {
-                Phase::Down => {
-                    s.forge.controls.env_drag = s
-                        .forge
-                        .editor
-                        .as_ref()
-                        .filter(|e| e.writable(s, target))
-                        .and_then(|e| EnvelopeDrag::begin(&e.draft, which, n));
+            if d.phase == Phase::Down {
+                if super::control_edit_active(s) || s.forge.picker.is_some() {
+                    return;
                 }
-                Phase::Move => {
-                    let Some(mut drag) = s.forge.controls.env_drag.take() else {
-                        return;
+                let Some(drag) = s
+                    .forge
+                    .editor
+                    .as_ref()
+                    .filter(|e| e.writable(s, target) && !e.compare.comparing())
+                    .and_then(|e| EnvelopeDrag::begin(&e.draft, which, n))
+                else {
+                    return;
+                };
+                // Rune delivers cumulative travel. Freeze both scales at press,
+                // even as the preview rescales itself around a longer attack.
+                if let Some(e) = &mut s.forge.editor {
+                    let direction = if which == EnvelopeHandle::ReleaseStart {
+                        -1.
+                    } else {
+                        1.
                     };
-                    // Cumulative logical-point travel maps to physical units:
-                    // the full strip width is the preview's total seconds and
-                    // the full strip height is normalized amplitude. The
-                    // shared transaction saturates at descriptor range ends.
-                    // Release starts at the junction and ends at the fixed
-                    // right edge. Moving that junction right shortens it.
-                    let travel = match which {
-                        EnvelopeHandle::ReleaseStart => -d.dx,
-                        _ => d.dx,
-                    };
-                    let seconds = travel / width.max(1.) * total_s.max(0.05);
-                    let level = -d.dy / strip_h.max(1.);
-                    let seconds = if seconds.is_finite() { seconds } else { 0. } as f64;
-                    let level = if level.is_finite() { level } else { 0. } as f64;
-                    let mut stale = false;
-                    edit(s, target, |draft| match drag.change(draft, seconds, level) {
-                        Ok(_) => Ok(()),
-                        Err(e) => {
-                            stale = true;
-                            Err(e)
-                        }
-                    });
-                    if !stale {
-                        s.forge.controls.env_drag = Some(drag);
-                    }
+                    e.viz_grab = [direction * total_s / width, -1. / strip_h];
+                    s.forge.controls.env_drag = Some(drag);
                 }
-                Phase::Up => {
-                    if let Some(drag) = s.forge.controls.env_drag.take() {
-                        let cancelled = d.cancelled();
-                        edit(s, target, move |draft| {
-                            if cancelled {
-                                drag.cancel(draft).map(|_| ())
-                            } else {
-                                drag.commit(draft).map(|_| ())
-                            }
-                        });
-                        tx.instant();
-                    }
+                return;
+            }
+            let Some(mut drag) = s.forge.controls.env_drag.take() else {
+                return;
+            };
+            let Some(e) = &s.forge.editor else { return };
+            let [time, level] = e.viz_grab;
+            let seconds = d.dx * time;
+            let amplitude = d.dy * level;
+            tx.instant();
+            // Up can be the only sample at the final position. A cancelled
+            // gesture restores the exact wires, including omitted defaults.
+            if d.cancelled() || !seconds.is_finite() || !amplitude.is_finite() {
+                edit(s, target, |draft| drag.cancel(draft).map(|_| ()));
+            } else if d.phase == Phase::Up {
+                edit(s, target, |draft| {
+                    drag.change(draft, seconds.into(), amplitude.into())?;
+                    drag.commit(draft).map(|_| ())
+                });
+            } else {
+                edit(s, target, |draft| {
+                    drag.change(draft, seconds.into(), amplitude.into())
+                        .map(|_| ())
+                });
+                if s.notice.is_empty() {
+                    s.forge.controls.env_drag = Some(drag);
                 }
             }
         })
@@ -183,26 +188,34 @@ fn handle(target: Target, which: EnvelopeHandle, n: usize, geom: HandleGeom, t: 
 /// The canonical preview plus its direct-manipulation landmarks, with the
 /// sustain hold region shaded so the cycle reads as gate-on, hold, gate-off
 /// rather than a bare line.
-fn preview_strip(
+pub(super) fn preview_strip(
     view: &rizz_vm::forge::envelope::EnvelopeAdsrPreviewView,
     target: Target,
     n: usize,
     t: Tokens,
+    width: f32,
+    enabled: bool,
 ) -> El {
-    let width = view.bounds.width;
     let height = view.bounds.height;
-    let mut shape = Shape::new().rect([0., 0., width, height], t.text.alpha(0.16));
-    shape = shape.rect([0., height * 0.5 - 0.5, width, 1.], t.text.alpha(0.4));
+    // Leave room for the full hit target even at zero attack or unity gain.
+    let w = width - 18.;
+    let h = height - 18.;
+    let x = |time: f32| 9. + time * w;
+    let y = |level: f32| 9. + (1. - level.clamp(0., 1.)) * h;
+    let mut shape = Shape::new().rect([0., 0., width, height], t.background);
+    for level in [0., 0.25, 0.5, 0.75, 1.] {
+        shape = shape.rect([9., y(level) - 0.5, w, 1.], t.text.alpha(0.12));
+    }
+    for junction in view.handles {
+        shape = shape.rect([x(junction.x) - 0.5, 9., 1., h], t.accent.alpha(0.28));
+    }
     // Sustain hold region: the level the gate carries between decay end and
     // gate off, shaded under the curve.
-    let sx = view.sustain_start_x * width;
-    let ex = view.sustain_end_x * width;
+    let sx = x(view.sustain_start_x);
+    let ex = x(view.sustain_end_x);
     if ex > sx {
-        let sy = height - view.sustain_level.clamp(0., 1.) * (height - 4.) - 2.;
-        shape = shape.rect(
-            [sx, sy, (ex - sx).max(1.), height - sy],
-            t.accent.alpha(0.12),
-        );
+        let sy = y(view.sustain_level);
+        shape = shape.rect([sx, sy, ex - sx, y(0.) - sy], t.accent.alpha(0.16));
     }
     if view.samples.len() >= 2 {
         let last = view.samples.len() - 1;
@@ -210,33 +223,32 @@ fn preview_strip(
             .samples
             .iter()
             .enumerate()
-            .map(|(i, &v)| {
-                [
-                    i as f32 / last as f32 * width,
-                    height - v.clamp(0., 1.) * (height - 4.) - 2.,
-                ]
-            })
+            .map(|(i, &v)| [x(i as f32 / last as f32), y(v)])
             .collect();
-        shape = shape.stroke(points, 1.6, t.accent);
+        shape = shape.stroke(points, 2., t.accent);
     }
-    let base = canvas(shape.view_box(width, height)).size(width, height);
-    let y = |level: f32| height - level.clamp(0., 1.) * (height - 4.) - 2.;
+    let base = canvas(shape.view_box(width, height))
+        .size(width, height)
+        .key(format!("forge-shape-env{n}-trace"));
     let mut out = el()
         .size(width, height)
         .key(format!("forge-adsr{n}-preview"))
         .label(view.accessibility_label.clone())
         .help(view.accessibility_help.clone())
         .child(base.a11y_hidden());
+    if !enabled {
+        return out.disabled(true);
+    }
     for layout in view.handles {
         out = out.child(handle(
             target,
             layout.handle,
             n,
             HandleGeom {
-                cx: layout.x * width,
+                cx: x(layout.x),
                 cy: y(layout.level),
-                width,
-                strip_h: height,
+                width: w,
+                strip_h: h,
                 total_s: view.total_seconds,
             },
             t,
@@ -312,7 +324,7 @@ pub(super) fn view(
         .max_lines(1)
         .key(format!("forge-adsr{n}-status"))
         .label(view.accessibility_status.clone());
-    let strip = preview_strip(&view.preview, target, n, t);
+    let strip = super::shape_display::view(s, draft, &view, t, enabled);
 
     // The compact VM frame describes the graph column. Its 60pt tiles are
     // too narrow for the canonical millisecond readouts in NUMBER. Share the

@@ -59,7 +59,7 @@ pub(super) fn show(s: &mut Studio, tool: Tool) {
         s.notice = "Return to Arrange and dock the editor first".into();
         return;
     }
-    if s.automation.active() || s.record.active() {
+    if s.automation.active() || s.record.active() || s.performance_take.active() {
         s.notice = "Finish the current pass before switching editors".into();
         return;
     }
@@ -131,7 +131,7 @@ fn range(s: &Studio) -> Option<Span> {
 pub(super) fn loop_range(s: &mut Studio) {
     if crate::forge::pending(s) {
         s.notice = "Apply or cancel the Forge draft first".into();
-    } else if s.record.active() || s.automation.active() {
+    } else if s.record.active() || s.performance_take.active() || s.automation.active() {
         s.notice = "Finish the current pass before changing the loop".into();
     } else if let Some(r) = selection(s) {
         s.run(|ctl| ctl.set_loop(Some((r.start, r.end)), true));
@@ -162,7 +162,7 @@ fn zoom(s: &mut Studio) {
 
 pub(super) fn strip_height(s: &Studio, scale: f32) -> f32 {
     if s.timeline.recording || s.record.active() {
-        78. * scale
+        (34. + record::INLINE_HEIGHT) * scale
     } else {
         34. * scale
     }
@@ -216,6 +216,83 @@ pub(super) fn strip(s: &Studio, p: &Palette, w: f32) -> El {
         );
         x += width + 5.;
     }
+    let taking = s.performance_take.recording();
+    let pending = s.performance_take.active();
+    let tx_label = if taking {
+        "Stop take"
+    } else if pending {
+        "Keep MIDI"
+    } else {
+        "Record MIDI"
+    };
+    let tx_x = if pending { 8. } else { x };
+    if pending {
+        row = el()
+            .key("arrange-tools")
+            .role("group")
+            .label("Instrument take")
+            .size(w, strip_height(s, u))
+            .fill(p.panel);
+        row = row.child(
+            p.control(
+                "take-cancel",
+                "Cancel take",
+                100.,
+                false,
+                crate::performance_take::cancel,
+            )
+            .press_on_return()
+            .absolute(122. * u, 4. * u),
+        );
+        let description = if taking {
+            "Recording instrument · UI timing"
+        } else {
+            "Review · Keep creates an editable MIDI clip"
+        };
+        row = row.child(
+            p.label(description, 12., 650., p.accent)
+                .absolute(232. * u, 10. * u),
+        );
+    }
+    let action_key = match (taking, pending) {
+        (true, _) => "arrange-midi-stop",
+        (false, true) => "arrange-midi-keep",
+        _ => "arrange-midi-take",
+    };
+    row = row.child(
+        p.control(action_key, tx_label, 108., taking, |_| {})
+            .preserve_focus_on_press(taking)
+            .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
+                if taking != s.performance_take.recording()
+                    || pending != s.performance_take.active()
+                {
+                    return;
+                }
+                if taking {
+                    crate::performance_take::stop(s);
+                } else if pending {
+                    crate::performance_take::keep(s);
+                } else {
+                    if !sounds_visible(s) {
+                        show(s, Tool::Sounds);
+                    }
+                    if !sounds_visible(s) {
+                        return;
+                    }
+                    crate::performance_take::record(s);
+                    if s.performance_take.recording() && sounds_visible(s) {
+                        crate::browser::forge_sounds::stop(s);
+                        tx.focus_when_shown("sounds-perform", true);
+                    }
+                }
+            })
+            .press_on_return()
+            .absolute(tx_x * u, 4. * u),
+    );
+    if pending {
+        return row;
+    }
+    x += 114.;
     let enabled = s.recent.enabled();
     let review = s.timeline.review.is_some();
     let capture = if enabled { 286. } else { 122. };

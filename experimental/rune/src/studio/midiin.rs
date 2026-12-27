@@ -298,6 +298,10 @@ fn record_target(s: &Studio) -> Result<rizz_core::TrackId, &'static str> {
 }
 
 fn start(s: &mut Studio) {
+    if s.performance_take.active() {
+        s.notice = "Keep or cancel the instrument take first".into();
+        return;
+    }
     let track = match record_target(s) {
         Ok(track) => track,
         Err(reason) => {

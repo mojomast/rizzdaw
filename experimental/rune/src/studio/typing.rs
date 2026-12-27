@@ -73,7 +73,9 @@ pub fn cancel(s: &mut Studio) {
 
 /// Record pre-roll ends the current gates without replacing a prepared voice.
 pub fn reset_gates(s: &mut Studio) {
-    s.recent.retire(std::time::Instant::now());
+    let at = std::time::Instant::now();
+    crate::performance_take::retire(s, at);
+    s.recent.retire(at);
     s.typing.recent.fill(None);
     s.typing.keybed_opens.clear();
     s.typing.midi_opens.clear();
@@ -315,7 +317,7 @@ pub(super) enum Origin {
 /// Timestamp only the original accepted input batch on the UI thread.
 /// The monitor may later replay cold gates; those are not new performances.
 pub(super) fn capture_original(s: &mut Studio, source: Origin, events: &[Input]) {
-    if !s.recent.enabled() || !matches(s) {
+    if (!s.recent.enabled() && !s.performance_take.recording()) || !matches(s) {
         return;
     }
     let Some(target) = s.typing.target.as_ref() else {
@@ -323,6 +325,7 @@ pub(super) fn capture_original(s: &mut Studio, source: Origin, events: &[Input])
     };
     let track = target.track.id();
     let at = std::time::Instant::now();
+    crate::performance_take::accept(s, track, at, events);
     let openings = match source {
         Origin::Keybed => &mut s.typing.keybed_opens,
         Origin::Midi => &mut s.typing.midi_opens,
@@ -450,16 +453,15 @@ pub fn down(s: &mut Studio, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.typing.held & (1 << i) == 0 {
         s.typing.held |= 1 << i;
+        let at = std::time::Instant::now();
+        if let Some(track) = s.typing.target.as_ref().map(|t| t.track.id()) {
+            crate::performance_take::accept(s, track, at, &[note(i, true)]);
+        }
         if let Some(owner) = s.typing.target.as_ref()
             && let Some(stamp) = s.recent.arm(s.session_id, owner.track.id())
         {
             s.typing.recent[i] = Some(stamp);
-            s.recent.push(
-                stamp,
-                std::time::Instant::now(),
-                tx.text_focused(),
-                note(i, true),
-            );
+            s.recent.push(stamp, at, tx.text_focused(), note(i, true));
         }
         if s.typing.ready {
             send(s, &[note(i, true)]);
@@ -476,13 +478,12 @@ pub fn up(s: &mut Studio, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     s.typing.held &= !(1 << i);
+    let at = std::time::Instant::now();
+    if let Some(track) = s.typing.target.as_ref().map(|t| t.track.id()) {
+        crate::performance_take::accept(s, track, at, &[note(i, false)]);
+    }
     if let Some(stamp) = s.typing.recent[i].take() {
-        s.recent.push(
-            stamp,
-            std::time::Instant::now(),
-            tx.text_focused(),
-            note(i, false),
-        );
+        s.recent.push(stamp, at, tx.text_focused(), note(i, false));
     }
     if s.typing.ready {
         send(s, &[note(i, false)]);

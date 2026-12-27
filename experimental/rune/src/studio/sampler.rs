@@ -93,6 +93,7 @@ mod wave;
 
 pub struct State {
     wave: wave::Editor,
+    groove_track: Option<rizz_core::TrackId>,
     pad: usize,
     pitch: [i8; 16],
     attack: [u16; 16],
@@ -115,6 +116,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             wave: Default::default(),
+            groove_track: None,
             pad: 0,
             pitch: [0; 16],
             attack: [0; 16],
@@ -300,6 +302,88 @@ pub(super) fn commit_preview(s: &mut Studio, tx: &mut rune::Tx, allowed: bool) -
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct PadDrag {
+    session: rizz_core::ProjectId,
+    revision: u64,
+    source: Source,
+    pub(super) pad: usize,
+    cuts: [usize; 17],
+    shape: (i8, u16, u16, i8, bool),
+}
+
+impl PadDrag {
+    fn capture(s: &Studio, source: Source, pad: usize) -> Self {
+        let a = &s.sampler;
+        Self {
+            session: s.session_id,
+            revision: s.song.ctl.document_revision(),
+            source,
+            pad,
+            cuts: a.boundaries(source),
+            shape: (
+                a.pitch[pad],
+                a.attack[pad],
+                a.decay[pad],
+                a.gain[pad],
+                a.reverse[pad],
+            ),
+        }
+    }
+
+    pub(super) fn place(&self, s: &mut Studio, lane: Option<usize>, at: i64) {
+        let Some(target) = lane
+            .and_then(|index| s.song.doc().tracks().get(index))
+            .map(|track| track.id())
+        else {
+            s.notice = "Drop a slice on an existing audio lane".into();
+            return;
+        };
+        if s.playing
+            || s.record.active()
+            || s.performance_take.active()
+            || s.automation.active()
+            || crate::forge::pending(s)
+        {
+            s.notice = "Stop playback and finish the current take or draft first".into();
+            return;
+        }
+        let current = Self::capture(s, self.source, self.pad);
+        if self.session != current.session
+            || self.revision != current.revision
+            || self.cuts != current.cuts
+            || self.shape != current.shape
+            || !crate::timeline_tools::sampler_visible(s)
+            || !selected_region(s).is_ok_and(|(source, _)| source == self.source)
+        {
+            s.notice = "Slice changed · drag it again".into();
+            return;
+        }
+        stop(s);
+        let rack = s.sampler.rack();
+        let reverse = s.sampler.reverse;
+        let ticks = crate::timeline_tools::selection(s).map(|r| r.start..r.end);
+        s.run(|ctl| {
+            ctl.place_sampler_on_track(
+                self.source.clip,
+                &rack?,
+                Some(self.pad),
+                self.cuts,
+                reverse,
+                Some((ticks, at)),
+                Some(target),
+            )
+            .map(|_| ())
+        });
+        if s.notice.is_empty() {
+            s.notice = format!(
+                "Pad {} printed at tick {at} · Undo removes it",
+                self.pad + 1
+            );
+        }
+    }
+}
+
 /// Arrange strip: 528 × 76 logical points, or 320 × 144 with wrapped rows.
 pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let u = p.scale;
@@ -329,6 +413,8 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 move |s| audition(s, source, i),
             )
             .label(format!("Play slice {}", i + 1))
+            .drag_payload(PadDrag::capture(s, source, i))
+            .help("Press to audition or drag to an audio lane to place this pad")
             .press_on_return()
             .absolute(
                 (8. + (i % columns) as f32 * pitch) * u,
@@ -364,6 +450,73 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let at = s.position;
     let session = s.session_id;
     let revision = s.song.ctl.document_revision();
+    if w >= 820. * u {
+        let targets: Vec<_> = s
+            .song
+            .doc()
+            .tracks()
+            .iter()
+            .filter(|t| {
+                rizzdaw_rune::controller::forge::live_midi(t)
+                    && t.native_instrument().is_some_and(|v| v.enabled)
+                    && !rizz_engine::freeze::is_frozen(t)
+            })
+            .collect();
+        let target = targets
+            .iter()
+            .find(|t| Some(t.id()) == a.groove_track)
+            .copied()
+            .or_else(|| {
+                if a.groove_track.is_none() {
+                    targets.first().copied()
+                } else {
+                    None
+                }
+            });
+        let next = targets
+            .iter()
+            .position(|t| Some(t.id()) == target.map(|t| t.id()))
+            .map_or(0, |i| i + 1);
+        let next = targets
+            .get(next)
+            .or_else(|| targets.first())
+            .map(|t| t.id());
+        let label = target.map_or("Choose Forge", |t| t.name());
+        panel = panel.child(
+            p.control(
+                "sampler-midi-target",
+                &label.chars().take(16).collect::<String>(),
+                138.,
+                false,
+                move |s| {
+                    s.sampler.groove_track = next;
+                    if next.is_none() {
+                        s.notice =
+                            "Sounds → Add to Song creates a playable Forge destination".into();
+                    }
+                },
+            )
+            .label(format!(
+                "MIDI destination: {label}. Choose next live Forge track"
+            ))
+            .press_on_return()
+            .absolute(324. * u, y),
+        );
+        let target = target.map(|t| t.id());
+        let rate = audio.sample_rate();
+        panel = panel.child(p.control("sampler-midi-groove","Cuts → MIDI",116.,false,move |s| {
+            let Some(track) = target else {s.notice="Choose a live Forge track for MIDI first".into();return};
+            if s.playing || s.record.active() || s.performance_take.active() || s.automation.active() || crate::forge::pending(s)
+                || !crate::timeline_tools::sampler_visible(s) || s.session_id != session || s.position != at
+                || revision != s.song.ctl.document_revision() || s.sampler.boundaries(source)!=cuts
+                || !selected_region(s).is_ok_and(|(new,pcm)| new == source && pcm.sample_rate()==rate) {
+                s.notice="Stop and recheck the source, cuts and playhead before adding MIDI".into();return;
+            }
+            let ranges = std::array::from_fn(|i|cuts[i]..cuts[i+1]);
+            s.run(|ctl|ctl.record_sampler_groove(track,at,rate,source.frames,&ranges).map(|_|()));
+            if s.notice.is_empty(){s.notice="Editable MIDI added · plays Forge, original audio still active".into();}
+        }).help("Place the cut timing at the playhead as editable Forge notes. The original audio stays active.").press_on_return().absolute(468.*u,y));
+    }
     let info = format!(
         "Raw source · {} frames · before fades, gain and effects",
         source.frames
@@ -397,7 +550,11 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .child(
             p.control("inline-sampler-print", "Place pad", 96., false, move |s| {
                 stop(s);
-                if s.record.active() || s.automation.active() || crate::forge::pending(s) {
+                if s.record.active()
+                    || s.performance_take.active()
+                    || s.automation.active()
+                    || crate::forge::pending(s)
+                {
                     s.notice = "Finish the current pass or draft before placing a pad".into();
                 } else if s.session_id == session
                     && revision == s.song.ctl.document_revision()

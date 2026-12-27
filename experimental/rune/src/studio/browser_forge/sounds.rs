@@ -2,15 +2,130 @@
 //! These are bounded factory previews, not held notes on a track monitor.
 
 use super::{Palette, PreviewStatus, Studio, clear_preview, stop_preview};
-use crate::browser_forge::note_name;
+use crate::browser_forge::{banks, filtered, note_name};
+use rizz_dsp::forge::presets::Preset;
 use rizz_vm::forge::keybed::{KEYBED_MINIMUM_WIDTH, keybed_frame};
-use rune::{Color, El, el};
+use rune::{Color, El, Key, KeyEvent, TextEdit, TextStyle, Tx, el, text_input};
 
-const BASS: [&str; 3] = ["Ballast", "Intake", "Live Wire"];
-const C2: u8 = 36;
+// Keep filters local: the regular Browser may be docked alongside Sounds.
+#[derive(Default)]
+pub(super) struct State {
+    search: TextEdit,
+    bank: &'static str,
+}
+
+const FEATURED: [&str; 3] = ["Ballast", "Intake", "Live Wire"];
+
+impl State {
+    fn results(&self) -> Vec<&'static Preset> {
+        let mut rows = filtered(&self.search.text, self.bank, "", "", "");
+        // Preserve the original quick picks, then factory order, without
+        // duplicating a result or bypassing either filter.
+        rows.sort_by_key(|row| featured(row).unwrap_or(FEATURED.len()));
+        rows
+    }
+}
+
+fn featured(row: &Preset) -> Option<usize> {
+    FEATURED.iter().position(|&name| name == row.name)
+}
+
+fn row_key(row: &Preset) -> String {
+    match featured(row) {
+        Some(index) => format!("sounds-bass-{index}"),
+        None => format!(
+            "sounds-preset-{}",
+            row.name.to_ascii_lowercase().replace([' ', '/'], "-")
+        ),
+    }
+}
+
+fn bank_label(bank: &'static str) -> &'static str {
+    match bank {
+        "" => "All",
+        "Arp/Sequence" => "Arp",
+        "FX/Riser/Impact" => "FX",
+        "Pluck/Keys" => "Keys",
+        _ => bank,
+    }
+}
+
+fn refilter(s: &mut Studio) {
+    if s.browser.selected_path.is_none() && s.browser.selected_forge.is_some() {
+        clear_preview(s);
+    }
+}
+
+fn choose_bank(s: &mut Studio, bank: &'static str) {
+    s.browser.sounds.bank = bank;
+    refilter(s);
+}
+
+// The lower banks have a complete C2 octave; the higher banks have C4.
+fn base_note(row: &Preset) -> u8 {
+    if row.key_range[1] < 72 { 36 } else { 60 }
+}
+
+fn audition(s: &mut Studio, row: &Preset) {
+    play(s, row.name, base_note(row));
+}
+
+#[derive(Clone, Copy)]
+struct Grid {
+    columns: usize,
+    page: usize,
+}
+
+impl Grid {
+    fn navigate(self, s: &mut Studio, index: usize, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if !event.mods.is_empty() {
+            return false;
+        }
+        let next = match event.key {
+            Key::Left => index.saturating_sub(1),
+            Key::Right => index + 1,
+            Key::Up => index.saturating_sub(self.columns),
+            Key::Down => index + self.columns,
+            Key::PageUp => index.saturating_sub(self.page),
+            Key::PageDown => index + self.page,
+            Key::Home => 0,
+            Key::End => usize::MAX,
+            _ => return false,
+        };
+        let rows = s.browser.sounds.results();
+        let next = next.min(rows.len().saturating_sub(1));
+        if next != index
+            && let Some(row) = rows.get(next)
+        {
+            audition(s, row);
+            tx.focus_when_shown(row_key(row), true);
+            tx.instant();
+        }
+        true
+    }
+}
+
+fn search_key(s: &mut Studio, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if tx.focused() != Some("sounds-search")
+        || !event.mods.is_empty()
+        || !matches!(event.key, Key::Down | Key::Enter)
+    {
+        return false;
+    }
+    if let Some(row) = s.browser.sounds.results().first() {
+        audition(s, row);
+        tx.focus_when_shown(row_key(row), true);
+        tx.instant();
+    }
+    true
+}
 
 fn add(s: &mut Studio, name: &'static str, tx: &mut rune::Tx) {
-    if s.record.active() || s.automation.active() || crate::forge::pending(s) {
+    if s.record.active()
+        || s.performance_take.active()
+        || s.automation.active()
+        || crate::forge::pending(s)
+    {
         s.notice = "Finish the current take or draft before adding an instrument".into();
         return;
     }
@@ -53,31 +168,18 @@ pub(crate) fn stop(s: &mut Studio) {
     }
 }
 
-/// Width and height are host points. Reserve at least 240 × 144 at scale 1.
-pub(crate) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
-    let u = p.scale;
-    let inner = w - 16. * u;
+fn status(s: &Studio, row: &Preset, active: bool, pitch: Option<u8>) -> String {
     let preview = &s.browser.preview;
-    let selected = s
-        .browser
-        .selected_forge
-        .filter(|name| s.browser.selected_path.is_none() && BASS.contains(name));
-    let preset = selected.unwrap_or(BASS[0]);
-    let active = selected.is_some() && (preview.is_playing() || preview.playback_pending());
-    // The preview cache key ends in the requested MIDI pitch. Read it for
-    // display only; the keyboard always sends the VM frame's own pitch.
-    let pitch = selected.and_then(|_| {
-        preview
-            .selected_path()?
-            .file_name()?
-            .to_str()?
-            .parse::<u8>()
-            .ok()
-    });
-    let status = match (selected, preview.status()) {
-        (None, _) => "Choose a bass or play a key".into(),
-        (_, PreviewStatus::Failed(error)) => error.clone(),
-        (_, PreviewStatus::Loading(_)) => format!("Rendering {preset}…"),
+    let preset = row.name;
+    if s.browser.selected_path.is_some() || s.browser.selected_forge != Some(preset) {
+        return format!(
+            "{preset} · {} · {} · Choose a sound or play a key",
+            row.bank, row.character
+        );
+    }
+    match preview.status() {
+        PreviewStatus::Failed(error) => error.clone(),
+        PreviewStatus::Loading(_) => format!("Rendering {preset}…"),
         _ => {
             let state = if let Some(error) = preview.playback_error() {
                 error
@@ -99,50 +201,176 @@ pub(crate) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 pitch.map(note_name).unwrap_or_default()
             )
         }
+    }
+}
+
+/// Width and height are host points. Reserve at least 240 × 144 at scale 1.
+pub(crate) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
+    let u = p.scale;
+    let width = w / u;
+    let inner = width - 16.;
+    let wide = width >= 800.;
+    let sounds = &s.browser.sounds;
+    let rows = sounds.results();
+    let selected = s
+        .browser
+        .selected_forge
+        .filter(|_| s.browser.selected_path.is_none());
+    let current = rows
+        .iter()
+        .position(|row| Some(row.name) == selected)
+        .unwrap_or(0);
+    let preview = &s.browser.preview;
+    let active = selected.is_some() && (preview.is_playing() || preview.playback_pending());
+    let columns = ((inner + 4.) / 140.).floor().max(3.) as usize;
+    let lines = ((h / u - 150.) / 30.).floor().max(1.) as usize;
+    let grid = Grid {
+        columns,
+        page: columns * lines,
     };
+    let first = current / grid.page * grid.page;
+    let count = rows.len();
+    let search_x = if wide { 80. } else { 8. };
+    let add_width = if width >= 400. { 106. } else { 44. };
+    let add_x = width - 64. - add_width;
+    let search_end = if wide { add_x - 322. } else { add_x - 6. };
     let mut panel = el()
         .key("sounds")
         .role("group")
-        .label("Sounds · Forge bass")
+        .label("Sounds · Forge factory presets")
         .size(w, h)
         .fill(p.panel)
+        .on_key_preview(search_key)
         .child(
-            p.label("Sounds · Forge bass", 13., 650., p.ink)
-                .absolute(8. * u, 10. * u),
-        )
-        .child(
-            p.control("sounds-stop", "Stop", 50., active, stop)
-                .h(24. * u)
-                .absolute(w - 58. * u, 5. * u),
-        )
-        .child(
-            p.label(&status, 11., 540., p.dim)
-                .key("sounds-status")
-                .help(status)
-                .max_lines(1)
-                .truncate()
-                .size(inner, 16. * u)
-                .absolute(8. * u, h - 20. * u),
+            text_input(&sounds.search, TextStyle::new(12. * u, 500.))
+                .key("sounds-search")
+                .label("Search Forge factory sounds")
+                .help("Search names, genres and tags · Enter or ↓ previews the first match")
+                .single_line()
+                .placeholder(
+                    if wide {
+                        "Search sounds, genres, tags"
+                    } else {
+                        "Search sounds"
+                    },
+                    p.dim,
+                )
+                .size((search_end - search_x) * u, 26. * u)
+                .padding(5. * u)
+                .color(p.ink)
+                .fill(p.bg)
+                .radius(4. * u)
+                .focus_ring(1., 1., p.accent)
+                .on_edit(|s: &mut Studio| &mut s.browser.sounds.search)
+                .on_input_change(|s: &mut Studio, _| refilter(s))
+                .absolute(search_x * u, 5. * u),
         );
-    if w >= 360. * u {
+    let categories = banks();
+    if wide {
         panel = panel.child(
-            p.control("sounds-add", "Add to Song", 106., false, |_| {})
-                .on_press(move |s: &mut Studio, tx: &mut rune::Tx| add(s, preset, tx))
-                .label(format!("Add {preset} as a playable Forge track"))
+            p.label("Sounds", 13., 650., p.ink)
+                .absolute(8. * u, 10. * u),
+        );
+        let step = (inner + 4.) / (categories.len() + 1) as f32;
+        for (index, bank) in std::iter::once("").chain(categories).enumerate() {
+            let label = bank_label(bank);
+            panel = panel.child(
+                p.control(
+                    &format!("sounds-bank-{}", label.to_ascii_lowercase()),
+                    label,
+                    step - 4.,
+                    sounds.bank == bank,
+                    move |s| choose_bank(s, bank),
+                )
+                .label(if bank.is_empty() {
+                    "All factory sounds"
+                } else {
+                    bank
+                })
                 .press_on_return()
-                .absolute(w - 170. * u, 5. * u),
+                .h(26. * u)
+                .absolute((8. + index as f32 * step) * u, 35. * u),
+            );
+        }
+    } else {
+        let next_index = categories
+            .iter()
+            .position(|&bank| bank == sounds.bank)
+            .map_or(0, |i| i + 1);
+        let next = categories.get(next_index).copied().unwrap_or("");
+        panel = panel.child(
+            p.control(
+                "sounds-bank",
+                bank_label(sounds.bank),
+                74.,
+                false,
+                move |s| choose_bank(s, next),
+            )
+            .help(format!("Next category: {}", bank_label(next)))
+            .press_on_return()
+            .h(26. * u)
+            .absolute(8. * u, 35. * u),
         );
     }
-    if w >= 530. * u
-        && s.song.doc().tracks().get(s.track).is_some_and(|track| {
-            rizzdaw_rune::controller::forge::live_midi(track)
-                && track.native_instrument().is_some_and(|slot| slot.enabled)
-                && !rizz_engine::freeze::is_frozen(track)
-        })
-    {
-        let track = &s.song.doc().tracks()[s.track];
+    let (pager_x, pager_y) = if wide {
+        (search_end + 6., 5.)
+    } else {
+        (86., 35.)
+    };
+    for (key, label, offset, start) in [
+        ("sounds-prev", "‹", 0., first.saturating_sub(grid.page)),
+        ("sounds-next", "›", 30., first + grid.page),
+    ] {
+        let target = rows.get(start).copied().filter(|_| start != first);
+        let help = if offset == 0. {
+            "Previous page"
+        } else {
+            "Next page"
+        };
         panel = panel.child(
-            p.control("sounds-perform", "Play track · A–K", 142., false, |_| {})
+            p.control(key, label, 26., false, move |s| {
+                if let Some(row) = target {
+                    audition(s, row);
+                }
+            })
+            .label(help)
+            .help(help)
+            .disabled(target.is_none())
+            .press_on_return()
+            .h(26. * u)
+            .absolute((pager_x + offset) * u, pager_y * u),
+        );
+    }
+    let position = if wide {
+        format!("{} / {count} sounds", (current + 1).min(count))
+    } else {
+        format!(
+            "{}/{}",
+            first / grid.page + usize::from(count > 0),
+            count.div_ceil(grid.page)
+        )
+    };
+    panel = panel.child(
+        p.label(position, 11., 550., p.dim)
+            .absolute((pager_x + 60.) * u, (pager_y + 6.) * u),
+    );
+    if let Some(track) = s.song.doc().tracks().get(s.track).filter(|track| {
+        rizzdaw_rune::controller::forge::live_midi(track)
+            && track.native_instrument().is_some_and(|slot| slot.enabled)
+            && !rizz_engine::freeze::is_frozen(track)
+    }) {
+        let (label, size) = if width >= 350. {
+            ("Play track · A–K", 142.)
+        } else {
+            ("A–K", 44.)
+        };
+        let x = if wide {
+            add_x - size - 6.
+        } else {
+            width - size - 8.
+        };
+        panel = panel.child(
+            p.control("sounds-perform", label, size, false, |_| {})
                 .on_press(|s: &mut Studio, tx: &mut rune::Tx| {
                     stop(s);
                     tx.focus("sounds-perform", true);
@@ -153,31 +381,115 @@ pub(crate) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     track.name()
                 ))
                 .press_on_return()
-                .absolute(w - 320. * u, 5. * u),
+                .h(26. * u)
+                .absolute(x * u, pager_y * u),
         );
     }
-    let step = (inner / u + 4.) / 3.;
-    for (index, name) in BASS.into_iter().enumerate() {
-        panel = panel.child(
+    panel = panel.child(
+        p.control("sounds-stop", "Stop", 50., active, stop)
+            .press_on_return()
+            .h(26. * u)
+            .absolute(w - 58. * u, 5. * u),
+    );
+    let Some(&row) = rows.get(current) else {
+        return panel.child(
             p.control(
-                &format!("sounds-bass-{index}"),
-                name,
-                step - 4.,
-                name == preset,
-                move |s| play(s, name, C2),
+                "sounds-reset",
+                "No matches · Clear filters",
+                inner,
+                false,
+                |_| {},
             )
-            .help(format!("Preview {name} at C2"))
-            .absolute((8. + index as f32 * step) * u, 34. * u),
+            .on_press(|s: &mut Studio, tx: &mut Tx| {
+                s.browser.sounds = State::default();
+                refilter(s);
+                tx.focus("sounds-search", true);
+            })
+            .press_on_return()
+            .absolute(8. * u, 66. * u),
+        );
+    };
+    let preset = row.name;
+    let title = if width >= 400. { "Add to Song" } else { "Add" };
+    panel = panel.child(
+        p.control("sounds-add", title, add_width, false, |_| {})
+            .on_press(move |s: &mut Studio, tx: &mut Tx| add(s, preset, tx))
+            .label(format!("Add {preset} as a playable Forge track"))
+            .press_on_return()
+            .h(26. * u)
+            .absolute(add_x * u, 5. * u),
+    );
+    let step = (inner + 4.) / columns as f32;
+    for (slot, &item) in rows.iter().skip(first).take(grid.page).enumerate() {
+        let index = first + slot;
+        let chosen = current == index;
+        let details = format!(
+            "{} · {} · {} · {}",
+            item.name, item.bank, item.genre, item.character
+        );
+        panel = panel.child(
+            el().key(row_key(item))
+                .role("button")
+                .label(format!("Preview {details}"))
+                .help(format!(
+                    "{details} · Arrows browse · Enter previews · PgUp/PgDn change page"
+                ))
+                .focusable(true)
+                .focus_ring(2., 1., p.accent)
+                .size((step - 4.) * u, 26. * u)
+                .radius(4. * u)
+                .fill(if chosen { p.accent } else { p.grid })
+                .hover_fill(if chosen {
+                    p.ink
+                } else {
+                    p.grid.mix(p.accent, 0.35)
+                })
+                .on_press(move |s: &mut Studio, _: &mut Tx| audition(s, item))
+                .press_on_return()
+                .on_key(move |s: &mut Studio, event, tx| grid.navigate(s, index, event, tx))
+                .child(
+                    p.label(item.name, 12., 600., if chosen { p.bg } else { p.ink })
+                        .max_lines(1)
+                        .truncate()
+                        .size((step - 16.) * u, 16. * u)
+                        .absolute(6. * u, 5. * u),
+                )
+                .absolute(
+                    (8. + (slot % columns) as f32 * step) * u,
+                    (65. + (slot / columns) as f32 * 30.) * u,
+                ),
         );
     }
+    // The preview cache key ends in the requested MIDI pitch. Read it for
+    // display only; the keyboard always sends the VM frame's own pitch.
+    let pitch = selected.and_then(|_| {
+        preview
+            .selected_path()?
+            .file_name()?
+            .to_str()?
+            .parse::<u8>()
+            .ok()
+    });
+    let status = status(s, row, active, pitch);
+    panel = panel.child(
+        p.label(&status, 11., 540., p.dim)
+            .key("sounds-status")
+            .help(status)
+            .max_lines(1)
+            .truncate()
+            .size(inner * u, 16. * u)
+            .absolute(8. * u, h - 20. * u),
+    );
 
     // Use the shared one-octave geometry even in a wide panel. Render black
     // keys last so they own the overlapping hit targets just as in Forge.
-    let Ok(frame) = keybed_frame(KEYBED_MINIMUM_WIDTH, 300., 2) else {
+    let octave = (base_note(row) / 12) as i8 - 1;
+    let Ok(frame) = keybed_frame(KEYBED_MINIMUM_WIDTH, 300., octave) else {
         return panel;
     };
-    let sx = inner / frame.keyboard_bounds.width;
-    let sy = (h - 90. * u) / frame.keyboard_bounds.height;
+    let key_y = (65. + 30. * lines as f32) * u;
+    let sx = inner * u / frame.keyboard_bounds.width;
+    let sy = (h - key_y - 22. * u) / frame.keyboard_bounds.height;
     for key in frame.white_keys.iter().chain(&frame.black_keys) {
         let note = key.key;
         let name = note_name(note);
@@ -200,9 +512,10 @@ pub(crate) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .radius(3. * u)
             .fill(fill)
             .hover_fill(fill.mix(p.accent, 0.4))
-            .absolute(8. * u + b.x * sx, 66. * u)
+            .absolute(8. * u + b.x * sx, key_y)
+            .press_on_return()
             .on_press(move |s: &mut Studio, _: &mut rune::Tx| play(s, preset, note));
-        if !key.black {
+        if !key.black && height >= 42. * u {
             cell = cell.child(
                 p.label(name, 11., 600., Color::BLACK)
                     .absolute(5. * u, height - 17. * u),
@@ -218,6 +531,127 @@ mod tests {
     use super::*;
     use rune::{Cx, Env, Runtime};
     use std::time::{Duration, Instant};
+
+    fn key(rt: &mut Runtime<Studio>, key: Key) {
+        let event = KeyEvent::from(key);
+        rt.key(event.clone());
+        rt.key_up(event);
+        rt.frame(0.016);
+    }
+
+    #[test]
+    fn every_factory_sound_has_one_identity_and_a_playable_octave() {
+        let mut keys = std::collections::HashSet::new();
+        for bank in banks() {
+            let rows = State {
+                bank,
+                ..Default::default()
+            }
+            .results();
+            assert!(!rows.is_empty(), "{bank}");
+            for row in rows {
+                assert_eq!(row.bank, bank);
+                assert!(keys.insert(row_key(row)), "{}", row.name);
+                assert!(
+                    row.key_range[0] <= base_note(row) && base_note(row) + 12 <= row.key_range[1]
+                );
+            }
+        }
+        assert_eq!(keys.len(), rizz_dsp::forge::presets::ALL.len());
+    }
+
+    #[test]
+    fn blank_browses_twelve_factory_sounds_then_adds_one_searched_track() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("Browse.rizz"))?;
+        let mut s = Studio::new(crate::Score::load(&path, true)?);
+        s.browser = crate::browser::State::new(dir.path());
+        s.page = crate::Page::Arrange;
+        let before = s.song.doc().clone();
+        let revision = s.song.ctl.document_revision();
+        let depth = s.song.ctl.undo_stack().undo_len();
+        let mut rt = Runtime::new(
+            s,
+            |s: &Studio, _: &mut Cx<Studio>| {
+                view(s, &Palette::new(s.style, 1280., 720., 1.), 900., 150.)
+            },
+            (900., 150.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        for i in 0..3 {
+            assert!(rt.find(&format!("sounds-bass-{i}")).is_some());
+        }
+        rt.click("sounds-bank-lead");
+        rt.frame(0.016);
+        rt.click("sounds-search");
+        // Only six results fit at this size. Crossing pages must reveal and
+        // focus the actual preset, not reuse the old slot's identity.
+        for (i, name) in [
+            "Copper Kite",
+            "Thin Line",
+            "Porch Light",
+            "Paper Halo",
+            "Old Radio",
+            "Arc Lamp",
+            "Market Cry",
+            "Scoreboard",
+            "Slalom",
+            "Night Ferry",
+            "Lucky Coin",
+            "Rivet Gun",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            key(&mut rt, if i == 0 { Key::Down } else { Key::Right });
+            assert_eq!(rt.state.browser.selected_forge, Some(name));
+            let id = row_key(rizz_dsp::forge::presets::find(name).unwrap());
+            assert_eq!(rt.presented_focus_key(), Some(id.as_str()));
+            let preview = &mut rt.state.browser.preview;
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while preview.is_busy() {
+                assert!(Instant::now() < deadline, "{name} preview timed out");
+                preview.poll();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let data = preview.current().expect("real factory render");
+            assert!(
+                data.key
+                    .path
+                    .starts_with(std::path::Path::new("forge-presets").join(name))
+            );
+            assert!(data.audio.channel(0).iter().any(|x| x.abs() > 0.001));
+            assert!(!preview.is_playing() && !preview.playback_pending());
+        }
+        rt.click("sounds-search");
+        key(&mut rt, Key::Text("cloud map".into()));
+        assert_eq!(rt.presented_focus_key(), Some("sounds-search"));
+        assert!(rt.find("sounds-reset").is_some());
+        assert!(rt.find("sounds-add").is_none());
+        assert!(rt.state.browser.selected_forge.is_none());
+        rt.click("sounds-bank-pad");
+        rt.frame(0.016);
+        rt.click("sounds-preset-cloud-map");
+        rt.frame(0.016);
+        assert_eq!(rt.state.browser.selected_forge, Some("Cloud Map"));
+        assert!(rt.state.browser.search.text.is_empty());
+        assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        rt.click("sounds-add");
+        rt.frame(0.016);
+        assert_eq!(rt.presented_focus_key(), Some("sounds-perform"));
+        let s = &mut rt.state;
+        assert_eq!(s.song.doc().tracks().len(), before.tracks().len() + 1);
+        let track = &s.song.doc().tracks()[s.track];
+        assert_eq!(track.name(), "Cloud Map");
+        assert!(track.clips().is_empty() && rizzdaw_rune::controller::forge::live_midi(track));
+        assert_eq!(s.song.ctl.undo_stack().undo_len(), depth + 1);
+        assert!(s.song.ctl.undo()?);
+        assert!(std::sync::Arc::ptr_eq(&before, s.song.doc()));
+        Ok(())
+    }
 
     #[test]
     fn blank_arrangement_renders_a_bass_key_without_history_or_output() -> anyhow::Result<()> {

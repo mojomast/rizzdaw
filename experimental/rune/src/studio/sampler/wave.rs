@@ -6,10 +6,15 @@ use rune::{El, Phase, Shape, canvas, el};
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
+#[path = "wave/detect.rs"]
+mod detect;
+
 #[derive(Default)]
 pub(super) struct Editor {
     envelope: RefCell<Option<Envelope>>,
     gesture: Option<Gesture>,
+    proposal: Option<Arc<Proposal>>,
+    settings: detect::Settings,
 }
 
 // One projection per editor, never a strong reference to a file or pyramid.
@@ -117,6 +122,165 @@ impl Binding {
 
 type Draft = Option<(Source, [usize; 17])>;
 
+// A visual proposal never enters State::boundaries, audition or print until
+// explicitly accepted. Re-analysis creates a fresh identity for stale controls.
+struct Proposal {
+    binding: Binding,
+    before: Draft,
+    analysis: detect::Analysis,
+}
+
+impl Proposal {
+    fn start(s: &mut Studio, binding: &Binding, audio: &DecodedBuffer) {
+        let source = binding.source;
+        let cuts = s.sampler.boundaries(source);
+        let analysis = detect::analyze(
+            audio,
+            source.offset,
+            cuts[0]..cuts[16],
+            s.sampler.wave.settings,
+        );
+        s.sampler.wave.proposal = Some(Arc::new(Self {
+            binding: binding.clone(),
+            before: s.sampler.cuts,
+            analysis,
+        }));
+    }
+
+    fn current(&self, s: &Studio) -> Option<Arc<DecodedBuffer>> {
+        if s.sampler.cuts != self.before || s.sampler.wave.gesture.is_some() {
+            return None;
+        }
+        self.binding.current(s)
+    }
+
+    fn act(self: &Arc<Self>, s: &mut Studio, action: Review) {
+        if !s
+            .sampler
+            .wave
+            .proposal
+            .as_ref()
+            .is_some_and(|v| Arc::ptr_eq(v, self))
+        {
+            return;
+        }
+        let Some(audio) = self.current(s) else {
+            s.sampler.wave.proposal = None;
+            return;
+        };
+        let settings = &mut s.sampler.wave.settings;
+        match action {
+            Review::Cancel => s.sampler.wave.proposal = None,
+            Review::Apply => {
+                if let Some(cuts) = self.analysis.cuts {
+                    s.sampler.cuts = Some((self.binding.source, cuts));
+                    s.sampler.wave.proposal = None;
+                }
+            }
+            Review::Sensitivity => {
+                settings.sensitivity = settings.sensitivity.next();
+                Self::start(s, &self.binding, &audio);
+            }
+            Review::Gap => {
+                settings.gap_ms = match settings.gap_ms {
+                    20 => 40,
+                    40 => 80,
+                    80 => 120,
+                    120 => 200,
+                    200 => 300,
+                    300 => 500,
+                    _ => 20,
+                };
+                Self::start(s, &self.binding, &audio);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Review {
+    Sensitivity,
+    Gap,
+    Apply,
+    Cancel,
+}
+
+fn review_tools(
+    mut panel: El,
+    p: &Palette,
+    w: f32,
+    proposal: &Arc<Proposal>,
+    settings: detect::Settings,
+) -> (El, f32) {
+    let u = p.scale;
+    let wrap = w < 560. * u;
+    let summary = proposal.analysis.summary();
+    let help = "16 pads allow 15 interior cuts. Spare pads split the widest gaps evenly. \
+                All attacks must fit; try a lower sensitivity, a wider gap or a shorter selection.";
+    panel = panel.child(
+        p.label(&summary, 11., 650., p.ink)
+            .key("inline-sampler-count")
+            .w(if wrap { w } else { w - 292. * u })
+            .truncate()
+            .label(summary)
+            .help(help)
+            .absolute(0., if wrap { 31. } else { 6. } * u),
+    );
+    let gap = format!("Gap {} ms", settings.gap_ms);
+    for (action, key, label, offset, width, help) in [
+        (
+            Review::Sensitivity,
+            "inline-sampler-sensitivity",
+            settings.sensitivity.label(),
+            286.,
+            72.,
+            "Cycle attack sensitivity: low, medium, high",
+        ),
+        (
+            Review::Gap,
+            "inline-sampler-gap",
+            gap.as_str(),
+            210.,
+            80.,
+            "Cycle minimum separation between detected attacks (20–500 ms)",
+        ),
+        (
+            Review::Apply,
+            "inline-sampler-apply",
+            if proposal.before.is_some() {
+                "Replace"
+            } else {
+                "Apply"
+            },
+            126.,
+            64.,
+            "Replace interior cuts with this preview, keeping both trim edges",
+        ),
+        (
+            Review::Cancel,
+            "inline-sampler-cancel",
+            "Cancel",
+            58.,
+            58.,
+            "Discard this preview and keep current cuts",
+        ),
+    ] {
+        if action == Review::Apply && proposal.analysis.cuts.is_none() {
+            continue;
+        }
+        let proposal = proposal.clone();
+        panel = panel.child(
+            p.control(key, label, width, action == Review::Apply, move |s| {
+                proposal.act(s, action)
+            })
+            .help(help)
+            .press_on_return()
+            .absolute(w - offset * u, 0.),
+        );
+    }
+    (panel, if wrap { 50. } else { 34. } * u)
+}
+
 struct Gesture {
     binding: Binding,
     before: Draft,
@@ -131,6 +295,7 @@ fn drag(s: &mut Studio, binding: &Binding, d: &rune::Drag, u: f32) {
         if binding.current(s).is_none() || d.w <= 0. {
             return;
         }
+        s.sampler.wave.proposal = None;
         let source = binding.source;
         let cuts = s.sampler.boundaries(source);
         let distance = |i: usize| (cuts[i] as f32 / source.frames as f32 * d.w - d.x).abs();
@@ -191,11 +356,20 @@ fn drag(s: &mut Studio, binding: &Binding, d: &rune::Drag, u: f32) {
     }
 }
 
-fn paint(s: &Studio, p: &Palette, envelope: &Envelope, w: f32, h: f32) -> Shape {
+fn paint(
+    s: &Studio,
+    p: &Palette,
+    envelope: &Envelope,
+    preview: Option<&detect::Analysis>,
+    w: f32,
+    h: f32,
+) -> Shape {
     let u = p.scale;
     let source = envelope.source;
     let x = |frame: usize| frame as f32 / source.frames as f32 * w;
-    let cuts = s.sampler.boundaries(source);
+    let cuts = preview
+        .and_then(|v| v.cuts)
+        .unwrap_or_else(|| s.sampler.boundaries(source));
     let pad = s.sampler.pad;
     let left = x(cuts[pad]);
     let right = x(cuts[pad + 1]);
@@ -243,9 +417,10 @@ fn paint(s: &Studio, p: &Palette, envelope: &Envelope, w: f32, h: f32) -> Shape 
         .filter(|g| g.binding.source == source)
         .and_then(|g| g.edge);
     for (i, &cut) in cuts.iter().enumerate() {
-        let active = i == pad || i == pad + 1 || grabbed == Some(i);
+        let hit = preview.is_some_and(|v| v.cuts.is_some() && v.is_hit(cut));
+        let active = hit || i == pad || i == pad + 1 || grabbed == Some(i);
         let thickness = if active { 2. * u } else { u };
-        let ink = if grabbed == Some(i) {
+        let ink = if hit || grabbed == Some(i) {
             p.ink
         } else if active {
             p.accent
@@ -303,13 +478,41 @@ pub(super) fn view(
         audio: Arc::downgrade(audio),
     };
     let mut top = 0.;
-    if h >= 74. * u && w >= 288. * u {
+    let tools = h >= 74. * u && w >= 288. * u;
+    let proposal = s
+        .sampler
+        .wave
+        .proposal
+        .as_ref()
+        .filter(|v| tools && v.binding.source == source && v.current(s).is_some());
+    if let Some(proposal) = proposal {
+        (panel, top) = review_tools(panel, p, w, proposal, s.sampler.wave.settings);
+    } else if tools {
         top = 34. * u;
+        if w >= 348. * u {
+            panel = panel.child(
+                p.label(&info, 11., 550., p.dim)
+                    .w(w - 296. * u)
+                    .truncate()
+                    .absolute(0., 6. * u),
+            );
+        }
+        let detect_binding = binding.clone();
+        let before = s.sampler.cuts;
+        let help = "Preview transient cuts across both channels. 16 pads accept up to 15 \
+                    interior cuts. Current cuts stay active until Apply or Replace.";
         panel = panel.child(
-            p.label(&info, 11., 550., p.dim)
-                .w(w - 218. * u)
-                .truncate()
-                .absolute(0., 6. * u),
+            p.control("inline-sampler-detect", "Detect", 72., false, move |s| {
+                if s.sampler.wave.gesture.is_none()
+                    && s.sampler.cuts == before
+                    && let Some(audio) = detect_binding.current(s)
+                {
+                    Proposal::start(s, &detect_binding, &audio);
+                }
+            })
+            .help(help)
+            .press_on_return()
+            .absolute(w - 286. * u, 0.),
         );
         for (snap, key, label, offset, width) in [
             (true, "inline-sampler-snap", "Snap attacks", 208., 112.),
@@ -321,9 +524,14 @@ pub(super) fn view(
                     let Some(audio) = binding.current(s) else {
                         return;
                     };
-                    if s.sampler.wave.gesture.is_some() {
+                    if s.sampler.wave.gesture.is_some() || s.sampler.cuts != before {
                         return;
                     }
+                    if snap && before.is_some_and(|(src, _)| src == source) {
+                        s.notice = "Cuts already edited · use Detect to preview a replacement or Even cuts to reset".into();
+                        return;
+                    }
+                    s.sampler.wave.proposal = None;
                     let range = source.offset..source.offset + source.frames;
                     s.sampler.cuts = if snap {
                         let left = &audio.channel(0)[range.clone()];
@@ -336,7 +544,11 @@ pub(super) fn view(
                         None
                     };
                 })
-                .help("Replace all cuts in the selected source region")
+                .help(if snap {
+                    "Snap an unedited grid to nearby attacks"
+                } else {
+                    "Reset all cuts and trims to the even grid"
+                })
                 .press_on_return()
                 .absolute(w - offset * u, 0.),
             );
@@ -353,14 +565,24 @@ pub(super) fn view(
     let height = h - top;
     let mut cache = s.sampler.wave.envelope.borrow_mut();
     let envelope = Envelope::project(&mut cache, source, audio, peaks, w);
-    let shape = paint(s, p, envelope, w, height);
+    let shape = paint(s, p, envelope, proposal.map(|v| &v.analysis), w, height);
+    let wave = el()
+        .key("inline-sampler-wave")
+        .size(w, height)
+        .absolute(0., top)
+        .child(canvas(shape.view_box(w, height)).size(w, height));
+    if let Some(proposal) = proposal {
+        let help = if proposal.analysis.cuts.is_some() {
+            "Bright markers show detected attacks. Pads play current cuts until Apply or Replace. \
+             Cancel to resume manual editing."
+        } else {
+            "Showing current cuts. Adjust sensitivity or gap to preview a replacement."
+        };
+        return panel.child(wave.label(proposal.analysis.summary()).help(help));
+    }
     panel.child(
-        el().key("inline-sampler-wave")
-            .size(w, height)
-            .absolute(0., top)
-            .label(format!("{info} · slice {} selected", s.sampler.pad + 1))
+        wave.label(format!("{info} · slice {} selected", s.sampler.pad + 1))
             .help("Click a slice to select its pad. Drag a marker to trim; Escape cancels.")
-            .child(canvas(shape.view_box(w, height)).size(w, height))
             .on_drag(move |s: &mut Studio, d, tx| {
                 drag(s, &binding, d, u);
                 tx.instant();
@@ -470,6 +692,23 @@ mod tests {
         rt.frame(0.016);
         let moved = rt.state.sampler.boundaries(source);
         assert!(moved[4] > source.even()[4]);
+        rt.click("inline-sampler-snap");
+        rt.frame(0.016);
+        assert_eq!(rt.state.sampler.boundaries(source), moved);
+        rt.click("inline-sampler-detect");
+        rt.frame(0.016);
+        let first = rt.state.sampler.wave.proposal.clone().unwrap();
+        for key in ["inline-sampler-sensitivity", "inline-sampler-gap"] {
+            rt.click(key);
+            rt.frame(0.016);
+            assert_eq!(rt.state.sampler.boundaries(source), moved);
+        }
+        first.act(&mut rt.state, Review::Cancel);
+        assert!(rt.state.sampler.wave.proposal.is_some());
+        rt.click("inline-sampler-cancel");
+        rt.frame(0.016);
+        assert!(rt.state.sampler.wave.proposal.is_none());
+        assert_eq!(rt.state.sampler.boundaries(source), moved);
         rt.pointer_down(edge + 20., y);
         rt.frame(0.016);
         rt.state.session_id = rizz_core::ProjectId::new();

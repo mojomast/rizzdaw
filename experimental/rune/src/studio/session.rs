@@ -369,6 +369,11 @@ impl Studio {
     }
 
     fn take_pending(&mut self) -> bool {
+        if self.performance_take.active() {
+            self.allow_close = false;
+            self.notice = "Stop and keep or cancel the instrument take in Arrange first".into();
+            return true;
+        }
         // Both request and proceed (including confirmed Discard) check here,
         // as do native close/quit callbacks before honoring allow_close.
         #[cfg(feature = "manifold-experimental")]

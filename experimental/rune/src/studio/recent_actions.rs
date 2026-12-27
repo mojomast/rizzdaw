@@ -83,7 +83,12 @@ impl State {
         let Some(review) = s.timeline.review.take() else {
             return;
         };
-        if s.record.active() || s.automation.active() || crate::forge::pending(s) || s.playing {
+        if s.record.active()
+            || s.performance_take.active()
+            || s.automation.active()
+            || crate::forge::pending(s)
+            || s.playing
+        {
             s.timeline.review = Some(review);
             s.notice = "Stop and finish the current pass or draft first".into();
             return;

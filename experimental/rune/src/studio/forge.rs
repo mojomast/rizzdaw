@@ -12,6 +12,8 @@ mod controls;
 #[cfg(test)]
 #[path = "forge/morph.rs"]
 mod morph;
+#[path = "forge/shape_display.rs"]
+mod shape_display;
 
 // Adding a Forge track writes Pattern WAVs beside the project.
 #[cfg(test)]
@@ -94,6 +96,7 @@ use super::{
 pub struct State {
     pub open: bool,
     editor: Option<editor::Editor>,
+    shape_response: shape_display::Cache,
     #[cfg(feature = "workspace-experimental")]
     precision: precision::State,
     #[cfg(feature = "workspace-experimental")]
@@ -117,6 +120,7 @@ impl Default for State {
         Self {
             open: true,
             editor: None,
+            shape_response: Default::default(),
             #[cfg(feature = "workspace-experimental")]
             precision: Default::default(),
             #[cfg(feature = "workspace-experimental")]

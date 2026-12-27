@@ -12,10 +12,13 @@ use super::super::Studio;
 
 use rizz_dsp::forge::recipes;
 use rizz_vm::forge::Draft;
-use rizz_vm::forge::analysis::{EnvelopeShape, Frames, LfoShape, Response};
+use rizz_vm::forge::analysis::{EnvelopeShape, LfoShape, Response};
+#[path = "wavetable_display.rs"]
+mod wavetable_display;
 use rizz_vm::forge::control::{Gesture, ScalarControl};
 use rizzdaw_rune::design::{CAPTION, Tokens};
 use rune::{Color, El, Shape, canvas, col, el, text};
+use wavetable_display::Prepared as Frames;
 
 /// Cached curves keyed by the settings that produced them. Frames are
 /// expensive enough to build on workers; the rest recompute in place when
@@ -89,9 +92,9 @@ pub(super) fn reap(cache: &mut Cache) -> bool {
 /// is bounded to the visible group so a knob drag never pays for hidden pages.
 pub(super) fn maintain(cache: &mut Cache, draft: &Draft, group: &str) -> bool {
     let before = cache.stamp();
-    reap(cache);
+    let landed = reap(cache);
     maintain_inner(cache, draft, group);
-    before != cache.stamp()
+    landed || before != cache.stamp()
 }
 
 fn maintain_inner(cache: &mut Cache, draft: &Draft, group: &str) {

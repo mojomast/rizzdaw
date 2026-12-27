@@ -1,0 +1,678 @@
+//! Explicit UI-clock recording of original, accepted instrument gestures.
+//! The Record edge owns tick zero, even if the first key comes much later.
+//! Only Keep touches the document. Monitor replay never enters this module.
+
+use super::Studio;
+use anyhow::{Context, Result, ensure};
+use rizz_core::{
+    ProjectId, TrackId,
+    time::{PPQ, TICKS_PER_BAR, TempoBpm},
+};
+use rizzdaw_rune::{
+    controller::{MidiNote, forge::live_midi, monitor::Input},
+    midi_input::{MAX_TAKE_BARS, MAX_TAKE_NOTES},
+};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
+
+const END: i64 = MAX_TAKE_BARS as i64 * TICKS_PER_BAR;
+
+fn busy(s: &Studio) -> bool {
+    s.record.active() || s.midiin.active() || s.automation.active() || crate::forge::pending(s)
+}
+
+#[derive(Clone, Copy)]
+struct Target {
+    session: ProjectId,
+    revision: u64,
+    track: TrackId,
+    start: i64,
+    tempo: TempoBpm,
+}
+
+impl Target {
+    fn selected(s: &Studio) -> Result<Self> {
+        ensure!(!s.playing, "Stop playback before recording an instrument");
+        ensure!(!s.lost, "Reconnect the audio output first");
+        ensure!(
+            !busy(s),
+            "Finish the current pass, take or Forge draft first"
+        );
+        s.song.ctl.ensure_midi_batch_ready()?;
+        let track = s
+            .song
+            .doc()
+            .tracks()
+            .get(s.track)
+            .context("Select an instrument track first")?;
+        ensure!(
+            track.native_instrument().is_some_and(|slot| slot.enabled)
+                && live_midi(track)
+                && !rizz_engine::freeze::is_frozen(track),
+            "Select an enabled, unfrozen live Forge track"
+        );
+        ensure!(
+            !s.song.ctl.track_locked(track.id())?,
+            "Unlock the instrument track first"
+        );
+        Ok(Self {
+            session: s.session_id,
+            revision: s.song.ctl.document_revision(),
+            track: track.id(),
+            start: s.position,
+            tempo: s.song.doc().tempo(),
+        })
+    }
+
+    // A seek cannot redirect a take. A document change, even edit + undo,
+    // invalidates its instrument snapshot. Track indices are never owners.
+    fn current(self, s: &Studio) -> bool {
+        self.session == s.session_id
+            && self.revision == s.song.ctl.document_revision()
+            && s.song
+                .doc()
+                .tracks()
+                .get(s.track)
+                .is_some_and(|t| t.id() == self.track)
+            && self.tempo.get() == s.song.doc().tempo().get()
+    }
+
+    fn can_continue(self, s: &Studio) -> bool {
+        self.current(s) && !s.playing && !s.lost && !busy(s)
+    }
+}
+
+// Typing, keybed and MIDI have disjoint ID ranges. Never match by pitch
+// alone: independent owners may play the same key on the same channel.
+type Key = (u8, u8, i32);
+
+struct Gate {
+    index: usize,
+    sustained: bool,
+}
+
+struct Take {
+    target: Target,
+    origin: Instant,
+    last: Instant,
+    recording: bool,
+    sustain: bool,
+    open: BTreeMap<Key, Gate>,
+    // Store in attack order. Open notes share the completed note budget.
+    notes: Vec<MidiNote>,
+}
+
+impl Take {
+    fn new(target: Target, origin: Instant) -> Self {
+        Self {
+            target,
+            origin,
+            last: origin,
+            recording: true,
+            sustain: false,
+            open: BTreeMap::new(),
+            notes: Vec::new(),
+        }
+    }
+
+    fn rate(&self) -> f64 {
+        self.target.tempo.get() * PPQ as f64 / 60.
+    }
+
+    fn remaining(&self, at: Instant) -> Duration {
+        Duration::from_secs_f64(END as f64 / self.rate())
+            .saturating_sub(at.saturating_duration_since(self.origin))
+    }
+
+    fn tick(&self, at: Instant) -> i64 {
+        // Round both edges against Record, never round an elapsed gate length.
+        ((at.saturating_duration_since(self.origin).as_secs_f64() * self.rate()).round() as i64)
+            .min(END)
+    }
+
+    fn close(&mut self, key: Key, tick: i64) {
+        if let Some(gate) = self.open.remove(&key) {
+            let note = &mut self.notes[gate.index];
+            note.duration = (tick - note.start).max(1);
+        }
+    }
+
+    fn release(&mut self, key: Key, tick: i64) {
+        if !self.sustain {
+            self.close(key, tick);
+        } else if let Some(gate) = self.open.get_mut(&key) {
+            gate.sustained = true;
+        }
+    }
+
+    fn close_all(&mut self, tick: i64, pedal_only: bool) {
+        self.open.retain(|_, gate| {
+            if pedal_only && !gate.sustained {
+                return true;
+            }
+            let note = &mut self.notes[gate.index];
+            note.duration = (tick - note.start).max(1);
+            false
+        });
+    }
+
+    fn push(&mut self, at: Instant, events: &[Input]) -> Result<()> {
+        if !self.recording || at < self.origin {
+            return Ok(());
+        }
+        ensure!(at >= self.last, "Instrument input arrived out of order");
+        self.last = at;
+        let tick = self.tick(at);
+        for &event in events {
+            match event {
+                Input::NoteOn {
+                    channel,
+                    pitch,
+                    note_id,
+                    velocity,
+                    ..
+                } => {
+                    ensure!(
+                        channel < 16
+                            && pitch < 128
+                            && note_id >= 0
+                            && (0.0..=1.0).contains(&velocity),
+                        "Invalid instrument note"
+                    );
+                    let key = (channel, pitch, note_id);
+                    if velocity == 0. {
+                        self.release(key, tick);
+                        continue;
+                    }
+                    ensure!(
+                        self.notes.len() < MAX_TAKE_NOTES,
+                        "Instrument take exceeds {MAX_TAKE_NOTES} notes"
+                    );
+                    self.close(key, tick);
+                    self.open.insert(
+                        key,
+                        Gate {
+                            index: self.notes.len(),
+                            sustained: false,
+                        },
+                    );
+                    self.notes.push(MidiNote {
+                        start: tick.min(END - 1),
+                        duration: 1,
+                        key: pitch,
+                        velocity: ((velocity * 127.).round() as u8).max(1),
+                    });
+                }
+                Input::NoteOff {
+                    channel,
+                    pitch,
+                    note_id,
+                    ..
+                } => self.release((channel, pitch, note_id), tick),
+                Input::Sustain { on, .. } => {
+                    self.sustain = on;
+                    if !on {
+                        self.close_all(tick, true);
+                    }
+                }
+                Input::AllNotesOff { .. } if self.sustain => {
+                    for gate in self.open.values_mut() {
+                        gate.sustained = true;
+                    }
+                }
+                Input::AllNotesOff { .. } => self.close_all(tick, false),
+                Input::Panic { .. } => {
+                    self.sustain = false;
+                    self.close_all(tick, false);
+                }
+                Input::Bend { .. } | Input::Pressure { .. } | Input::Wheel { .. } => (),
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub(super) struct State(Option<Take>);
+
+impl State {
+    pub(super) fn active(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub(super) fn recording(&self) -> bool {
+        self.0.as_ref().is_some_and(|take| take.recording)
+    }
+}
+
+pub(super) fn record(s: &mut Studio) {
+    if s.performance_take.active() {
+        s.notice = "Finish or cancel the instrument take first".into();
+        return;
+    }
+    let target = match Target::selected(s) {
+        Ok(target) => target,
+        Err(err) => {
+            s.notice = err.to_string();
+            return;
+        }
+    };
+    if target.start < 0 || target.start.checked_add(END).is_none() {
+        s.notice = "Move the playhead to a valid recording position".into();
+        return;
+    }
+    // End pre-roll before arming, including pending cold-monitor owners.
+    crate::typing::reset_gates(s);
+    s.performance_take.0 = Some(Take::new(target, Instant::now()));
+    s.notice = format!(
+        "Recording instrument at tick {} · UI timing · up to {MAX_TAKE_BARS} bars",
+        target.start
+    );
+}
+
+/// Called only at the original typing down/up and capture_original sites.
+pub(super) fn accept(s: &mut Studio, track: TrackId, at: Instant, events: &[Input]) {
+    let Some(take) = s.performance_take.0.as_ref().filter(|t| t.recording) else {
+        return;
+    };
+    if take.target.track != track || at < take.origin {
+        return;
+    }
+    if !take.target.can_continue(s) || take.remaining(at).is_zero() {
+        retire(s, at);
+        return;
+    }
+    if let Some(take) = &mut s.performance_take.0
+        && let Err(err) = take.push(at, events)
+    {
+        s.performance_take.0 = None;
+        s.notice = format!("{err} · take cancelled, record again");
+    }
+}
+
+/// Gate reset (blur, text focus, monitor loss or transport stop) freezes the
+/// take for review. Never call back into typing here: it owns that reset.
+pub(super) fn retire(s: &mut Studio, at: Instant) {
+    let Some(take) = s.performance_take.0.as_mut().filter(|t| t.recording) else {
+        return;
+    };
+    let at = at.max(take.last);
+    let limit = take.remaining(at).is_zero();
+    take.close_all(take.tick(at), false);
+    take.recording = false;
+    if take.notes.is_empty() {
+        s.performance_take.0 = None;
+        s.notice = "No instrument notes recorded · Record and play a key".into();
+    } else {
+        let reason = if limit {
+            "16-bar limit"
+        } else {
+            "Instrument stopped"
+        };
+        s.notice = format!(
+            "{reason} · {} notes at tick {} · Keep or Cancel",
+            take.notes.len(),
+            take.target.start
+        );
+    }
+}
+
+pub(super) fn stop(s: &mut Studio) {
+    if s.performance_take.recording() {
+        retire(s, Instant::now());
+        crate::typing::reset_gates(s);
+    }
+}
+
+pub(super) fn cancel(s: &mut Studio) {
+    if let Some(take) = s.performance_take.0.take() {
+        if take.recording {
+            crate::typing::reset_gates(s);
+        }
+        s.notice = "Instrument take cancelled".into();
+    }
+}
+
+pub(super) fn poll(s: &mut Studio, tx: &mut rune::Tx) -> bool {
+    let Some(take) = s.performance_take.0.as_ref().filter(|t| t.recording) else {
+        return false;
+    };
+    let delay = take.remaining(Instant::now());
+    if !take.target.can_continue(s) || tx.text_focused() || delay.is_zero() {
+        stop(s);
+        return true;
+    }
+    tx.wake_after(delay);
+    false
+}
+
+pub(super) fn keep(s: &mut Studio) {
+    let Some(take) = s.performance_take.0.as_ref().filter(|t| !t.recording) else {
+        return;
+    };
+    let target = take.target;
+    if !target.current(s) {
+        s.notice =
+            "Instrument or project changed · return to the original track or cancel the take"
+                .into();
+        return;
+    }
+    if let Err(err) = Target::selected(s) {
+        s.notice = err.to_string();
+        return;
+    }
+    // Preserve review on a rejected edit (overlap, unavailable engine, etc.).
+    let notes = take.notes.clone();
+    let mut added = None;
+    s.run(|ctl| {
+        added = Some(ctl.record_midi(target.track, target.start, notes)?);
+        Ok(())
+    });
+    if let Some(id) = added {
+        s.performance_take.0 = None;
+        if let Some(index) = s.song.doc().tracks()[s.track]
+            .clips()
+            .iter()
+            .position(|c| c.id() == id)
+        {
+            let next = s.song.doc().tracks()[s.track].clips()[index].end().get();
+            s.select_clip(s.track, index);
+            s.seek(next);
+            if !s.notice.is_empty() {
+                s.notice = format!("Take kept · could not cue the next take: {}", s.notice);
+                return;
+            }
+        }
+        s.notice = "Instrument take kept as editable MIDI · Undo removes the take".into();
+    } else {
+        s.notice
+            .push_str(" · Take still pending · retry Keep or Cancel");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Controller, Score};
+    use rizzdaw_cli::Staging;
+    use std::sync::Arc;
+
+    fn on(channel: u8, note_id: i32, velocity: u8) -> Input {
+        Input::NoteOn {
+            sample: 0,
+            channel,
+            pitch: 60,
+            note_id,
+            velocity: f32::from(velocity) / 127.,
+        }
+    }
+
+    fn off(channel: u8, note_id: i32) -> Input {
+        Input::NoteOff {
+            sample: 0,
+            channel,
+            pitch: 60,
+            note_id,
+        }
+    }
+
+    fn expected(start: i64, duration: i64, velocity: u8) -> MidiNote {
+        MidiNote {
+            start,
+            duration,
+            velocity,
+            key: 60,
+        }
+    }
+
+    fn take(origin: Instant) -> Take {
+        Take::new(
+            Target {
+                session: ProjectId::new(),
+                revision: 0,
+                track: TrackId::new(),
+                start: 720,
+                tempo: TempoBpm::new(120.).unwrap(),
+            },
+            origin,
+        )
+    }
+
+    #[test]
+    fn overlapping_unisons_keep_independent_edges_and_attack_order() -> Result<()> {
+        let origin = Instant::now();
+        let ms = |n| origin + Duration::from_millis(n);
+        let mut t = take(origin);
+        t.push(ms(125), &[on(0, 1, 96), on(1, 1, 74)])?;
+        t.push(ms(250), &[on(0, 2, 127)])?;
+        t.push(ms(375), &[off(0, 2), off(0, 2), off(2, 1)])?;
+        t.push(ms(500), &[on(1, 1, 0)])?;
+        t.push(ms(625), &[off(0, 1)])?;
+        // The edges round to 1933 and 1947; rounding the 7 ms duration
+        // separately would shorten the gate to 13 ticks.
+        t.push(ms(1007), &[on(0, 1, 55)])?;
+        t.push(ms(1014), &[off(0, 1)])?;
+        assert_eq!(
+            t.notes,
+            [
+                expected(240, 960, 96),
+                expected(240, 720, 74),
+                expected(480, 240, 127),
+                expected(1933, 14, 55)
+            ]
+        );
+        assert!(t.open.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn retrigger_ends_sustained_gate_and_pedal_lift_skips_down_keys() -> Result<()> {
+        let origin = Instant::now();
+        let ms = |n| origin + Duration::from_millis(n);
+        let mut t = take(origin);
+        t.target.tempo = TempoBpm::new(60.).unwrap();
+        t.push(
+            origin,
+            &[
+                Input::Sustain {
+                    sample: 0,
+                    on: true,
+                },
+                on(0, 1, 90),
+            ],
+        )?;
+        t.push(ms(100), &[off(0, 1)])?;
+        t.push(ms(250), &[on(0, 1, 91), on(0, 2, 92)])?;
+        t.push(ms(300), &[off(0, 2)])?;
+        t.push(
+            ms(500),
+            &[Input::Sustain {
+                sample: 0,
+                on: false,
+            }],
+        )?;
+        t.push(ms(750), &[off(0, 1)])?;
+        assert_eq!(
+            t.notes,
+            [
+                expected(0, 240, 90),
+                expected(240, 480, 91),
+                expected(240, 240, 92)
+            ]
+        );
+        Ok(())
+    }
+
+    fn fixture() -> Result<(Staging, Studio, TrackId)> {
+        let dir = Staging::new(&std::env::temp_dir())?;
+        let path = Controller::create(&dir.path().join("Instrument.rizz"))?;
+        let mut song = Score::load(&path, true)?;
+        let id = song.ctl.add_forge_track("Lip Slide")?;
+        song.reindex();
+        let mut s = Studio::new(song);
+        s.select_track(1);
+        assert_eq!(s.song.doc().tracks()[1].id(), id);
+        Ok((dir, s, id))
+    }
+
+    #[test]
+    fn arrange_record_opens_keyboard_and_stop_release_never_commits() -> Result<()> {
+        let dir = Staging::new(&std::env::temp_dir())?;
+        let path = Controller::create(&dir.path().join("Played.rizz"))?;
+        let mut song = Score::load(&path, true)?;
+        let id = song.ctl.add_live_forge_track("Ballast")?;
+        song.reindex();
+        let mut state = Studio::new(song);
+        state.select_track(1);
+        let before = state.song.doc().clone();
+        let mut rt =
+            rune::Runtime::new(state, crate::view, (1280., 720.), rune::Env::new(true, 1.));
+        rt.frame(0.);
+        rt.click("arrange-midi-take");
+        rt.frame(0.25);
+        assert!(crate::timeline_tools::sounds_visible(&rt.state));
+        assert_eq!(rt.presented_focus_key(), Some("sounds-perform"));
+        let origin = rt.state.performance_take.0.as_ref().unwrap().origin;
+        accept(&mut rt.state, id, origin, &[on(0, 1, 100)]);
+        let (x, y) = rt.find("arrange-midi-stop").unwrap();
+        rt.pointer_down(x, y);
+        rt.frame(0.016);
+        retire(&mut rt.state, origin + Duration::from_millis(500));
+        rt.frame(0.016);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        assert!(rt.state.performance_take.active());
+        assert!(Arc::ptr_eq(rt.state.song.doc(), &before));
+        rt.click("arrange-midi-keep");
+        rt.frame(0.016);
+        let clip = rt.state.selected().unwrap();
+        assert_eq!(Controller::midi_grid(clip)?.notes, [expected(0, 960, 100)]);
+        assert_eq!(rt.state.position, clip.end().get());
+        assert!(rt.state.song.ctl.undo()?);
+        assert!(Arc::ptr_eq(rt.state.song.doc(), &before));
+        Ok(())
+    }
+
+    #[test]
+    fn keep_at_record_playhead_is_one_edit_with_leading_rest_and_stop_tail() -> Result<()> {
+        let (_dir, mut s, id) = fixture()?;
+        let before = s.song.doc().clone();
+        let depth = s.song.ctl.undo_stack().undo_len();
+        s.position = 16_123;
+        record(&mut s);
+        let origin = s.performance_take.0.as_ref().unwrap().origin;
+        let ms = |n| origin + Duration::from_millis(n);
+        accept(&mut s, id, ms(250), &[on(0, 1, 96), on(0, 2, 80)]);
+        accept(&mut s, id, ms(375), &[off(0, 1)]);
+        keep(&mut s);
+        assert!(s.performance_take.recording());
+        retire(&mut s, ms(750));
+        accept(&mut s, id, ms(900), &[off(0, 2)]);
+        assert!(Arc::ptr_eq(s.song.doc(), &before));
+        assert_eq!(s.song.ctl.undo_stack().undo_len(), depth);
+        s.position = 0;
+        keep(&mut s);
+        assert!(!s.performance_take.active(), "{}", s.notice);
+        let clip = s.selected().unwrap();
+        assert_eq!(clip.start().get(), 16_123);
+        assert_eq!(
+            s.position,
+            clip.end().get(),
+            "the next pass starts beyond the kept clip"
+        );
+        assert_eq!(
+            Controller::midi_grid(clip)?.notes,
+            [expected(480, 240, 96), expected(480, 960, 80)]
+        );
+        keep(&mut s);
+        assert_eq!(s.song.ctl.undo_stack().undo_len(), depth + 1);
+        assert!(s.song.ctl.undo()?);
+        assert!(Arc::ptr_eq(s.song.doc(), &before));
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_destinations_and_cancel_do_not_publish_or_consume_review() -> Result<()> {
+        let (_dir, mut s, id) = fixture()?;
+        let before = s.song.doc().clone();
+        let depth = s.song.ctl.undo_stack().undo_len();
+        let session = s.session_id;
+        s.position = 240; // inside the empty starter, not its writable origin
+        record(&mut s);
+        let at = s.performance_take.0.as_ref().unwrap().origin;
+        accept(&mut s, TrackId::new(), at, &[on(0, 2, 70)]);
+        accept(&mut s, id, at, &[on(0, 1, 96), off(0, 1)]);
+        stop(&mut s);
+        assert_eq!(
+            s.performance_take.0.as_ref().unwrap().notes,
+            [expected(0, 1, 96)]
+        );
+        s.session_id = ProjectId::new();
+        keep(&mut s);
+        assert!(s.notice.contains("changed"));
+        s.session_id = session;
+        s.select_track(0);
+        keep(&mut s);
+        assert!(s.notice.contains("changed"));
+        s.select_track(1);
+        keep(&mut s);
+        assert!(s.notice.contains("occupies"), "{}", s.notice);
+        assert!(s.performance_take.active());
+        cancel(&mut s);
+        assert!(!s.performance_take.active());
+        assert!(Arc::ptr_eq(s.song.doc(), &before));
+        assert_eq!(s.song.ctl.undo_stack().undo_len(), depth);
+        Ok(())
+    }
+
+    #[test]
+    fn undo_to_same_snapshot_cannot_revive_a_stale_take() -> Result<()> {
+        let (_dir, mut s, id) = fixture()?;
+        let before = s.song.doc().clone();
+        record(&mut s);
+        accept(&mut s, id, Instant::now(), &[on(0, 1, 100)]);
+        stop(&mut s);
+        s.song.ctl.set_track_locked(id, true)?;
+        assert!(s.song.ctl.undo()?);
+        keep(&mut s);
+        assert!(s.performance_take.active());
+        assert!(s.notice.contains("changed"));
+        assert!(Arc::ptr_eq(s.song.doc(), &before));
+        assert!(s.song.ctl.undo_stack().can_redo());
+        Ok(())
+    }
+
+    #[test]
+    fn bar_limit_ends_held_gates_but_note_overflow_rejects_the_whole_take() -> Result<()> {
+        let (_dir, mut s, id) = fixture()?;
+        let depth = s.song.ctl.undo_stack().undo_len();
+        record(&mut s);
+        let origin = s.performance_take.0.as_ref().unwrap().origin;
+        accept(&mut s, id, origin, &[on(0, 1, 90)]);
+        accept(
+            &mut s,
+            id,
+            origin + Duration::from_secs(32),
+            &[on(0, 2, 70)],
+        );
+        assert!(!s.performance_take.recording());
+        assert_eq!(
+            s.performance_take.0.as_ref().unwrap().notes,
+            [expected(0, 61_440, 90)]
+        );
+        assert!(s.notice.contains("limit"));
+        cancel(&mut s);
+        record(&mut s);
+        let attacks: Vec<_> = (0..4096).map(|n| on(0, n, 80)).collect();
+        accept(&mut s, id, Instant::now(), &attacks);
+        assert!(s.performance_take.recording());
+        accept(&mut s, id, Instant::now(), &[on(0, 4096, 80)]);
+        assert!(!s.performance_take.active());
+        assert!(s.notice.contains("4096"));
+        keep(&mut s);
+        assert_eq!(s.song.ctl.undo_stack().undo_len(), depth);
+        Ok(())
+    }
+}

@@ -2,6 +2,7 @@
 //! Print ordinary audio, not a drum recipe that would depend on a missing bank.
 use super::DocumentController;
 mod groove;
+pub mod playback;
 use anyhow::{Context, Result, ensure};
 use rizz_core::{ClipId, ConstantTempoMap, MediaId, Ticks, TimeMap};
 use rizz_engine::rack::Rack;
@@ -187,6 +188,22 @@ impl DocumentController {
         reverse: [bool; 16],
         placement: Option<(Option<Range<i64>>, i64)>,
     ) -> Result<ClipId> {
+        self.place_sampler_on_track(id, rack, hit, cuts, reverse, placement, None)
+    }
+
+    /// A dropped pad uses the same print/import transaction as a clicked pad.
+    /// Destination identity is explicit; never move the source to route audio.
+    #[allow(clippy::too_many_arguments)]
+    pub fn place_sampler_on_track(
+        &mut self,
+        id: ClipId,
+        rack: &Rack,
+        hit: Option<usize>,
+        cuts: [usize; 17],
+        reverse: [bool; 16],
+        placement: Option<(Option<Range<i64>>, i64)>,
+        destination: Option<rizz_core::TrackId>,
+    ) -> Result<ClipId> {
         let (audio, region) =
             self.sampler_selection(id, placement.as_ref().and_then(|(range, _)| range.clone()))?;
         let track = self
@@ -195,7 +212,22 @@ impl DocumentController {
             .iter()
             .find(|t| t.clip(id).is_some())
             .context("Source track missing")?;
-        let target = track.id();
+        let target = destination.unwrap_or_else(|| track.id());
+        if destination.is_some() {
+            ensure!(placement.is_some(), "Choose a timeline position");
+            let lane = self
+                .project()
+                .track(target)
+                .context("Destination track removed")?;
+            ensure!(
+                !self.track_locked(target)? && !rizz_engine::freeze::is_frozen(lane),
+                "Choose an unlocked, unfrozen track"
+            );
+            ensure!(
+                lane.native_instrument().is_none(),
+                "Drop the pad on an audio track"
+            );
+        }
         let tail = track
             .clips()
             .iter()
@@ -403,6 +435,52 @@ mod tests {
         fs::remove_file(path)?;
         assert!(ctl.sampler_pcm_job(id, None)?().is_err());
         assert!(!ctl.undo_stack().can_undo());
+        Ok(())
+    }
+
+    #[test]
+    fn pad_drop_routes_only_to_the_requested_lane_in_one_edit() -> Result<()> {
+        let (_dir, mut ctl, id, rack) = source(|_| {})?;
+        let dest = ctl.add_track("Chops")?;
+        let before = ctl.project().clone();
+        let cuts = std::array::from_fn(|i| i * 3000);
+        let hit = ctl.place_sampler_on_track(
+            id,
+            &rack,
+            Some(3),
+            cuts,
+            [false; 16],
+            Some((None, 15360)),
+            Some(dest),
+        )?;
+        assert_eq!(
+            ctl.project()
+                .track(dest)
+                .unwrap()
+                .clip(hit)
+                .unwrap()
+                .start(),
+            Ticks(15360)
+        );
+        assert_eq!(ctl.project().tracks()[0].clips().len(), 1);
+        assert_eq!(ctl.project().tracks()[0].clips()[0].id(), id);
+        assert!(ctl.undo()?);
+        assert!(Arc::ptr_eq(&before, ctl.project()));
+        assert!(
+            ctl.place_sampler_on_track(
+                id,
+                &rack,
+                Some(3),
+                cuts,
+                [false; 16],
+                Some((None, 15360)),
+                Some(rizz_core::TrackId::new())
+            )
+            .is_err()
+        );
+        assert!(Arc::ptr_eq(&before, ctl.project()));
+        assert!(ctl.redo()?);
+        assert!(ctl.project().track(dest).unwrap().clip(hit).is_some());
         Ok(())
     }
 

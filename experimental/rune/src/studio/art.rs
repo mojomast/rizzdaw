@@ -1376,6 +1376,7 @@ impl Palette {
             .accepts_payload(|s: &Studio, payload| {
                 matches!(s.page, super::Page::Arrange | super::Page::Edit)
                     && (payload.is::<super::browser::BrowserFileDrag>()
+                        || payload.is::<super::sampler::PadDrag>()
                         || payload.is::<super::browser::BrowserForgeDrag>())
             })
             .on_payload_hover(move |s: &mut Studio, hover, _tx: &mut rune::Tx| {
@@ -1395,6 +1396,15 @@ impl Palette {
                     point.y,
                     drop_metrics,
                 );
+                if hover.payload().is::<super::sampler::PadDrag>() {
+                    if target.lane.is_none() || point.x < drop_metrics.sidebar || point.y < drop_metrics.ruler {
+                        s.edit.file_drop = None;
+                        #[cfg(feature = "workspace-experimental")]
+                        clear_file_drop_overlay(s);
+                        return;
+                    }
+                    target.tick = pad_tick(s,target.tick);
+                }
                 if hover.payload().is::<super::browser::BrowserForgeDrag>() {
                     target.kind = super::edit::FileDropKind::ForgePreset;
                 }
@@ -1428,6 +1438,17 @@ impl Palette {
                     s.edit.file_drop = Some(target);
                 }
             })
+            .on_payload_drop_as(
+                move |s: &mut Studio, drag: &super::sampler::PadDrag, point: rune::PointerEvent, tx: &mut rune::Tx| {
+                    let target = browser_file_drop_target(s.song.doc().tracks().len(),s.track,point.x,point.y,drop_metrics);
+                    s.edit.file_drop = None;
+                    #[cfg(feature = "workspace-experimental")]
+                    clear_file_drop_overlay(s);
+                    let lane = target.lane.filter(|_| point.x >= drop_metrics.sidebar && point.y >= drop_metrics.ruler);
+                    drag.place(s, lane, pad_tick(s,target.tick));
+                    tx.instant();
+                },
+            )
             .on_payload_drop_as(
                 move |s: &mut Studio,
                       drag: &super::browser::BrowserFileDrag,
@@ -2911,6 +2932,13 @@ struct DropPayloadInfo {
 /// with no hover point, so they are never represented by this in-app overlay.
 #[cfg(feature = "workspace-experimental")]
 fn drop_payload_info(hover: &rune::PayloadHover) -> Option<DropPayloadInfo> {
+    if let Some(pad) = hover.downcast_ref::<super::sampler::PadDrag>() {
+        return Some(DropPayloadInfo {
+            label: format!("Print pad {}", pad.pad + 1),
+            forge: false,
+            audio_supported: true,
+        });
+    }
     use super::browser::{BrowserFileDrag, BrowserForgeDrag};
     if let Some(drag) = hover.downcast_ref::<BrowserFileDrag>() {
         let name = drag
@@ -3081,6 +3109,11 @@ fn browser_file_drop_target(
         tick,
         kind: super::edit::FileDropKind::Audio,
     }
+}
+
+fn pad_tick(s: &Studio, tick: i64) -> i64 {
+    let step = s.drag_step().max(1);
+    (tick.saturating_add(step / 2) / step).saturating_mul(step)
 }
 
 fn lift(color: Color, min: f32) -> Color {

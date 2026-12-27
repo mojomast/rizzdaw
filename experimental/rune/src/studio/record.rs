@@ -10,6 +10,8 @@ use std::time::Duration;
 #[cfg(feature = "workspace-experimental")]
 #[path = "record/header.rs"]
 mod header;
+#[path = "record/inline.rs"]
+mod strip;
 #[cfg(feature = "workspace-experimental")]
 #[path = "record/timing.rs"]
 mod timing;
@@ -32,25 +34,6 @@ impl State {
     /// same device, track, start tick and unchanged document revision.
     pub(super) fn next_capture(&mut self) {
         self.generation = self.generation.wrapping_add(1);
-    }
-
-    fn next_length(&mut self) {
-        let cfg = &mut self.settings;
-        cfg.length = match cfg.length {
-            Length::Manual => Length::Bars(1),
-            Length::Bars(n) if n < MAX_BARS => Length::Bars(n * 2),
-            Length::Bars(_) => Length::PunchLoop,
-            Length::PunchLoop => Length::Manual,
-        };
-        self.settings.passes = self.settings.passes.min(self.pass_limit());
-    }
-
-    fn pass_limit(&self) -> u16 {
-        match self.settings.length {
-            Length::Manual => 1,
-            Length::Bars(n) => (MAX_BARS / n).min(MAX_PASSES),
-            Length::PunchLoop => MAX_PASSES,
-        }
     }
 
     /// Block close and project changes until even an unimportable WAV is dismissed.
@@ -80,6 +63,55 @@ impl State {
         self.settings.device = next.map(|d| d.id.clone());
         self.settings.channel = 0;
     }
+}
+
+// Loop edges need not fall on whole bars. Apply the controller's total
+// duration limit in ticks, including after an existing loop is resized.
+fn pass_limit(s: &Studio) -> u16 {
+    use rizz_core::time::TICKS_PER_BAR;
+    let duration = match s.record.settings.length {
+        Length::Manual => return 1,
+        Length::Bars(n) => i64::from(n) * TICKS_PER_BAR,
+        Length::PunchLoop => match s.song.doc().loop_range() {
+            Some((a, b)) => b.get().saturating_sub(a.get()),
+            None => return 0,
+        },
+    };
+    if duration <= 0 {
+        return 0;
+    }
+    (i64::from(MAX_BARS) * TICKS_PER_BAR / duration).min(i64::from(MAX_PASSES)) as u16
+}
+
+fn set_length(s: &mut Studio, length: Length) {
+    s.record.settings.length = length;
+    s.record.settings.passes = s.record.settings.passes.min(pass_limit(s).max(1));
+}
+
+fn next_length(s: &mut Studio) {
+    let length = match s.record.settings.length {
+        Length::Manual => Length::Bars(1),
+        Length::Bars(n) if n < MAX_BARS => Length::Bars(n * 2),
+        Length::Bars(_) => Length::PunchLoop,
+        Length::PunchLoop => Length::Manual,
+    };
+    set_length(s, length);
+}
+
+fn next_pass(s: &mut Studio) {
+    let limit = pass_limit(s).max(1);
+    let passes = &mut s.record.settings.passes;
+    *passes = if *passes >= limit { 1 } else { *passes + 1 };
+}
+
+fn channel_down(s: &mut Studio) {
+    let ch = &mut s.record.settings.channel;
+    *ch = ch.saturating_sub(1);
+}
+
+fn channel_up(s: &mut Studio) {
+    let ch = &mut s.record.settings.channel;
+    *ch = (*ch + 1).min(63);
 }
 
 fn scan(s: &mut Studio) {
@@ -116,6 +148,10 @@ pub(crate) fn open_here(s: &mut Studio) {
 }
 
 fn arm(s: &mut Studio) {
+    if s.performance_take.active() {
+        s.notice = "Keep or cancel the instrument take first".into();
+        return;
+    }
     let Some(target) = s.song.doc().tracks().get(s.track).map(|t| t.id()) else {
         s.notice = "Select a track first".into();
         return;
@@ -151,7 +187,7 @@ fn input_blockers(s: &Studio) -> Option<String> {
 }
 
 fn start(s: &mut Studio) {
-    if let Some(reason) = input_blockers(s) {
+    if let Some(reason) = start_blockers(s) {
         s.notice = reason;
         return;
     }
@@ -252,7 +288,7 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     }
     if let Err(e) = s.record.take.poll() {
         s.notice = if s.record.take.phase() == Phase::Unimportable {
-            "Recording not imported · Open Record to review saved WAVs".into()
+            "Recording not imported · Review saved WAVs in Arrange or Record".into()
         } else {
             format!("Recording: {e:#}")
         };
@@ -260,7 +296,7 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
         tx.wake_after(Duration::from_millis(75));
     } else if s.record.take.phase() == Phase::Ready {
         s.notice = format!(
-            "{} audio pass(es) saved · Keep or cancel the take",
+            "{} audio pass(es) saved · Keep to add to the project or leave WAVs on disk",
             s.record.take.pass()
         );
     }
@@ -330,8 +366,15 @@ fn start_position(s: &Studio) -> String {
 
 fn start_blockers(s: &Studio) -> Option<String> {
     input_blockers(s).or_else(|| {
-        (s.record.settings.length == Length::PunchLoop && s.song.doc().loop_range().is_none())
-            .then(|| "Set a loop in Arrange or change Length.".into())
+        if s.record.settings.length == Length::PunchLoop && s.song.doc().loop_range().is_none() {
+            Some("Set a loop before arming, or choose another length".into())
+        } else if s.record.settings.passes > pass_limit(s) {
+            Some(format!(
+                "Shorten the range or reduce passes · {MAX_BARS} bars total"
+            ))
+        } else {
+            None
+        }
     })
 }
 
@@ -395,8 +438,10 @@ fn inline_available(s: &Studio) -> bool {
         && s.tour.is_none()
 }
 
-/// Arrangement owns placement. Reserve 44 * p.scale above the timeline.
-/// Reading the capture is passive: only an explicit Start can request input.
+/// Logical points; the timeline reserves this even during writer drain.
+pub(crate) const INLINE_HEIGHT: f32 = 78.;
+
+/// Rendering never enumerates devices. Only an explicit Start opens input.
 pub(crate) fn inline(s: &Studio, p: &Palette, w: f32) -> El {
     let u = p.scale;
     let take = &s.record.take;
@@ -410,6 +455,7 @@ pub(crate) fn inline(s: &Studio, p: &Palette, w: f32) -> El {
         Phase::Idle | Phase::Finalizing => None,
         Phase::Armed => Some(("rec-disarm", "Disarm", cancel)),
         Phase::Unimportable => Some(("rec-dismiss", "Dismiss", cancel)),
+        Phase::Ready => Some(("rec-cancel", "Skip edit", cancel)),
         _ => Some(("rec-cancel", "Cancel", cancel)),
     };
     let status = match phase {
@@ -421,18 +467,24 @@ pub(crate) fn inline(s: &Studio, p: &Palette, w: f32) -> El {
         Phase::Opening => "Opening input…".into(),
         Phase::Recording => "Recording".into(),
         Phase::Finalizing => "Finalizing WAV…".into(),
-        Phase::Ready => format!("Saved · {} WAV(s)", take.pass()),
+        Phase::Ready if take.pass() == 1 => "Review · WAV saved".into(),
+        Phase::Ready => format!("Review · {} WAVs saved", take.pass()),
         Phase::Unimportable => "WAV saved · Not imported".into(),
     };
-    let title = format!("{status}   /   {}", target_name(s));
+    let title = format!("{status}   /   {}   ·   Monitoring off", target_name(s));
     let position = start_position(s);
     let detail = match phase {
         Phase::Idle | Phase::Armed => blocked.unwrap_or_else(|| {
-            let route = &routes(cfg)[usize::from(cfg.stereo)];
-            format!(
-                "{} · {route}   /   {position}   /   Monitoring off",
-                device_name(&s.record)
-            )
+            let hint = match cfg.length {
+                Length::Manual => "Stop to finish",
+                _ => "Auto-stop",
+            };
+            let count = match cfg.count_bars {
+                1 => "1 bar",
+                2 => "2 bars",
+                _ => "off",
+            };
+            format!("{position}   /   {hint} · Count-in: {count}")
         }),
         Phase::Recording => {
             // Never substitute a transport or master level for the live input.
@@ -450,19 +502,25 @@ pub(crate) fn inline(s: &Studio, p: &Palette, w: f32) -> El {
         }
         Phase::Unimportable => take
             .import_error()
-            .unwrap_or("Review saved WAVs in Record")
+            .unwrap_or("Cannot verify WAV · Dismiss leaves files on disk")
             .to_owned(),
-        Phase::Ready => format!("{position}   /   Cancel leaves WAVs on disk"),
+        Phase::Ready if take.pass() > 1 => {
+            "Keep stacks all passes, last audible · Skip edit leaves WAVs on disk".into()
+        }
+        Phase::Ready => "Keep adds an undoable clip · Skip edit leaves the WAV on disk".into(),
+        Phase::Finalizing => {
+            "Closing input and checking WAVs · Wait before closing the project".into()
+        }
         _ => position,
     };
 
-    // Bind presses to the displayed session, arm and phase. Selection is only
-    // relevant before Arm; changing lanes must never redirect a pending take.
-    let session = s.session_id;
-    let generation = s.record.generation;
-    let revision = s.song.ctl.document_revision();
-    let track = s.track;
-    let mut strip = el().key("arrange-record").size(w, 44. * u).fill(p.panel);
+    let stamp = strip::Stamp::new(s, phase);
+    let mut strip = el()
+        .key("arrange-record")
+        .role("group")
+        .label("Arrangement audio take")
+        .size(w, INLINE_HEIGHT * u)
+        .fill(p.panel);
     let mut x = w - 8. * u;
     if secondary.is_some() {
         x -= 72. * u;
@@ -478,18 +536,21 @@ pub(crate) fn inline(s: &Studio, p: &Palette, w: f32) -> El {
         let Some((key, label, handler)) = button else {
             continue;
         };
+        let help = match key {
+            "rec-arm" => "Lock the target track without opening input",
+            "rec-start" => "Open the selected input and record with monitoring off",
+            "rec-stop" => "Stop and finalize the WAV for review",
+            "rec-cancel" | "rec-dismiss" => "Skip placement and leave any saved WAVs on disk",
+            _ => label,
+        };
         strip = strip.child(
             p.control(&format!("arrange-{key}"), label, size, active, move |s| {
-                if inline_available(s)
-                    && s.session_id == session
-                    && s.record.generation == generation
-                    && s.song.ctl.document_revision() == revision
-                    && s.record.take.phase() == phase
-                    && (phase != Phase::Idle || s.track == track)
-                {
+                if stamp.current(s) && (key != "rec-start" || !s.playing) {
                     handler(s);
                 }
             })
+            .press_on_return()
+            .help(help)
             .absolute(x, 8. * u),
         );
         x += (size + 6.) * u;
@@ -511,6 +572,7 @@ pub(crate) fn inline(s: &Studio, p: &Palette, w: f32) -> El {
                 .help(detail)
                 .absolute(10. * u, 23. * u),
         )
+        .child(strip::row(s, p, w, stamp).absolute(0., 42. * u))
 }
 
 fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
@@ -699,7 +761,7 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 &format!("{length}  ›"),
                 164.,
                 cfg.length != Length::Manual,
-                |s| s.record.next_length(),
+                next_length,
             )
             .absolute(right * u, length_y * u),
         );
@@ -712,17 +774,14 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             )
             .absolute(right * u, (length_y + 36.) * u),
         );
-        if s.record.pass_limit() > 1 {
+        if pass_limit(s) > 1 || cfg.passes > 1 {
             panel = panel.child(
                 p.control(
                     "rec-passes",
                     &format!("Passes: {}  ›", cfg.passes),
                     122.,
                     cfg.passes > 1,
-                    |s| {
-                        let limit = s.record.pass_limit();
-                        s.record.settings.passes = s.record.settings.passes % limit + 1;
-                    },
+                    next_pass,
                 )
                 .absolute((right + 173.) * u, length_y * u),
             );
@@ -758,18 +817,12 @@ fn controls(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         }
         panel = panel
             .child(
-                p.control("rec-channel-down", "Ch −", 65., false, |s| {
-                    let ch = &mut s.record.settings.channel;
-                    *ch = ch.saturating_sub(1);
-                })
-                .absolute(276. * u, 267. * u),
+                p.control("rec-channel-down", "Ch −", 65., false, channel_down)
+                    .absolute(276. * u, 267. * u),
             )
             .child(
-                p.control("rec-channel-up", "Ch +", 65., false, |s| {
-                    let ch = &mut s.record.settings.channel;
-                    *ch = (*ch + 1).min(63);
-                })
-                .absolute(349. * u, 267. * u),
+                p.control("rec-channel-up", "Ch +", 65., false, channel_up)
+                    .absolute(349. * u, 267. * u),
             )
             .child(
                 p.label("Count-in", 13., 650., p.ink)
@@ -935,6 +988,81 @@ mod tests {
     use super::*;
 
     #[test]
+    fn inline_device_and_two_pass_setup_is_passive_at_minimum_width() -> anyhow::Result<()> {
+        use crate::{Controller, Score};
+        use rune::{Cx, Env, Runtime};
+
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let project = Controller::create(&dir.path().join("Passes.rizz"))?;
+        let mut s = Studio::new(Score::load(&project, true)?);
+        s.layout = Default::default();
+        s.paths.local = dir.path().join("profile");
+        s.switch(Page::Arrange);
+        s.song.ctl.set_loop(Some((960, 246_720)), true)?;
+        let doc = s.song.doc().clone();
+        // The controller stays null; supply a list instead of querying a driver.
+        s.null = false;
+        s.record.devices = ["a", "b"]
+            .map(|id| InputDevice {
+                id: id.into(),
+                name: "Duplicate long interface name".into(),
+            })
+            .into();
+        let mut rt = Runtime::new(
+            s,
+            |s: &Studio, _: &mut Cx<Studio>| {
+                let p = Palette::new(s.style, 640., 400., 1.);
+                el().size(640., 400.).child(inline(s, &p, 640.))
+            },
+            (640., 400.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.016);
+        assert!(rt.find("arrange-rec-scan").is_some());
+        assert!(rt.find("arrange-rec-passes").is_none());
+        for key in [
+            "device",
+            "channel-up",
+            "device",
+            "route",
+            "channel-up",
+            "length",
+            "passes",
+        ] {
+            let key = format!("arrange-rec-{key}");
+            let (x, y) = rt.find(&key).expect("inline setup control");
+            assert!(x < 640. && y < INLINE_HEIGHT);
+            rt.click(&key);
+            rt.frame(0.016);
+        }
+        let cfg = &rt.state.record.settings;
+        assert_eq!(cfg.device.as_deref(), Some("b"));
+        assert_eq!(cfg.channel, 1, "device change resets the first channel");
+        assert!(cfg.stereo && cfg.length == Length::Bars(1));
+        assert_eq!(cfg.passes, 2);
+        rt.click("arrange-rec-punch");
+        rt.frame(0.016);
+        assert!(rt.state.record.settings.length == Length::PunchLoop);
+        assert_eq!(rt.state.record.settings.passes, 2);
+        // A 64-bar loop permits only two passes. Cycle rather than offering 3.
+        rt.click("arrange-rec-passes");
+        rt.frame(0.016);
+        assert_eq!(rt.state.record.settings.passes, 1);
+        rt.click("arrange-rec-passes");
+        rt.frame(0.016);
+        rt.click("arrange-rec-manual");
+        rt.frame(0.016);
+        assert!(rt.state.record.settings.length == Length::Manual);
+        assert_eq!(rt.state.record.settings.passes, 1);
+        assert!(rt.find("arrange-rec-passes").is_none());
+        assert!(rt.find("arrange-rec-start").is_none());
+        assert!(!rt.state.record.active() && rt.state.record.scan.is_none());
+        assert!(rt.state.page == Page::Arrange);
+        assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[test]
     fn inline_record_stays_on_timeline_and_respects_null_controller() -> anyhow::Result<()> {
         use crate::{Controller, Score};
         use rune::{Cx, Env, Runtime};
@@ -951,7 +1079,10 @@ mod tests {
                 let p = Palette::new(s.style, 640., 400., 1.);
                 el().size(640., 400.)
                     .child(inline(s, &p, 640.).absolute(0., 0.))
-                    .child(p.arrangement(s, 640., 356.).absolute(0., 44.))
+                    .child(
+                        p.arrangement(s, 640., 400. - INLINE_HEIGHT)
+                            .absolute(0., INLINE_HEIGHT),
+                    )
             },
             (640., 400.),
             Env::new(true, 1.),
@@ -959,6 +1090,7 @@ mod tests {
         rt.frame(0.016);
         assert!(rt.find("arrangement").is_some());
         assert!(rt.find("arrange-rec-arm").is_none());
+        assert!(rt.find("arrange-rec-scan").is_none());
         assert!(rt.find("arrange-rec-start").is_none());
         assert!(!rt.state.record.active() && rt.state.record.scan.is_none());
 

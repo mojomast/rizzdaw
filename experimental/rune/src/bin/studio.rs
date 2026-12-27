@@ -118,6 +118,8 @@ mod notes;
 mod output;
 #[path = "../studio/performance_capture.rs"]
 mod performance_capture;
+#[path = "../studio/performance_take.rs"]
+mod performance_take;
 #[path = "../studio/plugins.rs"]
 mod plugins;
 #[cfg(any(test, feature = "workspace-experimental"))]
@@ -201,6 +203,7 @@ pub struct Studio {
     sampler: sampler::State,
     timeline: timeline_tools::State,
     recent: performance_capture::State,
+    performance_take: performance_take::State,
     routing: routing::State,
     commands: commands::State,
     menus: menus::State,
@@ -566,6 +569,7 @@ impl Studio {
             sampler: Default::default(),
             timeline: Default::default(),
             recent: Default::default(),
+            performance_take: Default::default(),
             routing: Default::default(),
             commands: Default::default(),
             menus: Default::default(),
@@ -1056,6 +1060,7 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
     finished |= midiin::poll(s, tx);
     finished |= typing::poll(s, tx);
     finished |= recent_actions::poll(s, tx);
+    finished |= performance_take::poll(s, tx);
     if !cfg!(test) {
         float::restore_floats(s, tx);
     }

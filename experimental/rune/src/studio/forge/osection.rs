@@ -54,37 +54,16 @@ fn waveform_strip(
     view: &rizz_vm::forge::oscillator::OscillatorPreviewView,
     target: Target,
     n: usize,
-    t: Tokens,
+    plot: El,
 ) -> El {
     let width = view.bounds.width;
     let height = view.bounds.height;
-    let mut shape = Shape::new().rect([0., 0., width, height], t.text.alpha(0.16));
-    shape = shape.rect([0., height * 0.5 - 0.5, width, 1.], t.text.alpha(0.4));
-    if view.samples.len() >= 2 {
-        let last = view.samples.len() - 1;
-        let points: Vec<[f32; 2]> = view
-            .samples
-            .iter()
-            .enumerate()
-            .map(|(i, &v)| {
-                [
-                    i as f32 / last as f32 * width,
-                    height * 0.5 - v.clamp(-1., 1.) * height * 0.46,
-                ]
-            })
-            .collect();
-        shape = shape.stroke(points, 1.6, t.accent);
-    }
     let pos_key = static_key(&view.direct_key);
     let mut out = el()
         .size(width, height)
         .key(format!("forge-osc{n}-waveform"))
         .label(view.accessibility_label.clone())
-        .child(
-            canvas(shape.view_box(width, height))
-                .size(width, height)
-                .a11y_hidden(),
-        );
+        .child(plot);
     if view.direct_manipulation_enabled {
         out = out
             .help(view.accessibility_help.clone())
@@ -269,7 +248,14 @@ pub(super) fn view(
         .child(choice_lane(&view.table, 1))
         .child(choice_lane(&view.warp_mode, 2));
 
-    let strip = waveform_strip(&view.preview, target, n, t);
+    let Some(editor) = s.forge.editor.as_ref() else {
+        return text("Wavetable unavailable").font(CAPTION).color(t.warning);
+    };
+    let bounds = &view.preview.bounds;
+    let plot = editor
+        .viz
+        .waveform(draft, n, t, (bounds.width, bounds.height));
+    let strip = waveform_strip(&view.preview, target, n, plot);
 
     let rotary = |cv: &rizz_vm::forge::oscillator::OscillatorScalarView| -> El {
         let Some(d) = descriptor(&cv.key) else {
