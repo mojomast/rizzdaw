@@ -59,6 +59,8 @@ fn arrange_four_bar_cold_chord_keep_record_again_and_reopen() -> Result<()> {
     rt.key(key('d'));
     rt.repeat_key(key('d'));
     rt.key_up(key('a'));
+    // Deliver queued Rune events without polling the monitor worker.
+    rt.frame(0.016);
     assert!(typing::warming(&rt.state));
     assert_eq!(take(&rt).open.len(), 1);
     let deadline = Instant::now() + Duration::from_secs(15);
@@ -77,6 +79,7 @@ fn arrange_four_bar_cold_chord_keep_record_again_and_reopen() -> Result<()> {
     rt.state.performance_take.0.as_mut().unwrap().origin =
         Instant::now() - Duration::from_millis(6250);
     rt.key(key('g'));
+    rt.frame(0.016);
     click(&mut rt, "arrange-midi-stop");
     assert!(!take(&rt).recording && take(&rt).open.is_empty());
     let notes = take(&rt).notes.clone();
@@ -92,6 +95,7 @@ fn arrange_four_bar_cold_chord_keep_record_again_and_reopen() -> Result<()> {
     assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
     rt.key_up(key('d'));
+    rt.frame(0.016);
     assert_eq!(take(&rt).notes, notes);
     click(&mut rt, "arrange-midi-keep");
     assert!(!rt.state.performance_take.active(), "{}", rt.state.notice);
@@ -107,10 +111,13 @@ fn arrange_four_bar_cold_chord_keep_record_again_and_reopen() -> Result<()> {
     assert_eq!(take(&rt).target.start, 15_360);
     rt.repeat_key(key('g'));
     rt.key(key('k'));
+    rt.frame(0.016);
     assert!(rt.state.performance_take.recording(), "{}", rt.state.notice);
     rt.key_up(key('g')); // delayed release from the previous pass
+    rt.frame(0.016);
     assert_eq!(take(&rt).open.len(), 1);
     rt.key_up(key('k'));
+    rt.frame(0.016);
     click(&mut rt, "arrange-midi-stop");
     let second = take(&rt).notes.clone();
     assert_eq!(second.len(), 1);
@@ -161,9 +168,11 @@ fn queued_play_blocks_record_continuation_and_keep() -> Result<()> {
 
     start(&mut rt);
     rt.key(key('a'));
+    rt.frame(0.016);
     rt.state.song.ctl.play()?;
     assert!(!rt.state.playing);
     rt.key(key('d')); // the input path can observe Play before the next poll
+    rt.frame(0.016);
     assert!(!take(&rt).recording && take(&rt).open.is_empty());
     assert!(rt.state.notice.contains("Playback interrupted"));
     let notes = take(&rt).notes.clone();
@@ -207,12 +216,15 @@ fn idle_poll_stops_held_take_on_play_before_telemetry() -> Result<()> {
     let (_dir, mut rt) = sounds()?;
     let before = rt.state.song.doc().clone();
     rt.key(key('d')); // pre-roll, while the matching voice is preparing
+    rt.frame(0.016);
     assert!(typing::warming(&rt.state));
     start(&mut rt);
     assert!(typing::warming(&rt.state));
     rt.key_up(key('d'));
+    rt.frame(0.016);
     assert!(take(&rt).notes.is_empty());
     rt.key(key('a'));
+    rt.frame(0.016);
     rt.state.song.ctl.play()?;
     assert!(!rt.state.playing);
     rt.update(|s, tx| assert!(poll(s, tx)));
