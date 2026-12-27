@@ -688,7 +688,11 @@ mod tests {
         s.page = crate::Page::Arrange;
         s.browser = crate::browser::State::new(dir.path());
         crate::timeline_tools::show(&mut s, crate::timeline_tools::Tool::Sounds);
-        let mut rt = Runtime::new(s, crate::view, (1280., 720.), Env::new(true, 1.));
+        let size = (1280., 720.);
+        let mut rt =
+            crate::studio_input(crate::AppSpec::without_init("Studio", size, crate::view), s)
+                .headless_runtime(size, Env::new(true, 1.));
+        rt.window_focus(true);
         rt.poll = Some(crate::poll);
         rt.frame(0.016);
         rt.click("sounds-bank-lead");
