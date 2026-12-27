@@ -221,6 +221,124 @@ fn strings_score_roves_one_stop_and_activates_notes_and_lanes() -> anyhow::Resul
 
 #[cfg(feature = "workspace-experimental")]
 #[test]
+fn strings_split_fits_every_step_and_expands_the_same_score() -> anyhow::Result<()> {
+    use crate::{layout::BottomTab, tracks, workspace};
+    for (size, rows) in [
+        ((1024., 576.), 5),
+        ((1280., 720.), 9),
+        ((1366., 768.), 10),
+        ((1440., 900.), 13),
+        ((1920., 1080.), 13),
+        ((2560., 1600.), 15),
+    ] {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = Controller::create(&dir.path().join("Score.rizz"))?;
+        let mut s = Studio::new(Score::load(&path, true)?);
+        s.ui_zoom = 1.;
+        s.switch(Page::Arrange);
+        s.layout.bottom_open = true;
+        s.layout.bottom_tab = BottomTab::Editor;
+        s.layout.float_editor = false;
+        // Exercise the fitted split at the dock's height limit for each window.
+        s.layout.set_bottom_tab_height(BottomTab::Editor, 740.);
+        workspace::open(&mut s);
+        tracks::create(&mut s, tracks::Create::Strings);
+        let mut rt = Runtime::new(s, crate::view, size, Env::new(true, 1.));
+        rt.frame(0.);
+        rt.settle_all();
+        let elements = rt.elements();
+        let element = |key: &str| {
+            elements
+                .iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key} at {size:?}"))
+        };
+        assert!(element("strings-print").disabled);
+        assert_eq!(
+            element("strings-print-reason").text.as_deref(),
+            Some("Add notes before printing")
+        );
+        assert!(
+            !elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("part-print"))
+        );
+        assert_eq!(
+            element("part-score-hint").text.as_deref(),
+            Some(if rows < 15 {
+                "C4–C5 · Scroll for more"
+            } else {
+                "C4–C5 · 16 steps"
+            })
+        );
+        for i in 0..15 {
+            for j in 0..16 {
+                let cell = element(&format!("part-{i}-{j}"));
+                if i < rows {
+                    assert!(cell.visible[2] >= cell.rect[2] - 0.5, "{i},{j} at {size:?}");
+                    assert!(cell.visible[3] >= cell.rect[3] - 0.5, "{i},{j} at {size:?}");
+                } else {
+                    assert!(cell.visible[3] < 0.5, "partial row {i} at {size:?}");
+                }
+            }
+        }
+        let [x, y, w, h] = rt.presented("compose-pane-forge").unwrap().0;
+        for key in [
+            "part-score-hint",
+            "part-score-viewport",
+            "part-expand",
+            "part-pluck",
+            "part-bow",
+            "part-0-0",
+            "part-0-15",
+        ] {
+            let [l, t, a, b] = rt
+                .presented(key)
+                .unwrap_or_else(|| panic!("{key} at {size:?}"))
+                .0;
+            assert!(
+                l >= x && l + a <= (x + w).min(size.0) && t >= y && t + b <= (y + h).min(size.1),
+                "{key} {l},{t} {a}×{b} outside {x},{y} {w}×{h} at {size:?}"
+            );
+        }
+        rt.click("part-0-15");
+        rt.update(|s, _| {
+            workspace_sync(s);
+        });
+        rt.frame(0.016);
+        assert_eq!(selected(&rt.state).unwrap().1.notes().len(), 1);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some("strings-print") && !e.disabled)
+        );
+        assert!(rt.find("strings-print-reason").is_none());
+        assert!(rt.find("part-print").is_none());
+        let before = rt.state.song.doc().clone();
+        for _ in 0..14 {
+            score_key(&mut rt, Key::Down);
+        }
+        rt.settle_all();
+        let last = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("part-14-15"))
+            .unwrap();
+        assert!(last.visible[3] >= last.rect[3] - 0.5, "Decay at {size:?}");
+        rt.click("part-expand");
+        rt.frame(0.016);
+        assert!(workspace::maximized(&rt.state));
+        assert!(workspace::mounted(&rt.state, workspace::Panel::Notes));
+        assert!(rt.find("part-score").is_some());
+        assert!(rt.find("part-print").is_some());
+        assert!(rt.find("part-score-hint").is_none());
+        assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    }
+    Ok(())
+}
+
+#[cfg(feature = "workspace-experimental")]
+#[test]
 fn compose_piano_roll_edits_the_new_strings_score_without_a_synth_clip() -> anyhow::Result<()> {
     use crate::{layout::BottomTab, tracks, workspace};
     let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;

@@ -22,6 +22,7 @@ fn blocked(s: &Studio) -> bool {
     s.prompt.is_some()
         || s.record.active()
         || s.midiin.active()
+        || s.performance_take.active()
         || s.automation.active()
         || crate::forge::pending(s)
         || s.song.ctl.undo_stack().in_gesture()

@@ -18,8 +18,23 @@ use rune::{
 
 use super::{Studio, art::Style, board};
 
+#[cfg(test)]
+#[path = "fx/compact_tests.rs"]
+mod compact_tests;
+#[path = "fx/eq.rs"]
+mod eq;
+#[path = "eq_plot.rs"]
+pub(crate) mod eq_plot;
+#[cfg(not(feature = "workspace-experimental"))]
+#[path = "eq_response.rs"]
+mod eq_response;
+#[path = "fx/exact.rs"]
+pub(super) mod exact;
 #[path = "fx/forge_button.rs"]
 mod forge_button;
+#[cfg(test)]
+#[path = "fx/rotary_tests.rs"]
+mod rotary_tests;
 
 /// Shared crossover-graph interaction state plus the host-side controller
 /// gesture that makes one pointer drag one undo entry.
@@ -43,15 +58,21 @@ struct MultibandGesture {
 #[derive(Default)]
 pub struct State {
     master: bool,
+    library_search: rune::TextEdit,
     forge_source: forge_button::SourceCache,
     source: std::cell::RefCell<Option<(Selection, Source)>>,
     pub(super) device: Option<DeviceId>,
     folded: Option<DeviceId>,
     card_reveal: Option<DeviceId>,
+    /// The inspector whose measured control rows exceed its viewport.
+    overflow: Option<DeviceId>,
     band: usize,
+    eq: eq::State,
     #[cfg(feature = "workspace-experimental")]
     multiband: MultibandState,
-    drag_start: Option<Arc<Document>>,
+    param_drag: Option<ParamDrag>,
+    entry: Option<exact::Entry>,
+    wheel: Option<exact::Wheel>,
     /// Insertion gap a board drag hovers over, in pre-drop chain indices.
     pub(super) insertion: Option<usize>,
     /// Device currently dragged on the pedalboard (dimmed at its old seat).
@@ -273,6 +294,7 @@ impl State {
         self.card_reveal = device;
         self.reveal = device;
         self.band = 0;
+        self.eq = eq::State::default();
         self.key_menu = None;
     }
 
@@ -806,6 +828,7 @@ struct Rack<'a> {
     slots: &'a [Arc<DeviceSlot>],
     index: usize,
     locked: bool,
+    full_page: bool,
     compact: bool,
     forge: bool,
 }
@@ -839,18 +862,58 @@ impl Rack<'_> {
             i + 1
         );
         let id = slot.id();
-        let side = ((w - 200.) / 2.).clamp(46., 146.);
+        // Narrow summaries leave state to the board and inspector. Keep
+        // ordinals for repeated names and the activation caveat for plugins.
+        let stacked = w < 440. && h >= 28.;
+        let side = if stacked {
+            (w - 2. * 20. - 12.) / 3. + 20.
+        } else {
+            ((w - 200.) / 2.).clamp(46., 146.)
+        };
         let middle = w - side * 2.;
         let text_width = side - 20.;
+        let lines = |key: &'static str, j: usize, ink: Color| {
+            let name = insert_name(&self.slots[j]);
+            let mut cell = col().items_center();
+            if j == i && matches!(slot.kind(), DeviceKind::Clap { .. }) {
+                cell = cell.child(
+                    text(format!("{:02} · {status}", j + 1))
+                        .font(COMPACT_NUMBER)
+                        .color(ink),
+                );
+            } else if self
+                .slots
+                .iter()
+                .enumerate()
+                .any(|(k, other)| k != j && insert_name(other) == name)
+            {
+                cell = cell.child(
+                    text(format!("{:02}", j + 1))
+                        .font(COMPACT_NUMBER)
+                        .color(ink),
+                );
+            }
+            cell.child(
+                text(name.to_owned())
+                    .key(key)
+                    .font(CAPTION)
+                    .color(ink)
+                    .max_w(text_width)
+                    .truncate()
+                    .help_when_truncated(name.to_owned()),
+            )
+        };
         let neighbour = |key: &'static str, end: &str, index: Option<usize>| {
+            let cell = el().size(text_width, h).center();
             let caption = match index.filter(|&j| j < count) {
+                Some(j) if stacked => return cell.child(lines(key, j, t.secondary)),
                 Some(j) if text_width >= 68. => {
                     format!("{:02} {}", j + 1, insert_name(&self.slots[j]))
                 }
                 Some(j) => format!("{:02}", j + 1),
                 None => end.to_owned(),
             };
-            el().size(text_width, h).center().child(
+            cell.child(
                 text(caption.clone())
                     .key(key)
                     .font(CAPTION)
@@ -886,14 +949,16 @@ impl Rack<'_> {
                 tx.focus(key, true);
                 tx.instant();
             })
-            .child(
+            .child(if stacked {
+                lines("fx-current-name", i, color).a11y_hidden()
+            } else {
                 text(format!("{:02}/{count:02}  ·  {status}  ·  {name}", i + 1))
                     .font(LABEL)
                     .color(color)
                     .max_w(middle - 12.)
                     .truncate()
-                    .a11y_hidden(),
-            );
+                    .a11y_hidden()
+            });
         row()
             .key("fx-flow")
             .size(w, h)
@@ -1049,6 +1114,58 @@ impl Rack<'_> {
     }
 }
 
+// Only the primary page can hand focus to the rack or its floating-window
+// controls. Both the dock and the native host can mount in the background.
+fn page_focus(panel: El, root: &'static str, target: &'static str) -> El {
+    panel.on_mount(move |s: &mut Studio, tx| {
+        if !crate::local_keyboard(s, tx)
+            && !s.link.open
+            && !s.menus.is_open()
+            && s.tour.is_none()
+            && !tx.focus_within(root)
+        {
+            tx.focus(target, true);
+        }
+    })
+}
+
+/// Check at the primary page boundary, before building any rack or Forge
+/// controls. The floating host itself calls `view` with the same Studio.
+pub(super) fn detached_page(s: &Studio, p: &crate::Palette, w: f32, h: f32) -> Option<El> {
+    use crate::float::Panel;
+
+    if s.page != crate::Page::Devices || !Panel::Devices.floated(s) {
+        return None;
+    }
+    // Preserve the workspace's host generation checks and joined Mixer owner.
+    #[cfg(feature = "workspace-experimental")]
+    let page = crate::float::detached_page(s, p, w, h)?;
+    #[cfg(not(feature = "workspace-experimental"))]
+    let page = col()
+        .size(w, h)
+        .center()
+        .gap(8.)
+        .child(
+            p.control("float-focus", "Focus floating Devices", 188., false, |_| {})
+                .on_press(|s: &mut Studio, tx: &mut rune::Tx| {
+                    if Panel::Devices.floated(s) && !s.project_path.active() {
+                        crate::float::float(s, Panel::Devices, tx);
+                    }
+                }),
+        )
+        .child(
+            p.control("page-redock", "Dock Devices", 188., false, |_| {})
+                .disabled(!s.float_handles.contains_key(Panel::Devices.key()))
+                .on_press(|s: &mut Studio, tx: &mut rune::Tx| {
+                    if Panel::Devices.floated(s) && !s.project_path.active() {
+                        crate::float::toggle_float(s, Panel::Devices, tx);
+                    }
+                }),
+        );
+    const ROOT: &str = "fx-detached-page";
+    Some(page_focus(page.key(ROOT), ROOT, "float-focus"))
+}
+
 pub fn view(s: &Studio, w: f32, h: f32) -> El {
     // A bound editor uses the whole Devices surface, even if its track was
     // removed, so the draft can always be inspected and cancelled.
@@ -1078,12 +1195,14 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         .unwrap_or(0);
     let master = target == DeviceTarget::Master;
     let forge = forge_button::status(s, track.filter(|_| !master), separate_forge);
+    let full_page = s.page == crate::Page::Devices && !crate::float::Panel::Devices.floated(s);
     let rack = Rack {
         t,
         target,
         slots,
         index,
         locked,
+        full_page,
         compact: h < 480.0,
         forge: s.forge.open && forge.available(),
     };
@@ -1177,19 +1296,9 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                 .help_when_truncated(title)
                 .absolute(title_x, chrome_y + 5.0),
         );
-    // Zooming replaces the focused arrangement or dock. Only the full page
-    // owns this handoff; a dock or floating Rack can mount in the background.
-    if s.page == crate::Page::Devices && !crate::float::Panel::Devices.floated(s) {
-        panel = panel.on_mount(move |s: &mut Studio, tx| {
-            if !crate::local_keyboard(s, tx)
-                && !s.link.open
-                && !s.menus.is_open()
-                && s.tour.is_none()
-                && !tx.focus_within("fx-rack")
-            {
-                tx.focus(if master { "fx-master" } else { "fx-track" }, true);
-            }
-        });
+    if full_page {
+        let chain = if master { "fx-master" } else { "fx-track" };
+        panel = page_focus(panel, "fx-rack", chain);
     }
     for (key, name, x, dest) in [
         ("fx-prev-track", "‹ Track", 196., s.track.checked_sub(1)),
@@ -1215,6 +1324,27 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         "Drag pedals to reorder   ·   drag vertically for control   ·   Shift fine   ·   double-click resets"
     };
     let height = (h - content_y - bottom_pad).max(1.0);
+    // Keep both the field and its filter local to the editable full page.
+    // A shared window can still be rendering this same Studio after Zoom.
+    let search = (full_page && !locked && height >= LIBRARY_HEADER + LIBRARY_ROW)
+        .then_some(&s.fx.library_search);
+    if search.is_some() {
+        panel = panel.on_key_preview(|s: &mut Studio, ev, tx| {
+            if ev.mods.is_empty()
+                && matches!(&ev.key, rune::Key::Text(k) if k == "/")
+                && !crate::local_keyboard(s, tx)
+                && !s.menus.is_open()
+                && !s.link.open
+                && s.tour.is_none()
+                && s.fx.board_menu.is_none()
+                && s.fx.key_menu.is_none()
+            {
+                tx.focus(LIBRARY_SEARCH, true);
+                return true;
+            }
+            false
+        });
+    }
     if let Some(slot) = current {
         panel = panel.child(
             rack.flow(slot, flow_w, control_h)
@@ -1232,11 +1362,19 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                 .absolute(hint_x, 20.),
         );
     }
-    // On the tall Devices page the board is a
-    // full-width strip across the top with the inspector dominant beneath it;
-    // in the compact bottom slot it is a full-height left column so the pedal
-    // inspector keeps every point of vertical space it has today.
-    let (out, board_origin) = if h < 620.0 {
+    // The workspace strip stops growing its cards at 116 pt. On the built-in
+    // page, align the chain with the editor so the library can use both rows.
+    // Keep the dock, floating hosts, Forge and external inspectors independent.
+    const BELOW_MIN: f32 = 240.;
+    const GAP: f32 = 10.;
+    let fit_strip = cfg!(feature = "workspace-experimental")
+        && height >= 96. + GAP + BELOW_MIN
+        && (full_page || (h < 620. && crate::float::Panel::Devices.floated(s)))
+        && !rack.forge
+        && slots
+            .iter()
+            .all(|d| matches!(d.kind(), DeviceKind::Builtin(_)));
+    let (out, board_origin) = if h < 620. && !fit_strip {
         let external_cards = bottom_cards(s)
             && !master
             && !rack.forge
@@ -1255,27 +1393,43 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                         .absolute(board_w + 26., content_y),
                 )
                 .child(
-                    rack.library(height, library_w)
+                    rack.library(height, library_w, search)
                         .absolute(w - library_w - 14., content_y),
                 ),
             [14.0, content_y],
         )
     } else {
-        let strip = (height * 0.24).clamp(122., 168.);
-        let below_y = 54. + strip + 10.;
-        let below_h = (h - below_y - 12.).max(1.);
+        let strip = if fit_strip {
+            (height - GAP - BELOW_MIN).min(116.)
+        } else {
+            (height * 0.24).clamp(122., 168.)
+        };
+        let below_y = content_y + strip + GAP;
+        let below_h = height - strip - GAP;
+        let editor_w = (w - LIBRARY - 42.).max(1.);
+        let side_library = fit_strip && full_page && editor_w >= 600.;
+        let board_w = if side_library { editor_w } else { w - 28. };
+        let (library_y, library_h) = if side_library {
+            (content_y, height)
+        } else {
+            (below_y, below_h)
+        };
+        let rack = Rack {
+            compact: rack.compact || (fit_strip && below_h < 480.),
+            ..rack
+        };
         (
             panel
-                .child(board::view(s, t, target, slots, locked, w - 28., strip).absolute(14., 54.))
                 .child(
-                    rack.details(s, (w - LIBRARY - 42.).max(1.), below_h)
-                        .absolute(14., below_y),
+                    board::view(s, t, target, slots, locked, board_w, strip)
+                        .absolute(14., content_y),
                 )
+                .child(rack.details(s, editor_w, below_h).absolute(14., below_y))
                 .child(
-                    rack.library(below_h, LIBRARY)
-                        .absolute(w - LIBRARY - 14., below_y),
+                    rack.library(library_h, LIBRARY, search)
+                        .absolute(w - LIBRARY - 14., library_y),
                 ),
-            [14.0, 54.0],
+            [14.0, content_y],
         )
     };
     out.child(board::menu_overlay(s, t, board_origin, w, h, locked))
@@ -1293,7 +1447,20 @@ pub(super) struct PedalColors {
 
 impl PedalColors {
     fn light(self) -> Color {
-        self.enclosure.mix(Color::WHITE, 0.07)
+        self.enclosure.mix(Color::WHITE, 0.035)
+    }
+
+    /// Text sits on a gradient. Check its lightest end, including when
+    /// the effect is bypassed and the saved values are still useful.
+    fn readout(self, active: bool) -> Color {
+        let ink = if active { self.accent } else { self.ink };
+        let minimum = 4.6 * (self.light().luminance() + 0.05) - 0.05;
+        let start = ink.luminance();
+        if start >= minimum {
+            ink
+        } else {
+            ink.mix(Color::WHITE, ((minimum - start) / (1. - start)).min(1.))
+        }
     }
 
     fn dark(self) -> Color {
@@ -1480,7 +1647,7 @@ fn find_desc(params: &'static [ParamDesc], key: &str) -> ParamDesc {
 fn knob_sizes(compact: bool) -> (f32, f32, f32) {
     if compact {
         // The bottom rack leaves roughly seventy-six logical pixels between
-        // title and footswitch chrome. A fifty-pixel hero plus compact label
+        // header and footer. A fifty-pixel hero plus compact label
         // and readout exactly fills that lane; smaller controls retain the
         // same hierarchy instead of clipping into the pedal chrome.
         (50.0, 38.0, 30.0)
@@ -1498,37 +1665,16 @@ fn control_width(label: &str, readout: &str, minimum: f32) -> f32 {
     (chars * 7.0 + 12.0).max(minimum)
 }
 
-/// Points on the pedal-knob arc: 270° from lower left, clockwise, in canvas
-/// coordinates. Forty-eight segments are smooth at the largest knob size and
-/// cheap enough to recompute while views redraw.
-fn arc_points(size: f32, inset: f32, value: f32) -> Vec<[f32; 2]> {
-    let steps = ((48.0 * value.clamp(0.0, 1.0)).ceil() as usize).max(1);
-    let radius = size / 2.0 - inset;
-    let start = 135f32.to_radians();
-    let sweep = 270f32.to_radians() * value.clamp(0.0, 1.0);
-    let mut points = Vec::with_capacity(steps + 1);
-    for i in 0..=steps {
-        let angle = start + sweep * i as f32 / steps as f32;
-        let (sin, cos) = angle.sin_cos();
-        points.push([size / 2.0 + radius * cos, size / 2.0 + radius * sin]);
-    }
-    points
-}
-
-fn full_arc(size: f32, inset: f32) -> Vec<[f32; 2]> {
-    arc_points(size, inset, 1.0)
-}
-
 fn pointer_shape(size: f32, value: f32, color: Color) -> Shape {
     let centre = size / 2.0;
     let angle = (135.0 + 270.0 * value.clamp(0.0, 1.0)).to_radians();
     let (sin, cos) = angle.sin_cos();
-    let inner = size * 0.18;
-    let outer = size * 0.39;
+    let inner = size * 0.135;
+    let outer = size * 0.35;
     Shape::new().segment(
         [centre + inner * cos, centre + inner * sin],
         [centre + outer * cos, centre + outer * sin],
-        (size * 0.055).max(2.4),
+        (size * 0.036).clamp(1.8, 3.2),
         LineCap::Round,
         color,
     )
@@ -1539,52 +1685,86 @@ pub(super) fn knob_face(
     normalized: f32,
     colors: PedalColors,
     enabled: bool,
+    bipolar: bool,
+    adjusting: bool,
     modulation: Option<([f32; 3], &str, Option<f32>)>,
 ) -> El {
     let track_color = Color::BLACK.alpha(if enabled { 0.42 } else { 0.25 });
-    let arc_color = if enabled {
+    let arc_color = if adjusting {
+        light(colors.accent, 0.32)
+    } else if enabled {
         colors.accent
     } else {
         colors.accent.mix(Color::BLACK, 0.42)
     };
-    let stroke_width = (size * 0.075).max(3.5);
+    let stroke_width = (size * 0.056).clamp(2.4, 5.);
+    // Reserve the outer band inside the knob's hit bounds. A child extending
+    // beyond those bounds can be clipped by a scrolling Forge viewport.
+    let tick_space = (size * 0.08).max(3.);
+    let inset = tick_space + if modulation.is_some() { 3.5 } else { 0. };
     let track = Shape::new().stroke_with(
-        full_arc(size, stroke_width * 0.75),
+        arc_span_points(size, inset, 0., 1.),
         false,
         stroke_width,
         LineCap::Round,
         track_color,
     );
     let mut value_shape = Shape::new();
-    if normalized > 0.002 {
+    let origin: f32 = if bipolar { 0.5 } else { 0. };
+    if normalized != origin {
         value_shape = value_shape.stroke_with(
-            arc_points(size, stroke_width * 0.75, normalized),
+            arc_span_points(size, inset, origin.min(normalized), origin.max(normalized)),
             false,
             stroke_width,
             LineCap::Round,
             arc_color,
         );
     }
-    let body_inset = (size * 0.17).max(7.0);
+    for tick in 0..=10 {
+        let major = tick == 0 || tick == 10 || (bipolar && tick == 5);
+        if !major && size < 58. {
+            continue;
+        }
+        let length = if major {
+            tick_space * 0.76
+        } else {
+            tick_space * 0.36
+        };
+        let (a, b) = radial_arc_segment(size, inset, tick as f32 / 10., 0., length);
+        value_shape = value_shape.segment(
+            a,
+            b,
+            if major { 1.6 } else { 1. },
+            LineCap::Butt,
+            colors.ink.alpha(if major && enabled { 0.9 } else { 0.38 }),
+        );
+    }
+    let body_inset = (size * 0.156).max(5.5).max(inset + stroke_width * 0.65);
     let body = size - 2.0 * body_inset;
-    let cap_inset = size * 0.37;
+    let cap_inset = size * 0.418;
     let cap = size - 2.0 * cap_inset;
     let mut out = el()
         .size(size, size)
         .radius(size / 2.0)
-        .fill(colors.shadow())
-        .shadow(2.0, 8.0, Color::BLACK.alpha(0.34));
+        .fill(if adjusting {
+            dark(colors.accent, 0.72)
+        } else {
+            colors.shadow()
+        })
+        .shadow(1.5, 4.0, Color::BLACK.alpha(0.32));
+    if enabled {
+        out = out.hover_fill(dark(colors.accent, 0.79));
+    }
     if let Some((range, key, observed)) = modulation {
-        let ring_size = size + 8.0;
         let ring_arc = light(colors.accent, 0.28).alpha(if enabled { 0.92 } else { 0.42 });
         let ring_tick = colors.ink.alpha(if enabled { 0.88 } else { 0.38 });
         out = out.child(
             canvas(modulation_ring_shape(
-                ring_size, range, ring_arc, ring_tick, observed,
+                size, range, ring_arc, ring_tick, observed,
             ))
             .key(format!("fx-mod-ring-{key}"))
-            .size(ring_size, ring_size)
-            .absolute(-4.0, -4.0)
+            .size(size, size)
+            .absolute(0., 0.)
             .a11y_hidden(),
         );
     }
@@ -1595,13 +1775,24 @@ pub(super) fn knob_face(
                 .absolute(body_inset, body_inset)
                 .radius(body / 2.0)
                 .fill(dark(colors.enclosure, 0.34))
-                .gradient(light(colors.enclosure, 0.22), dark(colors.enclosure, 0.48))
-                .border(1.0, Color::BLACK.alpha(0.48)),
+                .gradient(light(colors.enclosure, 0.12), dark(colors.enclosure, 0.53))
+                .border(
+                    1.0,
+                    if adjusting {
+                        arc_color
+                    } else {
+                        colors.ink.alpha(0.22)
+                    },
+                ),
         )
         .child(
-            canvas(pointer_shape(size, normalized, colors.ink))
-                .size(size, size)
-                .absolute(0.0, 0.0),
+            canvas(pointer_shape(
+                size,
+                normalized,
+                colors.ink.alpha(if enabled { 1. } else { 0.54 }),
+            ))
+            .size(size, size)
+            .absolute(0.0, 0.0),
         )
         .child(
             el().size(cap, cap)
@@ -1610,6 +1801,18 @@ pub(super) fn knob_face(
                 .fill(dark(colors.enclosure, 0.52))
                 .border(1.0, Color::WHITE.alpha(0.08)),
         )
+}
+
+struct ParamDrag {
+    start: Arc<Document>,
+    device: DeviceId,
+    key: &'static str,
+    base: f32,
+    motion: crate::precision::Drag,
+}
+
+pub(super) fn dragging_parameter(s: &Studio) -> bool {
+    s.fx.param_drag.is_some()
 }
 
 struct ParamControl {
@@ -1640,8 +1843,10 @@ fn wire_parameter_control(control: El, t: Tokens, spec: ParamControl) -> El {
     let boolean = desc.choices.len() == 2
         && desc.choices.first() == Some(&"off")
         && desc.choices.get(1) == Some(&"on");
+    let focus_key = format!("fx-param-{key}");
+    let owner = exact::Owner::new(target, device, desc);
     let mut control = control
-        .key(format!("fx-param-{key}"))
+        .key(focus_key.clone())
         .role(if boolean { "switch" } else { "slider" })
         .label(desc.name)
         .a11y_value(readout)
@@ -1653,7 +1858,7 @@ fn wire_parameter_control(control: El, t: Tokens, spec: ParamControl) -> El {
             )
         } else {
             format!(
-                "{}. Drag vertically; hold Shift for fine adjustment. Focused arrows or wheel step the value. Double-click resets to {}.",
+                "{}. Drag up or right to increase. Hold Shift for fine adjustment. Focus for arrows or wheel. Double-click resets to {}.",
                 desc.name,
                 display(desc, desc.default)
             )
@@ -1675,158 +1880,124 @@ fn wire_parameter_control(control: El, t: Tokens, spec: ParamControl) -> El {
     control = control
         .focusable(true)
         .focus_ring(2., 1., t.text)
-        .on_step(move |s: &mut Studio, delta, _| {
+        .on_step(move |s: &mut Studio, delta, tx| {
+            owner.finish(s, tx);
             let step = delta as f32;
             let next = if desc.is_discrete() {
                 desc.clamp(value + step)
             } else {
-                desc.denormalize(desc.normalize(value) + step / 100.)
+                let travel = if tx.mods().shift { 1000. } else { 100. };
+                desc.denormalize(desc.normalize(value) + step / travel)
             };
             set(s, next);
         })
-        .on_step_limit(move |s: &mut Studio, end, _| set(s, if end { desc.max } else { desc.min }))
-        .on_set_value(move |s: &mut Studio, v, _| {
+        .on_step_limit(move |s: &mut Studio, end, tx| {
+            owner.finish(s, tx);
+            set(s, if end { desc.max } else { desc.min });
+        })
+        .on_set_value(move |s: &mut Studio, v, tx| {
             if v.is_finite() {
+                owner.finish(s, tx);
                 set(s, desc.clamp(v as f32));
             }
         })
         .on_double_press(move |s: &mut Studio, tx: &mut rune::Tx| {
+            owner.finish(s, tx);
             set(s, desc.default);
             tx.instant();
         })
-        .on_wheel(move |s: &mut Studio, wheel, tx| {
-            if wheel.cancelled || wheel.momentum || wheel.mods.cmd || wheel.mods.alt {
-                return true;
+        .on_focus_change(move |s: &mut Studio, focused, tx| {
+            if focused && s.fx.overflow == Some(device) {
+                tx.scroll_into_view_in("fx-saturation-scroll", format!("fx-knob-{key}"));
             }
-            let ticks = -wheel
-                .ticks
-                .unwrap_or_else(|| wheel.unrouted_dy.unwrap_or(wheel.dy) / 40.0);
-            if ticks == 0.0 || !ticks.is_finite() {
-                return false;
-            }
-            let next = if desc.is_discrete() {
-                desc.clamp(value + ticks.signum())
-            } else {
-                let amount = ticks / if wheel.mods.shift { 1000.0 } else { 100.0 };
-                desc.denormalize(desc.normalize(value) + amount)
-            };
-            if next != value {
-                set(s, next);
+            if !focused && s.fx.wheel.take_if(|w| w.owner == owner).is_some() {
                 tx.instant();
             }
-            true
+        })
+        .on_wheel(move |s: &mut Studio, wheel, tx| {
+            if wheel.cancelled {
+                tx.instant();
+                return s.fx.wheel.take_if(|w| w.owner == owner).is_some();
+            }
+            if tx.focused() != Some(focus_key.as_str()) || wheel.touch || dragging_parameter(s) {
+                return false;
+            }
+            let ticks = crate::precision::wheel_ticks(
+                wheel.mods,
+                wheel.dx,
+                wheel.unrouted_dy.unwrap_or(wheel.dy),
+                wheel.ticks,
+            )
+            .filter(|_| !wheel.momentum);
+            if let Some(ticks) = ticks {
+                if desc.is_discrete() {
+                    set(s, desc.clamp(value + ticks.signum()));
+                    tx.instant();
+                } else {
+                    owner.turn(s, tx, ticks, wheel.mods.shift, value);
+                }
+            }
+            let finished = wheel.phase == rune::GesturePhase::Ended && owner.finish(s, tx);
+            finished || ticks.is_some() || s.fx.wheel.is_some()
         });
     if draggable {
         control = control.on_drag(move |s: &mut Studio, d, tx| {
             tx.instant();
             if d.phase == Phase::Down {
-                d.data = desc.normalize(value);
-                s.fx.drag_start = Some(s.song.doc().clone());
-                s.song.ctl.begin_gesture(format!("Adjust {}", desc.name));
-            }
-            if d.cancelled() {
-                if let Some(start) = s.fx.drag_start.take() {
-                    s.run(|c| c.cancel_builtin_drag(&start, device, key));
+                owner.finish(s, tx);
+                if dragging_parameter(s) || s.song.ctl.undo_stack().in_gesture() {
+                    return;
                 }
-            } else {
-                let dominant = if d.dx.abs() > d.dy.abs() { d.dx } else { -d.dy };
-                let fine = if d.press_mods().shift { 10.0 } else { 1.0 };
                 let steps = (desc.max - desc.min).max(1.0);
                 let travel = if desc.is_discrete() {
                     drag_travel.min(34.0 * steps)
                 } else {
                     drag_travel
                 };
-                let next = desc.denormalize(d.data + dominant / (travel * fine));
-                set(s, next);
+                s.fx.param_drag = Some(ParamDrag {
+                    start: s.song.doc().clone(),
+                    device,
+                    key,
+                    base: value,
+                    motion: crate::precision::Drag::new(
+                        desc.normalize(value).into(),
+                        travel.into(),
+                    ),
+                });
+                s.song.ctl.begin_gesture(format!("Adjust {}", desc.name));
+                return;
+            }
+            let Some(mut held) = s.fx.param_drag.take() else {
+                return;
+            };
+            let previous = held.motion.position();
+            let next = held.motion.pointer(d.dx, d.dy, tx.mods());
+            if d.cancelled() || held.device != device || held.key != key || next.is_none() {
+                s.run(|c| c.cancel_builtin_drag(&held.start, held.device, held.key));
+                s.song.ctl.end_gesture();
+                return;
+            }
+            // The callback can still hold the press frame's `value` when a
+            // move and release both arrive before the next layout.
+            let at_origin = held.motion.position() as f32 == desc.normalize(held.base);
+            if d.phase == Phase::Up && at_origin {
+                s.run(|c| c.cancel_builtin_drag(&held.start, held.device, held.key));
+            } else if let Some(pos) = next.filter(|&p| p != previous) {
+                let value = if at_origin {
+                    held.base
+                } else {
+                    desc.denormalize(pos as f32)
+                };
+                set(s, value);
             }
             if d.phase == Phase::Up {
-                s.fx.drag_start = None;
                 s.song.ctl.end_gesture();
+            } else {
+                s.fx.param_drag = Some(held);
             }
         });
     }
     control
-}
-
-/// Compact frequency-position map for the eight EQ bands. It is deliberately
-/// a control map rather than a fake frequency-response estimate: enabled band
-/// positions, centre frequencies and gain polarity are exact; unselected bands
-/// stay recessed.
-fn eq_graph(
-    slot: &DeviceSlot,
-    params: &'static [ParamDesc],
-    selected: usize,
-    colors: PedalColors,
-    compact: bool,
-) -> El {
-    let width = if compact { 360.0 } else { 720.0 };
-    let height = if compact { 54.0 } else { 110.0 };
-    let centre_y = height * 0.52;
-    let mut shape = Shape::new()
-        .line(
-            [8.0, centre_y],
-            [width - 8.0, centre_y],
-            1.0,
-            LineCap::Butt,
-            colors.ink.alpha(0.16),
-        )
-        .line(
-            [8.0, centre_y - height * 0.25],
-            [width - 8.0, centre_y - height * 0.25],
-            0.7,
-            LineCap::Butt,
-            colors.ink.alpha(0.055),
-        )
-        .line(
-            [8.0, centre_y + height * 0.25],
-            [width - 8.0, centre_y + height * 0.25],
-            0.7,
-            LineCap::Butt,
-            colors.ink.alpha(0.055),
-        );
-    for band in 0..8 {
-        let base = band * 6;
-        let enabled = params[base].clamp(
-            slot.params()
-                .get(params[base].key)
-                .unwrap_or(params[base].default),
-        ) >= 0.5;
-        let freq = params[base + 2];
-        let gain = params[base + 3];
-        let hz = freq.clamp(slot.params().get(freq.key).unwrap_or(freq.default));
-        let db = gain.clamp(slot.params().get(gain.key).unwrap_or(gain.default));
-        let x = 10.0 + freq.normalize(hz) * (width - 20.0);
-        let y = centre_y - (db / 18.0).clamp(-1.0, 1.0) * (height * 0.32);
-        let active = band == selected;
-        let color = if !enabled {
-            colors.ink.alpha(0.16)
-        } else if active {
-            colors.accent
-        } else {
-            colors.ink.alpha(0.48)
-        };
-        shape = shape
-            .segment(
-                [x, centre_y],
-                [x, y],
-                if active { 2.2 } else { 1.2 },
-                LineCap::Round,
-                color,
-            )
-            .segment(
-                [x - if active { 4.0 } else { 2.6 }, y],
-                [x + if active { 4.0 } else { 2.6 }, y],
-                if active { 5.2 } else { 3.8 },
-                LineCap::Round,
-                color,
-            );
-    }
-    el().size(width, height)
-        .radius(8.0)
-        .fill(Color::BLACK.alpha(0.14))
-        .border(1.0, Color::WHITE.alpha(0.05))
-        .child(canvas(shape).size(width, height).absolute(0.0, 0.0))
 }
 
 fn shifted_points(points: &[[f32; 2]], dx: f32, dy: f32) -> Vec<[f32; 2]> {
@@ -2347,93 +2518,143 @@ pub(super) fn screw(x: f32, y: f32, colors: PedalColors) -> El {
         .border(0.8, Color::BLACK.alpha(0.50))
 }
 
-fn footswitch(
-    t: Tokens,
-    colors: PedalColors,
-    target: DeviceTarget,
-    device: DeviceId,
-    bypass: bool,
-    movable: bool,
-    compact: bool,
-) -> El {
-    let (w, h) = if compact { (60.0, 32.0) } else { (76.0, 44.0) };
-    let active = !bypass;
-    let led = el()
-        .size(
-            if compact { 8.0 } else { 10.0 },
-            if compact { 8.0 } else { 10.0 },
-        )
-        .radius(if compact { 4.0 } else { 5.0 })
-        .fill(if active {
-            colors.accent
+impl Rack<'_> {
+    fn bypass_switch(&self, slot: &DeviceSlot, colors: PedalColors, compact: bool) -> El {
+        let t = self.t;
+        let target = self.target;
+        let device = slot.id();
+        let name = insert_name(slot);
+        let active = slot.enabled();
+        let (state, fill, ink) = if active {
+            ("Active", colors.accent, t.background)
         } else {
-            dark(colors.edge, 0.30)
-        })
-        .shadow(
-            0.0,
-            if active { 13.0 } else { 0.0 },
-            colors.accent.alpha(if active { 0.82 } else { 0.0 }),
-        );
-    let cap = if compact { 19.0 } else { 26.0 };
-    let switch = el()
-        .key("fx-bypass")
-        .role("button")
-        .label(if bypass { "Bypassed" } else { "Bypass" })
-        .checked(bypass)
-        .size(w, h)
-        .center()
-        .radius(9.0)
-        .fill(Color::BLACK.alpha(0.36))
-        .border(1.2, colors.edge)
-        .shadow(2.0, 6.0, Color::BLACK.alpha(0.38))
-        .child(
-            el().size(cap, cap)
-                .radius(cap / 2.0)
-                .fill(if bypass {
-                    dark(colors.metal, 0.30)
-                } else {
-                    light(colors.metal, 0.10)
-                })
-                .gradient(light(colors.metal, 0.34), dark(colors.metal, 0.42))
-                .border(1.0, Color::BLACK.alpha(0.58))
-                .shadow(1.0, 3.0, Color::BLACK.alpha(0.45)),
-        );
-    let switch = if movable {
+            ("Bypassed", t.background, t.warning)
+        };
+        let switch = row()
+            .key("fx-bypass")
+            .role("switch")
+            .label(format!("{name} enabled, insert {}", self.index + 1))
+            .a11y_value(state)
+            .checked(active)
+            .size(110., if compact { 28. } else { 32. })
+            .center()
+            .center_y()
+            .gap(7.)
+            .radius(t.control_radius)
+            .fill(fill)
+            .border(1., if active { colors.edge } else { t.warning })
+            .child(
+                el().size(24., 14.)
+                    .radius(7.)
+                    .fill(ink)
+                    .a11y_hidden()
+                    .child(
+                        el().size(10., 10.)
+                            .radius(5.)
+                            .fill(fill)
+                            .absolute(if active { 12. } else { 2. }, 2.),
+                    ),
+            )
+            .child(
+                el().size(64., 16.)
+                    .center()
+                    .a11y_hidden()
+                    .child(text(state).key("fx-bypass-state").font(LABEL).color(ink)),
+            );
+        if self.locked {
+            return switch.disabled(true).help("Frozen track is read only.");
+        }
         switch
             .focusable(true)
             .focus_ring(2., 1., t.text)
             .hover_border(colors.ink)
+            .press_scale(0.97)
+            .press_on_return()
+            .help(if active {
+                format!("Bypass {name}")
+            } else {
+                format!("Enable {name}")
+            })
             .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
-                s.run(|c| c.set_builtin_enabled(target, device, bypass));
+                s.run(|c| c.set_builtin_enabled(target, device, !active));
                 tx.instant();
             })
-    } else {
-        switch.disabled(true)
-    };
-    row().center_y().gap(8.0).child(led).child(switch).child(
-        text(if bypass { "OFF" } else { "IN" })
-            .font(CAPTION)
-            .color(colors.ink),
-    )
+    }
 }
 
 const LIBRARY_SCROLL: &str = "fx-card-library";
+const LIBRARY_SEARCH: &str = "fx-library-search";
+const LIBRARY_HEADER: f32 = 41.;
+const LIBRARY_ROW: f32 = 38.;
+
+// Measure the unfiltered catalogue so typing never moves the first result
+// or changes the scrollport. Keep four points for focus on each tile edge.
+fn library_rows(available: f32, rows: usize) -> (f32, f32) {
+    let visible = (available / LIBRARY_ROW).floor().min(rows as f32);
+    if visible < 1. {
+        return (LIBRARY_ROW, available);
+    }
+    let pitch = (available / visible).floor().min(56.);
+    (pitch, pitch * visible)
+}
+
+/// Studio previews Escape before the focused text input gets a turn.
+pub(crate) fn library_escape(s: &mut Studio, tx: &mut rune::Tx) -> bool {
+    if s.page != crate::Page::Devices
+        || crate::float::Panel::Devices.floated(s)
+        || !tx.focus_within("fx-library")
+    {
+        return false;
+    }
+    if !s.fx.library_search.text.is_empty() {
+        s.fx.library_search = rune::TextEdit::default();
+        tx.scroll_to_y(LIBRARY_SCROLL, 0.);
+        tx.focus(LIBRARY_SEARCH, true);
+    } else if tx.focused() == Some(LIBRARY_SEARCH) {
+        let master = s.fx.master || s.song.doc().tracks().get(s.track).is_none();
+        tx.focus(if master { "fx-master" } else { "fx-track" }, true);
+    } else {
+        return false;
+    }
+    tx.instant();
+    true
+}
+
+fn library_kinds(query: &str) -> impl Iterator<Item = BuiltinKind> + use<> {
+    let query = query.trim().to_ascii_lowercase();
+    rizz_dsp::available_builtins().filter(move |kind| {
+        let id = kind.type_str().trim_start_matches("builtin.");
+        query.is_empty()
+            || id.contains(&query)
+            || kind.label().to_ascii_lowercase().contains(&query)
+    })
+}
 
 fn library_tile_key(kind: BuiltinKind) -> String {
     format!("fx-add-{}", kind.type_str().trim_start_matches("builtin."))
 }
 
-fn library_key(i: usize, columns: usize, event: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+fn library_key(
+    i: usize,
+    columns: usize,
+    search: Option<&str>,
+    event: &rune::KeyEvent,
+    tx: &mut rune::Tx,
+) -> bool {
     use rune::Key;
     if !event.mods.is_empty() {
         return false;
     }
     // Follow the filtered menu order. Leave Tab and Shift+Tab to Rune so
     // either edge of the grid can hand focus back to the surrounding Studio.
-    let mut kinds = rizz_dsp::available_builtins();
+    let mut kinds = library_kinds(search.unwrap_or_default());
     let next = match event.key {
         Key::Home => kinds.next(),
         Key::End => kinds.last(),
+        Key::Up if i < columns && search.is_some() => {
+            tx.focus(LIBRARY_SEARCH, true);
+            return true;
+        }
         Key::Up => i.checked_sub(columns).and_then(|j| kinds.nth(j)),
         Key::Down => kinds.nth(i + columns),
         Key::Left | Key::Right if columns == 1 => return false,
@@ -2448,19 +2669,97 @@ fn library_key(i: usize, columns: usize, event: &rune::KeyEvent, tx: &mut rune::
     true
 }
 
+fn append_builtin(
+    s: &mut Studio,
+    tx: &mut rune::Tx,
+    target: DeviceTarget,
+    index: usize,
+    kind: BuiltinKind,
+) {
+    if tx.key_repeat() {
+        return;
+    }
+    let mut added = None;
+    s.run(|c| {
+        added = Some(c.insert_builtin(target, index, kind)?);
+        Ok(())
+    });
+    if added.is_some() {
+        s.fx.select(added);
+        if tx.focus_visible() || tx.focused() == Some(LIBRARY_SEARCH) {
+            let key = library_tile_key(kind);
+            tx.focus(key.clone(), true);
+            tx.scroll_into_view_in(LIBRARY_SCROLL, key);
+        }
+    }
+}
+
 impl Rack<'_> {
-    fn library(&self, h: f32, width: f32) -> El {
+    fn search_field(&self, edit: &rune::TextEdit) -> El {
+        let t = self.t;
+        let target = self.target;
+        let index = self.slots.len();
+        rune::text_input(edit, LABEL)
+            .key(LIBRARY_SEARCH)
+            .label("Search built-in effects")
+            .help("Press / to search. Down browses matches. Enter adds the first match. Esc clears, then returns to the chain.")
+            .single_line()
+            .max_len(80)
+            .placeholder("Search effects (/)", t.secondary)
+            .size(128., 28.)
+            .padding(6.)
+            .color(t.text)
+            .fill(t.background)
+            .border(1., t.stroke)
+            .radius(t.control_radius)
+            .focus_ring(2., 1., t.accent)
+            .caret_color(t.accent)
+            .on_edit(|s: &mut Studio| &mut s.fx.library_search)
+            .on_input_change(|_: &mut Studio, tx| {
+                tx.scroll_to_y(LIBRARY_SCROLL, 0.);
+                tx.instant();
+            })
+            .on_input_key(move |s: &mut Studio, ev, tx| {
+                use rune::Key;
+                if !ev.mods.is_empty() || !matches!(ev.key, Key::Down | Key::Enter) {
+                    return false;
+                }
+                let query = s.fx.library_search.text.trim();
+                if let Some(kind) = library_kinds(query).next() {
+                    if ev.key == Key::Enter && !query.is_empty() {
+                        append_builtin(s, tx, target, index, kind);
+                    } else {
+                        tx.focus(library_tile_key(kind), true);
+                    }
+                    tx.instant();
+                }
+                true
+            })
+    }
+
+    fn library(&self, h: f32, width: f32, search: Option<&rune::TextEdit>) -> El {
         let t = self.t;
         let target = self.target;
         let index = self.slots.len();
         let columns = if width < LIBRARY { 1 } else { 2 };
         // Keep the heading stationary unless the bottom dock is so short
         // that it would leave less than one complete row for the scrollport.
-        const ROW: f32 = 38.;
-        let header = if h >= 41. + ROW { 41. } else { 0. };
+        let header = if h >= LIBRARY_HEADER + LIBRARY_ROW {
+            LIBRARY_HEADER
+        } else {
+            0.
+        };
+        let searchable = search.is_some();
+        let query = search.map_or("", |edit| edit.text.as_str());
+        let (pitch, viewport) = if self.full_page {
+            let rows = rizz_dsp::available_builtins().count().div_ceil(columns);
+            library_rows(h - header, rows)
+        } else {
+            (LIBRARY_ROW, h - header)
+        };
         let mut grid = el();
         let mut bottom = 0.;
-        for (i, kind) in rizz_dsp::available_builtins().enumerate() {
+        for (i, kind) in library_kinds(query).enumerate() {
             let mut add = button_tx(
                 t,
                 library_tile_key(kind),
@@ -2468,24 +2767,7 @@ impl Rack<'_> {
                 128.,
                 false,
                 !self.locked,
-                move |s, tx| {
-                    if tx.key_repeat() {
-                        return;
-                    }
-                    let mut added = None;
-                    s.run(|c| {
-                        added = Some(c.insert_builtin(target, index, kind)?);
-                        Ok(())
-                    });
-                    if added.is_some() {
-                        s.fx.select(added);
-                        if tx.focus_visible() {
-                            let key = library_tile_key(kind);
-                            tx.focus(key.clone(), true);
-                            tx.scroll_into_view_in(LIBRARY_SCROLL, key);
-                        }
-                    }
-                },
+                move |s, tx| append_builtin(s, tx, target, index, kind),
             )
             .label(format!(
                 "Add {}  ·  click or Enter appends, drag onto the board inserts",
@@ -2497,16 +2779,33 @@ impl Rack<'_> {
                 add = add
                     .drag_payload(board::LibraryDrag { kind })
                     .press_on_return()
-                    .on_key(move |_: &mut Studio, event, tx| library_key(i, columns, event, tx))
+                    .on_key(move |s: &mut Studio, event, tx| {
+                        let query = searchable.then_some(s.fx.library_search.text.as_str());
+                        library_key(i, columns, query, event, tx)
+                    })
                     .on_focus_change(move |_: &mut Studio, focused, tx| {
                         if focused && tx.focus_visible() {
                             tx.scroll_into_view_in(LIBRARY_SCROLL, library_tile_key(kind));
                         }
                     });
             }
-            let y = (i / columns) as f32 * ROW;
-            bottom = y + ROW;
-            grid = grid.child(add.absolute(12. + (i % columns) as f32 * 134., y + 4.));
+            let y = (i / columns) as f32 * pitch;
+            bottom = y + pitch;
+            grid = grid.child(
+                add.h(pitch - 8.)
+                    .absolute(12. + (i % columns) as f32 * 134., y + 4.),
+            );
+        }
+        let empty = bottom == 0.;
+        if empty {
+            bottom = LIBRARY_ROW;
+            grid = grid.child(
+                text("No matching effects")
+                    .key("fx-library-empty")
+                    .font(LABEL)
+                    .color(t.secondary)
+                    .absolute(12., 8.),
+            );
         }
         // The first insert can add fx-flow ahead of this panel. Keep the
         // scrollport and its focused tile attached across that sibling shift.
@@ -2516,24 +2815,38 @@ impl Rack<'_> {
             .fill(t.panel)
             .radius(t.panel_radius);
         if header > 0. {
-            library = library.child(
+            library = library.child(if let Some(edit) = search {
+                self.search_field(edit).absolute(12., 7.)
+            } else {
                 text("ADD TO CHAIN")
                     .font(LABEL)
                     .color(t.secondary)
-                    .absolute(14., 15.),
-            );
-            if columns == 2 && bottom > h - header && !self.locked {
+                    .absolute(14., 15.)
+            });
+            if columns == 2 && !self.locked && (searchable || bottom > viewport) {
+                let hint = if empty {
+                    "Esc clears search"
+                } else if !query.trim().is_empty() {
+                    "Enter adds · Esc clears"
+                } else if searchable && bottom > viewport {
+                    "Scroll ↕ · Enter adds"
+                } else if bottom > viewport {
+                    "Scroll ↕  ·  Enter to add"
+                } else {
+                    "↓ browse · Enter adds"
+                };
                 library = library.child(
-                    text("↑ ↓  ·  Enter to add")
+                    text(hint)
+                        .key("fx-library-scroll-hint")
                         .font(CAPTION)
                         .color(t.secondary)
-                        .absolute(158., 16.),
+                        .absolute(if searchable { 148. } else { 138. }, 16.),
                 );
             }
         }
         library.child(
             el().key(LIBRARY_SCROLL)
-                .size(width, h - header)
+                .size(width, viewport)
                 .scroll(ScrollSpec::default())
                 .scroll_edge_fade(4.)
                 .child(grid.size(width, bottom))
@@ -2562,7 +2875,8 @@ impl Rack<'_> {
         let key = desc.key;
         let device = slot.id();
         let unknown = self.param_unknown(s, device, key);
-        let value = desc.clamp(slot.params().get(key).unwrap_or(desc.default));
+        let stored = desc.clamp(slot.params().get(key).unwrap_or(desc.default));
+        let value = exact::preview(s, device, desc, stored);
         let normalized = desc.normalize(value);
         let mut readout = display(desc, value);
         if unknown {
@@ -2582,11 +2896,18 @@ impl Rack<'_> {
         let observed = (enabled && s.playing)
             .then(|| s.song.ctl.builtin_modulation_observed(device, key))
             .flatten();
+        let adjusting = stored != value
+            || s.fx
+                .param_drag
+                .as_ref()
+                .is_some_and(|d| d.device == device && d.key == key);
         let face = knob_face(
             size,
             normalized,
             colors,
-            enabled,
+            enabled && !self.locked,
+            desc.min < 0. && desc.min == -desc.max,
+            adjusting,
             range.map(|range| (range, key, observed)),
         );
         let face = wire_parameter_control(
@@ -2600,13 +2921,52 @@ impl Rack<'_> {
                 readout: readout.clone(),
                 modulation: range.map(|range| modulation_speech(desc, range)),
                 readonly: self.locked || unknown,
-                drag_travel: 145.0,
+                drag_travel: if desc.is_discrete() {
+                    145.
+                } else {
+                    crate::precision::ROTARY as f32
+                },
                 draggable: true,
             },
         );
+        let width = control_width(label, &readout, size + 34.);
+        let owner = exact::Owner::new(self.target, device, desc);
+        let editable = !self.locked && !unknown && !desc.is_discrete();
+        let face = if editable {
+            face.on_key_preview(move |s: &mut Studio, event, tx| {
+                if event.key == rune::Key::Enter && event.mods.is_empty() {
+                    owner.begin(s, tx);
+                    return true;
+                }
+                if event.mods != rune::Mods::SHIFT {
+                    return false;
+                }
+                let delta = match event.key {
+                    rune::Key::Up | rune::Key::Right => 0.001,
+                    rune::Key::Down | rune::Key::Left => -0.001,
+                    _ => return false,
+                };
+                owner.finish(s, tx);
+                let next = desc.denormalize(normalized + delta);
+                owner.set(s, next);
+                tx.instant();
+                true
+            })
+        } else {
+            face
+        };
+        let number = text(readout)
+            .font(if self.compact { COMPACT_NUMBER } else { NUMBER })
+            .color(colors.readout(enabled))
+            .max_lines(1);
+        let number = if editable {
+            owner.readout(s, self.t, number, width, self.compact)
+        } else {
+            number
+        };
         col()
             .key(format!("fx-knob-{key}"))
-            .w(control_width(label, &readout, size + 34.0))
+            .w(width)
             .center()
             .gap(if self.compact { 1.0 } else { 2.0 })
             .child(face)
@@ -2620,16 +2980,7 @@ impl Rack<'_> {
                     .color(if unknown { self.t.warning } else { colors.ink })
                     .max_lines(1),
             )
-            .child(
-                text(readout)
-                    .font(if self.compact { COMPACT_NUMBER } else { NUMBER })
-                    .color(if enabled {
-                        colors.accent
-                    } else {
-                        colors.ink.mix(colors.enclosure, 0.35)
-                    })
-                    .max_lines(1),
-            )
+            .child(number)
     }
 
     fn toggle(
@@ -2718,11 +3069,7 @@ impl Rack<'_> {
             .child(
                 text(if on { "On" } else { "Off" })
                     .font(if self.compact { COMPACT_NUMBER } else { NUMBER })
-                    .color(if on {
-                        colors.accent
-                    } else {
-                        colors.ink.mix(colors.enclosure, 0.35)
-                    }),
+                    .color(colors.readout(on && slot.enabled() && !unknown)),
             )
     }
 
@@ -2754,6 +3101,9 @@ impl Rack<'_> {
                 ("curve", "quarter") => "1/4".to_owned(),
                 ("curve", "eighth") => "1/8".to_owned(),
                 ("curve", "half") => "1/2".to_owned(),
+                ("key", "internal") if compact => "INT".to_owned(),
+                ("key", "external") if compact => "EXT".to_owned(),
+                (_, "frequency") => "FREQ".to_owned(),
                 ("mode", "low_pass") => "LP".to_owned(),
                 ("mode", "band_pass") => "BP".to_owned(),
                 ("mode", "high_pass") => "HP".to_owned(),
@@ -2764,12 +3114,16 @@ impl Rack<'_> {
                 (_, "rectify_half") => "HALF".to_owned(),
                 _ => choice.replace('_', " ").to_uppercase(),
             };
-            let width = (caption.chars().count() as f32 * if compact { 5.3 } else { 6.0 }
-                + if compact { 11.0 } else { 14.0 })
-            .clamp(
-                if compact { 25.0 } else { 31.0 },
-                if compact { 48.0 } else { 62.0 },
-            );
+            let width = if caption == "CUSTOM" {
+                if compact { 58. } else { 68. }
+            } else {
+                (caption.chars().count() as f32 * if compact { 5.3 } else { 6.0 }
+                    + if compact { 11.0 } else { 14.0 })
+                .clamp(
+                    if compact { 25.0 } else { 31.0 },
+                    if compact { 48.0 } else { 62.0 },
+                )
+            };
             let mut face = el()
                 .key(format!("fx-choice-{key}-{i}"))
                 .role("button")
@@ -2855,11 +3209,7 @@ impl Rack<'_> {
             .child(
                 text(readout)
                     .font(if compact { COMPACT_NUMBER } else { NUMBER })
-                    .color(if slot.enabled() && !unknown {
-                        colors.accent
-                    } else {
-                        colors.ink.mix(colors.enclosure, 0.35)
-                    })
+                    .color(colors.readout(slot.enabled() && !unknown))
                     .max_lines(1),
             )
     }
@@ -2880,7 +3230,8 @@ impl Rack<'_> {
         let key = desc.key;
         let device = slot.id();
         let unknown = self.param_unknown(s, device, key);
-        let value = desc.clamp(slot.params().get(key).unwrap_or(desc.default));
+        let stored = desc.clamp(slot.params().get(key).unwrap_or(desc.default));
+        let value = exact::preview(s, device, desc, stored);
         let normalized = desc.normalize(value);
         let enabled = slot.enabled() && !unknown;
         let height = 56.0;
@@ -3663,18 +4014,7 @@ impl Rack<'_> {
             compact,
         );
         let controls = self.control_row(vec![enabled, mode, freq, gain, q, solo], compact);
-        if compact {
-            self.centered_sections(vec![selector, controls], compact)
-        } else {
-            self.centered_sections(
-                vec![
-                    eq_graph(slot, params, selected, colors, compact),
-                    selector,
-                    controls,
-                ],
-                compact,
-            )
-        }
+        self.centered_sections(vec![selector, controls], compact)
     }
 
     /// Three-band compressor: crossovers stay visible at all times while the
@@ -3688,12 +4028,13 @@ impl Rack<'_> {
         compact: bool,
     ) -> El {
         let (_, standard, small) = knob_sizes(compact);
+        let crossover = if compact { standard } else { small };
         let low_x = self.knob(
             s,
             slot,
             find_desc(params, "low_hz"),
             if compact { "Low X" } else { "Low X-over" },
-            standard,
+            crossover,
             colors,
         );
         let high_x = self.knob(
@@ -3701,7 +4042,7 @@ impl Rack<'_> {
             slot,
             find_desc(params, "high_hz"),
             if compact { "High X" } else { "High X-over" },
-            standard,
+            crossover,
             colors,
         );
         let selected = s.fx.band.min(2);
@@ -3724,7 +4065,7 @@ impl Rack<'_> {
             // The bottom strip has enough horizontal room for one dense signal-flow
             // row but not for two tall rows. Keep crossover, band selection and
             // the focused dynamics controls on the same line so labels never run
-            // into the footswitch strip.
+            // into the footer.
             self.control_row(
                 vec![
                     low_x, high_x, selector, threshold, ratio, attack, release, makeup, solo,
@@ -3749,10 +4090,11 @@ impl Rack<'_> {
                     s, self.t, &model,
                 ));
             }
-            sections.push(self.control_row(vec![low_x, high_x], compact));
-            sections.push(selector);
+            // Share the crossover row so the graph and the complete band
+            // readouts fit together in the 900 pt Devices window.
+            sections.push(self.control_row(vec![low_x, selector, high_x], compact));
             sections.push(band_controls);
-            self.centered_sections(sections, compact)
+            self.centered_sections_gap(sections, compact, 8.)
         }
     }
 
@@ -3834,7 +4176,7 @@ impl Rack<'_> {
             s,
             slot,
             find_desc(params, "offset"),
-            if compact { "Phase" } else { "Offset" },
+            "Offset",
             standard,
             colors,
         );
@@ -3874,6 +4216,7 @@ impl Rack<'_> {
         compact: bool,
     ) -> El {
         let (hero, standard, small) = knob_sizes(compact);
+        let hero = if compact { 42. } else { hero };
         let depth = self.knob(s, slot, find_desc(params, "depth"), "Depth", hero, colors);
         let input = self.knob(
             s,
@@ -3975,22 +4318,35 @@ impl Rack<'_> {
             compact,
         );
         if compact {
-            // One playable rank is better than three clipped ranks in the
-            // bottom slot. Keep the global amount, crossover placement, band
-            // focus, the upward/downward thresholds and solo; ratios, gain,
-            // trim and bypass remain on the tall page.
-            self.control_row(
-                vec![
-                    depth,
-                    low_x,
-                    high_x,
-                    selector,
-                    down_threshold,
-                    up_threshold,
-                    solo,
-                ],
-                compact,
-            )
+            col()
+                .justify_center()
+                .gap(5.)
+                .child(self.control_row(
+                    vec![
+                        depth,
+                        low_x,
+                        high_x,
+                        selector,
+                        down_threshold,
+                        up_threshold,
+                        solo,
+                        bypass,
+                    ],
+                    compact,
+                ))
+                .child(self.control_row(
+                    vec![
+                        input,
+                        output,
+                        time,
+                        mix,
+                        down_ratio,
+                        up_ratio,
+                        gain,
+                        detector_key,
+                    ],
+                    compact,
+                ))
         } else {
             self.centered_sections_gap(
                 vec![
@@ -4009,7 +4365,8 @@ impl Rack<'_> {
                             detector_key,
                         ],
                         compact,
-                    ),
+                    )
+                    .gap(7.),
                 ],
                 compact,
                 7.0,
@@ -4041,7 +4398,7 @@ impl Rack<'_> {
             slot,
             find_desc(params, "cutoff_hz"),
             "Cutoff",
-            hero,
+            if compact { 42. } else { hero },
             colors,
         );
         let resonance = self.knob(
@@ -4106,7 +4463,7 @@ impl Rack<'_> {
             slot,
             find_desc(params, "follower_amount"),
             "Follower",
-            standard,
+            if compact { standard } else { small },
             colors,
         );
         let attack = self.knob(
@@ -4127,16 +4484,19 @@ impl Rack<'_> {
         );
         let mix = self.knob(s, slot, find_desc(params, "mix"), "Mix", small, colors);
         if compact {
-            // Keep the wobble performable in one unclipped rank: filter mode,
-            // cutoff/resonance and the complete clocked-LFO performance path.
-            // Drive, vowel detail, phase and follower timing stay on the tall
-            // page where their engineering rank has room.
-            self.control_row(
-                vec![
-                    mode, cutoff, resonance, shape, division, rate, lfo_depth, mix,
-                ],
-                compact,
-            )
+            col()
+                .justify_center()
+                .gap(5.)
+                .child(self.control_row(
+                    vec![
+                        mode, cutoff, resonance, shape, division, rate, lfo_depth, mix,
+                    ],
+                    compact,
+                ))
+                .child(self.control_row(
+                    vec![drive, vowel, phase, follower, attack, release],
+                    compact,
+                ))
         } else {
             self.centered_sections_gap(
                 vec![
@@ -4146,7 +4506,7 @@ impl Rack<'_> {
                     self.control_row(vec![follower, attack, release, mix], compact),
                 ],
                 compact,
-                7.0,
+                6.0,
             )
         }
     }
@@ -4179,7 +4539,14 @@ impl Rack<'_> {
             hero,
             colors,
         );
-        let bias = self.knob(s, slot, find_desc(params, "bias"), "Bias", standard, colors);
+        let bias = self.knob(
+            s,
+            slot,
+            find_desc(params, "bias"),
+            "Bias",
+            if compact { small } else { standard },
+            colors,
+        );
         let output = self.knob(
             s,
             slot,
@@ -4198,11 +4565,7 @@ impl Rack<'_> {
             colors,
         );
         if compact {
-            // Curve choice and drive are the performance surface. Bias is the
-            // one advanced control omitted here; output, parallel mix and the
-            // anti-alias quality setting remain reachable without a second
-            // clipped row.
-            self.control_row(vec![curve, drive, output, mix, oversample], compact)
+            self.control_row(vec![curve, drive, bias, output, mix, oversample], compact)
         } else {
             let controls = self.centered_sections_gap(
                 vec![
@@ -4674,6 +5037,53 @@ impl Rack<'_> {
         }
     }
 
+    /// Keep the same five controls and tab order as the page grows. In a
+    /// shallow editor they share a row; taller editors put a pair on each
+    /// side of the main dial. Leave room for both lines of each readout.
+    fn page_knobs(
+        &self,
+        s: &Studio,
+        slot: &DeviceSlot,
+        params: &'static [ParamDesc],
+        colors: PedalColors,
+        controls: [(&str, &str); 5],
+        (w, h): (f32, f32),
+    ) -> El {
+        let stacked = h >= 260.;
+        let (main, side, small) = if stacked {
+            (
+                (h * 0.45).min(164.),
+                (h * 0.24).min(96.),
+                (h * 0.21).min(84.),
+            )
+        } else {
+            (92., 66., 52.)
+        };
+        let rack = Rack {
+            compact: false,
+            ..*self
+        };
+        let dial = |i: usize, size| {
+            let (key, label) = controls[i];
+            rack.knob(s, slot, find_desc(params, key), label, size, colors)
+        };
+        let bank = row().key("fx-page-knobs").justify_center().center_y();
+        if !stacked {
+            return bank
+                .gap(((w - 510.) / 5.).clamp(12., 44.))
+                .child(dial(0, small))
+                .child(dial(1, side))
+                .child(dial(2, main))
+                .child(dial(3, side))
+                .child(dial(4, small));
+        }
+        let pair = || col().items_center().gap((h * 0.12).min(56.));
+        bank.gap(((w - 460.) / 3.).clamp(24., 128.))
+            .child(pair().child(dial(0, small)).child(dial(1, side)))
+            .child(dial(2, main))
+            .child(pair().child(dial(3, side)).child(dial(4, small)))
+    }
+
     fn pedal_content(
         &self,
         s: &Studio,
@@ -4682,7 +5092,6 @@ impl Rack<'_> {
         params: &'static [ParamDesc],
         colors: PedalColors,
         compact: bool,
-        content_size: (f32, f32),
     ) -> El {
         match kind {
             BuiltinKind::GainPan => self.gain_pan_layout(s, slot, params, colors, compact),
@@ -4699,22 +5108,7 @@ impl Rack<'_> {
             BuiltinKind::Gate => self.gate_layout(s, slot, params, colors, compact),
             BuiltinKind::DeEsser => self.deesser_layout(s, slot, params, colors, compact),
             BuiltinKind::Equalizer => self.equalizer_layout(s, slot, params, colors, compact),
-            BuiltinKind::Multiband => {
-                let body = self.multiband_layout(s, slot, params, colors, compact);
-                if compact {
-                    body
-                } else {
-                    // The graph + band ranks exceed the available tall-pedal
-                    // height at common window sizes; keep the pedal enclosure
-                    // intact and scroll its content instead of overlapping
-                    // the header/footer chrome.
-                    col()
-                        .key("fx-multiband-scroll")
-                        .size(content_size.0, content_size.1)
-                        .scroll(ScrollSpec::default())
-                        .child(body)
-                }
-            }
+            BuiltinKind::Multiband => self.multiband_layout(s, slot, params, colors, compact),
             BuiltinKind::Limiter => self.limiter_layout(s, slot, params, colors, compact),
             BuiltinKind::Imager => self.imager_layout(s, slot, params, colors, compact),
             BuiltinKind::Squash => self.squash_layout(s, slot, params, colors, compact),
@@ -4765,10 +5159,28 @@ impl Rack<'_> {
         };
         let target = self.target;
         let device = slot.id();
-        let bypass = !slot.enabled();
         let movable = !self.locked;
         let params = rizz_dsp::builtin_params(*kind);
         let colors = pedal_colors(*kind);
+        let workspace_page = cfg!(feature = "workspace-experimental") && self.full_page;
+        let bank = match kind {
+            BuiltinKind::Saturation | BuiltinKind::Distortion => Some([
+                ("mode", "Mode"),
+                ("tone", "Tone"),
+                ("drive_db", "Drive"),
+                ("output_db", "Output"),
+                ("mix", "Mix"),
+            ]),
+            BuiltinKind::Filter => Some([
+                ("mode", "Mode"),
+                ("slope", "Slope"),
+                ("freq_hz", "Frequency"),
+                ("q", "Resonance"),
+                ("gain_db", "Gain"),
+            ]),
+            _ => None,
+        }
+        .filter(|_| workspace_page && w >= 640. && h >= 240.);
         // Compact means the bottom rack, where even a generous slot leaves only
         // a few hundred points inside the pedal. The Devices page inspector is
         // usually ~520 pt tall; treating that as compact collapsed every pedal
@@ -4778,7 +5190,9 @@ impl Rack<'_> {
         let inset = if compact { 6.0 } else { 10.0 };
         let available_w = (w - 2.0 * inset).max(1.0);
         let available_h = (h - 2.0 * inset).max(1.0);
-        let (pedal_w, pedal_h) = if compact {
+        let (pedal_w, pedal_h) = if bank.is_some() {
+            (available_w.min(880.), available_h.min(640.))
+        } else if compact {
             (available_w, available_h)
         } else {
             // Simple drive boxes read best as portrait pedals on the tall Devices
@@ -4877,21 +5291,29 @@ impl Rack<'_> {
             _ => None,
         };
 
+        let pad = if compact { 8.0 } else { 14.0 };
+        let gap = if compact { 3.0 } else { 8.0 };
+        let content_size = (
+            (pedal_w - 2.0 * pad).max(1.0),
+            (pedal_h - 2.0 * pad - header_h - footer_h - 2.0 * gap).max(1.0),
+        );
+        // In a narrow dock, keep the switch and optional KEY jack beside
+        // the name. The existing footer can take the entire action group.
+        let narrow = content_size.0 < 500.;
         let mut header = row()
             .h(header_h)
             .center_y()
-            .gap(if compact { 6.0 } else { 10.0 })
-            .child(
-                text(format!("{:02}/{:02}", i + 1, self.slots.len()))
-                    .font(COMPACT_NUMBER)
-                    .color(colors.ink),
-            )
+            .gap(if compact { 8.0 } else { 10.0 })
             .child(
                 text(kind.label())
+                    .key("fx-device-name")
                     .font(SECTION)
-                    .color(if bypass { t.warning } else { colors.ink })
-                    .max_lines(1),
-            );
+                    .color(colors.ink)
+                    .max_w((content_size.0 - if key_visible { 188. } else { 120. }).max(1.))
+                    .truncate()
+                    .help_when_truncated(kind.label()),
+            )
+            .child(self.bypass_switch(slot, colors, compact));
         if key_visible {
             header = header.child(key_badge(
                 colors,
@@ -4902,40 +5324,89 @@ impl Rack<'_> {
                 compact,
             ));
         }
-        let header = header.child(spacer()).child(operations);
-
-        let pad = if compact { 8.0 } else { 14.0 };
-        let gap = if compact { 3.0 } else { 8.0 };
-        let content_size = (
-            (pedal_w - 2.0 * pad).max(1.0),
-            (pedal_h - 2.0 * pad - header_h - footer_h - 2.0 * gap).max(1.0),
+        let viewport = match kind {
+            BuiltinKind::Equalizer => Some("fx-eq-scroll"),
+            BuiltinKind::Multiband => Some("fx-multiband-scroll"),
+            BuiltinKind::Squash => Some("fx-squash-scroll"),
+            BuiltinKind::AutoFilter => Some("fx-auto-filter-scroll"),
+            BuiltinKind::Shaper if compact => Some("fx-shaper-scroll"),
+            BuiltinKind::Saturation if compact => Some("fx-saturation-scroll"),
+            _ => None,
+        };
+        // Reserve both compact rows before the first measurement, even in
+        // the shallow rack. Each knob has two 12 pt lines and two 1 pt gaps.
+        let min_rows = if compact && matches!(kind, BuiltinKind::Squash | BuiltinKind::AutoFilter) {
+            (42. + 26.) + 5. + (38. + 26.)
+        } else {
+            0.
+        };
+        let content = if let Some(controls) = bank {
+            self.page_knobs(s, slot, params, colors, controls, content_size)
+        } else if let Some(key) = viewport {
+            // Only the rows scroll. Let them grow past the viewport when a
+            // narrower dock wraps controls or the graph opens exact entry.
+            let (width, height) = content_size;
+            let rack = Rack { compact, ..*self };
+            let mut control_rows = rack.pedal_content(s, slot, *kind, params, colors, compact);
+            if *kind == BuiltinKind::Equalizer && width >= 340. && height >= 240. {
+                let graph = eq::graph(&rack, s, slot, colors, content_size);
+                control_rows = rack.centered_sections(vec![graph, control_rows], compact);
+            }
+            let rows = control_rows
+                .w(width)
+                .min_h(height.max(min_rows))
+                .on_layout_tx(move |s: &mut Studio, [_, _, _, measured], tx| {
+                    let overflow = (measured > height + 0.5).then_some(device);
+                    if s.fx.overflow != overflow {
+                        s.fx.overflow = overflow;
+                        tx.instant();
+                    }
+                });
+            col()
+                .key(key)
+                .size(width, height)
+                .scroll(ScrollSpec::default())
+                .scroll_edge_fade(3.)
+                .child(rows)
+        } else {
+            self.pedal_content(s, slot, *kind, params, colors, compact)
+        }
+        .grow(1.0)
+        .min_h(0.0);
+        let detail = assignment.as_ref().map_or_else(
+            || format!("{} parameters", params.len()),
+            |a| format!("Key assigned · {} · {}", a.tap, a.detector),
         );
-        let content = self
-            .pedal_content(s, slot, *kind, params, colors, compact, content_size)
-            .grow(1.0)
-            .min_h(0.0);
-        let footer = row()
-            .h(footer_h)
-            .center_y()
-            .gap(8.0)
-            .child(
-                text(if bypass { "BYPASSED" } else { "ACTIVE" })
-                    .font(CAPTION)
-                    .color(if bypass { t.warning } else { colors.accent }),
-            )
-            .child(spacer())
-            .child(
-                text(assignment.as_ref().map_or_else(
-                    || format!("{} parameters", params.len()),
-                    |a| format!("Key assigned · {} · {}", a.tap, a.detector),
-                ))
-                .max_lines(1)
-                .font(CAPTION)
-                .color(colors.ink.mix(colors.enclosure, 0.25)),
-            )
-            .child(footswitch(
-                t, colors, target, device, bypass, movable, compact,
-            ));
+        let scrolling = min_rows > content_size.1 || s.fx.overflow == Some(device);
+        let detail = if viewport.is_some() && scrolling {
+            let hint = if content_size.0 < 380. {
+                "Scroll ↕"
+            } else {
+                "Scroll ↕ between knobs"
+            };
+            text(format!("{hint} · {detail}")).key("fx-controls-scroll-hint")
+        } else {
+            text(detail.clone())
+        }
+        .font(CAPTION)
+        .color(colors.ink)
+        .max_w((content_size.0 - if narrow { 190. } else { 0. }).max(1.))
+        .truncate()
+        .help_when_truncated(detail);
+        let mut footer = row().h(footer_h).center_y().gap(8.0);
+        if narrow {
+            footer = footer.child(detail).child(spacer()).child(operations);
+        } else {
+            header = header.child(spacer()).child(operations);
+            if bank.is_some() && movable {
+                footer = footer.child(
+                    text("Drag to adjust   ·   Shift fine   ·   Double-click resets")
+                        .font(CAPTION)
+                        .color(colors.ink),
+                );
+            }
+            footer = footer.child(spacer()).child(detail);
+        }
 
         let mut pedal = col()
             .key(format!("fx-pedal-{}", kind.type_str()))
@@ -4955,7 +5426,9 @@ impl Rack<'_> {
             .border(1.4, colors.edge)
             .shadow(7.0, 22.0, Color::BLACK.alpha(0.48))
             .clip_rounded(if compact { 14.0 } else { 20.0 });
-        if !compact {
+        // Keep data displays legible: no decorative response curves behind
+        // the workspace editor's controls or processor-specific graphs.
+        if !compact && !workspace_page {
             pedal = pedal.child(pedal_motif(*kind, colors, pedal_w, pedal_h));
         }
         let pedal = pedal
@@ -5228,7 +5701,11 @@ impl crate::workspace_ui::multiband::MultibandHost for Studio {
 
 fn display(desc: ParamDesc, v: f32) -> String {
     if let Some(choice) = desc.choices.get(v as usize) {
-        return choice.replace('_', " ");
+        return match (desc.key, *choice) {
+            ("slope", "db_12") => "12 dB/oct".into(),
+            ("slope", "db_24") => "24 dB/oct".into(),
+            _ => choice.replace('_', " "),
+        };
     }
     match desc.unit {
         ParamUnit::Db => format!("{v:+.1} dB"),
@@ -5238,7 +5715,11 @@ fn display(desc: ParamDesc, v: f32) -> String {
         ParamUnit::Percent => format!("{v:.1}%"),
         ParamUnit::Ratio => format!("{v:.2}:1"),
         ParamUnit::Pan if v == 0. => "Center".into(),
-        ParamUnit::Pan => format!("{:.0}% {}", v.abs() * 100., if v < 0. { "L" } else { "R" }),
+        ParamUnit::Pan => {
+            let percent = v.abs() * 100.;
+            let digits = usize::from((percent.round() - percent).abs() > 0.0001);
+            format!("{percent:.digits$}% {}", if v < 0. { "L" } else { "R" })
+        }
         ParamUnit::None => format!("{v:.3}"),
     }
 }
@@ -5379,6 +5860,7 @@ mod tests {
                     slots: &slots,
                     index: 0,
                     locked: false,
+                    full_page: false,
                     compact: true,
                     forge: false,
                 };
@@ -5496,6 +5978,21 @@ mod tests {
             (1100., 760.),
             Env::new(true, 1.),
         ))
+    }
+
+    #[test]
+    fn pedal_value_contrast_and_slope_units() {
+        for kind in rizz_dsp::available_builtins() {
+            let colors = pedal_colors(kind);
+            for active in [true, false] {
+                let contrast = (colors.readout(active).luminance() + 0.05)
+                    / (colors.light().luminance() + 0.05);
+                assert!(contrast >= 4.5, "{kind:?} active={active}: {contrast}");
+            }
+        }
+        let slope = find_desc(rizz_dsp::builtin_params(BuiltinKind::Filter), "slope");
+        assert_eq!(display(slope, 0.), "12 dB/oct");
+        assert_eq!(display(slope, 1.), "24 dB/oct");
     }
 
     fn compact_test_view(s: &Studio, _: &mut Cx<Studio>) -> El {
@@ -5791,7 +6288,7 @@ mod tests {
         Ok((Fixture(dir), rt, device))
     }
 
-    fn a11y_node_by_key<'a>(
+    pub(super) fn a11y_node_by_key<'a>(
         node: &'a serde_json::Value,
         key: &str,
     ) -> Option<&'a serde_json::Value> {
@@ -5826,7 +6323,7 @@ mod tests {
         let tolerance = 0.75;
         // Compact chrome is padding 8, header 30, footer 34 and column gaps 3.
         // Advanced compact layouts may omit controls, but what they show must
-        // not slide underneath the title or footswitch chrome.
+        // not slide underneath the header or footer.
         let top = pedal[1] + 8.0 + 30.0 + 3.0;
         let bottom = pedal[1] + pedal[3] - 8.0 - 34.0 - 3.0;
         assert!(
@@ -5928,6 +6425,9 @@ mod tests {
         let history = rt.state.song.ctl.undo_stack().undo_len();
         let master = rect(&rt, "fx-master").unwrap();
         let viewport = rect(&rt, LIBRARY_SCROLL).unwrap();
+        let hint = rect(&rt, "fx-library-scroll-hint").unwrap();
+        assert!(hint[0] + hint[2] <= viewport[0] + viewport[2]);
+        assert!(hint[1] + hint[3] <= viewport[1]);
         assert!(viewport[1] + viewport[3] <= 576. - 27.);
         let check_tile = |rt: &mut Runtime<Studio>, key: &str| {
             let tile = rt
@@ -6153,13 +6653,14 @@ mod tests {
                     "{key} rect {control:?} escapes pedal {pedal:?} at {w}x{h}"
                 );
             }
-            let footswitch =
-                rect(&rt, "fx-bypass").unwrap_or_else(|| panic!("footswitch mounts at {w}x{h}"));
+            let switch =
+                rect(&rt, "fx-bypass").unwrap_or_else(|| panic!("switch mounts at {w}x{h}"));
             assert!(
-                footswitch[0] >= pedal[0] - 0.75
-                    && footswitch[0] + footswitch[2] <= pedal[0] + pedal[2] + 0.75
-                    && footswitch[1] + footswitch[3] <= pedal[1] + pedal[3] + 0.75,
-                "footer footswitch {footswitch:?} escapes pedal {pedal:?} at {w}x{h}"
+                switch[0] >= pedal[0] - 0.75
+                    && switch[0] + switch[2] <= pedal[0] + pedal[2] + 0.75
+                    && switch[1] >= pedal[1]
+                    && switch[1] + switch[3] <= pedal[1] + 52.75,
+                "bypass switch {switch:?} escapes pedal header {pedal:?} at {w}x{h}"
             );
             // The library keeps its two-column grid inside the window.
             let add =
@@ -6169,6 +6670,34 @@ mod tests {
                 "add-to-chain {add:?} escapes the window at {w}x{h}"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn mounted_rotary_crossover() -> anyhow::Result<()> {
+        let mut rt = test_runtime()?;
+        rt.click("fx-next-track");
+        rt.click("fx-add-gain_pan");
+        let pos = |rt: &Runtime<Studio>| (value(rt, "pan") + 1.) / 2.;
+        let (x, y) = rt.find("fx-param-pan").unwrap();
+        let base = pos(&rt);
+        rt.pointer_down(x, y);
+        rt.frame(0.016);
+        assert_eq!(pos(&rt), base);
+        rt.pointer_move(x + 20., y + 19.);
+        rt.frame(0.016);
+        let before = pos(&rt);
+        rt.pointer_move(x + 20., y + 20.);
+        rt.frame(0.016);
+        let after = pos(&rt);
+        rt.cancel_pointer();
+        rt.frame(0.016);
+        assert_eq!(pos(&rt), base);
+        assert!(
+            (before - after).abs() < 1e-6,
+            "FX {base} → {before} → {after}"
+        );
+        assert!((before - base - 20. / 180.).abs() < 1e-6);
         Ok(())
     }
 
@@ -6229,6 +6758,12 @@ mod tests {
 
         // One upward wheel tick over the knob is one coarse step upward.
         rt.wheel_xy(x, y, 0.0, -40.0);
+        rt.frame(0.016);
+        rt.wheel_event(
+            rune::WheelEvent::new(0., 0.)
+                .at(x, y)
+                .phase(rune::GesturePhase::Ended),
+        );
         rt.frame(0.016);
         assert!(value(&rt, "drive_db") > before);
 
@@ -6635,12 +7170,16 @@ mod tests {
             .find(|e| e.key.as_deref() == Some(label_key.as_str()))
             .and_then(|e| e.text.clone())
             .expect("switch label");
-        assert_eq!(label, "measured (experiment) unavailable — no data");
-        let axes = elements
+        assert_eq!(label, "Static curve · no measurement");
+        let caption = elements
             .iter()
             .find(|e| e.key.as_deref() == Some(axes_key.as_str()))
-            .and_then(|e| e.text.clone())
             .expect("axes caption");
+        assert_eq!(
+            caption.text.as_deref(),
+            Some("Input → Output · ±1 · diagonal = dry")
+        );
+        let axes = caption.help.clone().expect("analysis details");
         drop(elements);
         assert!(axes.starts_with("analytical (static) · input"));
         assert!(axes.contains("input −1..+1 × output −1..+1"));
@@ -6872,6 +7411,66 @@ mod tests {
             }
             rt.click("fx-remove");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn eq_graph_drag_previews_then_commits_one_edit_and_cancel_keeps_redo() -> anyhow::Result<()> {
+        let mut rt = test_runtime()?;
+        rt.click("fx-next-track");
+        rt.click("fx-add-equalizer");
+        rt.settle_all();
+        let before = rt.state.song.doc().clone();
+        let history = rt.state.song.ctl.undo_stack().undo_len();
+        let [_, _, w, h] = rect(&rt, "fx-eq-graph").unwrap();
+        let (x, y) = rt.find("fx-eq-graph-handle-3").unwrap();
+        let target = (x + (w - 62.) / 3., y - (h - 40.) / 6.);
+        rt.pointer_down(x, y);
+        rt.pointer_move(target.0, target.1);
+        rt.frame(0.016);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history);
+        rt.settle_all();
+        rt.pointer_down(x, y);
+        rt.pointer_up(target.0, target.1);
+        rt.frame(0.016);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history + 1);
+        assert!(rt.state.song.ctl.undo()?);
+        rt.frame(0.016);
+        rt.settle_all();
+        rt.pointer_down(x, y);
+        rt.pointer_move(target.0, target.1);
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.fx.band, 2);
+        assert!(rt.find("fx-param-band3_gain_db").is_some());
+        assert!(rt.elements().iter().any(|e| {
+            e.key.as_deref() == Some("fx-eq-readout")
+                && e.text
+                    .as_deref()
+                    .is_some_and(|t| t.contains("+6.0 dB") && t.contains("Preview"))
+        }));
+        rt.pointer_up(target.0, target.1);
+        rt.frame(0.016);
+        let params = rt.state.song.doc().tracks()[1].devices()[0].params();
+        assert!((params.get("band3_freq_hz").unwrap() - 2500.).abs() < 0.1);
+        assert!((params.get("band3_gain_db").unwrap() - 6.).abs() < 0.01);
+        assert_eq!(params.get("band3_q"), None);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history + 1);
+        assert!(rt.state.song.ctl.undo()?);
+        rt.frame(0.016);
+        rt.settle_all();
+        rt.physical_input(PhysicalInput::Modifiers(Mods::SHIFT));
+        rt.pointer_down(x, y);
+        rt.pointer_move(x, y - h / 4.);
+        rt.frame(0.016);
+        rt.cancel_pointer();
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert!(!rt.state.song.ctl.undo_stack().in_gesture());
+        assert!(rt.state.song.ctl.redo()?);
         Ok(())
     }
 

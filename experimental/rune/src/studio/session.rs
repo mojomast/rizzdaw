@@ -375,7 +375,9 @@ impl Studio {
         }
         self.allow_close = false;
         crate::forge::reveal(self);
-        let message = if self.song.ctl.forge_edit_active() {
+        let message = if crate::forge::saving_preset(self) {
+            "Wait for the preset save to finish"
+        } else if self.song.ctl.forge_edit_active() {
             "Wait for the Forge print to finish"
         } else {
             "Apply or cancel the Forge draft first"
@@ -984,6 +986,9 @@ pub(super) fn publish_as(s: &mut Studio, tx: &mut Tx, path: &Path, continuing: b
 }
 
 pub fn page(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
+    if let Some(view) = super::fx::detached_page(s, p, w, h) {
+        return view;
+    }
     #[cfg(feature = "workspace-experimental")]
     if let Some(view) = crate::float::detached_page(s, p, w, h) {
         return view;

@@ -309,6 +309,47 @@ pub(super) fn prepare_rack(
     replace_track(doc, owner, updated)
 }
 
+/// A first instrument has no saved knob sweeps to preserve. Choose stock
+/// ranges that contain the captured sound before assigning its bases.
+/// Existing racks and mapped automation keep their original endpoints.
+fn first_user_rack(doc: &Document, owner: TrackId, patch: &str) -> Result<Document> {
+    let track = doc.track(owner).context("Missing MIDI destination")?;
+    let fields_before = fields(track).map_err(anyhow::Error::msg)?;
+    let candidate = install_default_rack(
+        doc,
+        owner,
+        initial_macro_values(&serde_json::from_str(patch)?),
+    )?;
+    if fields_before.contains_key(MusicRack::KEY) || fields_before.contains_key(RACK_KEY) {
+        return Ok(candidate);
+    }
+    let installed = candidate.track(owner).context("Missing new Forge rack")?;
+    let inputs = RackInputs::read(installed)
+        .map_err(anyhow::Error::msg)?
+        .context("Missing stock controls")?;
+    let rack = MusicRack::read(installed)
+        .map_err(anyhow::Error::msg)?
+        .context("Missing new Forge controls")?;
+    let protected = protected_macros(installed, false, &rack)?;
+    let values = forge_live::patch_parameters(patch);
+    let needs_range = |index: usize| -> Result<bool> {
+        let (_, start, end) = inputs
+            .single_control(index + 1)
+            .context("Invalid stock filter mapping")?;
+        Ok(!protected[index] && !(start..=end).contains(&values[index]))
+    };
+    let (first, second) = (needs_range(0)?, needs_range(1)?);
+    if !first && !second {
+        return Ok(candidate);
+    }
+    let mut data = fields(installed).map_err(anyhow::Error::msg)?;
+    data.insert(
+        RACK_KEY.into(),
+        stock_mappings(first, second, DEFAULT_GLIDE_END),
+    );
+    replace_track(&candidate, owner, pack(installed, data))
+}
+
 impl DocumentController {
     /// Apply the captured sound to the selected live MIDI track, or install
     /// its first instrument on ordinary editable MIDI. No compatibility print
@@ -326,9 +367,8 @@ impl DocumentController {
         } else {
             ensure!(!has_forge(owner), "Select editable MIDI, not a Forge print");
             retained::check_assignment(owner)?;
-            let patch = serde_json::from_str(preset.patch_json())?;
             (
-                install_default_rack(doc, track, initial_macro_values(&patch))?,
+                first_user_rack(doc, track, preset.patch_json())?,
                 DeviceId::new(),
             )
         };
@@ -624,6 +664,74 @@ mod tests {
             reopened.project().track(id).unwrap().native_instrument(),
             ctl.project().track(id).unwrap().native_instrument()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn captured_extremes_leave_custom_and_automated_racks_unchanged() -> Result<()> {
+        use rizz_engine::automation::{Point, Shape};
+
+        for (name, number) in [("Crosswalk", 1), ("Scoreboard", 1), ("Long Chute", 7)] {
+            let dir = Staging::new(Path::new(env!("CARGO_MANIFEST_DIR")))?;
+            let factory = rizz_dsp::forge::presets::find(name).unwrap();
+            let mut patch: Value = serde_json::from_str(&factory.patch_json())?;
+            patch["preset"] = json!(format!("Captured {name}"));
+            let raw = patch.to_string();
+            let session = forge_live::encode_session_state(
+                &raw,
+                forge_live::patch_parameters(&raw),
+                RecipeStateClass::Legacy,
+            )?;
+            fs::write(dir.path().join("Captured.json"), session)?;
+            let bank = scan(dir.path())?;
+            let [sound] = bank.presets() else {
+                anyhow::bail!("{name}: {:?}", bank.issues())
+            };
+            let path = DocumentController::create(&dir.path().join("Song.rizz"))?;
+            let mut ctl = DocumentController::open(path, true)?;
+            let custom = ctl.add_forge_track("Ballast")?;
+            let owner = ctl.project().track(custom).unwrap();
+            let slot = owner.native_instrument().unwrap().clone();
+            let mut data = fields(owner).map_err(anyhow::Error::msg)?;
+            let mappings = &mut data.get_mut(RACK_KEY).unwrap()["mappings"];
+            mappings[0]["start"] = json!(100.);
+            mappings[6]["end"] = json!(0.2);
+            let edited = replace_track(ctl.project(), custom, pack(owner, data))?;
+            ctl.commit_live_edit(edited, custom, slot, "Custom sweeps".into())?;
+
+            let automated = ctl.add_forge_track("Ballast")?;
+            ctl.edit_rack_macro_lane(
+                automated,
+                number,
+                None,
+                Some(Point {
+                    tick: 0,
+                    value: 0.45,
+                    shape: Shape::Step,
+                }),
+            )?;
+            // Keep a real redo branch so a rejected edit cannot silently clear it.
+            let before = ctl.project().clone();
+            ctl.rename_track(automated, "Lead")?;
+            let future = ctl.project().clone();
+            assert!(ctl.undo()? && Arc::ptr_eq(ctl.project(), &before));
+            let depth = ctl.undo_stack().undo_len();
+            let revision = ctl.document_revision();
+            assert_eq!(ctl.undo_stack().redo_len(), 1);
+            for (kind, track) in [("custom", custom), ("automated", automated)] {
+                let error = ctl.assign_user_preset(track, sound).unwrap_err();
+                let target = DESCRIPTORS[number - 1].key;
+                assert!(
+                    error.to_string().contains(target),
+                    "{kind} {name}: {error:#}"
+                );
+                assert!(Arc::ptr_eq(ctl.project(), &before));
+                assert_eq!(ctl.document_revision(), revision);
+                assert_eq!(ctl.undo_stack().undo_len(), depth);
+                assert_eq!(ctl.undo_stack().redo_len(), 1);
+            }
+            assert!(ctl.redo()? && Arc::ptr_eq(ctl.project(), &future));
+        }
         Ok(())
     }
 

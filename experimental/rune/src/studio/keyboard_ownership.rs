@@ -336,6 +336,8 @@ fn path_select_all_from_field_and_button_never_selects_clips() -> anyhow::Result
     let (_dir, mut rt) = mount(Page::Arrange)?;
     let before = rt.state.song.doc().clone();
     let group = rt.state.edit.group.clone();
+    rt.click("project-path-toggle");
+    rt.frame(0.016);
     rt.click("project-save-path");
     rt.frame(0.016);
     assert!(!path(&rt).is_empty());
@@ -579,6 +581,8 @@ fn floating_select_all_cannot_reselect_the_main_path() -> anyhow::Result<()> {
     .unwrap();
     rt.resolve_file_dialog(None).unwrap();
     rt.window_focus(true);
+    rt.frame(0.016);
+    rt.click("project-path-toggle");
     rt.frame(0.016);
     rt.click("project-save-path");
     rt.frame(0.016);
@@ -927,6 +931,27 @@ fn forge_dock_is_one_roving_stop_and_tab_leaves_to_neighbour() -> anyhow::Result
     );
     assert!(cycle.iter().any(|k| k == "bottom-tabs"));
     assert!(cycle.iter().any(|k| k == "arrangement"));
+    for (first, second) in [
+        ("menu-file", "menu-edit"),
+        ("tracks-up", "tracks-down"),
+        ("arrange-sounds", "arrange-slice"),
+    ] {
+        focus_key(&mut rt, first);
+        assert_eq!(rt.presented_focus_key(), Some(first));
+        press_settle(&mut rt, Key::Right);
+        assert_eq!(rt.presented_focus_key(), Some(second));
+        press_settle(&mut rt, Key::Left);
+        assert_eq!(rt.presented_focus_key(), Some(first));
+    }
+    let volume = cycle
+        .iter()
+        .find(|k| k.starts_with("lane-Volume-"))
+        .unwrap();
+    focus_key(&mut rt, volume);
+    press_settle(&mut rt, Key::Right);
+    assert_ne!(rt.presented_focus_key(), Some(volume.as_str()));
+    press_settle(&mut rt, Key::Left);
+    assert_eq!(rt.presented_focus_key(), Some(volume.as_str()));
     assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
     Ok(())

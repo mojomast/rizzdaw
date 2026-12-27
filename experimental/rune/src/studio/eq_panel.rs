@@ -1,7 +1,7 @@
 //! Studio host for the responsive EQ. Only the visible-panel poll schedules work. The
 //! view and event handlers consume a revision-pinned static response.
 
-use crate::workspace_ui::eq::{self, EqBand, EqHost, EqIntent, EqModel, EqSize, EqUi};
+use crate::workspace_ui::eq::{self, EqBand, EqDrag, EqHost, EqIntent, EqModel, EqSize, EqUi};
 use crate::{Studio, eq_response};
 use rizz_core::{BuiltinKind, DeviceId, DeviceKind, DeviceSlot, ProjectId, TrackId};
 use rizz_dsp::{FilterMode, equalizer};
@@ -40,6 +40,45 @@ struct Gesture {
     values: [Option<f32>; 3],
 }
 
+type Curve = Vec<(f32, f32)>;
+
+/// One bounded worker for the duration of a drag. The poll submits only
+/// the most recent position, and the view never borrows a stale curve.
+struct Preview {
+    request: mpsc::SyncSender<EqDrag>,
+    result: mpsc::Receiver<Option<Curve>>,
+    sent: Option<EqDrag>,
+    ready: Option<Curve>,
+}
+
+impl Preview {
+    fn start(slot: &DeviceSlot, rate: u32, index: usize) -> Option<Self> {
+        let mut bands = equalizer::bands(|_, desc| slot.params().get(desc.key));
+        let (request, rx) = mpsc::sync_channel::<EqDrag>(1);
+        let (tx, result) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("eq-preview".into())
+            .spawn(move || {
+                while let Ok(d) = rx.recv() {
+                    let b = &mut bands[index];
+                    b.hz = d.freq;
+                    b.db = d.gain;
+                    b.q = d.q;
+                    if tx.send(eq_response::sample(&bands, true, rate)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .ok()?;
+        Some(Self {
+            request,
+            result,
+            sent: None,
+            ready: None,
+        })
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     // A pin is session-local. Never retarget to the first device when the
@@ -51,6 +90,7 @@ pub(crate) struct State {
     slot: Option<Arc<DeviceSlot>>,
     model: Option<EqModel>,
     job: Option<(Stamp, mpsc::Receiver<Option<EqModel>>)>,
+    preview: Option<Preview>,
     failed: bool,
 }
 
@@ -58,6 +98,9 @@ fn target(s: &Studio) -> Option<Arc<DeviceSlot>> {
     let stamp = Stamp::read(s);
     let track = s.song.doc().track(stamp.track?)?;
     rizz_engine::freeze::ensure_editable(track).ok()?;
+    if s.song.ctl.track_locked(track.id()).unwrap_or(true) {
+        return None;
+    }
     track
         .devices()
         .iter()
@@ -154,7 +197,7 @@ fn header(s: &Studio, stamp: Stamp) -> El {
 }
 
 fn build(stamp: Stamp, slot: &DeviceSlot) -> Option<EqModel> {
-    let response = eq_response::compute(slot, stamp.rate)?.to_vec();
+    let response = eq_response::compute(slot, stamp.rate)?;
     let key = format!("{}-{}-{}", stamp.session, slot.id(), stamp.rate);
     let settings = equalizer::bands(|_, d| slot.params().get(d.key));
     let solo = settings.iter().any(|b| b.enabled && b.solo);
@@ -183,6 +226,7 @@ fn build(stamp: Stamp, slot: &DeviceSlot) -> Option<EqModel> {
             key: format!("{key}:{index}"),
             label: format!("B{}{suffix}", index + 1),
             freq_hz: b.hz.clamp(row[2].min, max_hz),
+            editable: b.enabled && !solo,
             gain_capable,
             gain_db: if gain_capable { b.db } else { 0.0 },
             q: b.q,
@@ -208,17 +252,38 @@ fn update(s: &mut Studio, capture: bool) -> bool {
     let mut changed = s.eq_panel.stamp != Some(stamp);
     if changed {
         let slot = target(s);
+        let unknown = slot.as_ref().is_some_and(|slot| {
+            s.song
+                .ctl
+                .extensions()
+                .params
+                .get(&slot.id())
+                .is_some_and(|raw| equalizer::params().iter().any(|d| raw.contains_key(d.key)))
+        });
         let state = &mut s.eq_panel;
+        let selected = state.ui.selected.take().filter(|_| {
+            state
+                .stamp
+                .is_some_and(|old| old.session == stamp.session && old.rate == stamp.rate)
+                && slot
+                    .as_ref()
+                    .zip(state.slot.as_ref())
+                    .is_some_and(|(a, b)| a.id() == b.id())
+        });
         state.ui = EqUi::default();
+        state.ui.selected = selected;
         state.gesture = None;
-        state.failed = false;
+        state.preview = None;
+        state.failed = unknown;
         // Unrelated document edits often retain the same immutable slot.
-        if state.stamp.is_some_and(|old| {
-            old.session == stamp.session && old.track == stamp.track && old.rate == stamp.rate
-        }) && slot
-            .as_ref()
-            .zip(state.slot.as_ref())
-            .is_some_and(|(a, b)| Arc::ptr_eq(a, b))
+        if !unknown
+            && state.stamp.is_some_and(|old| {
+                old.session == stamp.session && old.track == stamp.track && old.rate == stamp.rate
+            })
+            && slot
+                .as_ref()
+                .zip(state.slot.as_ref())
+                .is_some_and(|(a, b)| Arc::ptr_eq(a, b))
         {
             if let Some(model) = &mut state.model {
                 model.revision = stamp.revision;
@@ -276,9 +341,52 @@ fn update(s: &mut Studio, capture: bool) -> bool {
     }
 }
 
+fn preview(state: &mut State, tx: &mut Tx) -> bool {
+    let (Some(drag), Some(gesture), Some(slot), Some(stamp)) =
+        (&state.ui.drag, &state.gesture, &state.slot, state.stamp)
+    else {
+        state.preview = None;
+        return false;
+    };
+    if drag.freq == drag.start_freq && drag.gain == drag.start_gain && drag.q == drag.start_q {
+        return false;
+    }
+    if state.preview.is_none() {
+        state.preview = Preview::start(slot, stamp.rate, gesture.index);
+    }
+    let Some(worker) = &mut state.preview else {
+        return false;
+    };
+    if worker.sent.is_some() && worker.ready.is_none() {
+        match worker.result.try_recv() {
+            Ok(Some(curve)) => {
+                worker.ready = Some(curve);
+                if worker.sent.as_ref() == Some(drag) {
+                    return true;
+                }
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                tx.wake_after(std::time::Duration::from_millis(16));
+                return false;
+            }
+            _ => {
+                state.preview = None;
+                return false;
+            }
+        }
+    }
+    if worker.sent.as_ref() != Some(drag) && worker.request.try_send(drag.clone()).is_ok() {
+        worker.sent = Some(drag.clone());
+        worker.ready = None;
+        tx.wake_after(std::time::Duration::from_millis(16));
+    }
+    false
+}
+
 /// Call from the existing poll only while mounted and visible.
 pub(crate) fn sync(s: &mut Studio, tx: &mut Tx) -> bool {
-    let changed = update(s, false);
+    let mut changed = update(s, false);
+    changed |= preview(&mut s.eq_panel, tx);
     if s.eq_panel.job.is_some() {
         tx.wake_after(std::time::Duration::from_millis(16));
     }
@@ -296,6 +404,7 @@ pub(crate) fn interrupt(s: &mut Studio) {
     state.ui.entry_revision = None;
     state.ui.entry_error = None;
     state.gesture = None;
+    state.preview = None;
 }
 
 /// Blocking scene setup only. Never call from a live poll, view or callback.
@@ -316,6 +425,13 @@ impl EqHost for Studio {
             .as_ref()
             .filter(|model| model.key == key && self.eq_panel.stamp == Some(Stamp::read(self)))
     }
+    fn eq_preview(&self, drag: &EqDrag) -> Option<&[(f32, f32)]> {
+        let worker = self.eq_panel.preview.as_ref()?;
+        if worker.sent.as_ref() != Some(drag) {
+            return None;
+        }
+        worker.ready.as_deref()
+    }
 
     fn emit_eq(&mut self, intent: EqIntent) {
         let stamp = Stamp::read(self);
@@ -331,9 +447,8 @@ impl EqHost for Studio {
         let (band, id, edit) = match intent {
             EqIntent::BeginGesture { band, gesture_id } => {
                 state.gesture = None;
-                if model.bands.iter().any(|b| b.key == band)
-                    && let Some(index) = band.split_once(':').and_then(|(_, i)| i.parse().ok())
-                {
+                state.preview = None;
+                if let Some(index) = model.bands.iter().position(|b| b.key == band && b.editable) {
                     state.gesture = Some(Gesture {
                         id: gesture_id,
                         band,
@@ -358,7 +473,10 @@ impl EqHost for Studio {
                 q,
                 gesture_id,
             } => (band, gesture_id, Some((2, q))),
-            EqIntent::EndGesture { band, gesture_id } => (band, gesture_id, None),
+            EqIntent::EndGesture { band, gesture_id } => {
+                state.preview = None;
+                (band, gesture_id, None)
+            }
         };
         let Some(mut gesture) = state.gesture.take() else {
             return;
@@ -407,7 +525,7 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
     let current = state.stamp == Some(stamp);
     panel = panel.child(header(s, stamp));
     if current && let Some(model) = &state.model {
-        let size = canvas_size(w, h);
+        let size = canvas_size(w, h.max(330.));
         let content = eq::view_sized(s, cx, t, model, size)
             .w(size.width)
             .min_w(size.width)
@@ -423,7 +541,7 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
     } else if current && state.slot.is_none() && state.pin.is_some() {
         "Pinned EQ unavailable · choose Follow to use the selected track"
     } else if current && state.slot.is_none() {
-        "Select an unfrozen track with an enabled Equalizer"
+        "Select an editable track with an enabled Equalizer"
     } else {
         "Preparing EQ response…"
     };
@@ -497,7 +615,7 @@ mod tests {
         prepare_capture(&mut s);
         let model = s.eq_panel.model.as_ref().unwrap();
         let key = format!("wui-eq-{}-surface", model.key);
-        let b6_x = eq::freq_to_x(model, 2500.);
+        let band = model.bands[5].key.clone();
         let q = model.bands[5].q;
         let before = s.song.doc().clone();
         let history = s.song.ctl.undo_stack().undo_len();
@@ -510,12 +628,18 @@ mod tests {
         rt.frame(0.016);
         rt.settle_all();
         let elements = rt.elements();
-        let [left, top, width, height] = elements
+        let [_, top, width, height] = elements
             .iter()
             .find(|e| !e.exiting && e.key.as_deref() == Some(key.as_str()))
             .unwrap()
             .rect;
         assert!((width - 950.).abs() < 1. && (height - 260.).abs() < 1.);
+        for tick in ["20 Hz", "100", "1k", "10k", "20k", "+18", "0 dB", "-18"] {
+            assert!(
+                elements.iter().any(|e| e.text.as_deref() == Some(tick)),
+                "missing EQ axis label {tick}"
+            );
+        }
         let mut row_y = [0.; 2];
         let mut last_right = 0.;
         for i in 0..8 {
@@ -550,11 +674,13 @@ mod tests {
         assert!(row_y[1] >= row_y[0] + 16.);
 
         // Off-centre click must not snap B6 to the pointer or create undo.
-        let (x, y) = (left + b6_x * width + 4., top + height / 2.);
+        let (x, y) = rt.find(&format!("{key}-handle-6")).unwrap();
+        let x = x + 4.;
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.016);
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.eq_ui().selected.as_ref(), Some(&band));
         rt.physical_input(PhysicalInput::Modifiers(Mods::SHIFT));
         rt.pointer_down(x, y);
         rt.pointer_move(x + 50., y - height / 4.);
@@ -569,6 +695,60 @@ mod tests {
         assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history + 1);
         assert!(rt.state.song.ctl.undo()?);
         assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[test]
+    fn preview_uses_other_bands_and_exact_entry_obeys_descriptor_maximum() -> anyhow::Result<()> {
+        let mut s = fixture()?;
+        let track = s.song.doc().tracks()[0].id();
+        let device = s.song.doc().tracks()[0].devices()[0].id();
+        s.song
+            .ctl
+            .set_builtin_param(DeviceTarget::Track(track), device, "band5_gain_db", 6.)?;
+        prepare_capture(&mut s);
+        let before = s.song.doc().clone();
+        let model = s.eq_panel.model.as_ref().unwrap();
+        let band = model.bands[3].key.clone();
+        let revision = model.revision;
+        dispatch_eq(
+            &mut s,
+            EqAction::Begin {
+                band: band.clone(),
+                revision,
+                q_mode: false,
+            },
+        );
+        dispatch_eq(
+            &mut s,
+            EqAction::Update {
+                band: band.clone(),
+                freq_hz: 1000.,
+                vertical: -3.,
+            },
+        );
+        let worker = Preview::start(&before.tracks()[0].devices()[0], 48_000, 3).unwrap();
+        worker
+            .request
+            .send(s.eq_ui().drag.clone().unwrap())
+            .unwrap();
+        let curve = worker
+            .result
+            .recv_timeout(std::time::Duration::from_secs(5))?
+            .unwrap();
+        assert!((curve.iter().find(|p| p.0 == 1000.).unwrap().1 - 3.).abs() < 0.01);
+        dispatch_eq(&mut s, EqAction::Cancel { band: band.clone() });
+        assert!(s.eq_panel.gesture.is_none());
+        dispatch_eq(
+            &mut s,
+            EqAction::BeginEntry {
+                band,
+                seed: "21000".into(),
+            },
+        );
+        dispatch_eq(&mut s, EqAction::CommitEntry);
+        assert!(s.eq_ui().entry_error.is_some());
+        assert!(Arc::ptr_eq(&before, s.song.doc()));
         Ok(())
     }
 
@@ -673,7 +853,7 @@ mod tests {
         let slot = &before.tracks()[1].devices()[0];
         let model = s.eq_panel.model.as_ref().unwrap();
         assert!(model.key.contains(&slot.id().to_string()));
-        assert_eq!(model.response.len(), 64);
+        assert!(model.response.len() >= 385);
         let band = model.bands[4].key.clone();
         let revision = model.revision;
         let history = s.song.ctl.undo_stack().undo_len();

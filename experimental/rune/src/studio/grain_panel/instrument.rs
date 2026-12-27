@@ -1,6 +1,8 @@
 //! Explicit, dry project-crop auditions. The shared monitor has a single
 //! owner; a finished worker never implies a note-on or permission to install.
-use super::{Origin, Studio, Tokens, button, editor, frames::Span, project, texture::Texture};
+use super::{
+    BODY, Origin, Studio, Tokens, button, editor, frames::Span, project, texture::Texture,
+};
 use crate::design::{CAPTION, NUMBER};
 use crate::workspace_ui::cue_meter::{self, CueLevels, CueMeterModel};
 use crate::{browser, typing, workspace};
@@ -92,6 +94,11 @@ impl State {
 
     pub(super) fn busy(&self) -> bool {
         self.job.is_some()
+    }
+
+    pub(super) fn discard_performance(&mut self) {
+        self.phrase = TextEdit::default();
+        self.donor = None;
     }
 
     pub(super) fn printing(&self) -> bool {
@@ -414,6 +421,8 @@ pub(super) fn edit_conflict(s: &Studio) -> Option<&'static str> {
     } else if s.prompt.is_some() || s.project_path.active() || s.song.ctl.undo_stack().in_gesture()
     {
         Some("Finish the current edit or dialog")
+    } else if s.performance_take.active() {
+        Some("Keep or discard the MIDI take")
     } else if s.automation.active() || s.record.active() || s.midiin.active() {
         Some("Finish the current take")
     } else {
@@ -470,7 +479,7 @@ pub(super) fn apply_recall(s: &mut Studio) {
         density: r.density,
         pitch: r.pitch,
     };
-    *name = format!("Recipe · tick {} · {name}", r.tick);
+    *name = format!("Source for {name}");
     let state = &mut s.grain_panel.instrument;
     state.donor = None;
     match &r.performance {
@@ -970,6 +979,25 @@ fn print_block(s: &Studio, editing: bool) -> Option<String> {
     }
 }
 
+// Display only after print_block has validated the phrase. Keep the actual
+// editable string, including velocities and rests, intact for recipe recall.
+fn phrase_caption(phrase: &str) -> String {
+    let beats = phrase.split_whitespace().count();
+    let mut caption = format!("{beats} {} ·", if beats == 1 { "beat" } else { "beats" });
+    for word in phrase.split_whitespace().take(6) {
+        caption.push(' ');
+        if word == "-" {
+            caption.push_str("rest");
+        } else if let Ok(pitch) = word.split(':').next().unwrap_or_default().parse() {
+            caption.push_str(&crate::browser_forge::note_name(pitch));
+        }
+    }
+    if beats > 6 {
+        caption.push_str(" …");
+    }
+    caption
+}
+
 pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Texture) -> El {
     let state = &s.grain_panel.instrument;
     let now = Instant::now();
@@ -998,7 +1026,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
     } else if armed {
         "Tap C4–C5 · 450 ms"
     } else {
-        "Prepare, then tap C4"
+        "Prepare to play C4–C5"
     };
     let prepare = button(
         t,
@@ -1018,19 +1046,20 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         },
     )
     .help("Prepare the verified crop, then tap a key. Enable Hold to edit size, density, pitch, position and spray while playing. Prepare again after changing the crop.")
+    .fill(if !armed && prepare_enabled(s) { t.accent.alpha(0.28) } else { t.raised })
     .press_on_return()
     .disabled(!prepare_enabled(s));
     // Rune resolves a held press by path at release. A replacement crop
     // must not inherit a Print press, or turn a held Stop into Prepare.
-    let mut piano = row().key(format!("grain-pads-{epoch}")).gap(3.);
+    let mut piano = row().key(format!("grain-pads-{epoch}")).gap(4.);
     for (pitch, name) in [
         (60, "C4"),
-        (62, "D"),
-        (64, "E"),
-        (65, "F"),
-        (67, "G"),
-        (69, "A"),
-        (71, "B"),
+        (62, "D4"),
+        (64, "E4"),
+        (65, "F4"),
+        (67, "G4"),
+        (69, "A4"),
+        (71, "B4"),
         (72, "C5"),
     ] {
         let mut key = button(
@@ -1038,11 +1067,11 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
             &format!("grain-note-{pitch}"),
             name,
             &if state.hold {
-                format!("Play MIDI {pitch} for up to 30 seconds, tap again to release")
+                format!("Play {name}, MIDI {pitch} for up to 30 seconds, tap again to release")
             } else {
-                format!("Play MIDI {pitch}, auto-release after 450 milliseconds")
+                format!("Play {name}, MIDI {pitch}, auto-release after 450 milliseconds")
             },
-            (width - 21.) / 8.,
+            (width - 28.) / 8.,
             move |s| {
                 if s.grain_panel.instrument.monitor_epoch != epoch {
                     return;
@@ -1053,6 +1082,9 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
                 }
             },
         )
+        .h(if wide { 36. } else { 28. })
+        .border(1., if armed && !editing { t.accent.alpha(0.6) } else { t.stroke })
+        .fill(if armed && !editing { t.accent.alpha(0.12) } else { t.background })
         .help(format!(
             "Fresh gate: first grain after about {:.1} ms ({} grains/s). Tap: 450 ms. Hold: up to 30 s; tap the same pad again to release. MIDI note − 60 + trim is limited to ±24 st.",
             texture.onset_ms(), texture.density,
@@ -1075,8 +1107,8 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
         .help("Separate beats with spaces. Try 60:48 60:112 - 67 for a soft note, an accent, a rest and a note at pad velocity. The last note releases over 80 ms.")
         .single_line()
         .max_len(447) // 64 pitch:velocity tokens plus spaces
-        .placeholder(if wide { EXAMPLE } else { "60 64 - 67" }, t.secondary)
-        .size(width - 108. - if empty { 80. } else { 0. } - if wide { 54. } else { 0. }, 28.)
+        .placeholder(if s.grain_panel.advanced { EXAMPLE } else if wide { "Enter MIDI notes" } else { "Notes" }, t.secondary)
+        .size(width - 106. - if empty { 78. } else { 0. } - if wide { 52. } else { 0. }, 28.)
         .padding(4.)
         .fill(t.background)
         .color(t.text)
@@ -1125,9 +1157,9 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
     let second_row = width < 338.;
     let status_w = width
         - if wide && (!meter || width >= 494.) {
-            274.
+            276.
         } else {
-            118.
+            120.
         };
     // The label identifies the gate, never the source of a particular peak:
     // a retrigger may still show the previous block from the shared cloud.
@@ -1152,7 +1184,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
     } else {
         text(status.to_owned())
             .key("grain-play-status")
-            .font(CAPTION)
+            .font(BODY)
             .color(t.accent)
             .w(status_w)
             .truncate()
@@ -1160,7 +1192,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
     };
     let mut head = row()
         .key(format!("grain-arm-{epoch}-{armed}"))
-        .gap(6.)
+        .gap(8.)
         .center_y()
         .child(prepare);
     // Split the existing 112 px prepare slot, keeping meter and pads fixed.
@@ -1171,7 +1203,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
             t, "grain-hold",
             if sounding { "Release" } else if hold { "Hold on" } else { "Hold" },
             if hold { "Turn off Hold and release the note" } else { "Hold notes for up to 30 seconds while editing" },
-            62., move |s| {
+            60., move |s| {
                 if s.grain_panel.instrument.monitor_epoch == epoch && ready(s)
                     && s.grain_panel.instrument.hold == hold
                     && let Err(err) = toggle_hold(s) {
@@ -1186,7 +1218,7 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
     let mut body = col()
         .key("grain-instrument")
         .size(width, height(width))
-        .gap(if second_row { 4. } else { 6. });
+        .gap(4.);
     body = if wide && meter && width < 494. {
         body.child(head)
     } else if wide {
@@ -1204,10 +1236,10 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
     };
     let mut output = row()
         .key(format!("grain-output-{revision}"))
-        .gap(6.)
+        .gap(4.)
         .center_y();
     if wide {
-        output = output.child(text("Phrase").font(CAPTION).color(t.text).w(48.));
+        output = output.child(text("Phrase").font(BODY).color(t.text).w(48.));
     }
     output = output.child(phrase);
     if empty {
@@ -1232,9 +1264,15 @@ pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Te
             .help(format!("Fill in {EXAMPLE}. Press Print WAV to render it.")),
         );
     }
-    let guidance = blocked
-        .as_deref()
-        .unwrap_or("MIDI 36–84 · 60:96 velocity · - rest · 1 beat each");
+    let caption;
+    let guidance = if let Some(reason) = blocked.as_deref() {
+        reason
+    } else if s.grain_panel.advanced {
+        "MIDI 36–84 · 60:96 velocity · - rest · 1 beat each"
+    } else {
+        caption = phrase_caption(&state.phrase.text);
+        &caption
+    };
     let hint = |v: &str| {
         text(v.to_owned())
             .font(CAPTION)

@@ -868,6 +868,10 @@ pub(super) fn start_row_import(
     tick: i64,
     destination: ImportDestination,
 ) {
+    if s.performance_take.active() {
+        s.notice = "Keep or discard the MIDI take before importing audio".into();
+        return;
+    }
     if project.is_none()
         && !path
             .extension()
@@ -1094,6 +1098,13 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     {
         changed |= crate::grain_panel::guard_import(s);
     }
+    // Rows and drops have no Ctrl+I entry. Retire their receiver before either
+    // window can publish an edit against the take's unchanged revision.
+    if s.performance_take.active() && s.song.ctl.browser_import_active() {
+        s.song.ctl.cancel_browser_import();
+        s.notice = "Import cancelled · Keep or discard the MIDI take, then retry".into();
+        changed = true;
+    }
     let import_active = s.song.ctl.browser_import_active();
     match s.song.ctl.poll_browser_import() {
         BrowserImportPoll::None | BrowserImportPoll::Running => {}
@@ -1267,10 +1278,9 @@ fn sidebar(s: &Studio, p: &Palette, width: f32, height: f32) -> El {
                 .h(30. * u)
                 .child(mode_button(p, Mode::Forge, s.browser.mode, "Forge", 66.))
                 .child(
-                    p.control("browser-user-bank", "User presets…", 128., false, |s| {
-                        import::dismiss(s);
-                        user_presets::open(s);
-                    }),
+                    p.control("browser-user-bank", "User presets…", 128., false, |_| {})
+                        .on_press(user_presets::open)
+                        .press_on_return(),
                 ),
         )
         .child(p.label("PLACES", 10.5, 760., p.dim).h(18. * u));
@@ -3483,6 +3493,23 @@ mod tests {
         check_moved_preview(true)
     }
 
+    fn recording(path: &Path, amplitude: i16) -> anyhow::Result<()> {
+        let mut wav = hound::WavWriter::create(
+            path,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 48_000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )?;
+        for i in 0..4800 {
+            wav.write_sample(if i % 96 < 48 { amplitude } else { -amplitude })?;
+        }
+        wav.finalize()?;
+        Ok(())
+    }
+
     fn check_moved_preview(recovered: bool) -> anyhow::Result<()> {
         use rizzdaw_rune::controller::recovery::{Recovery, recent_offers};
         use std::fs;
@@ -3503,23 +3530,6 @@ mod tests {
                 let _ = fs::remove_dir_all(&self.0);
             }
         }
-        fn recording(path: &Path, amplitude: i16) -> anyhow::Result<()> {
-            let mut wav = hound::WavWriter::create(
-                path,
-                hound::WavSpec {
-                    channels: 1,
-                    sample_rate: 48_000,
-                    bits_per_sample: 16,
-                    sample_format: hound::SampleFormat::Int,
-                },
-            )?;
-            for i in 0..4800 {
-                wav.write_sample(if i % 96 < 48 { amplitude } else { -amplitude })?;
-            }
-            wav.finalize()?;
-            Ok(())
-        }
-
         let root = Folder(
             std::env::temp_dir().join(format!("rune-preview-{}", rizz_core::ProjectId::new())),
         );
@@ -3797,6 +3807,131 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         rt.frame(0.016);
+    }
+
+    fn recording_with_browser(dir: &Path, wav: &Path) -> anyhow::Result<Runtime<Studio>> {
+        recording(wav, 8192)?;
+        let path = crate::Controller::create(&dir.join("Direct.rizz"))?;
+        let mut song = crate::Score::load(&path, true)?;
+        let audio = song.doc().tracks()[0].id();
+        song.ctl.import_audio(wav, audio, 0)?;
+        let owner = song.ctl.add_live_forge_track("Ballast")?;
+        song.reindex();
+        let mut s = Studio::new(song);
+        s.paths.local = dir.join("profile");
+        s.browser = State::new(dir);
+        s.browser.mode = Mode::Project;
+        s.layout = Default::default();
+        s.layout.browser_open = true;
+        s.ui_zoom = 1.;
+        s.select_track(1);
+        assert_eq!(s.song.doc().tracks()[s.track].id(), owner);
+        assert!(s.null && !crate::preview_allowed(&s));
+        let size = (1440., 900.);
+        let mut rt =
+            crate::studio_input(rune::AppSpec::without_init("Studio", size, crate::view), s)
+                .headless_runtime(size, Env::new(true, 1.));
+        rt.window_focus(true);
+        rt.frame(0.);
+        rt.click("arrange-midi-take");
+        rt.frame(0.25);
+        assert_eq!(rt.presented_focus_key(), Some("sounds-perform"));
+        key(&mut rt, rune::Key::Text("a".into()));
+        assert!(rt.state.performance_take.recording(), "{}", rt.state.notice);
+        Ok(rt)
+    }
+
+    #[test]
+    fn direct_take_blocks_browser_rows_files_and_choosers_until_keep() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let wav = dir.path().join("source.wav");
+        let mut rt = recording_with_browser(dir.path(), &wav)?;
+        let before = rt.state.song.doc().clone();
+        let revision = rt.state.song.ctl.document_revision();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        for live in [true, false] {
+            assert!(rt.state.performance_take.active());
+            assert_eq!(rt.state.performance_take.recording(), live);
+            rt.update(|s, tx| {
+                s.notice.clear();
+                tx.focus("browser-rows-viewport", true);
+            });
+            rt.frame(0.016);
+            let mut enter = rune::KeyEvent::from(rune::Key::Enter);
+            enter.mods.ctrl = true;
+            enter.mods.cmd = true;
+            rt.key(enter.clone());
+            rt.key_up(enter);
+            rt.frame(0.016);
+            assert!(rt.state.notice.contains("MIDI take"), "{}", rt.state.notice);
+            assert!(!rt.state.song.ctl.browser_import_active());
+            start_file_import(&mut rt.state, &wav, None, 0, ImportDestination::Arrange);
+            assert!(!rt.state.song.ctl.browser_import_active());
+            rt.update(import::open);
+            rt.update(import::native);
+            assert!(rt.state.browser.import.is_none() && rt.file_dialog().is_none());
+            assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+            assert_eq!(rt.state.song.ctl.document_revision(), revision);
+            assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+            if live {
+                rt.click("arrange-midi-stop");
+                rt.frame(0.25);
+            }
+        }
+        rt.click("arrange-midi-keep");
+        rt.frame(0.25);
+        assert!(!rt.state.performance_take.active(), "{}", rt.state.notice);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        assert_eq!(
+            crate::Controller::midi_grid(rt.state.selected().unwrap())?
+                .notes
+                .len(),
+            1
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn direct_take_retires_late_browser_import_and_releases_slot_for_retry() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let wav = dir.path().join("source.wav");
+        let mut rt = recording_with_browser(dir.path(), &wav)?;
+        let before = rt.state.song.doc().clone();
+        let revision = rt.state.song.ctl.document_revision();
+        for live in [true, false] {
+            if !live {
+                rt.click("arrange-midi-stop");
+                rt.frame(0.25);
+            }
+            assert!(rt.state.performance_take.active());
+            assert_eq!(rt.state.performance_take.recording(), live);
+            // Bypass both admission guards to model a job already handed to
+            // the worker. One poll must retire even a still-running decode.
+            rt.state
+                .song
+                .ctl
+                .start_browser_import(&wav, None, 0, None)?;
+            rt.update(|s, tx| assert!(poll(s, tx)));
+            assert!(!rt.state.song.ctl.browser_import_active());
+            assert!(rt.state.notice.contains("Import cancelled"));
+            assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+            assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        }
+        rt.click("arrange-midi-keep");
+        rt.frame(0.25);
+        assert!(!rt.state.performance_take.active(), "{}", rt.state.notice);
+        start_file_import(&mut rt.state, &wav, None, 0, ImportDestination::Arrange);
+        assert!(
+            rt.state.song.ctl.browser_import_active(),
+            "{}",
+            rt.state.notice
+        );
+        drain_import(&mut rt);
+        assert_eq!(
+            rt.state.song.doc().tracks().len(),
+            before.tracks().len() + 1
+        );
+        Ok(())
     }
 
     #[test]

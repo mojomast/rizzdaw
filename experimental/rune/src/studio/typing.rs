@@ -29,6 +29,7 @@ enum Ready {
 pub struct State {
     target: Option<Target>,
     held: u16,
+    take_pointer: Option<u8>,
     recent: [Option<crate::performance_capture::Target>; 16],
     keybed_opens: crate::performance_capture::Openings,
     midi_opens: crate::performance_capture::Openings,
@@ -98,6 +99,7 @@ pub(super) fn clear_owners(s: &mut Studio, at: std::time::Instant) {
     s.typing.keybed_opens.clear();
     s.typing.midi_opens.clear();
     s.typing.held = 0;
+    s.typing.take_pointer = None;
     keybed::reset(s);
 }
 
@@ -326,6 +328,55 @@ fn note(index: usize, down: bool) -> Input {
     }
 }
 
+// Keep pointer ownership independent of typing the same pitch, including
+// while the shared monitor is preparing. Only the current take can open it.
+fn pointer_event(pitch: u8, down: bool) -> Input {
+    let note_id = 0x38000 + i32::from(pitch);
+    if down {
+        Input::NoteOn {
+            sample: 0,
+            channel: 0,
+            pitch,
+            note_id,
+            velocity: 96. / 127.,
+        }
+    } else {
+        Input::NoteOff {
+            sample: 0,
+            channel: 0,
+            pitch,
+            note_id,
+        }
+    }
+}
+
+pub(super) fn pointer_pitch(s: &Studio) -> Option<u8> {
+    s.typing.take_pointer
+}
+
+pub(super) fn take_pointer(s: &mut Studio, pitch: u8, down: bool, tx: &mut Tx) {
+    if down {
+        if !s.performance_take.recording()
+            || !crate::timeline_tools::sounds_visible(s)
+            || s.typing.take_pointer.is_some()
+            || !begin(s, tx)
+            || !s.performance_take.recording()
+        {
+            return;
+        }
+        s.typing.take_pointer = Some(pitch);
+        tx.focus("sounds-perform", true);
+    } else if s.typing.take_pointer == Some(pitch) {
+        s.typing.take_pointer = None;
+    } else {
+        return;
+    }
+    let at = std::time::Instant::now();
+    let events = [pointer_event(pitch, down)];
+    send(s, &events);
+    capture_original_at(s, Origin::Keybed, at, &events);
+}
+
 // The installed snapshot owns the cache. Never replace the voice (or its
 // note owners) just because the editor changed or discarded a draft.
 fn sync_preview(s: &mut Studio, clear: bool) {
@@ -462,6 +513,9 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
                             .map(|i| note(i, true)),
                     );
                     keybed::replay(s, &mut attacks);
+                    if let Some(pitch) = s.typing.take_pointer {
+                        attacks.push(pointer_event(pitch, true));
+                    }
                     crate::midiin::replay(s, &mut attacks);
                     send(s, &attacks);
                 }
@@ -512,6 +566,7 @@ pub fn down(s: &mut Studio, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.typing.held & (1 << i) == 0 {
         s.typing.held |= 1 << i;
+        tx.instant();
         let at = std::time::Instant::now();
         if let Some(track) = s.typing.target.as_ref().map(|t| t.track.id()) {
             crate::performance_take::accept(s, track, at, &[note(i, true)]);
@@ -537,6 +592,7 @@ pub fn up(s: &mut Studio, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     s.typing.held &= !(1 << i);
+    tx.instant();
     let at = std::time::Instant::now();
     if let Some(track) = s.typing.target.as_ref().map(|t| t.track.id()) {
         crate::performance_take::accept(s, track, at, &[note(i, false)]);

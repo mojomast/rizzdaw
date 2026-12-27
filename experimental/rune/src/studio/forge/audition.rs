@@ -46,7 +46,9 @@ pub struct Audition {
     enabled: bool,
     original_patch: String,
     tx: mpsc::Sender<Job>,
-    rx: mpsc::Receiver<(u64, bool, Result<Arc<DecodedBuffer>, String>)>,
+    rx: mpsc::Receiver<Completion>,
+    #[cfg(test)]
+    manual: Option<ManualWorker>,
     pub(super) generation: u64,
     pub(super) in_flight: u32,
     revision: u64,
@@ -55,6 +57,8 @@ pub struct Audition {
     // Once an edit has seen a silent driver it may finish rendering,
     // but reconnecting output must not make that old edit start a loop.
     audible_edit: bool,
+    // Only an audible Compare session may resume its draft after a failed print.
+    resume_draft: Option<u64>,
     output: Option<Output>,
     /// Score extraction or patch binding can never succeed for this session
     /// (pattern clips, removed media). Surfaced once, then silent.
@@ -62,10 +66,14 @@ pub struct Audition {
     /// Last patch or render failure, for the status line. Extraction
     /// failures land in `terminal` instead.
     status: Option<String>,
+    // A final completion can change the view with no more work to wake it.
+    redraw: bool,
     /// Output problems are environmental (no device, stream rejection) and
     /// never contaminate the musical render status the tests assert on.
     output_status: Option<String>,
 }
+
+type Completion = (u64, bool, Result<Arc<DecodedBuffer>, String>);
 
 struct ScoreContext {
     notes: Vec<CompiledNote>,
@@ -179,7 +187,7 @@ pub(super) fn offline_render(
 
 fn worker(
     rx: mpsc::Receiver<Job>,
-    tx: mpsc::Sender<(u64, bool, Result<Arc<DecodedBuffer>, String>)>,
+    tx: mpsc::Sender<Completion>,
     doc: Arc<Document>,
     track: TrackId,
     device: DeviceId,
@@ -265,15 +273,19 @@ impl Audition {
             original_patch,
             tx: job_tx,
             rx: done_rx,
+            #[cfg(test)]
+            manual: None,
             generation: 0,
             in_flight,
             revision: 0,
             changed: None,
             queued: 0,
             audible_edit: false,
+            resume_draft: None,
             output: None,
             terminal: None,
             status: None,
+            redraw: false,
             output_status: None,
         }
     }
@@ -282,6 +294,7 @@ impl Audition {
     // Drop it immediately on a driver transition, even between UI polls.
     pub(super) fn revoke_output(&mut self) {
         self.audible_edit = false;
+        self.resume_draft = None;
         self.output = None;
         self.output_status = None;
     }
@@ -312,6 +325,7 @@ impl Audition {
             self.restart();
         } else {
             self.revoke_output();
+            self.clear_status();
         }
     }
 
@@ -329,7 +343,7 @@ impl Audition {
     pub(super) fn cancel_preview(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         self.revoke_output();
-        self.status = None;
+        self.clear_status();
         self.changed = None;
     }
 
@@ -338,8 +352,40 @@ impl Audition {
         self.revision = revision;
     }
 
+    /// Retire both the installed loop and any completion already in the
+    /// queue. Restart also covers A → B → A between two revision polls.
+    pub(super) fn replace_preview(&mut self) {
+        self.cancel_preview();
+        if self.enabled {
+            self.restart();
+        }
+    }
+
+    pub(super) fn pause_for_print(&mut self, draft_revision: u64) {
+        let resume = self.enabled && self.audible_edit && self.terminal.is_none();
+        self.output_changed(draft_revision);
+        self.resume_draft = resume.then_some(draft_revision);
+    }
+
+    pub(super) fn finish_print(&mut self, retry: Option<u64>) {
+        if let Some(paused) = self.resume_draft.take()
+            && retry == Some(paused)
+            && self.enabled
+        {
+            self.restart();
+        }
+    }
+
     pub fn status(&self) -> Option<&str> {
         self.terminal.as_deref().or(self.status.as_deref())
+    }
+
+    fn clear_status(&mut self) {
+        self.redraw |= self.status.take().is_some();
+    }
+
+    pub(super) fn take_redraw(&mut self) -> bool {
+        std::mem::take(&mut self.redraw)
     }
 
     #[allow(dead_code)]
@@ -370,34 +416,44 @@ impl Audition {
             self.in_flight = self.in_flight.saturating_sub(1);
             if generation != self.generation
                 || self.queued != revision
+                || !self.enabled
                 || self.terminal.is_some()
                 || !play
             {
                 continue;
             }
+            // Only a current, accepted result counts. This also covers
+            // terminal errors and successful renders on a silent driver.
+            self.redraw = true;
             match result {
                 Ok(buffer) => {
-                    if self.enabled {
-                        self.status = None;
-                        let Some(output) = self.request_output() else {
-                            continue;
-                        };
-                        let frames = buffer.frames();
-                        // Headless tests still perform the real speculative render.
-                        #[cfg(test)]
-                        if std::env::var_os("RIZZ_TEST_HEADLESS").as_deref()
+                    self.status = None;
+                    #[cfg(test)]
+                    let manual = self.manual.is_some();
+                    let Some(output) = self.request_output() else {
+                        continue;
+                    };
+                    let frames = buffer.frames();
+                    // Headless tests still perform the real speculative render.
+                    #[cfg(test)]
+                    if manual
+                        || std::env::var_os("RIZZ_TEST_HEADLESS").as_deref()
                             == Some(std::ffi::OsStr::new("1"))
-                        {
-                            assert!(frames > 0, "empty audition render");
-                            continue;
-                        }
-                        match output.play(buffer, true, 0.8, 0, frames) {
-                            Ok(()) => self.output_status = None,
-                            Err(message) => self.output_status = Some(message),
-                        }
+                    {
+                        assert!(frames > 0, "empty audition render");
+                        continue;
+                    }
+                    match output.play(buffer, true, 0.8, 0, frames) {
+                        Ok(()) => self.output_status = None,
+                        Err(message) => self.output_status = Some(message),
                     }
                 }
                 Err(message) => {
+                    // A render failure never reaches Output::play, which
+                    // normally stops the previous loop. Retire it here but
+                    // keep the user's permission to retry the editable draft.
+                    self.output = None;
+                    self.output_status = None;
                     if message.contains("cannot use this score") || message.contains("silent") {
                         self.terminal = Some(message);
                     } else {
@@ -412,11 +468,15 @@ impl Audition {
         }
         if revision != self.revision {
             self.revision = revision;
+            self.clear_status();
             self.audible_edit = output_allowed;
             self.changed = Some(Instant::now());
         }
         if let Some(at) = self.changed {
-            if at.elapsed() < SETTLE {
+            let elapsed = at.elapsed();
+            #[cfg(test)]
+            let elapsed = self.manual.as_ref().map_or(elapsed, |w| w.elapsed);
+            if elapsed < SETTLE {
                 return true;
             }
             self.changed = None;
@@ -436,6 +496,53 @@ impl Audition {
             }
         }
         self.in_flight > 0 || self.changed.is_some()
+    }
+}
+
+// Drive the real enqueue/drain paths without racing the warm-up worker,
+// waiting for wall time, or opening a stream, even on assertion failure.
+#[cfg(test)]
+struct ManualWorker {
+    jobs: mpsc::Receiver<Job>,
+    done: mpsc::Sender<Completion>,
+    elapsed: Duration,
+}
+
+#[cfg(test)]
+impl Audition {
+    pub(super) fn use_manual_worker(&mut self) {
+        let (tx, jobs) = mpsc::channel();
+        let (done, rx) = mpsc::channel();
+        self.tx = tx;
+        self.rx = rx;
+        self.in_flight = 0;
+        self.manual = Some(ManualWorker {
+            jobs,
+            done,
+            elapsed: Duration::ZERO,
+        });
+    }
+
+    pub(super) fn set_elapsed_ms(&mut self, ms: u64) {
+        self.manual.as_mut().unwrap().elapsed = Duration::from_millis(ms);
+    }
+
+    pub(super) fn take_job(&self) -> (u64, String) {
+        let job = self.manual.as_ref().unwrap().jobs.try_recv().unwrap();
+        assert!(job.play);
+        (job.generation, job.patch_json)
+    }
+
+    pub(super) fn complete_job(&self, generation: u64, result: Result<(), &str>) {
+        let buffer = result
+            .map(|()| Arc::new(DecodedBuffer::new(vec![vec![0.25; 32]; 2], RATE).unwrap()))
+            .map_err(str::to_owned);
+        self.manual
+            .as_ref()
+            .unwrap()
+            .done
+            .send((generation, true, buffer))
+            .unwrap();
     }
 }
 
@@ -716,6 +823,45 @@ mod tests {
             player.restart();
             assert!(player.request_output().is_some());
         }
+    }
+
+    #[test]
+    fn failed_replacement_stops_previous_loop_and_cancel_ignores_late_error() {
+        let mut player = Audition::with_warmup(
+            &empty_doc(),
+            TrackId::new(),
+            DeviceId::new(),
+            "{}".into(),
+            false,
+        );
+        player.use_manual_worker();
+        player.set_elapsed_ms(350);
+        let poll = |player: &mut Audition, revision| player.maintain(|| None, revision, true);
+        assert!(poll(&mut player, 1));
+        let (first, _) = player.take_job();
+        player.complete_job(first, Ok(()));
+        assert!(!poll(&mut player, 1));
+        assert!(player.output_requested());
+
+        // Ordinary draft changes retain the previous stream during settling.
+        // A rejected replacement must end it before reporting silence.
+        assert!(poll(&mut player, 2));
+        assert!(player.output_requested());
+        let (replacement, _) = player.take_job();
+        player.complete_job(replacement, Err("patch rejected"));
+        assert!(!poll(&mut player, 2));
+        assert_eq!(player.status(), Some("patch rejected"));
+        assert!(!player.output_requested());
+
+        assert!(poll(&mut player, 3));
+        assert_eq!(player.status(), None);
+        let (late, _) = player.take_job();
+        player.set_enabled(false);
+        player.complete_job(late, Err("cancelled render failed"));
+        assert!(!poll(&mut player, 3));
+        assert_eq!(player.in_flight, 0);
+        assert_eq!(player.status(), None);
+        assert!(!player.output_requested());
     }
 
     #[test]

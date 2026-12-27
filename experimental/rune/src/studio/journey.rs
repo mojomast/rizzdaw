@@ -5,6 +5,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "journey/beat.rs"]
+mod beat;
+#[cfg(feature = "workspace-experimental")]
+#[path = "journey/compact.rs"]
+pub(crate) mod compact;
+
 struct CopyFolder(PathBuf);
 impl Drop for CopyFolder {
     fn drop(&mut self) {
@@ -200,6 +206,35 @@ fn repeat_then_repress(rt: &mut Runtime<Studio>, event: rune::KeyEvent, focus: O
     await_audio(rt, |s| {
         s.playing && s.stopped_seek.is_none() && s.position > 120
     });
+}
+
+#[test]
+fn held_space_survives_shift_down_and_up_until_a_fresh_press() -> anyhow::Result<()> {
+    use rune::{Key, KeyEvent, Mods, PhysicalInput};
+    let mut fixture = transport_runtime()?;
+    let rt = &mut fixture.rt;
+    let space = |mods| KeyEvent {
+        key: Key::Text(" ".into()),
+        mods,
+    };
+    rt.key(space(Mods::NONE));
+    await_audio(rt, |s| s.playing && s.position > 120 && s.pending == 0);
+    rt.click("stop");
+    await_stopped(rt, 0);
+    rt.poll = None;
+    for mods in [Mods::SHIFT, Mods::NONE] {
+        rt.physical_input(PhysicalInput::Modifiers(mods));
+        rt.frame(0.016);
+        assert_eq!(rt.state.pending, 0, "modifier dispatched {mods:?}");
+        rt.repeat_key(space(mods));
+        rt.frame(0.016);
+        assert_eq!(rt.state.pending, 0, "repeat dispatched {mods:?}");
+        assert!(!rt.state.song.ctl.playback_pending_or_active());
+    }
+    repeat_then_repress(rt, space(Mods::NONE), None);
+    rt.click("stop");
+    await_stopped(rt, 0);
+    Ok(())
 }
 
 #[test]

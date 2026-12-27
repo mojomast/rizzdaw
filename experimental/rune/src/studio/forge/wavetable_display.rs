@@ -38,10 +38,15 @@ impl Prepared {
         }
     }
 
+    pub(super) fn matches_table(&self, draft: &Draft, n: usize) -> bool {
+        oscillator_key(n, "table")
+            .and_then(|key| draft.value(key))
+            .is_some_and(|name| name.as_str() == Some(self.name))
+    }
+
     fn samples_at(&self, draft: &Draft, n: usize) -> Option<Cycle> {
-        let name = draft.value(oscillator_key(n, "table")?)?;
         let position = draft.plain(oscillator_key(n, "pos")?)?;
-        if name.as_str()? != self.name || !(0.0..=1.0).contains(&position) {
+        if !self.matches_table(draft, n) || !(0.0..=1.0).contains(&position) {
             return None;
         }
         let bank = self.bank.as_ref()?;
@@ -77,11 +82,19 @@ impl Cache {
             .and_then(|i| self.frames.get(i))
             .and_then(Option::as_ref);
         let Some((position, samples)) = source.and_then(|s| s.samples_at(draft, n)) else {
-            return text("Wavetable unavailable")
-                .key(format!("forge-osc{n}-unavailable"))
-                .font(CAPTION)
-                .color(t.warning)
-                .size(w, h);
+            let waiting = n
+                .checked_sub(1)
+                .and_then(|i| self.workers.get(i))
+                .is_some_and(Option::is_some);
+            return text(if waiting {
+                "Preparing table…"
+            } else {
+                "Wavetable unavailable"
+            })
+            .key(format!("forge-osc{n}-unavailable"))
+            .font(CAPTION)
+            .color(if waiting { t.secondary } else { t.warning })
+            .size(w, h);
         };
         let height = h - 18.;
         let mid = height * 0.5;
@@ -130,6 +143,44 @@ mod tests {
     use rizz_dsp::forge::recipes;
     use rizz_vm::forge::Target;
     use serde_json::json;
+
+    #[test]
+    fn stale_completion_schedules_latest_table_and_uses_latest_position() {
+        use crate::forge::viz::maintain;
+        use std::time::{Duration, Instant};
+        let mut draft = Draft::new(
+            Target {
+                track: TrackId::new(),
+                slot: DeviceId::new(),
+                revision: 1,
+            },
+            json!({"version":1, "set":{"osc1.table":"Basic"}}),
+        )
+        .unwrap();
+        let mut cache = Cache::default();
+        let finish = |cache: &Cache| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let worker = cache.workers[0].as_ref().unwrap();
+            while !worker.is_finished() {
+                assert!(Instant::now() < deadline, "table worker stalled");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        maintain(&mut cache, &draft, "osc1");
+        draft.set("osc1.table", json!("Felt Tooth")).unwrap();
+        draft.set("osc1.table", json!("Quiet Nave")).unwrap();
+        finish(&cache);
+        assert!(maintain(&mut cache, &draft, "osc1"));
+        assert!(cache.frames[0].is_none() && cache.waiting());
+        draft.set_plain("osc1.pos", 0.3125).unwrap();
+        finish(&cache);
+        assert!(maintain(&mut cache, &draft, "osc1"));
+        assert!(!cache.waiting());
+        let table = cache.frames[0].as_ref().unwrap();
+        assert_eq!(table.name, "Quiet Nave");
+        assert_eq!(table.samples_at(&draft, 1).unwrap().0, 0.3125);
+        assert!(cache.frames[1].is_none());
+    }
 
     #[test]
     fn compiled_cycle_follows_fractional_draft_position_and_refuses_stale_banks() {

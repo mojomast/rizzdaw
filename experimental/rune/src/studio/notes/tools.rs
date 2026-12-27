@@ -218,7 +218,7 @@ fn submit(s: &mut Studio, tx: &mut Tx, session: u64, param: Param) {
     });
     if s.notice.is_empty() {
         s.notes.tools = None;
-        tx.focus("notes-grid", false);
+        tx.focus("notes-grid", true);
     }
 }
 

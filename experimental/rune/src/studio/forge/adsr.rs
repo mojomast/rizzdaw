@@ -7,12 +7,16 @@ use super::controls::{Cursor, tile};
 use super::dock::Dock;
 use super::edit;
 use rizz_dsp::forge::params::{DESCRIPTORS, Descriptor};
-use rizz_vm::forge::control::ROTARY_CONTROL_FLOW_SPACING;
+use rizz_vm::forge::analysis::EnvelopeShape;
+use rizz_vm::forge::control::{
+    ROTARY_CONTROL_COMPACT_SIZE, ROTARY_CONTROL_EXPANDED_SIZE, ROTARY_CONTROL_FLOW_SPACING,
+};
 use rizz_vm::forge::envelope::{
-    ENVELOPE_ADSR_COMPACT_WIDTH, ENVELOPE_ADSR_CURVE_SPACING, ENVELOPE_ADSR_SPACING,
-    EnvelopeAdsrScalarView, EnvelopeDrag, EnvelopeHandle, EnvelopeRouteRole,
-    envelope_adsr_required_height, envelope_adsr_view, envelope_target_selection_view,
-    reset_envelope,
+    ENVELOPE_ADSR_COMPACT_PREVIEW_HEIGHT, ENVELOPE_ADSR_COMPACT_WIDTH, ENVELOPE_ADSR_CURVE_SPACING,
+    ENVELOPE_ADSR_EXPANDED_PREVIEW_HEIGHT, ENVELOPE_ADSR_RETRIGGER_HEIGHT, ENVELOPE_ADSR_SPACING,
+    ENVELOPE_ADSR_STATUS_HEIGHT, ENVELOPE_ADSR_TITLE_HEIGHT, EnvelopeAdsrScalarView, EnvelopeDrag,
+    EnvelopeHandle, EnvelopeRouteRole, envelope_adsr_required_height, envelope_adsr_view,
+    envelope_target_selection_view, reset_envelope,
 };
 use rizz_vm::forge::{Draft, Target};
 use rizzdaw_rune::design::{CAPTION, LABEL, Tokens};
@@ -28,56 +32,91 @@ pub(super) fn envelope_number(section: usize) -> Option<usize> {
     (5..=7).contains(&section).then(|| section - 4)
 }
 
-/// Host chrome the cohesive envelope section adds around the canonical
-/// frame: the target selector row, the routes status line and one row per
-/// modulation target assigned to the inspected envelope.
-fn host_chrome_height(draft: &Draft, n: usize) -> f32 {
-    let routes =
-        draft.routes_from(&format!("env{n}")).len() + draft.routes_via(&format!("env{n}")).len();
-    // selector row + gap, routes status + one row per assignment + trailing gap
-    28. + 6. + 16. + (routes as f32) * 16. + 6.
-}
-
-// A wide, shallow Compose pane has room for a graph beside the knobs.
-// Ask the VM for a compact graph at its actual paint width for hit testing.
 const COLUMN_GAP: f32 = 16.;
-const RESET_HEIGHT: f32 = 30.; // fx::button is taller than the VM choice lane.
+const CONTROL_WIDTH: f32 = 464.;
+const BUTTON_HEIGHT: f32 = 30.; // fx::button is taller than the VM choice lane.
+const ROUTE_GAP: f32 = 2.;
 // Two CAPTION lines, including the long restart explanation.
 const HINT_HEIGHT: f32 = 32.;
+// With all seven controls in one row, keep at least as much usable plot
+// height as the expanded split and leave room for an exact-value target.
+const LARGE_TILE_HEIGHT: f32 = 144.;
+const WIDE_PREVIEW_MIN: f32 = 200.;
+pub(super) const NAV_HEIGHT: f32 = BUTTON_HEIGHT + ENVELOPE_ADSR_SPACING;
+
+// With the keybed open at 1024×576, 123 pt remain below the editor bar.
+// Keep the entire trace and all seven readouts in view together.
+pub(super) fn short_performance(s: &Studio, width: f32, body_h: f32) -> bool {
+    width >= 1000.
+        && body_h < 240.
+        && s.page == crate::Page::Devices
+        && !s.forge.playable
+        && s.forge
+            .editor
+            .as_ref()
+            .is_some_and(|e| e.keybed.expanded(false))
+}
+
 fn side_width(s: &Studio, width: f32) -> Option<f32> {
+    let left = width - COLUMN_GAP - CONTROL_WIDTH;
+    // The shallow Compose dock can give up the secondary plot to keep
+    // the controls visible. Elsewhere split only if both plots still fit.
     #[cfg(feature = "workspace-experimental")]
     if crate::workspace::mounted(s, crate::workspace::Panel::Forge)
         && !crate::workspace::maximized(s)
         && width >= 800.
     {
-        return Some((width - COLUMN_GAP - 464.).min(ENVELOPE_ADSR_COMPACT_WIDTH - 1.));
+        return Some(left.min(ENVELOPE_ADSR_COMPACT_WIDTH - 1.));
     }
-    let _ = (s, width);
-    None
+    let _ = s;
+    (left >= super::shape_display::BOTH_PLOTS_WIDTH).then_some(left)
 }
 
-/// Section only: the host adds the navigation row once, above this frame.
-pub(super) fn required_height(s: &Studio, draft: &Draft, n: usize, width: f32) -> f32 {
-    if side_width(s, width).is_some() {
-        use rizz_vm::forge::control::ROTARY_CONTROL_COMPACT_SIZE;
-        use rizz_vm::forge::envelope::{
-            ENVELOPE_ADSR_COMPACT_PREVIEW_HEIGHT, ENVELOPE_ADSR_RETRIGGER_HEIGHT,
-            ENVELOPE_ADSR_STATUS_HEIGHT, ENVELOPE_ADSR_TITLE_HEIGHT,
-        };
-        let graph = host_chrome_height(draft, n)
-            + ENVELOPE_ADSR_TITLE_HEIGHT
-            + ENVELOPE_ADSR_COMPACT_PREVIEW_HEIGHT
-            + ENVELOPE_ADSR_STATUS_HEIGHT
+/// Minimum section and plot heights. The editor scrolls below this size.
+fn heights(width: f32, side: Option<f32>, routes: usize) -> (f32, f32) {
+    let compact = side.unwrap_or(width) < ENVELOPE_ADSR_COMPACT_WIDTH;
+    let (preview, tile) = if compact {
+        (
+            ENVELOPE_ADSR_COMPACT_PREVIEW_HEIGHT,
+            ROTARY_CONTROL_COMPACT_SIZE,
+        )
+    } else {
+        (
+            ENVELOPE_ADSR_EXPANDED_PREVIEW_HEIGHT,
+            ROTARY_CONTROL_EXPANDED_SIZE,
+        )
+    };
+    // Selector and routes status, plus one caption and gap per assignment.
+    let chrome =
+        BUTTON_HEIGHT + 2. * ENVELOPE_ADSR_SPACING + 16. + routes as f32 * (16. + ROUTE_GAP);
+    if side.is_none() {
+        let height = envelope_adsr_required_height(compact)
+            + chrome
+            + (BUTTON_HEIGHT - ENVELOPE_ADSR_RETRIGGER_HEIGHT).max(0.)
             + 2. * ENVELOPE_ADSR_SPACING;
-        let controls = 2. * ROTARY_CONTROL_COMPACT_SIZE.height
-            + ENVELOPE_ADSR_RETRIGGER_HEIGHT.max(RESET_HEIGHT)
-            + HINT_HEIGHT
-            + 3. * ENVELOPE_ADSR_SPACING;
-        return graph.max(controls);
+        return (height, preview);
     }
-    envelope_adsr_required_height(width < ENVELOPE_ADSR_COMPACT_WIDTH)
-        + host_chrome_height(draft, n)
-        + 2. * ENVELOPE_ADSR_SPACING
+    let labels = chrome
+        + ENVELOPE_ADSR_TITLE_HEIGHT
+        + ENVELOPE_ADSR_STATUS_HEIGHT
+        + 2. * ENVELOPE_ADSR_SPACING;
+    let controls = 2. * tile.height
+        + ENVELOPE_ADSR_RETRIGGER_HEIGHT.max(BUTTON_HEIGHT)
+        + HINT_HEIGHT
+        + 3. * ENVELOPE_ADSR_SPACING;
+    let height = controls.max(labels + preview);
+    (height, height - labels)
+}
+
+fn route_count(draft: &Draft, n: usize) -> usize {
+    let source = format!("env{n}");
+    draft.routes_from(&source).len() + draft.routes_via(&source).len()
+}
+
+pub(super) fn required_height(s: &Studio, draft: &Draft, n: usize, width: f32) -> f32 {
+    // editor::view budgets 28 pt for the group buttons.
+    // Reserve the difference in the parent only, outside the painted section.
+    heights(width, side_width(s, width), route_count(draft, n)).0 + (BUTTON_HEIGHT - 28.)
 }
 
 fn descriptor(key: &str) -> Option<&'static Descriptor> {
@@ -128,6 +167,9 @@ fn handle(target: Target, which: EnvelopeHandle, n: usize, geom: HandleGeom, t: 
         .hover_fill(t.accent.alpha(0.3))
         .center()
         .cursor(rune::Cursor::Grab)
+        // A graph handle is a pointer target, not a new keyboard owner.
+        // Blurring the editor here would release a held performance key.
+        .preserve_focus_on_press(true)
         .child(dot.a11y_hidden())
         .on_drag(move |s: &mut Studio, d, tx| {
             if d.phase == Phase::Down {
@@ -193,10 +235,9 @@ pub(super) fn preview_strip(
     target: Target,
     n: usize,
     t: Tokens,
-    width: f32,
+    (width, height): (f32, f32),
     enabled: bool,
 ) -> El {
-    let height = view.bounds.height;
     // Leave room for the full hit target even at zero attack or unity gain.
     let w = width - 18.;
     let h = height - 18.;
@@ -296,13 +337,46 @@ pub(super) fn view(
     draft: &Draft,
     n: usize,
     t: Tokens,
-    w: f32,
+    (w, available_h): (f32, f32),
     enabled: bool,
     dock: &Dock,
 ) -> El {
     let width = w.max(280.);
-    let side = side_width(s, width);
-    let graph_width = side.unwrap_or(width);
+    let short = short_performance(s, width, available_h);
+    let group = short.then(|| super::controls::group_nav(s, t, 312., enabled, dock));
+    let split = side_width(s, width);
+    let (minimum, preview) = heights(width, split, route_count(draft, n));
+    let section_h = available_h.max(minimum);
+    // A split already budgets the selector, labels and every route in the
+    // graph column. In a tall editor put both plots above a single control
+    // row, reserving two extra gaps for that row and the retrigger lane.
+    let plot_space = preview + (section_h - minimum);
+    // Leave 280 pt of usable trace when the collapsed keyboard bar and
+    // assigned routes share a 900 pt window. Expand dials into surplus room.
+    let under = BUTTON_HEIGHT + 2. * ENVELOPE_ADSR_SPACING;
+    let wide_tile_h = (plot_space - under - 280.).clamp(100., LARGE_TILE_HEIGHT);
+    let below_plot = wide_tile_h + under;
+    let wide = !short
+        && split.is_some()
+        && width >= 2. * CONTROL_WIDTH + COLUMN_GAP
+        && plot_space >= LARGE_TILE_HEIGHT + under + WIDE_PREVIEW_MIN;
+    let side = split.filter(|_| !wide);
+    let preview_h = if short {
+        available_h - NAV_HEIGHT
+    } else if wide {
+        plot_space - below_plot
+    } else {
+        plot_space
+    };
+    let graph_width = if short {
+        width
+            - 7. * 90.
+            - 2. * COLUMN_GAP
+            - 3. * ROTARY_CONTROL_FLOW_SPACING
+            - 2. * ENVELOPE_ADSR_CURVE_SPACING
+    } else {
+        side.unwrap_or(width)
+    };
     let control_width = side.map_or(width, |left| width - left - COLUMN_GAP);
     let height = envelope_adsr_required_height(graph_width < ENVELOPE_ADSR_COMPACT_WIDTH);
     let Ok(view) = envelope_adsr_view(draft, n, graph_width, height) else {
@@ -318,18 +392,39 @@ pub(super) fn view(
         .font(LABEL)
         .color(t.accent)
         .key(format!("forge-adsr{n}-title"));
+    let mut title = row().center_y().gap(12.).child(title);
+    if graph_width >= super::shape_display::BOTH_PLOTS_WIDTH {
+        let hint = if enabled { "Drag points · " } else { "" };
+        title = title.child(
+            text(format!(
+                "{hint}Preview {:.0} ms · {:.0} ms hold",
+                view.preview.total_seconds * 1000.,
+                EnvelopeShape::PREVIEW_HOLD_S * 1000.
+            ))
+            .key("forge-adsr-timing")
+            .font(CAPTION)
+            .color(t.secondary),
+        );
+    }
     let status = text(view.status_text.clone())
         .font(CAPTION)
         .color(t.secondary)
-        .max_lines(1)
+        .truncate()
+        .help_when_truncated(view.status_text.clone())
         .key(format!("forge-adsr{n}-status"))
         .label(view.accessibility_status.clone());
-    let strip = super::shape_display::view(s, draft, &view, t, enabled);
+    let strip = super::shape_display::view(s, draft, &view, t, preview_h, enabled);
 
     // The compact VM frame describes the graph column. Its 60pt tiles are
     // too narrow for the canonical millisecond readouts in NUMBER. Share the
-    // independent controls column across each row, keeping knob height and
-    // all input conversion, display precision and accessibility in tile().
+    // independent controls column across each row. In the wide layout use
+    // equal tile widths across the four stages and three bend controls.
+    let wide_tile = ((width
+        - COLUMN_GAP
+        - 3. * ROTARY_CONTROL_FLOW_SPACING
+        - 2. * ENVELOPE_ADSR_CURVE_SPACING)
+        / 7.)
+        .floor();
     let lane = |cv: &EnvelopeAdsrScalarView, tile_width: f32| -> El {
         let Some(d) = descriptor(&cv.key) else {
             return el().key(format!("forge-adsr-missing-{}", cv.key));
@@ -343,12 +438,21 @@ pub(super) fn view(
             selected: index == state.anchor,
             active: true,
         });
+        let tile_height = if short {
+            preview_h.min(LARGE_TILE_HEIGHT)
+        } else if wide {
+            wide_tile_h
+        } else if side.is_some() {
+            (cv.bounds.height + ((section_h - minimum) / 2.).floor()).min(LARGE_TILE_HEIGHT)
+        } else {
+            cv.bounds.height
+        };
         tile(
             draft,
             d,
             &cv.caption,
             t,
-            (tile_width, cv.bounds.height),
+            (tile_width, tile_height),
             cursor,
             (state, dock),
         )
@@ -356,11 +460,17 @@ pub(super) fn view(
     };
 
     let lanes = |controls: &[EnvelopeAdsrScalarView], gap: f32| {
-        let split_tile =
-            side.map(|_| ((control_width + gap) / controls.len() as f32 - gap).floor());
+        let available = side.map_or(control_width.min(CONTROL_WIDTH), |_| control_width);
+        let tile_width = if short {
+            90.
+        } else if wide {
+            wide_tile
+        } else {
+            ((available + gap) / controls.len() as f32 - gap).floor()
+        };
         let mut out = row().gap(gap);
         for cv in controls {
-            out = out.child(lane(cv, split_tile.unwrap_or(cv.bounds.width)));
+            out = out.child(lane(cv, tile_width));
         }
         out
     };
@@ -419,6 +529,7 @@ pub(super) fn view(
     } else if control_width >= 400. {
         retrig.child(
             text(view.retrigger_text.clone())
+                .key("forge-adsr-retrigger-hint")
                 .font(CAPTION)
                 .color(t.secondary)
                 .w(control_width - 352.)
@@ -467,16 +578,59 @@ pub(super) fn view(
         }
     }
 
+    if let Some(group) = group {
+        let details = view
+            .assigned_routes
+            .iter()
+            .map(|route| route.summary.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let hint = if details.is_empty() {
+            "Drag envelope points".to_owned()
+        } else {
+            format!("{} routes · Modulation", view.assigned_routes.len())
+        };
+        let bar = row()
+            .center_y()
+            .gap(12.)
+            .h(BUTTON_HEIGHT)
+            .child(group)
+            .child(selector)
+            .child(retrig.help(view.retrigger_text))
+            .child(
+                text(hint)
+                    .font(CAPTION)
+                    .color(t.secondary)
+                    .key(format!("forge-adsr{n}-routes-status"))
+                    .help(format!("{}\n{details}", view.status_text)),
+            );
+        return col()
+            .key(format!("forge-adsr{n}"))
+            .size(width, available_h)
+            .gap(ENVELOPE_ADSR_SPACING)
+            .child(bar)
+            .child(
+                row()
+                    .gap(COLUMN_GAP)
+                    .child(strip)
+                    .child(adsr_row)
+                    .child(curve_row),
+            );
+    }
+
     // Assigned-route visualization: patch topology rows beside the envelope
     // being inspected. Selection and editing remain matrix-owned; these rows
     // are read-only feedback, coloured by how each route uses the envelope.
-    let mut routes = col().gap(2.).key(format!("forge-adsr{n}-routes")).child(
-        text(view.routes_text.clone())
-            .font(CAPTION)
-            .color(t.secondary)
-            .max_lines(1)
-            .key(format!("forge-adsr{n}-routes-status")),
-    );
+    let mut routes = col()
+        .gap(ROUTE_GAP)
+        .key(format!("forge-adsr{n}-routes"))
+        .child(
+            text(view.routes_text.clone())
+                .font(CAPTION)
+                .color(t.secondary)
+                .max_lines(1)
+                .key(format!("forge-adsr{n}-routes-status")),
+        );
     for assigned in &view.assigned_routes {
         let color = match assigned.role {
             EnvelopeRouteRole::Source => t.accent,
@@ -486,13 +640,13 @@ pub(super) fn view(
             text(assigned.summary.clone())
                 .font(CAPTION)
                 .color(color)
-                .max_lines(1)
+                .truncate()
+                .help_when_truncated(assigned.summary.clone())
                 .key(format!("forge-adsr{n}-route-{}", assigned.slot))
                 .label(assigned.accessibility_label.clone()),
         );
     }
 
-    let section_h = required_height(s, draft, n, width);
     if let Some(left) = side {
         return row()
             .key(format!("forge-adsr{n}"))
@@ -525,18 +679,225 @@ pub(super) fn view(
                     ),
             );
     }
-    col()
+    let body = col()
         .key(format!("forge-adsr{n}"))
         .size(width, section_h)
         .gap(ENVELOPE_ADSR_SPACING)
         .child(selector)
         .child(title)
         .child(strip)
-        .child(status)
-        .child(adsr_row)
-        .child(el().h(ENVELOPE_ADSR_SPACING))
-        .child(curve_row)
-        .child(el().h(ENVELOPE_ADSR_SPACING))
-        .child(retrig)
-        .child(routes)
+        .child(status);
+    let body = if wide {
+        body.child(row().gap(COLUMN_GAP).child(adsr_row).child(curve_row))
+    } else {
+        body.child(adsr_row)
+            .child(el().h(ENVELOPE_ADSR_SPACING))
+            .child(curve_row)
+            .child(el().h(ENVELOPE_ADSR_SPACING))
+    };
+    body.child(retrig).child(routes)
+}
+
+#[cfg(test)]
+mod geometry_tests {
+    use super::*;
+    use crate::forge;
+    use rizzdaw_rune::design::Direction;
+    use rune::{Cx, Env, Runtime};
+    use serde_json::json;
+
+    fn open_envelope() -> anyhow::Result<(rizzdaw_cli::Staging, Studio)> {
+        let (dir, mut song) = forge::staged_afterglow()?;
+        let track = song.ctl.add_forge_track("Gold Finch")?;
+        song.reindex();
+        let target = Target {
+            track,
+            slot: song
+                .doc()
+                .track(track)
+                .unwrap()
+                .native_instrument()
+                .unwrap()
+                .id,
+            revision: song.ctl.document_revision(),
+        };
+        let mut s = Studio::new(song);
+        forge::editor::open(&mut s, target, None);
+        forge::stop_audition(&mut s);
+        s.forge.controls.group = 5;
+        Ok((dir, s))
+    }
+
+    #[test]
+    fn shape_fits_the_editor_below_the_mode_rail() -> anyhow::Result<()> {
+        let (_dir, s) = open_envelope()?;
+        // Editor space remaining in the 1024×576 and 1440×900 captures,
+        // after the 38 pt instrument rail and Studio chrome.
+        let mut rt = Runtime::new(
+            s,
+            |s: &Studio, cx: &mut Cx<Studio>| {
+                let (w, h) = cx.window_size();
+                let editor = s.forge.editor.as_ref().unwrap();
+                forge::editor::view(s, editor, Direction::Precision.tokens(), w, h)
+            },
+            (1024., 387.),
+            Env::new(true, 1.),
+        );
+        for (width, height) in [(1024., 387.), (1280., 531.), (1440., 711.), (1024., 387.)] {
+            rt.set_viewport((width, height), 1.);
+            rt.frame(0.016);
+            rt.settle_all();
+            assert!(rt.overflow_warnings().is_empty());
+            let rect = |key: &str| rt.presented(key).unwrap().0;
+            // Keep the same scroll owner for focus continuity. Its content
+            // should fit without requiring a scroll at these dimensions.
+            assert_eq!(rect("forge-viewport"), [0., 0., width, height]);
+            let [left, y, w, h] = rect("forge-editor");
+            assert!(left >= 0. && y >= 0. && left + w <= width && y + h <= height);
+            let [_, top, _, h] = rect("forge-sound-page");
+            let [x, y, w, section_h] = rect("forge-adsr1");
+            assert!(x + w <= width && y + section_h <= top + h && top + h <= height);
+            let [ex, ey, ew, eh] = rect("forge-adsr1-preview");
+            let [fx, fy, fw, fh] = rect("forge-shape-filter1-response");
+            let [ax, ay, _, _] = rect("forge-tile-env1.attack");
+            assert!(ex + ew <= fx && fx + fw <= x + w && ey == fy && eh == fh);
+            if height == 711. {
+                // Both plots gain usable area; the controls and route status
+                // occupy the space that used to be empty below the editor.
+                assert!(ew >= 1000. && eh >= 280. && fy + fh <= ay);
+                let [rx, ry, rw, _] = rect("forge-tile-env1.release");
+                let [bx, by, _, _] = rect("forge-tile-env1.attack_curve");
+                assert!(rx + rw <= bx && ry == ay && by == ay);
+                let [_, bottom, _, line] = rect("forge-adsr1-routes-status");
+                assert!(height - bottom - line <= 16.);
+                assert!(rect("forge-deep-env1.attack")[2] >= 88.);
+                assert!(rect("forge-readout-env1.attack")[3] >= 24.);
+            } else {
+                assert!(fx + fw <= ax && ew >= 340. && eh >= 160.);
+                assert!(rect("forge-deep-env1.attack")[2] >= 56.);
+            }
+            for key in [
+                "forge-readout-env1.release",
+                "forge-readout-env1.release_curve",
+                "forge-adsr1-reset",
+                "forge-adsr-retrigger-hint",
+                "forge-adsr1-routes-status",
+            ] {
+                let [left, row, rw, rh] = rect(key);
+                assert!(
+                    left >= x && left + rw <= x + w && row + rh <= y + section_h,
+                    "{key}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn wide_shape_scales_the_live_drag_and_cancels_with_routes_intact() -> anyhow::Result<()> {
+        let (_dir, mut s) = open_envelope()?;
+        let draft = &mut s.forge.editor.as_mut().unwrap().draft;
+        draft.set("env1.sustain", json!(0.5)).unwrap();
+        draft
+            .route(
+                1,
+                Some(json!({"slot":1,"source":"env1","dest":"filter1.cutoff","depth":0.25})),
+            )
+            .unwrap();
+        let before = draft.patch().clone();
+        let mut rt = Runtime::new(
+            s,
+            |s: &Studio, _: &mut Cx<Studio>| forge::view(s, 1440., 749.),
+            (1440., 749.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.016);
+        rt.settle_all();
+        let [_, top, _, height] = rt.presented("forge-adsr1-preview").unwrap().0;
+        let [_, row, _, line] = rt.presented("forge-adsr1-route-1").unwrap().0;
+        assert!(height >= 280. && row + line <= 749.);
+        let handle = "forge-adsr-handle-decay-time-and-sustain-level";
+        let (x, y) = rt.find(handle).unwrap();
+        assert!((y - top - height / 2.).abs() < 1.);
+        rt.pointer_down(x, y);
+        rt.pointer_move(x, y - (height - 18.) / 4.);
+        rt.frame(0.016);
+        assert!(rt.state.forge.controls.env_drag.is_some());
+        let draft = &rt.state.forge.editor.as_ref().unwrap().draft;
+        assert!((draft.plain("env1.sustain").unwrap() - 0.75).abs() < 0.001);
+        rt.cancel_pointer();
+        rt.settle_all();
+        rt.frame(0.016);
+        assert!(rt.state.forge.controls.env_drag.is_none());
+        assert_eq!(
+            rt.state.forge.editor.as_ref().unwrap().draft.patch(),
+            &before
+        );
+        assert!((rt.find(handle).unwrap().1 - y).abs() < 1.);
+        Ok(())
+    }
+
+    #[test]
+    fn split_keeps_handles_inside_the_envelope_and_tracks_filter_edits() -> anyhow::Result<()> {
+        let (_dir, mut s) = open_envelope()?;
+        let draft = &mut s.forge.editor.as_mut().unwrap().draft;
+        draft
+            .route(
+                1,
+                Some(json!({"slot":1,"source":"env1","dest":"filter1.cutoff","depth":0.25})),
+            )
+            .unwrap();
+        // The 176 pt plot and 8 pt gap fit at 464, leaving a 280 pt envelope.
+        let mut rt = Runtime::new(
+            s,
+            |s: &Studio, cx: &mut Cx<Studio>| {
+                let t = Direction::Precision.tokens();
+                let dock = Dock::new(s, "forge-tab-Sound", t.accent);
+                let draft = &s.forge.editor.as_ref().unwrap().draft;
+                col().child(view(s, draft, 1, t, cx.window_size(), true, &dock))
+            },
+            (463., 700.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.016);
+        assert!(rt.find("forge-shape-filter1-response").is_none());
+        assert_eq!(rt.presented("forge-adsr1-preview").unwrap().0[2], 463.);
+        rt.set_viewport((464., 480.), 1.);
+        rt.settle_all();
+        rt.frame(0.016);
+        let [x, y, w, h] = rt.presented("forge-adsr1-preview").unwrap().0;
+        assert_eq!((w, h), (280., 96.));
+        let filter = "forge-shape-filter1-response";
+        let [fx, _, fw, _] = rt.presented(filter).unwrap().0;
+        assert_eq!((fx - x - w, fw), (8., 176.));
+        for key in [
+            "attack-time",
+            "decay-time-and-sustain-level",
+            "release-time",
+        ] {
+            let [hx, hy, hw, hh] = rt.presented(&format!("forge-adsr-handle-{key}")).unwrap().0;
+            assert!(hx >= x && hy >= y && hx + hw <= x + w && hy + hh <= y + h);
+        }
+        let [_, top, _, height] = rt.presented("forge-adsr1").unwrap().0;
+        let [_, last, _, row_h] = rt.presented("forge-adsr1-route-1").unwrap().0;
+        assert!(last + row_h <= top + height);
+        rt.set_viewport((464., 700.), 1.);
+        rt.frame(0.016);
+        rt.settle_all();
+        let [_, _, ew, eh] = rt.presented("forge-adsr1-preview").unwrap().0;
+        assert_eq!((ew, eh), (280., 316.));
+        assert_eq!(rt.presented(filter).unwrap().0[3], eh);
+        for (cutoff, hz) in [(0., "20 Hz"), (1., "20000 Hz")] {
+            rt.update(|s, tx| {
+                let draft = &mut s.forge.editor.as_mut().unwrap().draft;
+                draft.set("filter1.cutoff", json!(cutoff)).unwrap();
+                tx.instant();
+            });
+            rt.frame(0.016);
+            assert!(rt.elements().iter().any(|e| !e.exiting
+                && e.key.as_deref() == Some(filter)
+                && e.label.as_deref().is_some_and(|label| label.contains(hz))));
+        }
+        Ok(())
+    }
 }

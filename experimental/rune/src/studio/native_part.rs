@@ -12,6 +12,55 @@ use ui::state::PrintAvailability;
 
 const BAR: i64 = 3840;
 const STEP: i64 = 240;
+const SCORE_ROWS: usize = 15; // Thirteen pitches, Brightness and Decay.
+// The typing monitor stays at C4–C5 even when the score changes octave.
+const PREVIEW_KEYS: &[u8; 13] = b"AWSEDFTGYHUJK";
+const PITCH_CLASSES: [&str; 12] = [
+    "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
+];
+
+fn pitch_name(pitch: u8) -> String {
+    let class = PITCH_CLASSES[usize::from(pitch % 12)];
+    format!("{class}{}", i32::from(pitch / 12) - 1)
+}
+
+fn preview_letter(pitch: u8) -> Option<char> {
+    let index = usize::from(pitch.checked_sub(60)?);
+    PREVIEW_KEYS.get(index).copied().map(char::from)
+}
+
+fn score_row(octave: i32, row: usize) -> String {
+    match row {
+        13 => "Brightness".into(),
+        14 => "Decay".into(),
+        _ => pitch_name((72 + 12 * octave - row as i32) as u8),
+    }
+}
+
+fn visible_rows(octave: i32, first: usize, fitted: usize) -> String {
+    let first = first.min(SCORE_ROWS - fitted);
+    let last = first + fitted - 1;
+    let span = match (first, last) {
+        (a, b) if a == b => score_row(octave, a),
+        (13, 14) => "Both lanes".into(),
+        _ => {
+            let low = score_row(octave, last.min(12));
+            let high = score_row(octave, first);
+            let pitches = if low == high {
+                low
+            } else {
+                format!("{low}–{high}")
+            };
+            let lanes = match last {
+                13 => " + 1 lane",
+                14 => " + 2 lanes",
+                _ => "",
+            };
+            format!("{pitches}{lanes}")
+        }
+    };
+    format!("{span} · {}–{}/{SCORE_ROWS}", first + 1, last + 1)
+}
 
 #[cfg(test)]
 #[path = "native_part/tests.rs"]
@@ -36,12 +85,17 @@ pub struct State {
     strings: strings::State,
     panel: Option<ui::State>,
     audition: Option<([f32; 7], bool)>,
+    preview_focus: Option<&'static str>,
     bound: Option<(TrackId, DeviceId, u64)>,
     generation: u64,
     tone: bool,
+    full_controls: bool,
     bar: i64,
     octave: i32,
     cursor: (usize, usize),
+    // The compact score scrolls independently of its keyboard cursor.
+    score_first: std::rc::Rc<std::cell::Cell<usize>>,
+    last_first: usize,
     lane_tick: Option<i64>,
     last_release: Option<i64>,
     printed: bool,
@@ -758,6 +812,9 @@ fn print(s: &mut Studio, instance: ui::InstanceId, revision: u64) {
 
 pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     let changed = sync(s);
+    let first = s.native.score_first.get();
+    let changed = changed || first != s.native.last_first;
+    s.native.last_first = first;
     let changed = refresh_audition(s) || changed;
     let Some(job) = &s.native.job else {
         return changed;
@@ -984,22 +1041,49 @@ fn audition_step(s: &mut Studio, digit: &str, shift: bool) -> bool {
     ui::dispatch(s, ui::Action::SetExact { param, value });
     #[cfg(feature = "workspace-experimental")]
     strings::project(s, false);
-    s.notice = format!("{} · {} · draft", p.label, p.readout(value));
+    #[cfg(feature = "workspace-experimental")]
+    let display = strings::readout(param, value);
+    #[cfg(not(feature = "workspace-experimental"))]
+    let display = p.readout(value);
+    s.notice = format!("{} · {display} · draft", p.label);
     refresh_audition(s);
     true
 }
 
-fn preview_keys(s: &Studio, key: &'static str, width: f32) -> El {
-    let t = s.direction().tokens();
+fn preview_keys(s: &Studio, t: rizzdaw_rune::design::Tokens, key: &'static str, width: f32) -> El {
+    static HELP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let bindings = PREVIEW_KEYS
+            .iter()
+            .enumerate()
+            .map(|(i, &key)| format!("{}: {}", char::from(key), pitch_name(60 + i as u8)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "Use Shift+Tab until dry preview has focus, then hold a computer key. {bindings}. 1–7 raise decay, brightness, pick, stiffness, pressure, width, level; Shift lowers. Reattack to hear note-start changes. Apply to switch attack. Left/Right bend; Down centers."
+        )
+    });
     let mut caption = crate::typing::strings_keys(s);
-    if crate::typing::ready(s) && caption.contains("held ") {
-        caption.push_str(" · 1–7 + · Shift −");
+    if caption.contains("held ") {
+        if crate::typing::ready(s) {
+            caption.push_str(" · 1–7 + · Shift −");
+        }
+    } else if key == "strings-keys" {
+        caption = if s.native.preview_focus == Some(key) {
+            "Dry preview · Hold A for C4 or K for C5"
+        } else {
+            "Shift+Tab · Hold a letter for dry preview"
+        }
+        .into();
+    } else if s.native.preview_focus == Some(key) {
+        caption = "Dry preview · Hold A W S E D F T G Y H U J K".into();
+    } else if s.page != Page::Notes {
+        caption = "Shift+Tab to preview · Hold A for C4 or K for C5".into();
     }
     rune::el()
         .key(key)
         .role("button")
         .label(format!("Strings preview: {caption}"))
-        .help("Hold letters for C4–C5. 1–7 raise decay, brightness, pick, stiffness, pressure, width, level; Shift lowers. Reattack to hear note-start changes. Apply to switch attack. Left/Right bend; Down centers. Dry preview only.")
+        .help(HELP.as_str())
         .size(width, 28.)
         .center()
         .radius(4.)
@@ -1009,18 +1093,33 @@ fn preview_keys(s: &Studio, key: &'static str, width: f32) -> El {
         .focus_ring(2., 1., t.accent)
         .focusable(true)
         .press_on_return()
+        // Only the hint follows focus. The typing monitor still checks Rune's
+        // live focus owner before accepting a key.
+        .on_focus_change(move |s: &mut Studio, focused, tx| {
+            if focused || s.native.preview_focus == Some(key) {
+                s.native.preview_focus = focused.then_some(key);
+                tx.instant();
+            }
+        })
         .on_key_preview(move |s: &mut Studio, ev, tx| {
             use rizzdaw_rune::controller::monitor::Input;
             use rune::Key;
-            if ev.mods.ctrl || ev.mods.cmd || ev.mods.alt || ev.mods.logo
-                || !tx.focus_within(key) || !previewable(s) || !crate::typing::ready(s)
+            if ev.mods.ctrl
+                || ev.mods.cmd
+                || ev.mods.alt
+                || ev.mods.logo
+                || !tx.focus_within(key)
+                || !previewable(s)
+                || !crate::typing::ready(s)
             {
                 return false;
             }
             if let Key::Text(digit) = &ev.key {
                 return audition_step(s, digit, ev.mods.shift);
             }
-            if ev.mods.shift { return false; }
+            if ev.mods.shift {
+                return false;
+            }
             let (value, message) = match ev.key {
                 Key::Left => (-0.5, "Strings preview · −1 semitone"),
                 Key::Right => (0.5, "Strings preview · +1 semitone"),
@@ -1034,7 +1133,12 @@ fn preview_keys(s: &Studio, key: &'static str, width: f32) -> El {
             true
         })
         .on_press(move |_: &mut Studio, tx: &mut Tx| tx.focus(key, true))
-        .child(rune::text(caption).key(format!("{key}-map")).font(rizzdaw_rune::design::CAPTION).color(t.accent))
+        .child(
+            rune::text(caption)
+                .key(format!("{key}-map"))
+                .font(rizzdaw_rune::design::CAPTION)
+                .color(t.accent),
+        )
 }
 
 /// Compose's Piano Roll and the standalone Notes page edit the same native
@@ -1046,16 +1150,37 @@ pub(super) fn notes_view(
     w: f32,
     h: f32,
 ) -> Option<El> {
+    score_view(s, cx, p, w, h, false)
+}
+
+#[cfg(feature = "workspace-experimental")]
+pub(super) fn companion_grid(s: &Studio, p: &Palette, w: f32, h: f32) -> Option<El> {
+    score_view(s, None, p, w, h, true)
+}
+
+fn score_view(
+    s: &Studio,
+    cx: Option<&mut Cx<Studio>>,
+    p: &Palette,
+    w: f32,
+    h: f32,
+    companion: bool,
+) -> Option<El> {
     let track = s.song.doc().tracks().get(s.track)?;
     if !crate::typing::native_candidate(track) {
         return None;
     }
+    let p = &p.preview();
     let u = p.scale;
+    // A workspace score has no embedded instrument. Keep its navigation and
+    // attack controls above a separately scrolling grid, as in the split.
+    let expanded = !companion && cx.is_none() && w >= 760. * u && h >= 220. * u;
+    let fitted_score = companion || expanded;
     let mut root = col()
         .size(w, h)
         .fill(p.bg)
-        .padding(14. * u)
-        .gap(8. * u)
+        .padding(if fitted_score { 6. } else { 14. } * u)
+        .gap(if fitted_score { 4. } else { 8. } * u)
         .scroll(ScrollSpec::default());
     let Some((id, state)) = selected(s) else {
         return Some(root.child(p.label(
@@ -1124,12 +1249,63 @@ pub(super) fn notes_view(
                 }),
             );
     }
+    let octave = s.native.octave;
+    // Two 28-point toolbars, two gaps and both 6-point insets. In the
+    // expanded score fit a full octave first, then both expression lanes.
+    let printing = s.native.job.is_some();
+    let available = h - (76. + if printed || printing { 24. } else { 0. }) * u;
+    let row_gap = if expanded {
+        1.
+    } else if companion {
+        2.
+    } else {
+        8.
+    } * u;
+    let row_height = if expanded {
+        let rows = if available + row_gap >= SCORE_ROWS as f32 * 25. * u {
+            SCORE_ROWS
+        } else {
+            13
+        };
+        (((available + row_gap) / rows as f32 - row_gap) / u)
+            .floor()
+            .clamp(20., 36.)
+            * u
+    } else if companion {
+        24. * u
+    } else {
+        28. * u
+    };
+    let stride = row_height + row_gap;
+    let fitted = (((available + row_gap) / stride) as usize).clamp(1, SCORE_ROWS);
     actions = actions.child(if printed {
         p.control("part-restore", "Restore notes", 148., false, move |s| {
             target.restore(s, &snapshot);
         })
+    } else if companion {
+        // The adjoining Strings editor owns Print and its availability reason.
+        let cue = if fitted < SCORE_ROWS {
+            "Scroll for more"
+        } else {
+            "16 steps"
+        };
+        let hint = format!("C{}–C{} · {cue}", octave + 4, octave + 5);
+        let range = visible_rows(octave, s.native.score_first.get(), fitted);
+        let line = |key: &str, caption: String, ink| {
+            p.label(&caption, 11., 600., ink)
+                .key(key.to_owned())
+                .role("note")
+                .label(caption)
+                .size(148. * u, 14. * u)
+                .truncate()
+        };
+        col()
+            .size(148. * u, 28. * u)
+            .child(line("part-score-hint", hint, p.accent))
+            .child(line("part-score-range", range, p.ink)
+                .help("Visible pitches and rows out of 15. Page Up and Page Down move through 13 pitches, Brightness and Decay. Dry preview stays at C4–C5."))
     } else {
-        let label = if s.native.job.is_some() {
+        let label = if printing {
             "Printing…"
         } else {
             "Print to track"
@@ -1146,18 +1322,78 @@ pub(super) fn notes_view(
                 .help(format!("Print unavailable: {reason}")),
         }
     });
-    actions = actions.child(p.control("part-arrange", "Arrange", 94., false, |s| {
-        s.switch(Page::Arrange)
-    }));
-    root = root.child(actions);
-    if !printed {
-        let bowed = state.attack() == Attack::Bow;
-        let hint = match (bowed, state.base().bow_pressure > 0.) {
-            (true, false) => "Silent · raise Bow pressure",
-            (true, true) => "Velocity controls pressure · bow preview and print −12 dB",
-            (false, true) => "Pluck + bow · set pressure to zero for pluck only",
-            (false, false) => "Plucked attack",
-        };
+    if companion {
+        #[cfg(feature = "workspace-experimental")]
+        {
+            actions = actions.child(
+                p.control(
+                    "part-expand",
+                    "Full score",
+                    92.,
+                    false,
+                    crate::workspace::expand_strings_score,
+                )
+                .press_on_return()
+                .help("Expand the score to edit all pitches and expression lanes"),
+            );
+        }
+    } else {
+        actions = actions.child(p.control("part-arrange", "Arrange", 94., false, |s| {
+            s.switch(Page::Arrange)
+        }));
+    }
+    let short = w >= 920. * u && h < 642. * u;
+    if short && s.native.tone && !printed && cx.is_some() {
+        actions = actions.child(p.control(
+            "part-density",
+            if s.native.full_controls {
+                "Fit controls"
+            } else {
+                "Full controls"
+            },
+            124.,
+            s.native.full_controls,
+            |s| s.native.full_controls = !s.native.full_controls,
+        ));
+    }
+    let bowed = state.attack() == Attack::Bow;
+    let attack_hint = match (bowed, state.base().bow_pressure > 0.) {
+        (true, false) => "Silent · raise Bow pressure",
+        (true, true) => "Velocity controls pressure · bow preview and print −12 dB",
+        (false, true) => "Pluck + bow · set pressure to zero for pluck only",
+        (false, false) => "Plucked attack",
+    };
+    if fitted_score && !printed {
+        actions = actions
+            .child(p.control("part-pluck", "Pluck", 62., !bowed, move |s| {
+                choose_attack(s, target, Attack::Pluck)
+            }))
+            .child(p.control("part-bow", "Bow", 52., bowed, move |s| {
+                choose_attack(s, target, Attack::Bow)
+            }));
+    }
+    let show_preview = expanded && !printed && !printing;
+    root = root.child(if show_preview {
+        // Leave the keyboard outside revision-scoped pointer actions.
+        let toolbar = row()
+            .gap(8. * u)
+            .center_y()
+            .child(actions)
+            .child(preview_keys(s, p.tokens, "part-keys", 294.));
+        if w >= 992. * u {
+            let hint = if fitted < SCORE_ROWS {
+                "Arrows move · Enter edits · Scroll for lanes"
+            } else {
+                "Arrows move · Enter toggles notes or cycles values"
+            };
+            toolbar.child(p.label(hint, 12., 550., p.dim))
+        } else {
+            toolbar
+        }
+    } else {
+        actions
+    });
+    if !printed && !fitted_score {
         root = root.child(
             row()
                 .key(format!("{scope}-attack"))
@@ -1169,7 +1405,7 @@ pub(super) fn notes_view(
                 .child(p.control("part-bow", "Bow", 72., bowed, move |s| {
                     choose_attack(s, target, Attack::Bow)
                 }))
-                .child(p.label(hint, 12., 550., p.dim)),
+                .child(p.label(attack_hint, 12., 550., p.dim)),
         );
     }
     if printed {
@@ -1178,12 +1414,17 @@ pub(super) fn notes_view(
         } else {
             "Backing has changed · check timing and media"
         };
-        root = root.child(p.label(status, 13., 600., p.accent));
-    } else if s.native.job.is_some() {
+        let caption = p.label(status, 13., 600., p.accent);
+        root = root.child(if fitted_score {
+            caption.h(20. * u).truncate().help_when_truncated(status)
+        } else {
+            caption
+        });
+    } else if printing {
         root = root.child(p.label("Printing Strings…", 13., 600., p.accent));
-    } else {
+    } else if !fitted_score {
         let route = if draft_pending(s) {
-            "Dry draft preview · Apply to save or change attack"
+            "Draft pending · Apply or cancel before printing"
         } else {
             "Print the score for playback, track FX and export"
         };
@@ -1191,39 +1432,67 @@ pub(super) fn notes_view(
             row()
                 .center_y()
                 .gap(8. * u)
-                .child(preview_keys(s, "part-keys", 294.))
+                .child(preview_keys(s, p.tokens, "part-keys", 294.))
                 .child(p.label(route, 12., 600., p.accent)),
         );
     }
     if s.native.tone
         && !printed
-        && let Some(cx) = cx
+        && cx.is_some()
         && s.native.bound == Some((id, owner, s.song.ctl.document_revision()))
         && s.native.panel.is_some()
     {
-        return Some(root.child(ui::panel::view(s, cx, s.direction().tokens(), w < 920. * u)));
+        if short
+            && !s.native.full_controls
+            && let Some(panel) = ui::panel::view_condensed(s, p.tokens, h - 122. * u)
+        {
+            return Some(root.child(panel));
+        }
+        return Some(root.child(ui::panel::view_embedded(s, p.tokens, w < 920. * u)));
     }
     let bar = s.native.bar;
-    let octave = s.native.octave;
-    root = root.child(
-        row()
-            .gap(6. * u)
-            .center_y()
-            .child(p.control("part-back", "‹ Bar", 64., false, |s| {
-                s.native.bar = (s.native.bar - 1).max(0)
-            }))
-            .child(p.label(format!("Bar {}", bar + 1), 14., 700., p.ink))
-            .child(p.control("part-next", "Bar ›", 64., false, |s| {
-                s.native.bar = (s.native.bar + 1).min(255)
-            }))
-            .child(p.control("part-down", "Oct −", 72., false, |s| {
-                s.native.octave = (s.native.octave - 1).max(-3)
-            }))
-            .child(p.control("part-up", "Oct +", 72., false, |s| {
-                s.native.octave = (s.native.octave + 1).min(3)
-            }))
-            .child(p.label(format!("{} notes", state.notes().len()), 13., 500., p.dim)),
-    );
+    let mut navigation = row()
+        .gap(6. * u)
+        .center_y()
+        .child(p.control("part-back", "‹ Bar", 64., false, |s| {
+            s.native.bar = (s.native.bar - 1).max(0)
+        }))
+        .child(p.label(format!("Bar {}", bar + 1), 14., 700., p.ink))
+        .child(p.control("part-next", "Bar ›", 64., false, |s| {
+            s.native.bar = (s.native.bar + 1).min(255)
+        }))
+        .child(p.control("part-down", "Oct −", 72., false, |s| {
+            s.native.octave = (s.native.octave - 1).max(-3)
+        }))
+        .child(p.control("part-up", "Oct +", 72., false, |s| {
+            s.native.octave = (s.native.octave + 1).min(3)
+        }))
+        .child(
+            p.label(format!("{} notes", state.notes().len()), 13., 500., p.dim)
+                .truncate(),
+        );
+    if show_preview {
+        let pending = draft_pending(s);
+        let hint = if pending {
+            "Apply or cancel the Strings draft to edit notes."
+        } else {
+            attack_hint
+        };
+        navigation = navigation.child(
+            p.label(hint, 12., 550., p.accent)
+                .truncate()
+                .help_when_truncated(hint),
+        );
+        if w >= 1100. * u && !pending {
+            navigation = navigation.child(p.label(
+                "Print for playback, track FX and export",
+                12.,
+                550.,
+                p.dim,
+            ));
+        }
+    }
+    root = root.child(navigation);
     // Keep focus on a stable grid across edits; the revision-scoped rows
     // still retire pointer presses when their displayed score is replaced.
     let activate = move |s: &mut Studio, i: usize, j: usize| {
@@ -1251,19 +1520,21 @@ pub(super) fn notes_view(
         .key("part-score")
         .role("grid")
         .label(format!(
-            "Strings score, bar {}. Arrows move between pitches, lanes and steps. {}",
+            "Strings score, bar {}, C{}–C{}. Arrows move between pitches, lanes and steps. {}",
             bar + 1,
+            octave + 4,
+            octave + 5,
             if printed {
                 "Printed, read only. Restore notes to edit."
             } else {
                 "Enter toggles a note or cycles a lane value."
             }
         ))
-        .row_count(15)
+        .row_count(SCORE_ROWS)
         .column_count(16)
         .active_descendant(format!("part-{r}-{c}"))
         .focusable(true)
-        .gap(8. * u)
+        .gap(row_gap)
         // The grid owns keyboard focus even when clicking a nonfocusable
         // cell replaces its revision-scoped row.
         .on_key(move |s: &mut Studio, event, tx| {
@@ -1281,7 +1552,9 @@ pub(super) fn notes_view(
                 Key::Left => (r, c.saturating_sub(1)),
                 Key::Right => (r, (c + 1).min(15)),
                 Key::Up => (r.saturating_sub(1), c),
-                Key::Down => ((r + 1).min(14), c),
+                Key::Down => ((r + 1).min(SCORE_ROWS - 1), c),
+                Key::PageUp if fitted_score => (r.saturating_sub(fitted), c),
+                Key::PageDown if fitted_score => ((r + fitted).min(SCORE_ROWS - 1), c),
                 Key::Enter => {
                     if !tx.key_repeat() {
                         activate(s, r, c);
@@ -1295,26 +1568,75 @@ pub(super) fn notes_view(
             tx.instant();
             true
         });
-    let cell = ((w / u - 142.) / 16.).clamp(20., 90.);
-    for i in 0..15 {
-        let pitch = 72 + 12 * octave - i as i32;
-        let key = pitch as u8;
-        let name = match i {
-            13 => "Brightness".to_string(),
-            14 => "Decay · s".to_string(),
-            _ => format!(
-                "{}{}",
-                [
-                    "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"
-                ][(pitch % 12) as usize],
-                pitch / 12 - 1
-            ),
+    // Budget the label, all sixteen gaps, both insets and the scrollbar.
+    let label_width = if companion { 64. } else { 92. };
+    let gap = if companion { 1. } else { 2. };
+    let inset = if fitted_score { 24. } else { 40. };
+    let cell =
+        ((w / u - inset - label_width) / 16. - gap).clamp(19., if expanded { 144. } else { 90. });
+    for i in 0..SCORE_ROWS {
+        let key = (72 + 12 * octave - i as i32) as u8;
+        let name = score_row(octave, i);
+        let sharp = name.contains('♯');
+        let row_key = format!("part-row-label-{i}");
+        let label = if fitted_score && i < 13 {
+            let held = !printed && crate::typing::held_pitch(s, key);
+            let fill = if held {
+                p.accent
+            } else if sharp {
+                p.bg
+            } else {
+                p.dim
+            };
+            let ink = if sharp && !held { p.ink } else { p.bg };
+            let mut face = rune::el()
+                .size((label_width - 4.) * u, row_height)
+                .fill(fill)
+                .radius(3. * u)
+                .border(1., p.grid)
+                .child(
+                    p.label(&name, 12., 650., ink)
+                        .key(row_key)
+                        .absolute(5. * u, (row_height - 15. * u) * 0.5),
+                );
+            if !printed && let Some(letter) = preview_letter(key) {
+                face = face.child(
+                    rune::el()
+                        .size(18. * u, 16. * u)
+                        .center()
+                        .radius(3. * u)
+                        .fill(ink.alpha(0.12))
+                        .child(
+                            p.label(letter.to_string(), 11., 700., ink)
+                                .key(format!("part-row-binding-{i}")),
+                        )
+                        .absolute((label_width - 26.) * u, (row_height - 16. * u) * 0.5),
+                );
+            }
+            rune::el().size(label_width * u, row_height).child(face)
+        } else {
+            let caption = match (i, preview_letter(key)) {
+                (13, _) if fitted_score => "Bright · %".to_owned(),
+                (14, _) => "Decay · s".to_owned(),
+                (0..=12, Some(letter)) if !printed => format!("{name} · {letter}"),
+                _ => name.clone(),
+            };
+            p.label(
+                caption,
+                if companion { 11. } else { 12. },
+                600.,
+                if fitted_score { p.accent } else { p.dim },
+            )
+            .key(row_key)
+            .w(label_width * u)
+            .truncate()
+            .help(name.clone())
         };
         let mut strip = row()
             .key(format!("{scope}-row-{bar}-{octave}-{i}"))
             .center_y()
-            .gap(2. * u)
-            .child(p.label(name.clone(), 12., 600., p.dim).w(92. * u));
+            .gap(gap * u)
+            .child(label);
         for j in 0..16 {
             let tick = bar * BAR + j as i64 * STEP;
             let (active, label) = if i < 13 {
@@ -1339,12 +1661,14 @@ pub(super) fn notes_view(
                     &state.lanes().brightness
                 };
                 match lane.iter().find(|v| v.tick == tick) {
+                    Some(v) if i == 13 && fitted_score => (true, format!("{:.0}", v.value * 100.)),
                     Some(v) => (true, format!("{}", v.value)),
                     None => (false, "·".into()),
                 }
             };
             let description = match (active, i) {
                 (false, _) => "empty".into(),
+                (true, 13) if fitted_score => format!("value {label} %"),
                 (true, 13) => format!("value {label}"),
                 (true, 14) => format!("value {label} seconds"),
                 (true, _) => "note on".into(),
@@ -1355,17 +1679,48 @@ pub(super) fn notes_view(
                     activate(s, i, j)
                 })
                 .role("gridcell")
+                .h(row_height)
                 .row_index(i + 1)
                 .column_index(j + 1)
                 .focusable(false)
                 .focus_selected(focused)
                 .label(format!("{name}, step {}, {description}", j + 1));
+            if fitted_score && !active {
+                // Mark the beat columns without repeating a bright stroke on
+                // every sixteenth. The natural/sharp bands match the keybed.
+                let base = if sharp { p.bg } else { p.panel };
+                button = button.radius(3. * u).fill(if j % 4 == 0 {
+                    base.mix(p.accent, 0.10)
+                } else {
+                    base
+                });
+            }
             if focused {
                 button = button.focus_ring_for("part-score", 2., 1., p.ink);
             }
             strip = strip.child(button);
         }
         grid = grid.child(strip);
+    }
+    if fitted_score {
+        // Keep both toolbars fixed while pitches and expression lanes scroll.
+        let height = |rows: usize| rows as f32 * stride - row_gap;
+        let first = s.native.score_first.clone();
+        return Some(
+            root.child(
+                col()
+                    .key("part-score-viewport")
+                    .size(w - 12. * u, height(fitted))
+                    .scroll(ScrollSpec::default())
+                    .on_scroll_offset(move |pos| {
+                        if companion {
+                            // Count a partially clipped row only when its center is visible.
+                            first.set((pos.offset[1] / stride).round() as usize);
+                        }
+                    })
+                    .child(grid.min_h(height(SCORE_ROWS))),
+            ),
+        );
     }
     root = root.child(grid);
     let instructions = if printed {

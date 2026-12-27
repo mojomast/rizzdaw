@@ -49,6 +49,7 @@ pub struct PrecisionDrag {
     pub revision: u64,
     pub gesture_id: u64,
     pub start_value: f32,
+    motion: crate::precision::Drag,
     pub current: f32,
     /// True once End has committed: a second Up for the same gesture is
     /// inert — exactly-once commit is structural, not a counter check.
@@ -158,7 +159,14 @@ pub fn reduce<S: PrecisionHost>(s: &mut S, action: PrecisionAction) -> Vec<Preci
             if s.precision_model(&control).map(|m| m.revision) != Some(revision) {
                 return vec![]; // stale echo never begins
             }
-            let start = s.precision_model(&control).map(|m| m.value).unwrap_or(0.0);
+            let Some(model) = s.precision_model(&control) else {
+                return vec![];
+            };
+            let start = model.value;
+            let motion = crate::precision::Drag::new(
+                fraction(model, start).into(),
+                crate::precision::ROTARY,
+            );
             let ui = s.precision_ui_mut();
             ui.gesture_seq += 1;
             let id = ui.gesture_seq;
@@ -167,6 +175,7 @@ pub fn reduce<S: PrecisionHost>(s: &mut S, action: PrecisionAction) -> Vec<Preci
                 revision,
                 gesture_id: id,
                 start_value: start,
+                motion,
                 current: start,
                 committed: false,
             });
@@ -542,7 +551,7 @@ pub fn view<S: PrecisionHost + 'static>(s: &S, _cx: &mut Cx<S>, t: Tokens, contr
                         .w(76.0),
                 ),
         )
-        .on_drag(move |s: &mut S, d: &mut rune::Drag, _tx| {
+        .on_drag(move |s: &mut S, d: &mut rune::Drag, tx| {
             match d.phase {
                 Phase::Down => {
                     dispatch_precision(
@@ -552,49 +561,37 @@ pub fn view<S: PrecisionHost + 'static>(s: &S, _cx: &mut Cx<S>, t: Tokens, contr
                             revision,
                         },
                     );
-                    let value = if rotary {
-                        // Vertical drag on rotary: relative — seed from the
-                        // current value; travel maps 1:1 over the range at
-                        // 150pt full travel, upward positive.
-                        let Some(model) = s.precision_model(&control_key) else { return };
-                        model.value
-                    } else {
-                        let Some(model) = s.precision_model(&control_key) else { return };
-                        // Absolute positioning across the 240pt travel: the
-                        // drag x is surface-local; the track starts after
-                        // the 110pt label + padding/gaps (8+8+8=24) = 134.
-                        let fx = ((d.x - 134.0) / 240.0).clamp(0.0, 1.0);
-                        model.min + fx * (model.max - model.min)
-                    };
-                    dispatch_precision(s, PrecisionAction::Update { control: control_key.clone(), value });
-                }
-                Phase::Move => {
-                    let is_rotary = rotary;
-                    let value = {
-                        let Some(model) = s.precision_model(&control_key) else { return };
-                        if is_rotary {
-                            // Relative: start value + vertical travel.
-                            let start = s
-                                .precision_ui()
-                                .drag
-                                .as_ref()
-                                .map(|d| d.start_value)
-                                .unwrap_or(model.value);
-                            start + (-d.dy / 150.0) * (model.max - model.min)
-                        } else {
-                            let fx = ((d.x - 134.0) / 240.0).clamp(0.0, 1.0);
-                            model.min + fx * (model.max - model.min)
-                        }
-                    };
-                    dispatch_precision(s, PrecisionAction::Update { control: control_key.clone(), value });
-                }
-                Phase::Up => {
-                    if d.cancelled() {
-                        dispatch_precision(s, PrecisionAction::Cancel { control: control_key.clone() });
-                    } else {
-                        dispatch_precision(s, PrecisionAction::End { control: control_key.clone() });
+                    if rotary {
+                        return;
                     }
                 }
+                Phase::Up if d.cancelled() => {
+                    dispatch_precision(s, PrecisionAction::Cancel { control: control_key.clone() });
+                    return;
+                }
+                _ => {}
+            }
+            let Some(model) = s.precision_model(&control_key) else { return };
+            let (min, span) = (model.min, model.max - model.min);
+            let value = if rotary {
+                let Some(drag) = s.precision_ui_mut().drag.as_mut().filter(|g| g.control == control_key) else { return };
+                let before = drag.motion.position();
+                let Some(pos) = drag.motion.pointer(d.dx, d.dy, tx.mods()) else {
+                    dispatch_precision(s, PrecisionAction::Cancel { control: control_key.clone() });
+                    return;
+                };
+                if pos == before {
+                    drag.current
+                } else {
+                    min + pos as f32 * span
+                }
+            } else {
+                // Direct positioning on the 240 pt horizontal rail.
+                min + ((d.x - 134.) / 240.).clamp(0., 1.) * span
+            };
+            dispatch_precision(s, PrecisionAction::Update { control: control_key.clone(), value });
+            if d.phase == Phase::Up {
+                dispatch_precision(s, PrecisionAction::End { control: control_key.clone() });
             }
         })
         .on_key_preview(move |s: &mut S, ev, tx| {

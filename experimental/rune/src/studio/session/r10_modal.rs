@@ -57,6 +57,8 @@ fn mounted() -> anyhow::Result<(Runtime<Studio>, Roll)> {
     rt.frame(0.);
     // Taller rows put both button centres clear of the inter-row gutters.
     rt.click("notes-pitch-in");
+    rt.click("project-path-toggle");
+    rt.frame(0.016);
     let before = rt.state.song.doc().clone();
     let lane = &before.tracks()[0];
     let grid = Controller::editable_midi_grid(lane, &lane.clips()[0])?;

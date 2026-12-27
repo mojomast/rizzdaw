@@ -4,8 +4,7 @@ use super::super::{Studio, fx};
 use super::dock::{self, Dock, Gesture};
 use rizz_dsp::forge::params::{DESCRIPTORS, Descriptor};
 use rizz_vm::forge::control::{
-    ControlSection, ScalarControl, ScalarTransaction, control_section, knob_position_delta, parse,
-    position, readout,
+    ControlSection, ScalarControl, ScalarTransaction, control_section, parse, position, readout,
 };
 use rizz_vm::forge::{Draft, Target};
 use rizzdaw_rune::design::{CAPTION, LABEL, NUMBER, Tokens};
@@ -68,13 +67,19 @@ pub(super) struct State {
 /// this capture may advance its expected revision. Its baseline stays fixed.
 pub(super) struct ScalarCapture {
     inner: ScalarTransaction,
+    motion: crate::precision::Drag,
     expected: u64,
 }
 
 impl ScalarCapture {
     pub(super) fn begin(draft: &Draft, key: &str) -> Option<Self> {
+        let inner = ScalarTransaction::begin(draft, key)?;
         Some(Self {
-            inner: ScalarTransaction::begin(draft, key)?,
+            motion: crate::precision::Drag::new(
+                inner.baseline_normalized(),
+                crate::precision::ROTARY,
+            ),
+            inner,
             expected: draft.edit_revision(),
         })
     }
@@ -297,13 +302,15 @@ pub(super) fn drag_scalar(
         s.forge.controls.transaction = Some(transaction);
         return;
     }
-    let delta = knob_position_delta(drag.dx, drag.dy, drag.press_mods().shift);
+    let previous = transaction.motion.position();
+    let next = transaction.motion.pointer(drag.dx, drag.dy, tx.mods());
     tx.instant();
     if drag.phase == Phase::Up {
         super::edit(s, target, move |draft| {
-            if let Some(delta) = delta.filter(|_| !drag.cancelled()) {
-                let pos = transaction.baseline_normalized() + delta;
-                transaction.change(draft, ScalarGesture::SetPosition(pos))?;
+            if let Some(pos) = next.filter(|_| !drag.cancelled()) {
+                if pos != previous {
+                    transaction.change(draft, ScalarGesture::SetPosition(pos))?;
+                }
                 transaction.finish(draft, false)
             } else {
                 transaction.finish(draft, true)
@@ -311,8 +318,7 @@ pub(super) fn drag_scalar(
         });
         return;
     }
-    if let Some(delta) = delta {
-        let pos = transaction.baseline_normalized() + delta;
+    if let Some(pos) = next.filter(|&p| p != previous) {
         super::edit(s, target, |draft| {
             transaction.change(draft, ScalarGesture::SetPosition(pos))
         });
@@ -324,15 +330,26 @@ pub(super) fn drag_scalar(
     s.forge.controls.transaction = Some(transaction);
 }
 
+/// The outer arc describes the draft's configured travel. No live sample
+/// is supplied, even when the transport is running.
+pub(super) fn travel(
+    draft: &Draft,
+    key: &'static str,
+) -> Option<([f32; 3], &'static str, Option<f32>)> {
+    let r = draft.modulation_travel(key)?;
+    Some(([r.low as f32, r.base as f32, r.high as f32], key, None))
+}
+
 fn knob(
     t: Tokens,
-    target: Target,
+    draft: &Draft,
     d: &'static Descriptor,
     (x, label, modulated): (f64, &str, &str),
     size: f32,
     cursor: Option<Cursor>,
-    dock: &Dock,
+    (state, dock): (&State, &Dock),
 ) -> El {
+    let target = draft.target();
     let colors = fx::PedalColors {
         enclosure: t.raised,
         edge: t.stroke,
@@ -346,7 +363,12 @@ fn knob(
     } else {
         "Arrows"
     };
-    let face = fx::knob_face(size, x as f32, colors, cursor.is_some(), None)
+    let face = fx::knob_face(
+        size, x as f32, colors, cursor.is_some_and(|c| c.active),
+        d.min < 0. && d.min == -d.max,
+        state.transaction.as_ref().is_some_and(|tr| tr.key() == d.key),
+        travel(draft, d.key),
+    )
         .key(key.clone())
         .role("slider")
         .label(d.key)
@@ -358,7 +380,7 @@ fn knob(
             mod_help = if modulated.is_empty() {
                 String::new()
             } else {
-                format!(" Modulated by {modulated}.")
+                format!(" Modulated by {modulated}. The outer arc shows the configured draft range.")
             }
         ));
     let Some(cursor) = cursor else {
@@ -431,18 +453,22 @@ fn knob(
             }
         })
         .on_wheel(move |s: &mut Studio, wheel, tx| {
-            if !cursor.active {
+            if !cursor.active
+                || wheel.touch
+                || wheel.cancelled
+                || wheel.momentum
+                || !dock::wheel_target(s, tx, &format!("forge-deep-{}", d.key), wheel.precise)
+            {
                 return false;
             }
-            if wheel.cancelled || wheel.momentum || wheel.mods.cmd || wheel.mods.alt {
-                return true;
-            }
-            let ticks = -wheel
-                .ticks
-                .unwrap_or_else(|| wheel.unrouted_dy.unwrap_or(wheel.dy) / 40.);
-            if !ticks.is_finite() || ticks == 0. {
+            let Some(ticks) = crate::precision::wheel_ticks(
+                wheel.mods,
+                wheel.dx,
+                wheel.unrouted_dy.unwrap_or(wheel.dy),
+                wheel.ticks,
+            ) else {
                 return false;
-            }
+            };
             // Wheel input need not start with a pointer down. Keep subsequent
             // keyboard edits and the reflow anchor on the knob just edited.
             cursor.move_by(s, tx, 0);
@@ -514,14 +540,20 @@ pub(super) fn tile(
         .entry_for(d.key)
         .filter(|_| cursor.is_some_and(|c| c.active));
     let label = readout(d, &value);
-    let size = (h - 38.).clamp(28., 70.);
+    let roomy = super::adsr::envelope_number(state.group).is_some() && h >= 120.;
+    let size = if roomy {
+        (h - 48.).min(w - 12.).min(96.)
+    } else {
+        (h - 38.).clamp(28., 70.)
+    };
     // Destination feedback: routes naming this parameter mark the tile, so a
     // musician sees what is modulated without opening the Matrix page.
-    let mut sources: Vec<&str> = draft
+    let mut sources: Vec<String> = draft
         .routes()
         .iter()
         .filter(|r| r["dest"].as_str() == Some(d.key))
         .filter_map(|r| r["source"].as_str())
+        .map(super::editor::routing::source_name)
         .collect();
     sources.sort_unstable();
     sources.dedup();
@@ -551,12 +583,12 @@ pub(super) fn tile(
         .child(caption)
         .child(knob(
             t,
-            target,
+            draft,
             d,
             (x.unwrap_or_default(), &label, &modulated),
             size,
             cursor,
-            dock,
+            (state, dock),
         ))
         .child(if let Some(edit) = entry {
             text_input(edit, rune::TextStyle::new(11., 500.))
@@ -573,7 +605,7 @@ pub(super) fn tile(
                 .single_line()
                 // Readout-width, not tile-width: a full-width strip reads as a
                 // glitch against the small knob readout it replaces.
-                .size((w - 12.).clamp(48., 96.), 20.)
+                .size((w - 12.).clamp(48., 96.), if roomy { 24. } else { 20. })
                 .padding(4.)
                 .color(t.text)
                 .fill(t.background)
@@ -630,6 +662,16 @@ pub(super) fn tile(
                 .max_lines(1)
                 .key(format!("forge-readout-{}", d.key));
             if let Some(cursor) = cursor.filter(|c| c.active) {
+                let readout = if roomy {
+                    readout
+                        .h(24.)
+                        .padding(4.)
+                        .radius(4.)
+                        .fill(t.background)
+                        .hover_fill(t.stroke)
+                } else {
+                    readout
+                };
                 readout
                     .help("Click to type a value. Enter commits; Escape cancels.")
                     .on_drag(move |s: &mut Studio, drag, _| press_phase(s, target, d.key, drag))
@@ -730,20 +772,25 @@ pub(super) fn view(
     // layout, DSP preview with direct manipulation, and the retrigger lane.
     // The generic paged grid below remains for every other section.
     if let Some(n) = super::adsr::envelope_number(section) {
-        let nav_height = 28. + 6.;
-        let mut body = col()
-            .size(w, nav_height + super::adsr::required_height(s, draft, n, w))
-            .gap(6.);
-        body = body.child(group_nav(s, t, w, enabled, dock));
-        return body.child(super::adsr::view(s, draft, n, t, w, enabled, dock));
+        if super::adsr::short_performance(s, w, h) {
+            return super::adsr::view(s, draft, n, t, (w, h), enabled, dock);
+        }
+        let available = (w, h - super::adsr::NAV_HEIGHT);
+        return col()
+            .size(w, h)
+            .gap(6.)
+            .child(group_nav(s, t, w, enabled, dock))
+            .child(super::adsr::view(s, draft, n, t, available, enabled, dock));
     }
     if let Some(n) = super::osection::oscillator_number(section) {
-        let nav_height = 28. + 6.;
-        let mut body = col()
-            .size(w, nav_height + super::osection::required_height(w))
-            .gap(6.);
-        body = body.child(group_nav(s, t, w, enabled, dock));
-        return body.child(super::osection::view(s, draft, n, t, w, enabled, dock));
+        let available = (w, h - super::osection::NAV_HEIGHT);
+        return col()
+            .size(w, h)
+            .gap(6.)
+            .child(group_nav(s, t, w, enabled, dock))
+            .child(super::osection::view(
+                s, draft, n, t, available, enabled, dock,
+            ));
     }
     if super::macstrip::macro_section(section) {
         let nav_height = 28. + 6.;

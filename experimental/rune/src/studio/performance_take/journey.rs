@@ -146,6 +146,12 @@ fn stop_dispatch_menu_pending_release() -> Result<()> {
 }
 
 #[test]
+fn stop_dispatch_transport_item_captures_once() -> Result<()> {
+    stop_dispatch("menu-play-stop", true, false)?;
+    stop_dispatch("menu-play-stop", true, true)
+}
+
+#[test]
 fn stop_dispatch_explicit_control() -> Result<()> {
     stop_dispatch("arrange-midi-stop", false, false)?;
     stop_dispatch("arrange-midi-stop", false, true)
@@ -160,7 +166,6 @@ fn stop_dispatch(button: &str, menu: bool, prior_attack: bool) -> Result<()> {
     start(&mut rt);
     let before = rt.state.song.doc().clone();
     let depth = rt.state.song.ctl.undo_stack().undo_len();
-    let (x, y) = rt.find(button).unwrap();
     let origin = Instant::now() - Duration::from_millis(500);
     let pending = rt.state.performance_take.0.as_mut().unwrap();
     pending.origin = origin;
@@ -175,9 +180,17 @@ fn stop_dispatch(button: &str, menu: bool, prior_attack: bool) -> Result<()> {
         assert_eq!(take(&rt).open.len(), 1);
     }
     if menu {
-        click(&mut rt, "menu-file");
+        click(
+            &mut rt,
+            if button.starts_with("menu-") {
+                "menu-transport"
+            } else {
+                "menu-file"
+            },
+        );
         assert!(rt.state.menus.is_open());
     }
+    let (x, y) = rt.find(button).unwrap();
     assert!(rt.state.performance_take.recording());
     writer.receive(250_000, &[0x80, 60, 0], ms(250));
     if menu {
@@ -687,6 +700,87 @@ fn stop_dispatch_menu_pedal_clears_after_blur() -> Result<()> {
 }
 
 #[test]
+fn stop_dispatch_menu_limit_keeps_queued_tap_without_dismissing_menu() -> Result<()> {
+    for prior_attack in [false, true] {
+        for ordinary_poll in [false, true] {
+            menu_expiry(prior_attack, ordinary_poll)?;
+        }
+    }
+    Ok(())
+}
+
+fn menu_expiry(prior_attack: bool, ordinary_poll: bool) -> Result<()> {
+    let (_dir, mut rt) = sounds()?;
+    let mut writer = rt.state.midiin.input.inject("Menu expiry");
+    rt.update(|_, tx| tx.instant());
+    rt.frame(0.016);
+    click(&mut rt, "sounds-monitor");
+    start(&mut rt);
+    let pending = rt.state.performance_take.0.as_mut().unwrap();
+    let length = pending.remaining(pending.origin);
+    let origin = pending.origin - length - Duration::from_millis(250);
+    pending.origin = origin;
+    pending.device_edge = origin;
+    pending.last = origin;
+    let attack = origin + Duration::from_millis(125);
+    if prior_attack {
+        writer.receive(125_000, &[0x90, 60, 85], attack);
+    }
+    rt.update(|s, tx| {
+        crate::midiin::poll(s, tx);
+        typing::poll(s, tx);
+    });
+    assert_eq!(take(&rt).open.len(), usize::from(prior_attack));
+    click(&mut rt, "menu-file");
+    // The last MIDI poll has already returned. Delivery can lag the
+    // effective time, including for a complete tap before the menu.
+    if !prior_attack {
+        writer.receive(125_000, &[0x90, 60, 85], attack);
+    }
+    writer.receive(250_000, &[0x80, 60, 0], origin + Duration::from_millis(250));
+    let late = length + Duration::from_millis(50);
+    writer.receive(late.as_micros() as u64, &[0x90, 64, 99], origin + late);
+    let now = Instant::now();
+    writer.receive(
+        now.duration_since(origin).as_micros() as u64,
+        &[0x90, 65, 99],
+        now,
+    );
+    rt.update(|s, tx| {
+        if ordinary_poll {
+            crate::midiin::poll(s, tx);
+            typing::poll(s, tx);
+        }
+        assert!(poll(s, tx));
+    });
+    assert!(rt.state.menus.is_open());
+    assert!(!rt.state.performance_take.recording());
+    assert!(
+        !rt.state.notice.contains("interrupted"),
+        "{}",
+        rt.state.notice
+    );
+    let notes = &take(&rt).notes;
+    assert_eq!(notes.len(), 1);
+    let n = &notes[0];
+    assert_eq!((n.key, n.start, n.duration, n.velocity), (60, 240, 240, 85));
+    let expected = notes.clone();
+    rt.key(Key::Escape.into());
+    rt.key_up(Key::Escape.into());
+    rt.frame(0.016);
+    assert!(!rt.state.menus.is_open());
+    rt.update(|s, tx| {
+        crate::midiin::poll(s, tx);
+        typing::poll(s, tx);
+    });
+    assert_eq!(take(&rt).notes, expected);
+    for pitch in [60, 64, 65] {
+        assert_eq!(crate::midiin::key_state(&rt.state, pitch), (false, false));
+    }
+    Ok(())
+}
+
+#[test]
 fn stop_dispatch_menu_pedal_clears_after_automatic_limit() -> Result<()> {
     interrupted_pedal(Interruption::Limit)
 }
@@ -921,6 +1015,50 @@ fn queued_chord_and_pedal_keep_callback_edges_through_one_monitor_drain() -> Res
 }
 
 #[test]
+fn take_keyboard_has_no_preview_and_pointer_release_preserves_typing() -> Result<()> {
+    let (_dir, mut rt) = sounds()?;
+    start(&mut rt);
+    assert!(rt.find("sounds-add").is_none() && rt.find("sounds-preview").is_none());
+    assert!(rt.find("transport-take-beat").is_some());
+    let caption = |rt: &Runtime<Studio>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+            .and_then(|e| e.text)
+            .unwrap()
+    };
+    assert!(caption(&rt, "transport-position").starts_with("Take "));
+    assert_eq!(caption(&rt, "arrange-midi-clock-label"), "Elapsed");
+    rt.key(key('a'));
+    rt.frame(0.016);
+    let (x, y) = rt.find("take-key-60").unwrap();
+    rt.pointer_down(x, y);
+    rt.frame(0.016);
+    assert_eq!(take(&rt).open.len(), 2);
+    assert_eq!(typing::pointer_pitch(&rt.state), Some(60));
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    assert!(typing::held_pitch(&rt.state, 60));
+    assert!(typing::pointer_pitch(&rt.state).is_none());
+    assert_eq!(take(&rt).open.len(), 1);
+    assert!(rt.find("take-held-60").is_some());
+    rt.key_up(key('a'));
+    rt.frame(0.016);
+    assert!(rt.find("take-held-60").is_none());
+    click(&mut rt, "arrange-midi-stop");
+    assert_eq!(take(&rt).notes.len(), 2);
+    assert_eq!(rt.presented_focus_key(), Some("arrange-midi-keep"));
+    assert!(rt.find("take-review-notes").is_some());
+    assert!(rt.find("transport-take-beat").is_none());
+    assert!(caption(&rt, "transport-position").starts_with("Project "));
+    assert_eq!(caption(&rt, "arrange-midi-clock-label"), "Length");
+    assert!(rt.find("take-review-end").is_some());
+    assert!(rt.find("arrange-midi-footprint").is_some());
+    assert!(rt.find("sounds-key-36").is_none());
+    Ok(())
+}
+
+#[test]
 fn arrange_four_bar_cold_chord_keep_record_again_and_reopen() -> Result<()> {
     let (_dir, mut rt) = sounds()?;
     let before = rt.state.song.doc().clone();
@@ -1019,6 +1157,162 @@ fn arrange_four_bar_cold_chord_keep_record_again_and_reopen() -> Result<()> {
         Controller::editable_midi_grid(lane, &clips[1])?.notes,
         second
     );
+    Ok(())
+}
+
+#[test]
+fn retake_checks_playback_and_reuses_the_original_start_without_editing() -> Result<()> {
+    let (_dir, mut rt) = sounds()?;
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    start(&mut rt);
+    rt.key(key('a'));
+    rt.key_up(key('a'));
+    rt.frame(0.016);
+    click(&mut rt, "arrange-midi-stop");
+    let notes = take(&rt).notes.clone();
+    let target = take(&rt).target;
+    rt.state.playing = true;
+    click(&mut rt, "arrange-midi-retake");
+    assert!(rt.state.notice.contains("Stop playback"));
+    assert_eq!(take(&rt).notes, notes);
+    rt.state.playing = false;
+    rt.state.seek(3840);
+    click(&mut rt, "arrange-midi-retake");
+    let progress = rt.state.performance_take.progress().unwrap();
+    assert!(progress.recording);
+    assert_eq!(
+        (progress.track, progress.start, progress.notes),
+        (target.track, target.start, 0)
+    );
+    assert_eq!(rt.presented_focus_key(), Some("sounds-perform"));
+    rt.key(key('d'));
+    rt.key_up(key('d'));
+    rt.frame(0.016);
+    click(&mut rt, "arrange-midi-stop");
+    assert_eq!(take(&rt).notes.len(), 1);
+    assert_eq!(take(&rt).notes[0].key, 64);
+    click(&mut rt, "take-cancel");
+    assert!(!rt.state.performance_take.active());
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    Ok(())
+}
+
+#[test]
+fn pending_audio_import_finishes_before_direct_recording_can_start() -> Result<()> {
+    let (dir, mut rt) = sounds()?;
+    let lane = rt.state.track;
+    let before = rt.state.song.doc().clone();
+    let path = dir.path().join("New lane.wav");
+    let mut wav = hound::WavWriter::create(
+        &path,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 48000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )?;
+    for i in 0..4800 {
+        wav.write_sample(if i == 0 { 1200_i16 } else { 0 })?;
+    }
+    wav.finalize()?;
+    rt.state
+        .song
+        .ctl
+        .start_browser_import(&path, None, 0, None)?;
+    click(&mut rt, "arrange-midi-take");
+    assert!(!rt.state.performance_take.active());
+    assert!(
+        rt.state.notice.contains("audio import"),
+        "{}",
+        rt.state.notice
+    );
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while rt.state.song.ctl.browser_import_active() {
+        assert!(Instant::now() < deadline);
+        rt.update(|s, tx| {
+            crate::browser::poll(s, tx);
+        });
+        rt.frame(0.016);
+    }
+    assert_eq!(
+        rt.state.song.doc().tracks().len(),
+        before.tracks().len() + 1,
+        "{}",
+        rt.state.notice
+    );
+    rt.update(|s, _| s.select_track(lane));
+    rt.frame(0.25);
+    start(&mut rt);
+    Ok(())
+}
+
+#[test]
+fn history_cannot_invalidate_a_take_and_both_stop_routes_restore_review_focus() -> Result<()> {
+    for via_space in [true, false] {
+        let (_dir, mut rt) = sounds()?;
+        let doc = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let rev = rt.state.song.ctl.document_revision();
+        assert!(rt.state.song.ctl.undo_stack().can_undo());
+        start(&mut rt);
+        rt.key(key('a'));
+        rt.frame(0.016);
+        for recording in [true, false] {
+            assert_eq!(rt.state.performance_take.recording(), recording);
+            assert!(rt.elements().iter().any(|e| {
+                !e.exiting
+                    && e.key.as_deref() == Some("Undo")
+                    && e.label
+                        .as_deref()
+                        .is_some_and(|label| label.contains("MIDI take"))
+            }));
+            for command in ['z', 'y'] {
+                let event = KeyEvent {
+                    key: Key::Command(command),
+                    mods: rune::Mods::CMD
+                        | if cfg!(target_os = "macos") {
+                            rune::Mods::LOGO
+                        } else {
+                            rune::Mods::CTRL
+                        },
+                };
+                rt.key(event.clone());
+                rt.key_up(event);
+                rt.frame(0.016);
+                assert_eq!(rt.state.song.ctl.document_revision(), rev);
+                assert_eq!(rt.state.performance_take.recording(), recording);
+            }
+            rt.state.undo();
+            rt.state.redo();
+            rt.state
+                .run(|_| panic!("a document command escaped take protection"));
+            assert_eq!(rt.state.song.ctl.document_revision(), rev);
+            assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+            if recording {
+                if via_space {
+                    rt.key(key(' '));
+                    rt.repeat_key(key(' '));
+                    rt.key_up(key(' '));
+                } else {
+                    click(&mut rt, "stop");
+                }
+                rt.key_up(key('a'));
+                rt.frame(0.25);
+                rt.settle_all();
+                assert_eq!(rt.presented_focus_key(), Some("arrange-midi-keep"));
+                assert!(!rt.state.song.ctl.playback_pending_or_active());
+            }
+        }
+        click(&mut rt, "arrange-midi-keep");
+        assert!(!rt.state.performance_take.active(), "{}", rt.state.notice);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        rt.state.undo();
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+    }
     Ok(())
 }
 

@@ -5,8 +5,17 @@ use anyhow::{Context, Result, ensure};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
+    Set,
     Scale,
     Ramp,
+}
+
+pub(super) fn uniform(notes: &[MidiNote], group: &[usize]) -> Option<u8> {
+    let value = notes.get(*group.first()?)?.velocity;
+    group
+        .iter()
+        .all(|&i| notes.get(i).is_some_and(|n| n.velocity == value))
+        .then_some(value)
 }
 
 pub(super) fn scale_percent(text: &str) -> Option<u32> {
@@ -19,8 +28,16 @@ pub(super) fn scale_percent(text: &str) -> Option<u32> {
 }
 
 impl Mode {
+    pub(super) fn field(self) -> &'static str {
+        match self {
+            Self::Set => "notes-velocity-entry",
+            Self::Scale | Self::Ramp => "notes-shape-entry",
+        }
+    }
+
     pub(super) fn hint(self) -> &'static str {
         match self {
+            Self::Set => "Set selected velocity to a whole number from 1–127.",
             Self::Scale => {
                 "Velocity % · Enter 1–400, e.g. 80 for 80% of each selected velocity. Clamps to 1–127."
             }
@@ -45,6 +62,13 @@ impl Mode {
         let note = |i: usize| notes.get(i).context("Selection changed · reopen the entry");
         let mut changes = Vec::with_capacity(group.len());
         match self {
+            Self::Set => {
+                let value = number(text.trim(), 127)? as u8;
+                for &i in group {
+                    note(i)?;
+                    changes.push((i, value));
+                }
+            }
             Self::Scale => {
                 let percent = i64::from(scale_percent(text).context(self.hint())?);
                 for &i in group {

@@ -251,7 +251,7 @@ pub(super) fn mark(s: &Studio, track: &Track, index: usize, t: Tokens) -> El {
     ))
     .size(32., 20.)
     .child(
-        route_text_button(
+        bank_child(route_text_button(
             format!("mix-mark-{id}"),
             format!("Mark {} for group mix (X)", track.name()),
             format!("{}{:02}", if checked { "✓" } else { "+" }, index + 1),
@@ -259,8 +259,7 @@ pub(super) fn mark(s: &Studio, track: &Track, index: usize, t: Tokens) -> El {
             [32., 20.],
             "X toggles · Shift+X adds the range from the last mark · G edits · Esc clears".into(),
             t,
-        )
-        .focusable(false)
+        ))
         .on_press(move |s: &mut Studio, tx: &mut Tx| {
             if s.session_id == session
                 && s.song.ctl.document_revision() == revision

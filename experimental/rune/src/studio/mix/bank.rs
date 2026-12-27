@@ -24,7 +24,7 @@ pub(super) struct Projection {
     pub incoming: HashMap<TrackId, Vec<Feed>>,
     routes_by_id: HashMap<TrackId, usize>,
     rows: usize,
-    routing_height: f32,
+    send_rows: Option<usize>,
 }
 
 impl Projection {
@@ -67,7 +67,7 @@ impl Projection {
             .collect();
         let mut order = Vec::with_capacity(channels.len() + returns.len() + 1);
         let mut rows = control_rows(true, None, false, None).len();
-        let mut routing_height = 0.0_f32;
+        let mut send_rows = None;
         for &index in channels.iter().chain(&returns) {
             let id = tracks[index].id();
             order.push(MixerStrip::Track(id));
@@ -77,7 +77,7 @@ impl Projection {
             let layout = route.map(|r| routing_layout(r, expanded, f32::INFINITY));
             rows = rows.max(control_rows(false, route, expanded, layout).len());
             if let Some(layout) = layout {
-                routing_height = routing_height.max(layout.viewport_height);
+                send_rows = send_rows.max(Some(layout.visible));
             }
         }
         order.push(MixerStrip::Master);
@@ -94,7 +94,7 @@ impl Projection {
             incoming,
             routes_by_id,
             rows,
-            routing_height,
+            send_rows,
         });
         if WORKSPACE {
             *cache = Some(bank.clone());
@@ -118,15 +118,14 @@ impl Projection {
     /// expanded send list scrolls within three slots rather than shrinking
     /// the entire bank's faders. Reserve one slot for the output readout.
     pub fn routing_height(&self, height: f32) -> f32 {
-        if !WORKSPACE || self.routing_height == 0.0 {
+        let Some(rows) = self.send_rows.filter(|_| WORKSPACE) else {
             return 0.0;
+        };
+        let layout = RoutingLayout::new(rows.min(3), height);
+        if rows == 0 && layout.output_h == 0. {
+            RoutingLayout::new(1, height).viewport_height
+        } else {
+            layout.viewport_height
         }
-        let pinned = 2.0 * (ROUTE_ROW_H + ROUTE_GAP);
-        self.routing_height
-            .clamp(
-                pinned + routing_content_height(1),
-                pinned + routing_content_height(3),
-            )
-            .min(routing_budget(height))
     }
 }

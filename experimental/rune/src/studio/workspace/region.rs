@@ -263,13 +263,18 @@ pub(super) fn view(s: &Studio, cx: &mut Cx<Studio>, p: &Palette, w: f32, h: f32)
         let root = host.current().main().group_id();
         for &split in &solution.split_groups {
             if split.window == WindowId::MAIN && split.hit_rect.is_some() {
-                tree = tree.child(divider(
+                let grip = divider(
                     p,
                     split,
                     split.group == root,
                     host.current().revision(),
                     s.session_id,
-                ));
+                );
+                tree = tree.child(if width > w && split.pinned() && split.axis == Axis::Horizontal {
+                    grip.help("Scroll sideways here to move the split, or over a pane to move its controls")
+                } else {
+                    grip
+                });
             }
         }
     }

@@ -167,8 +167,8 @@ pub fn header<S: TransportHeaderHost + 'static>(
         RecordState::Opening { beats_left } => format!("count-in · {beats_left} beats left"),
         RecordState::Capturing => "capturing".to_owned(),
         RecordState::Finalizing => "finalizing audio".to_owned(),
-        RecordState::Unimportable => "WAV saved · cannot import".to_owned(),
-        RecordState::TakePending { take_label } => format!("{take_label} waiting for commit"),
+        RecordState::Unimportable => "No clips added · Check WAV recovery".to_owned(),
+        RecordState::TakePending { take_label } => format!("Review · {take_label}"),
     };
     let input_text = match &model.input_signal {
         InputSignal::NoMeasurement => "no measured input".to_owned(),
@@ -229,8 +229,8 @@ pub fn header<S: TransportHeaderHost + 'static>(
             .child(button::<S>(
                 t,
                 format!("{key}-commit"),
-                "Commit take",
-                "commit take",
+                "Keep take",
+                "keep take",
                 100.,
                 TransportAction::CommitTake {
                     key: pkey.clone(),

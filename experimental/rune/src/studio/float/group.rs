@@ -277,6 +277,7 @@ pub(super) fn configure(
         .on_focus(|s, focused, tx| {
             if current(s, tx.window_key()) {
                 if !focused && owns(s, Panel::Devices, tx.window_key()) {
+                    crate::fx::exact::blur(s, tx);
                     s.float_group.grip.cancel();
                 }
                 if !focused

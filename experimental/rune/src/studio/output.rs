@@ -1057,6 +1057,10 @@ fn contents(s: &Studio, p: &Palette, w: f32, h: f32, list: Option<El>, extra: f3
 #[path = "output/progress_tests.rs"]
 mod progress_tests;
 
+#[cfg(all(test, feature = "workspace-experimental", any(unix, windows)))]
+#[path = "output/mix_flow.rs"]
+mod mix_flow;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -2,6 +2,14 @@ use super::{Duration, ExportProgress, Page, Studio, clock, tests::runtime};
 use rune::Runtime;
 use std::{sync::mpsc, thread, time::Instant};
 
+#[cfg(all(
+    feature = "workspace-experimental",
+    feature = "manifold-experimental",
+    any(unix, windows)
+))]
+#[path = "cold_delivery.rs"]
+mod cold_delivery;
+
 #[test]
 fn render_clocks_keep_minutes_and_hours_distinct() {
     assert_eq!(clock(Duration::from_millis(999)), "00:00");

@@ -12,6 +12,44 @@ pub const NUMBER: TextStyle = TextStyle::new(13.0, 550.0).mono().lh(16.0);
 pub const CONTROL_H: f32 = 32.0;
 pub const HAIRLINE: f32 = 1.0;
 
+/// Visual emphasis only. The host still owns the role, selection semantics,
+/// keyboard stops and shortcuts of each command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandStyle {
+    Secondary,
+    Tertiary,
+    Tab,
+}
+
+impl CommandStyle {
+    /// Keep a common baseline across a toolbar. Fixed-width digits keep pad
+    /// numbers and grid divisions aligned, including when selection changes.
+    pub fn font(self, label: &str, scale: f32, emphasized: bool) -> TextStyle {
+        let weight = match (self, emphasized) {
+            (_, true) => 650.,
+            (Self::Secondary, false) => 550.,
+            (Self::Tertiary, false) => 480.,
+            (Self::Tab, false) => 520.,
+        };
+        let font = TextStyle::new(12. * scale, weight).lh(16. * scale);
+        if command_number(label) {
+            font.mono()
+        } else if label.chars().count() == 1 {
+            TextStyle::new(14. * scale, 650.).lh(18. * scale)
+        } else {
+            font
+        }
+    }
+}
+
+fn command_number(label: &str) -> bool {
+    let digits = match label.strip_prefix("1/") {
+        Some(step) => step.strip_suffix('T').unwrap_or(step),
+        None => label,
+    };
+    (1..=3).contains(&digits.len()) && digits.bytes().all(|c| c.is_ascii_digit())
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Direction {
@@ -139,7 +177,9 @@ impl Direction {
     fn tokens_with_accent(self, override_accent: Option<Accent>) -> Tokens {
         let (surface, accent, tracks, panel_radius, control_radius, inset) = match self {
             Self::Precision => (
-                [0x0b0d12, 0x12151c, 0x1a1e27, 0x353e50],
+                // Keep the timeline and transport recessed. The same panel
+                // colour backs the toolbar, lane headers and editor surround.
+                [0x070e13, 0x15242e, 0x20333e, 0x394957],
                 0x76e1da,
                 [0x76e1da, 0xc3abff, 0xff99b6],
                 radius::MD,
@@ -169,8 +209,8 @@ impl Direction {
             panel,
             raised,
             stroke,
-            text: Color::srgb(0xe6e9ef),
-            secondary: Color::srgb(0xaab4c7),
+            text: Color::srgb(0xf1f7fb),
+            secondary: Color::srgb(0xb4c5d2),
             accent: override_accent.map_or_else(|| Color::srgb(accent), Accent::color),
             tracks: tracks.map(Color::srgb),
             ok: Color::srgb(0x3ddc97),
@@ -184,6 +224,10 @@ impl Direction {
 }
 
 impl Tokens {
+    fn keycap_fill(self) -> Color {
+        self.raised.mix(self.accent, 0.06)
+    }
+
     /// Studio tooltip presentation: a compact floating card themed from the
     /// active tokens. Rune's help machinery supplies the robust state machine
     /// (600 ms rest, pointer/press/wheel/key dismissal, skip-delay while moving
@@ -204,7 +248,7 @@ impl Tokens {
             .delay(0.6)
             .skip_delay(0.35)
             .fade(0.08, 0.05, 0.98)
-            .keycaps(self.accent.alpha(0.14), self.accent, CAPTION, false)
+            .keycaps(self.keycap_fill(), self.accent, CAPTION, false)
             .shadows([Shadow {
                 x: 0.0,
                 y: 5.0,
@@ -217,31 +261,21 @@ impl Tokens {
 
     /// Keep the inside edge for hover and the outside ring for keyboard focus.
     pub fn interactive(self, element: El) -> El {
-        element
-            .focusable(true)
-            .focus_ring(2.0, 1.0, self.text)
-            .hover_border(self.text)
-            .press_border(self.accent)
-            .press_scale(0.97)
-            .hover_motion(
-                Curve::tween(0.12, Easing::EASE_OUT),
-                Curve::tween(0.16, Easing::EASE_OUT),
-            )
-            .press_motion(
-                Curve::tween(0.06, Easing::EASE_OUT),
-                Curve::tween(0.12, Easing::EASE_OUT),
-            )
+        self.pointer_feedback(element.focusable(true))
     }
 
     /// The same pointer treatment as [`Tokens::interactive`] for an item whose
     /// keyboard focus is owned by a composite ancestor.
     pub fn interactive_roving(self, element: El) -> El {
+        self.pointer_feedback(element.focusable(false))
+    }
+
+    fn pointer_feedback(self, element: El) -> El {
         element
-            .focusable(false)
             .focus_ring(2.0, 1.0, self.text)
-            .hover_border(self.text)
+            .hover_border(self.secondary)
             .press_border(self.accent)
-            .press_scale(0.97)
+            .press_scale(0.985)
             .hover_motion(
                 Curve::tween(0.12, Easing::EASE_OUT),
                 Curve::tween(0.16, Easing::EASE_OUT),
@@ -290,6 +324,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn command_numbers_only_cover_short_values_and_grid_divisions() {
+        for label in ["1", "06", "127", "1/4", "1/16T"] {
+            assert!(command_number(label), "{label}");
+        }
+        for label in [
+            "",
+            "M",
+            "1/",
+            "1/T",
+            "4 × 4 kit",
+            "Ctrl+K",
+            "2026",
+            "1/8 notes",
+        ] {
+            assert!(!command_number(label), "{label}");
+        }
+    }
+
+    #[test]
+    fn precision_separates_canvas_panel_and_raised_controls() {
+        let t = Direction::Precision.tokens_with_accent(None);
+        for (front, back) in [(t.panel, t.background), (t.raised, t.panel)] {
+            let ratio = (front.luminance() + 0.05) / (back.luminance() + 0.05);
+            assert!(
+                ratio >= 1.18,
+                "{} over {}: {ratio}",
+                front.hex(),
+                back.hex()
+            );
+        }
+    }
+
+    #[test]
     fn readable_text_on_studio_surfaces_and_inverted_pads() {
         for direction in Direction::ALL {
             let t = direction.tokens();
@@ -316,7 +383,7 @@ mod tests {
             for accent in Accent::ALL {
                 let t = direction.tokens_with_accent(Some(accent));
                 assert_eq!(t.accent, accent.color());
-                for paper in [t.background, t.panel, t.raised] {
+                for paper in [t.background, t.panel, t.raised, t.keycap_fill()] {
                     let ratio = (t.accent.luminance() + 0.05) / (paper.luminance() + 0.05);
                     assert!(
                         ratio >= 4.5,

@@ -244,7 +244,12 @@ fn route_input(s: &mut Studio, tx: &mut Tx) -> bool {
             Ok(true)
         });
     match result {
-        Ok(changed) => changed,
+        Ok(changed) => {
+            if changed {
+                tx.instant();
+            }
+            changed
+        }
         Err(message) => {
             disarm(s);
             s.notice = format!("Monitor stopped · {message}");

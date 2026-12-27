@@ -1,6 +1,6 @@
 //! Performance editing in the split and expanded roll. The two gestures use
 //! the same controller transactions as the brush and velocity buttons.
-use super::{BAR, Clip, MidiTransform, Palette, Stroke, Studio, batch};
+use super::{Clip, MidiTransform, Palette, Stroke, Studio, batch, surface};
 use rune::{El, Live, Shape, el};
 use std::{cell::Cell, ops::Range, sync::Arc};
 
@@ -32,18 +32,12 @@ impl Trim {
             ctl.transform_notes(source, group, delta)
         });
     }
-}
 
-impl Stroke {
-    pub(super) fn preview(&self, index: usize, column: usize, velocity: u8) -> u8 {
-        if let Some(trim) = &self.trim {
-            if trim.group.binary_search(&index).is_ok() {
-                (i16::from(velocity) + trim.delta).clamp(1, 127) as u8
-            } else {
-                velocity
-            }
+    pub(super) fn preview(&self, index: usize, velocity: u8) -> u8 {
+        if self.group.binary_search(&index).is_ok() {
+            (i16::from(velocity) + self.delta).clamp(1, 127) as u8
         } else {
-            self.values[column].unwrap_or(velocity)
+            velocity
         }
     }
 }
@@ -64,6 +58,11 @@ pub(super) fn readout(
         Some(stroke) => stroke.last.1.to_string(),
         None => primary.map_or_else(|| "Paint".into(), |v| v.to_string()),
     };
+    let ink = if primary.is_some() && stroke.is_none_or(|s| s.trim.is_some()) {
+        surface::selection()
+    } else {
+        p.accent
+    };
     let mid = y + 0.5 * h;
     panel
         .child(
@@ -73,7 +72,7 @@ pub(super) fn readout(
                 .absolute(8. * u, mid - 15. * u),
         )
         .child(
-            p.label(value, 12., 700., p.accent)
+            p.label(value, 12., 700., ink)
                 .key("roll-velocity-value")
                 .size(58. * u, 15. * u)
                 .truncate()
@@ -88,7 +87,6 @@ pub(super) fn stems(
     p: &Palette,
     [step, width, height]: [f32; 3],
     attacks: &mut [(usize, usize, u8)],
-    stroke: Option<&Stroke>,
     selected: impl Fn(usize) -> bool,
 ) -> Shape {
     let u = p.scale;
@@ -96,45 +94,13 @@ pub(super) fn stems(
     for chord in attacks.chunk_by(|a, b| a.1 == b.1) {
         let slot = width / chord.len() as f32;
         let w = (slot * 0.8).min(10. * u);
-        for (j, &(i, col, value)) in chord.iter().enumerate() {
-            let v = stroke.map_or(value, |s| s.preview(i, col, value));
+        for (j, &(i, col, v)) in chord.iter().enumerate() {
             let h = (height * f32::from(v) / 127.).max(2. * u);
             let x = col as f32 * step + j as f32 * slot + (slot - w) * 0.5;
-            let active = selected(i);
-            let color = if active { p.accent } else { p.dim };
-            shape = shape
-                .rect(
-                    [x, height - h, w, h],
-                    color.alpha(if active { 0.8 } else { 0.42 }),
-                )
-                .rect(
-                    [x, height - h, w, 2. * u],
-                    if active { p.ink } else { p.accent },
-                );
+            shape = surface::stem(shape, p, [x, height - h, w, h], v, selected(i));
         }
     }
     shape
-}
-
-pub(super) fn keybed(panel: El, p: &Palette, pitches: &[u8], top: f32, row_h: f32) -> El {
-    let width = 10. * p.scale;
-    let height = row_h * pitches.len() as f32;
-    let mut keys = Shape::new();
-    for (row, &key) in pitches.iter().enumerate() {
-        let color = match key % 12 {
-            0 => p.accent,
-            1 | 3 | 6 | 8 | 10 => p.grid,
-            _ => p.dim,
-        };
-        let y = (pitches.len() - 1 - row) as f32 * row_h;
-        keys = keys.rect([0., y, width, row_h - 0.5 * p.scale], color);
-    }
-    panel.child(
-        rune::canvas(keys.view_box(width, height))
-            .size(width, height)
-            .absolute(55. * p.scale, top)
-            .a11y_hidden(),
-    )
 }
 
 #[derive(Clone, Copy)]
@@ -174,7 +140,8 @@ pub(crate) fn sync_playhead(s: &Studio) {
     head.offset.set([x.unwrap_or(-10000.), 0.]);
 }
 
-/// Draw the same beat and placement edges through both editing surfaces.
+/// Placement edges and playhead stay above both editing surfaces. Musical
+/// divisions live behind the note blocks and velocity stems.
 /// The whole pattern (not just this viewport) distinguishes a real cut from
 /// the edge of the screen, including slips between two source ticks.
 pub(super) fn guides(
@@ -190,18 +157,6 @@ pub(super) fn guides(
     let pixels = f64::from(width) / (view.end - view.start) as f64;
     let pixel = |t: f64| ((t - view.start as f64) * pixels) as f32;
     let mut lines = Shape::new();
-    let quarter = BAR / 4;
-    let first_beat = (view.start + quarter - 1) / quarter;
-    let last_beat = (view.end - 1) / quarter;
-    for beat in first_beat..=last_beat {
-        let x = pixel((beat * quarter) as f64);
-        let (weight, alpha) = if beat % 4 == 0 {
-            (1.5, 0.46)
-        } else {
-            (1., 0.21)
-        };
-        lines = lines.rect([x, 0., weight * u, height], p.dim.alpha(alpha));
-    }
     let head = &s.notes.playhead;
     let played = s
         .song
@@ -261,6 +216,7 @@ mod tests {
         let mut rt = studio_runtime_sized(1108., 620.)?;
         let clip = current(&rt.state).unwrap().clone();
         rt.state.position = clip.start().get() + 7920;
+        rt.state.notes.step_open = true;
         rt.state.notes.step_cursor = Some((clip.id(), 7920));
         rt.frame(0.);
         let before = rt.state.song.doc().clone();

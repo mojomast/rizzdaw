@@ -4,7 +4,7 @@ use rizz_core::{ClipId, MediaId};
 use rizz_engine::rack::Rack;
 use rizz_media::DecodedBuffer;
 use rizzdaw_rune::controller::browser_preview::Audition;
-use rune::{El, Shape, canvas, el};
+use rune::{El, canvas, el};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -18,6 +18,27 @@ struct Source {
 impl Source {
     fn even(self) -> [usize; 17] {
         std::array::from_fn(|i| self.frames * i / 16)
+    }
+}
+
+// Source coordinates are native frames, independent of tuning and the output
+// clock. Keep the integer coordinate for edits; round only the companion text.
+fn native_time(frames: usize, rate: u32) -> String {
+    if rate == 0 {
+        return "—".into();
+    }
+    if frames < rate as usize {
+        format!("{:.3} ms", frames as f64 * 1000. / f64::from(rate))
+    } else {
+        format!("{:.3} s", frames as f64 / f64::from(rate))
+    }
+}
+
+fn frame_count(frames: usize) -> String {
+    if frames == 1 {
+        "1 frame".into()
+    } else {
+        format!("{frames} frames")
     }
 }
 
@@ -88,11 +109,18 @@ fn ordered() -> [Option<Strike>; 16] {
     })
 }
 
+#[path = "ctxmenu/sampler.rs"]
+pub(crate) mod arrangement;
 #[cfg(test)]
 #[path = "sampler/drop_journey.rs"]
 mod drop_journey;
 #[path = "sampler/loop_editor.rs"]
 mod loop_editor;
+#[cfg(test)]
+#[path = "sampler/pad_flow.rs"]
+mod pad_flow;
+#[path = "sampler/pads.rs"]
+mod pads;
 #[path = "sampler/wave.rs"]
 mod wave;
 
@@ -100,6 +128,8 @@ pub struct State {
     wave: wave::Editor,
     loops: loop_editor::Editor,
     groove_track: Option<rizz_core::TrackId>,
+    bank_open: bool,
+    bank_preview: Option<PadDrag>,
     pad: usize,
     pitch: [i8; 16],
     attack: [u16; 16],
@@ -112,7 +142,7 @@ pub struct State {
     repeats: u8,
     swing: u8,
     steps: [Option<Strike>; 16],
-    drag_edge: Option<usize>,
+    control_drag: Option<ControlDrag>,
     preview: Option<Source>,
     pending: Option<Arc<DecodedBuffer>>,
     output: Audition,
@@ -124,6 +154,8 @@ impl Default for State {
             wave: Default::default(),
             loops: Default::default(),
             groove_track: None,
+            bank_open: false,
+            bank_preview: None,
             pad: 0,
             pitch: [0; 16],
             attack: [0; 16],
@@ -136,7 +168,7 @@ impl Default for State {
             repeats: 1,
             swing: 0,
             steps: ordered(),
-            drag_edge: None,
+            control_drag: None,
             preview: None,
             pending: None,
             output: Audition::default(),
@@ -144,17 +176,35 @@ impl Default for State {
     }
 }
 
+struct ControlDrag {
+    owner: wave::Binding,
+    pad: usize,
+    index: usize,
+    before: i32,
+    last: i32,
+    relative: Option<crate::precision::Drag>,
+}
+
 impl State {
-    fn set_control(&mut self, pad: usize, k: usize, value: i32) {
-        if self.pad != pad {
-            return;
-        }
+    fn control(&self, pad: usize, k: usize) -> (i32, i32, i32, i32) {
         match k {
-            0 => self.pitch[pad] = value.clamp(-12, 12) as i8,
-            1 => self.gain[pad] = value.clamp(-60, 6) as i8,
-            2 => self.decay[pad] = value.clamp(0, 2000) as u16,
-            3 => self.swing = value.clamp(0, 60) as u8,
-            _ => self.attack[pad] = value.clamp(0, 200) as u16,
+            0 => (i32::from(self.pitch[pad]), -12, 12, 1),
+            1 => (i32::from(self.gain[pad]), -60, 6, 1),
+            2 => (i32::from(self.decay[pad]), 0, 2000, 25),
+            3 => (i32::from(self.swing), 0, 60, 5),
+            _ => (i32::from(self.attack[pad]), 0, 200, 5),
+        }
+    }
+
+    fn set_control(&mut self, pad: usize, k: usize, value: i32) {
+        let (_, lo, hi, _) = self.control(pad, k);
+        let value = value.clamp(lo, hi);
+        match k {
+            0 => self.pitch[pad] = value as i8,
+            1 => self.gain[pad] = value as i8,
+            2 => self.decay[pad] = value as u16,
+            3 => self.swing = value as u8,
+            _ => self.attack[pad] = value as u16,
         }
     }
 
@@ -164,6 +214,7 @@ impl State {
             .map_or_else(|| source.even(), |(_, cuts)| cuts)
     }
 
+    #[cfg(test)]
     fn move_cut(&mut self, source: Source, edge: usize, forward: bool) {
         let mut cuts = self.boundaries(source);
         let target = if forward {
@@ -171,8 +222,11 @@ impl State {
         } else {
             cuts[edge].saturating_sub(self.nudge)
         };
-        cuts[edge] = clamp_cut(&cuts, source.frames, edge, target);
-        self.cuts = Some((source, cuts));
+        let target = clamp_cut(&cuts, source.frames, edge, target);
+        if cuts[edge] != target {
+            cuts[edge] = target;
+            self.cuts = Some((source, cuts));
+        }
     }
 
     fn place(&mut self, i: usize) {
@@ -209,7 +263,13 @@ fn selected_region(s: &Studio) -> anyhow::Result<(Source, Arc<DecodedBuffer>)> {
     let clip = s
         .selected()
         .ok_or_else(|| anyhow::anyhow!("Select an audio clip to play slices"))?;
-    let ticks = crate::timeline_tools::selection(s).map(|r| r.start..r.end);
+    // Full-page thumbnails and Print both use the whole trimmed clip. Only
+    // the Arrange editor follows the ruler's optional time selection.
+    let ticks = if s.page == Page::Sampler {
+        None
+    } else {
+        crate::timeline_tools::selection(s).map(|r| r.start..r.end)
+    };
     let (audio, range) = s.song.ctl.sampler_selection(clip.id(), ticks)?;
     Ok((
         Source {
@@ -250,12 +310,23 @@ fn render_hit(s: &Studio, source: Source, pad: usize) -> anyhow::Result<DecodedB
         .rack()?
         .hit(pad, rate, Some(&bank))
         .map_err(anyhow::Error::msg)?;
-    let (left, right) = pcm.into_iter().map(|[l, r]| (l, r)).unzip();
+    // Rack::hit renders at full velocity. Scale just the bank audition;
+    // inline one-shots and Print pad keep their original level.
+    let strength = if s.page == Page::Sampler {
+        f32::from(a.velocity) / 127.
+    } else {
+        1.
+    };
+    let (left, right) = pcm
+        .into_iter()
+        .map(|[l, r]| (l * strength, r * strength))
+        .unzip();
     DecodedBuffer::new(vec![left, right], rate).ok_or_else(|| anyhow::anyhow!("Invalid pad audio"))
 }
 
 pub(super) fn stop(s: &mut Studio) {
     s.sampler.loops.cancel();
+    s.sampler.bank_preview = None;
     s.sampler.pending = None;
     s.sampler.preview = None;
     s.sampler.output.stop();
@@ -267,6 +338,9 @@ fn audition(s: &mut Studio, source: Source, pad: usize) {
         Ok(buffer) => {
             s.sampler.pad = pad;
             if crate::preview_allowed(s) || cfg!(test) {
+                if s.page == Page::Sampler {
+                    s.sampler.bank_preview = Some(PadDrag::capture(s, source, pad));
+                }
                 s.sampler.preview = Some(source);
                 s.sampler.pending = Some(Arc::new(buffer));
             } else {
@@ -282,10 +356,14 @@ pub(super) fn commit_preview(s: &mut Studio, tx: &mut rune::Tx, allowed: bool) -
     let Some(source) = s.sampler.preview else {
         return false;
     };
+    let visible = match s.sampler.bank_preview {
+        Some(hit) => pads::current(s, hit),
+        None => crate::timeline_tools::sampler_visible(s),
+    };
     if !allowed
         || cfg!(test)
         || std::env::var_os("RIZZ_TEST_HEADLESS").as_deref() == Some(std::ffi::OsStr::new("1"))
-        || s.page != Page::Arrange
+        || !visible
         || s.prompt.is_some()
         || !selected_region(s).is_ok_and(|(current, _)| current == source)
     {
@@ -313,7 +391,40 @@ pub(super) fn commit_preview(s: &mut Studio, tx: &mut rune::Tx, allowed: bool) -
     }
 }
 
-#[derive(Clone, Copy)]
+// Recheck before navigating or committing: stop() cancels a pending loop gesture.
+fn can_leave_draft(s: &mut Studio) -> bool {
+    if wave::edits::busy(s) {
+        s.notice =
+            "Finish the drag or resolve the cut preview with Apply, Replace or Cancel".into();
+    } else if s.record.active()
+        || s.performance_take.active()
+        || s.automation.active()
+        || crate::forge::pending(s)
+    {
+        s.notice = "Finish the current pass or draft first".into();
+    } else if s.prompt.is_some() {
+        s.notice = "Close the dialog first".into();
+    } else {
+        return true;
+    }
+    false
+}
+
+fn can_commit(s: &mut Studio) -> bool {
+    if !can_leave_draft(s) {
+        return false;
+    }
+    if s.playing || s.song.ctl.playback_pending_or_active() {
+        s.notice = "Stop and recheck the playhead before placing audio or MIDI".into();
+    } else if s.lost {
+        s.notice = "Restore audio before placing audio or MIDI".into();
+    } else {
+        return true;
+    }
+    false
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct PadDrag {
     session: rizz_core::ProjectId,
     revision: u64,
@@ -324,6 +435,33 @@ pub(super) struct PadDrag {
 }
 
 impl PadDrag {
+    // A redraw may replace the release callback while the pointer is down.
+    // Retire the old hit target when the source, pad or destination changes.
+    fn scoped(
+        self,
+        action: &str,
+        destination: impl std::fmt::Debug,
+        width: f32,
+        u: f32,
+        face: El,
+    ) -> El {
+        let source = self.source;
+        el().key(format!(
+            "{action}-{}-{}-{}-{}-{}-{}-{}-{:?}-{:?}-{destination:?}",
+            self.session,
+            self.revision,
+            source.clip,
+            source.media,
+            source.offset,
+            source.frames,
+            self.pad,
+            self.cuts,
+            self.shape
+        ))
+        .size(width * u, 28. * u)
+        .child(face.absolute(0., 0.))
+    }
+
     fn capture(s: &Studio, source: Source, pad: usize) -> Self {
         let a = &s.sampler;
         Self {
@@ -342,6 +480,12 @@ impl PadDrag {
         }
     }
 
+    fn current_kit(self, s: &Studio) -> bool {
+        s.page == Page::Sampler
+            && self == Self::capture(s, self.source, s.sampler.pad)
+            && selected_region(s).is_ok_and(|(current, _)| current == self.source)
+    }
+
     pub(super) fn place(&self, s: &mut Studio, lane: Option<usize>, at: i64) {
         let Some(target) = lane
             .and_then(|index| s.song.doc().tracks().get(index))
@@ -350,13 +494,7 @@ impl PadDrag {
             s.notice = "Drop a slice on an existing audio lane".into();
             return;
         };
-        if s.playing
-            || s.record.active()
-            || s.performance_take.active()
-            || s.automation.active()
-            || crate::forge::pending(s)
-        {
-            s.notice = "Stop playback and finish the current take or draft first".into();
+        if !can_commit(s) {
             return;
         }
         let current = Self::capture(s, self.source, self.pad);
@@ -388,11 +526,57 @@ impl PadDrag {
         });
         if s.notice.is_empty() {
             s.notice = format!(
-                "Pad {} printed at tick {at} · Undo removes it",
+                "Pad {} printed as audio at tick {at} · original kept",
                 self.pad + 1
             );
         }
     }
+}
+
+// Report the mix state, never promise audible output (including on a silent driver).
+fn mix_state(s: &Studio, track: &rizz_core::Track) -> &'static str {
+    if track.mute() {
+        "muted"
+    } else {
+        match s.song.ctl.track_gate_open(track.id()) {
+            Some(false) => "outside solo",
+            Some(true) => "unmuted",
+            None => "mix unchanged",
+        }
+    }
+}
+
+fn reveal_groove(s: &mut Studio, tx: &mut rune::Tx, track: rizz_core::TrackId, take: ClipId) {
+    // An empty starter can be filled in place, so follow the returned ID.
+    let tracks = s.song.doc().tracks();
+    let Some((lane, index)) = tracks
+        .iter()
+        .enumerate()
+        .find(|(_, t)| t.id() == track)
+        .and_then(|(lane, t)| {
+            t.clips()
+                .iter()
+                .position(|c| c.id() == take)
+                .map(|i| (lane, i))
+        })
+    else {
+        s.notice =
+            "Select the MIDI clip to edit Forge notes · original kept · no kit linked".into();
+        return;
+    };
+    let notice = format!(
+        "Forge {:02} MIDI · no kit linked · original {:02} {}",
+        lane + 1,
+        s.track + 1,
+        mix_state(s, &tracks[s.track])
+    );
+    crate::timeline_tools::close(s);
+    s.select_clip(lane, index);
+    s.reveal_track();
+    #[cfg(feature = "workspace-experimental")]
+    crate::workspace::route_editor(s, Page::Notes);
+    tx.focus_when_shown("notes-grid", true);
+    s.notice = notice;
 }
 
 /// Arrange strip: 528 × 76 logical points, or 320 × 144 with wrapped rows.
@@ -404,8 +588,10 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         Err(e) => {
             return panel.child(
                 p.label(e.to_string(), 12., 650., p.dim)
+                    .key("inline-sampler-source-error")
                     .w((w - 16. * u).max(0.))
                     .truncate()
+                    .help(format!("{e}. Select an audio clip or a ruler range inside it. The 4 × 4 kit requires the whole trimmed clip."))
                     .absolute(8. * u, 12. * u),
             );
         }
@@ -414,20 +600,10 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let wide = w >= 528. * u;
     let columns = if wide { 16 } else { 8 };
     let pitch = (w / u - 12.) / columns as f32;
+    let binding = wave::Binding::capture(s, source, &audio);
     for i in 0..16 {
         panel = panel.child(
-            p.control(
-                &format!("inline-sampler-pad-{i}"),
-                &format!("{:02}", i + 1),
-                pitch - 4.,
-                a.pad == i,
-                move |s| audition(s, source, i),
-            )
-            .label(format!("Play slice {}", i + 1))
-            .drag_payload(PadDrag::capture(s, source, i))
-            .help("Press to audition or drag to an audio lane to place this pad")
-            .press_on_return()
-            .absolute(
+            pads::inline(s, p, &binding, PadDrag::capture(s, source, i), pitch - 4.).absolute(
                 (8. + (i % columns) as f32 * pitch) * u,
                 (8. + (i / columns) as f32 * 34.) * u,
             ),
@@ -435,39 +611,23 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     }
     let cuts = a.boundaries(source);
     let y = if wide { 42. } else { 76. } * u;
-    for (k, name) in ["Start", "End"].into_iter().enumerate() {
-        let edge = a.pad + k;
-        let x = 8. + k as f32 * 154.;
-        panel = panel.child(
-            p.label(format!("{name} {}", cuts[edge]), 12., 650., p.ink)
-                .absolute((x + 32.) * u, y + 6. * u),
-        );
-        for (forward, sign, dx) in [(false, "−", 0.), (true, "+", 120.)] {
-            panel = panel.child(
-                p.control(
-                    &format!("inline-sampler-cut-{k}-{forward}"),
-                    sign,
-                    28.,
-                    false,
-                    move |s| s.sampler.move_cut(source, edge, forward),
-                )
-                .label(format!("{name} {sign} {} frames", a.nudge))
-                .press_on_return()
-                .absolute((x + dx) * u, y),
-            );
-        }
-    }
+    panel = wave::edits::edges(panel, s, p, source, &audio, y, false);
     let y = if wide { y } else { y + 34. * u };
     let at = s.position;
-    let session = s.session_id;
-    let revision = s.song.ctl.document_revision();
+    let hit = PadDrag::capture(s, source, a.pad);
+    let kit = w >= 896. * u && crate::timeline_tools::selection(s).is_none();
+    let mut midi_info = None;
     if w >= 820. * u {
+        // A destination change is local UI state and does not advance the
+        // document revision. Capture even the implicit first-track choice.
+        let choice = a.groove_track;
         let targets: Vec<_> = s
             .song
             .doc()
             .tracks()
             .iter()
-            .filter(|t| {
+            .enumerate()
+            .filter(|(_, t)| {
                 rizzdaw_rune::controller::forge::live_midi(t)
                     && t.native_instrument().is_some_and(|v| v.enabled)
                     && !rizz_engine::freeze::is_frozen(t)
@@ -475,7 +635,7 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .collect();
         let target = targets
             .iter()
-            .find(|t| Some(t.id()) == a.groove_track)
+            .find(|(_, t)| Some(t.id()) == a.groove_track)
             .copied()
             .or_else(|| {
                 if a.groove_track.is_none() {
@@ -486,52 +646,141 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             });
         let next = targets
             .iter()
-            .position(|t| Some(t.id()) == target.map(|t| t.id()))
+            .position(|(i, _)| Some(*i) == target.map(|(lane, _)| lane))
             .map_or(0, |i| i + 1);
         let next = targets
             .get(next)
             .or_else(|| targets.first())
-            .map(|t| t.id());
-        let label = target.map_or("Choose Forge", |t| t.name());
-        panel = panel.child(
-            p.control(
-                "sampler-midi-target",
-                &label.chars().take(16).collect::<String>(),
-                138.,
-                false,
-                move |s| {
-                    s.sampler.groove_track = next;
-                    if next.is_none() {
-                        s.notice =
-                            "Sounds → Add to Song creates a playable Forge destination".into();
-                    }
+            .map(|(_, t)| t.id());
+        let (label, help, info) = if let Some((lane, t)) = target {
+            let number = lane + 1;
+            let mix = mix_state(s, t);
+            (
+                format!("MIDI {number:02} · {}", t.name()),
+                format!(
+                    "MIDI destination: Forge track {number:02}, {} ({mix}). Cycle destinations.",
+                    t.name()
+                ),
+                if w < 1100. * u {
+                    format!("16 editable notes → Forge {number:02} · no kit linked")
+                } else {
+                    format!("16 editable notes → Forge {number:02} ({mix}) · no kit linked")
                 },
             )
-            .label(format!(
-                "MIDI destination: {label}. Choose next live Forge track"
-            ))
+        } else if next.is_some() {
+            (
+                "Choose Forge".into(),
+                "Previous MIDI destination unavailable. Choose a live Forge track.".into(),
+                "Choose a Forge track for editable MIDI · no kit linked".into(),
+            )
+        } else {
+            (
+                "Find Forge…".into(),
+                "Open Sounds to add a Forge instrument, then reselect the original clip.".into(),
+                "MIDI needs a Forge track · Sounds → Add as new track".into(),
+            )
+        };
+        midi_info = Some(info);
+        let chooser = binding.clone();
+        panel = panel.child(
+            p.control_tx("sampler-midi-target", &label, 138., false, move |s, tx| {
+                if s.sampler.groove_track != choice || chooser.current(s).is_none() {
+                    return;
+                }
+                if next.is_some() {
+                    s.sampler.groove_track = next;
+                } else if can_leave_draft(s) {
+                    crate::timeline_tools::show(s, crate::timeline_tools::Tool::Sounds);
+                    if crate::timeline_tools::sounds_visible(s) {
+                        s.sampler.groove_track = None;
+                        tx.focus_when_shown("sounds-search", true);
+                        s.notice =
+                            "Add a Forge track, then reselect the original clip and open Slice"
+                                .into();
+                    }
+                }
+            })
+            .label(help.clone())
+            .help(help)
             .press_on_return()
             .absolute(324. * u, y),
         );
-        let target = target.map(|t| t.id());
+        let kit_owner = kit.then(|| binding.clone());
+        let target = target.map(|(_, t)| t.id());
         let rate = audio.sample_rate();
-        panel = panel.child(p.control("sampler-midi-groove","Cuts → MIDI",116.,false,move |s| {
-            let Some(track) = target else {s.notice="Choose a live Forge track for MIDI first".into();return};
-            if s.playing || s.record.active() || s.performance_take.active() || s.automation.active() || crate::forge::pending(s)
-                || !crate::timeline_tools::sampler_visible(s) || s.session_id != session || s.position != at
-                || revision != s.song.ctl.document_revision() || s.sampler.boundaries(source)!=cuts
-                || !selected_region(s).is_ok_and(|(new,pcm)| new == source && pcm.sample_rate()==rate) {
-                s.notice="Stop and recheck the source, cuts and playhead before adding MIDI".into();return;
-            }
-            let ranges = std::array::from_fn(|i|cuts[i]..cuts[i+1]);
-            s.run(|ctl|ctl.record_sampler_groove(track,at,rate,source.frames,&ranges).map(|_|()));
-            if s.notice.is_empty(){s.notice="Editable MIDI added · plays Forge, original audio still active".into();}
-        }).help("Place the cut timing at the playhead as editable Forge notes. The original audio stays active.").press_on_return().absolute(468.*u,y));
+        panel = panel.child(
+            hit.scoped("cuts", (choice, target, at), 116., u,
+            p.control_tx("sampler-midi-groove", "Cuts → MIDI", 116., false, move |s, tx| {
+                if tx.key_repeat() {
+                    return;
+                }
+                let Some(track) = target else {
+                    s.notice = "Choose a live Forge track for MIDI first".into();
+                    return;
+                };
+                if s.sampler.groove_track != choice {
+                    s.notice = "MIDI destination changed · check the track and try again".into();
+                    return;
+                }
+                if !can_commit(s) {
+                    return;
+                }
+                if !crate::timeline_tools::sampler_visible(s)
+                    || s.position != at
+                    || s.sampler.boundaries(source) != cuts
+                    || binding.current(s).is_none()
+                {
+                    s.notice = "Stop and recheck the source, cuts and playhead before adding MIDI".into();
+                    return;
+                }
+                let ranges = std::array::from_fn(|i| cuts[i]..cuts[i + 1]);
+                let mut take = None;
+                s.run(|ctl| {
+                    take = Some(ctl.record_sampler_groove(track, at, rate, source.frames, &ranges)?);
+                    Ok(())
+                });
+                if let Some(id) = take {
+                    reveal_groove(s, tx, track, id);
+                }
+            })
+            .label("Cuts to MIDI: add 16 editable trigger notes at the playhead using the Forge instrument. Original mix unchanged.")
+            .help("Copy cut timing only (C4–D#5). MIDI uses the track instrument. The original can still play alongside it. Solo the MIDI track to hear it alone.")
+            .disabled(target.is_none())
+            .press_on_return())
+            .absolute(468. * u, y),
+        );
+        if let Some(owner) = kit_owner {
+            panel = panel.child(
+                p.control_tx(
+                    "inline-sampler-kit",
+                    "4 × 4 kit",
+                    88.,
+                    false,
+                    move |s, tx| {
+                        if !crate::timeline_tools::sampler_visible(s)
+                            || owner.current(s).is_none()
+                            || s.sampler.boundaries(source) != cuts
+                            || s.sampler.pad != hit.pad
+                            || !can_leave_draft(s)
+                        {
+                            return;
+                        }
+                        s.switch(Page::Sampler);
+                        if s.page == Page::Sampler {
+                            s.sampler.bank_open = true;
+                            tx.focus_when_shown(
+                                format!("sampler-bank-pad-{}", s.sampler.pad),
+                                true,
+                            );
+                        }
+                    },
+                )
+                .help("Open these cuts as a temporary pad kit to audition or print audio")
+                .press_on_return()
+                .absolute(590. * u, y),
+            );
+        }
     }
-    let info = format!(
-        "Raw source · {} frames · before fades, gain and effects",
-        source.frames
-    );
     if h >= y + 96. * u {
         panel = panel.child(
             loop_editor::view(s, p, source, &audio, w - 16. * u, h - y - 56. * u)
@@ -539,73 +788,151 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         );
     }
     if h >= y + 50. * u {
-        panel = panel.child(
-            p.label(info, 11., 550., p.dim)
-                .w(w - 16. * u)
-                .truncate()
-                .absolute(8. * u, y + 34. * u),
+        let track = &s.song.doc().tracks()[s.track];
+        let (scope, status) = if crate::timeline_tools::selection(s).is_some() {
+            ("range", "Range cuts aren’t saved")
+        } else {
+            ("clip", "Cuts & kit aren’t saved")
+        };
+        let info = format!(
+            "Original {scope} · track {:02} {} · pad {:02}",
+            s.track + 1,
+            mix_state(s, track),
+            a.pad + 1
         );
+        let line = y + 33. * u;
+        // Keep the exact, keyboard-editable frame fields above their time
+        // equivalents, without taking height from the waveform or loop editor.
+        let rate = audio.sample_rate();
+        let start = native_time(cuts[a.pad], rate);
+        let end = native_time(cuts[a.pad + 1], rate);
+        let full = w >= 1000. * u;
+        let source_x = if full { 276. } else { 168. } * u;
+        let timing = if full {
+            format!("Frames at {rate} Hz · {start} – {end}")
+        } else {
+            format!("{start} – {end}")
+        };
+        panel = panel.child(
+            p.label(timing, 11., 650., p.ink)
+                .key("inline-sampler-cut-time")
+                .w(source_x - 16. * u)
+                .truncate()
+                .help(format!("From the start of the {scope} at {rate} Hz: Start {start} (frame {}), End {end} (frame {}, exclusive).", cuts[a.pad], cuts[a.pad + 1]))
+                .absolute(8. * u, line),
+        );
+        let midi_x = source_x + 228. * u;
+        let place_x = if midi_info.is_some() { w - 142. * u } else { w };
+        let status_x = place_x - 134. * u;
+        let source_end = if midi_info.is_some() {
+            midi_x
+        } else {
+            status_x
+        };
+        if source_end >= source_x + 60. * u {
+            panel = panel.child(
+                p.label(&info, 11., 650., p.accent)
+                    .key("inline-sampler-source")
+                    .w(source_end - source_x - 8. * u)
+                    .truncate()
+                    .help(format!("{info} · {} · {} frames before fades, gain and effects. Printing and MIDI leave this clip and its mix unchanged.", track.name(), source.frames))
+                    .absolute(source_x, line),
+            );
+        }
+        panel = panel.child(
+            p.label(status, 11., 650., p.ink)
+                .key("inline-sampler-persistence")
+                .w(128. * u)
+                .truncate()
+                .help("One temporary cut draft. Save the song after placing audio or adding MIDI to keep those clips. MIDI copies timing only. Clear the ruler range to open the whole-clip kit.")
+                .absolute(status_x, line),
+        );
+        if let Some(info) = midi_info {
+            panel = panel.child(
+                p.label(&info, 11., 650., p.tokens.tracks[1])
+                    .key("sampler-midi-result")
+                    .w(status_x - midi_x - 8. * u)
+                    .truncate()
+                    .help(info)
+                    .absolute(midi_x, line),
+            );
+            panel = panel.child(
+                p.label("Place → one-shot audio", 11., 650., p.ink)
+                    .key("inline-sampler-audio")
+                    .absolute(place_x, line),
+            );
+        }
     }
+    // Keep the edit row in the existing dock height, including the widths
+    // just above the single-row and MIDI destination breakpoints.
+    let occupied = if kit {
+        678.
+    } else if w >= 820. * u {
+        584.
+    } else if wide {
+        310.
+    } else {
+        8.
+    };
+    let compact = w < (occupied + 286.) * u;
+    let actions = if compact { 124. } else { 194. };
+    let place = if compact { 66. } else { 104. };
+    let label = if compact { "Place" } else { "Place pad" };
     panel
+        .child(
+            wave::edits::undo_button(s, p, source, &audio, h - y < 130. * u)
+                .absolute(w - (actions + 86.) * u, y),
+        )
         .child(
             p.control(
                 "inline-sampler-stop",
-                "Stop pad",
-                84.,
+                if compact { "Stop" } else { "Stop pad" },
+                if compact { 52. } else { 84. },
                 a.preview.is_some(),
                 stop,
             )
+            .label("Stop pad")
             .press_on_return()
-            .absolute(w - 194. * u, y),
+            .absolute(w - actions * u, y),
         )
         .child(
-            p.control("inline-sampler-print", "Place pad", 96., false, move |s| {
-                stop(s);
-                if s.record.active()
-                    || s.performance_take.active()
-                    || s.automation.active()
-                    || crate::forge::pending(s)
-                {
-                    s.notice = "Finish the current pass or draft before placing a pad".into();
-                } else if s.session_id == session
-                    && revision == s.song.ctl.document_revision()
-                    && s.position == at
-                    && !s.playing
-                    && selected_region(s).is_ok_and(|(current, _)| current == source)
-                {
-                    let rack = s.sampler.rack();
-                    let pad = s.sampler.pad;
-                    let reverse = s.sampler.reverse;
-                    let ticks = crate::timeline_tools::selection(s).map(|r| r.start..r.end);
-                    let cuts = s.sampler.boundaries(source);
-                    s.run(|ctl| {
-                        ctl.place_sampler_cuts(
-                            source.clip,
-                            &rack?,
-                            Some(pad),
-                            cuts,
-                            reverse,
-                            Some((ticks, at)),
-                        )
-                        .map(|_| ())
-                    });
-                    if s.notice.is_empty() {
-                        s.notice =
-                            format!("Pad {} printed at tick {at} · Undo removes it", pad + 1);
+            hit.scoped("place", (s.track, at), place - 8., u, p.control_tx(
+                "inline-sampler-print",
+                label,
+                place - 8.,
+                false,
+                move |s, tx| {
+                    if tx.key_repeat() {
+                        return;
                     }
-                } else {
-                    s.notice = "Stop and check the playhead and source before placing a pad".into();
-                }
-            })
+                    if s.position != at || s.sampler.pad != hit.pad {
+                        s.notice =
+                            "Check the playhead and selected pad before placing audio".into();
+                        return;
+                    }
+                    let lane = s.track;
+                    hit.place(s, Some(lane), at);
+                },
+            )
+            .label("Place pad as one-shot audio at the playhead")
             .help(format!(
-                "Print this pad to the source track at playhead tick {at}"
+                "Print one-shot audio on the source track at tick {at}. Loop previews are excluded."
             ))
-            .press_on_return()
-            .absolute(w - 104. * u, y),
+            .press_on_return())
+            .absolute(w - place * u, y),
         )
 }
 
-fn print(s: &mut Studio, source: Source, single: bool) {
+fn print(s: &mut Studio, draft: PadDrag, single: bool) {
+    if !can_commit(s) {
+        return;
+    }
+    let source = draft.source;
+    if !draft.current_kit(s) {
+        s.notice = "Source or pad changed · check the kit before printing".into();
+        return;
+    }
+    stop(s);
     let mut printed = None;
     let rack = s.sampler.rack();
     let hit = single.then_some(s.sampler.pad);
@@ -625,15 +952,18 @@ fn print(s: &mut Studio, source: Source, single: bool) {
         s.switch(Page::Arrange);
         s.seek(s.anchor);
         if s.notice.is_empty() {
-            s.notice = "Sampler print added at track end".into();
+            s.notice = format!(
+                "Audio print at track {:02} end · original kept",
+                s.track + 1
+            );
         }
     }
 }
 
 pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     // Keep the sixteen hit targets and the five pad controls usable in a small dock.
-    let width = w.max(1040. * p.scale);
-    let height = h.max(460. * p.scale);
+    let width = w.max(880. * p.scale);
+    let height = h.max(410. * p.scale);
     let mut body = view_inner(s, p, width, height).min_w(width).min_h(height);
     if width > w {
         body = rune::row()
@@ -674,7 +1004,7 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let a = &s.sampler;
     let mut panel = el().key("slice-editor").size(w, h).fill(p.panel).child(
         p.label("SLICE SAMPLER", 14., 780., p.accent)
-            .absolute(20. * u, 20. * u),
+            .absolute(20. * u, 14. * u),
     );
     let Some((track, clip)) = s
         .song
@@ -694,11 +1024,20 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         );
     };
     let id = clip.id();
-    let name: String = format!("{}   /   {}", track.name(), clip.name())
-        .chars()
-        .take(40)
-        .collect();
-    panel = panel.child(p.label(name, 15., 650., p.dim).absolute(176. * u, 19. * u));
+    let name = format!("Source: {}", clip.name());
+    panel = panel.child(
+        p.label(&name, 14., 650., p.ink)
+            .key("sampler-source-clip")
+            .w(w - 786. * u)
+            .truncate()
+            .help(format!(
+                "{name} · track {:02} {} · {}",
+                s.track + 1,
+                track.name(),
+                mix_state(s, track)
+            ))
+            .absolute(344. * u, 14. * u),
+    );
     let (audio, range) = match s.song.ctl.sampler_region(id) {
         Ok(region) => region,
         Err(e) => {
@@ -719,76 +1058,59 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let pad = a.pad;
     let rate = audio.sample_rate();
     let pitch = (w - 36. * u) / 16.;
-    let wave_h = h - 364. * u;
-    let y = 56. * u + wave_h;
-    let edit_y = y + 36. * u;
-    for (k, name) in ["Start", "End"].iter().enumerate() {
-        let edge = pad + k;
-        let x = (20. + k as f32 * 188.) * u;
-        panel = panel.child(
-            p.label(format!("{name} {}", cuts[edge]), 12., 650., p.dim)
-                .absolute(x + 36. * u, edit_y + 6. * u),
-        );
-        for (forward, sign, offset) in [(false, "−", 0.), (true, "+", 148.)] {
-            panel = panel.child(
+    // Grow the gutters gradually so the bank never shrinks as the dock grows.
+    let extra = ((h / u - 410.) / 210.).clamp(0., 1.);
+    let edit_y = h - (210. + 40. * extra) * u;
+    let slider_y = edit_y + (33. + 13. * extra) * u;
+    let choices_y = slider_y + (40. + 6. * extra) * u;
+    let steps_y = choices_y + (33. + 3. * extra) * u;
+    let print_y = steps_y + (71. + 8. * extra) * u;
+    let y = edit_y - 36. * u;
+    let wave_h = y - 54. * u;
+    panel = panel.child(pads::switcher(s, p).absolute(152. * u, 8. * u));
+    if a.bank_open {
+        panel = panel
+            .child(
+                pads::bank(s, p, source, &audio, w - 40. * u, edit_y - 52. * u)
+                    .absolute(20. * u, 44. * u),
+            )
+            .child(
                 p.control(
-                    &format!("sampler-cut-{k}-{forward}"),
-                    sign,
-                    28.,
-                    false,
-                    move |s| {
-                        s.sampler.move_cut(source, edge, forward);
-                    },
+                    "sampler-bank-stop",
+                    "Stop pad",
+                    78.,
+                    a.bank_preview.is_some(),
+                    stop,
                 )
-                .absolute(x + offset * u, edit_y),
+                .label("Stop pad audition")
+                .press_on_return()
+                .absolute(w - 220. * u, 8. * u),
             );
-        }
     }
-    let input = audio.clone();
-    let input_range = range.clone();
+    let nudge = frame_count(a.nudge);
+    let nudge_time = native_time(a.nudge, rate);
+    let owner = wave::Binding::capture(s, source, &audio);
+    panel = wave::edits::edges(panel, s, p, source, &audio, edit_y, true);
+    let compact = w < 952. * u;
     panel = panel
         .child(
-            p.control(
-                "sampler-nudge",
-                &format!("± {} frames", a.nudge),
-                112.,
-                false,
-                |s| {
-                    s.sampler.nudge = match s.sampler.nudge {
-                        1 => 128,
-                        128 => 1024,
-                        _ => 1,
-                    };
-                },
-            )
+            p.control("sampler-nudge", &format!("Shift: {} fr", a.nudge), 112., false, |s| {
+                s.sampler.nudge = match s.sampler.nudge {
+                    1 => 128,
+                    128 => 1024,
+                    _ => 1,
+                };
+            })
+            .help(format!(
+                "Shift + arrows on Start or End: {nudge} ({nudge_time} at {rate} Hz). Cycle 1, 128 or 1024 frames."
+            ))
+            .press_on_return()
             .absolute(398. * u, edit_y),
         )
+        .child(wave::grid_buttons(s, p, &owner, true, compact).absolute(520. * u, edit_y))
         .child(
-            p.control("sampler-snap", "Snap attacks", 112., false, move |s| {
-                let left = &input.channel(0)[input_range.clone()];
-                let right = &input.channel(input.num_channels() - 1)[input_range.clone()];
-                s.sampler.cuts = Some((source, snap_attacks(left, right, rate, source.even())));
-            })
-            .absolute(520. * u, edit_y),
-        )
-        .child(
-            p.control("sampler-even", "Even cuts", 90., false, |s| {
-                s.sampler.cuts = None
-            })
-            .absolute(642. * u, edit_y),
-        )
-        .child(
-            p.label(
-                format!(
-                    "Pad {:02}  ·  {:.1} ms",
-                    pad + 1,
-                    (cuts[pad + 1] - cuts[pad]) as f64 * 1000. / f64::from(rate)
-                ),
-                12.,
-                650.,
-                p.dim,
-            )
-            .absolute(748. * u, edit_y + 6. * u),
+            wave::edits::undo_button(s, p, source, &audio, false)
+                .absolute(if compact { 664. } else { 734. } * u, edit_y),
         )
         .child(
             p.control(
@@ -798,34 +1120,44 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 a.reverse[pad],
                 move |s| s.sampler.reverse[pad] = !s.sampler.reverse[pad],
             )
+            .press_on_return()
             .absolute(w - 132. * u, edit_y),
         );
+    let duration = native_time(cuts[pad + 1] - cuts[pad], rate);
+    if w >= 1090. * u {
+        panel = panel.child(
+            p.label(format!("Pad {:02} · {duration}", pad + 1), 12., 650., p.dim)
+                .w(w - 964. * u)
+                .truncate()
+                .absolute(824. * u, edit_y + 6. * u),
+        );
+    }
     panel = panel
         .child(
             p.label(
-                format!(
-                    "PRE-GAIN     {:.3} s    /    {} Hz",
-                    frames as f64 / f64::from(rate),
-                    rate
-                ),
+                format!("PRE-GAIN · {} · {rate} Hz", native_time(frames, rate)),
                 12.,
                 650.,
                 p.dim,
             )
-            .absolute(w - 414. * u, 21. * u),
+            .key("sampler-source-time")
+            .w(202. * u)
+            .truncate()
+            .absolute(w - 430. * u, 15. * u),
         )
         .child(
             p.control(
                 "sampler-reverse",
                 "Reverse all",
-                132.,
+                114.,
                 a.reverse.iter().all(|&r| r),
                 |s| {
                     let reverse = !s.sampler.reverse.iter().all(|&r| r);
                     s.sampler.reverse.fill(reverse);
                 },
             )
-            .absolute(w - 152. * u, 14. * u),
+            .press_on_return()
+            .absolute(w - 134. * u, 8. * u),
         );
 
     for beat in 0..4 {
@@ -838,99 +1170,72 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 } else {
                     p.bg.mix(p.accent, 0.07)
                 })
-                .absolute(x, y + 164. * u),
+                .absolute(x, steps_y),
         );
     }
-    // Bound waveform work even on a long clip. Every bin is inside the
-    // exact half-open region used by the engine's slice voice.
-    for i in 0..16 {
-        let x = 20. * u + i as f32 * pitch;
-        let active = i == a.pad;
-        let start = range.start + cuts[i];
-        let n = cuts[i + 1] - cuts[i];
-        let mut wave = Shape::new();
-        let color = if active { p.accent } else { p.dim };
-        for j in 0..24 {
-            let bin = if a.reverse[i] { 23 - j } else { j };
-            let lo = start + n * bin / 24;
-            let hi = (start + n * (bin + 1) / 24).max(lo + 1);
-            let peak = (lo..hi)
-                .step_by((hi - lo).div_ceil(64))
-                .map(|k| {
-                    audio.channel(0)[k]
-                        .abs()
-                        .max(audio.channel(audio.num_channels() - 1)[k].abs())
-                })
-                .fold(0., f32::max)
-                .clamp(0.015, 1.);
-            wave = wave.rounded_rect(
-                [j as f32 * 3., 50. * (1. - peak), 2., 100. * peak],
-                0.5,
+    if !a.bank_open {
+        for i in 0..16 {
+            let x = 20. * u + i as f32 * pitch;
+            let active = i == a.pad;
+            let color = if active { p.accent } else { p.dim };
+            let wave = pads::thumbnail(
+                &audio,
+                range.start + cuts[i]..range.start + cuts[i + 1],
+                a.reverse[i],
+                24,
                 color,
             );
-        }
-        let width = pitch - 4. * u;
-        let strip_w = pitch * 16.;
-        // The interactive shell spans the full column pitch — gaps included —
-        // so a press aimed at a slice edge never falls into a dead zone. The
-        // waveform visual keeps its inset width inside.
-        panel = panel
-            .child(
-                el().size(pitch, wave_h)
-                    .key(format!("sampler-wave-{i}"))
-                    .help(format!(
-                        "Slice {:02}. Click selects the pad; drag a column edge to move its cut.",
-                        i + 1
-                    ))
-                    .absolute(x, 48. * u)
-                    .child(
-                        el().size(width, wave_h)
-                            .fill(if active {
-                                p.bg.mix(p.accent, 0.14)
-                            } else {
-                                p.bg
-                            })
-                            .child(canvas(wave.view_box(72., 100.)).size(width, wave_h)),
-                    )
-                    .on_drag(move |s: &mut Studio, d, tx| {
-                        tx.instant();
-                        if d.cancelled() {
-                            s.sampler.drag_edge = None;
-                            return;
-                        }
-                        let x = i as f32 * pitch + d.x;
-                        if d.phase == rune::Phase::Down {
-                            s.sampler.drag_edge = nearest_edge(strip_w, x, 7. * u);
-                            match s.sampler.drag_edge {
-                                // Keep the grab offset so the cut tracks the
-                                // pointer instead of jumping to it.
-                                Some(edge) => d.data = x - edge as f32 * pitch,
-                                None => s.sampler.pad = i,
-                            }
-                        }
-                        let Some(edge) = s.sampler.drag_edge else {
-                            return;
-                        };
-                        let mut cuts = s.sampler.boundaries(source);
-                        let target =
-                            ((x - d.data) / strip_w * frames as f32).round().max(0.) as usize;
-                        cuts[edge] = clamp_cut(&cuts, frames, edge, target);
-                        s.sampler.cuts = Some((source, cuts));
-                        if d.phase == rune::Phase::Up {
-                            s.sampler.drag_edge = None;
-                        }
-                    }),
-            )
-            .child(
-                p.control(
-                    &format!("sampler-pad-{i}"),
-                    &format!("{}{:02}", if a.reverse[i] { "← " } else { "" }, i + 1),
-                    width / u,
-                    active,
-                    move |s| s.sampler.pad = i,
+            let width = pitch - 4. * u;
+            let binding = owner.clone();
+            // The interactive shell spans the full column pitch — gaps included —
+            // so a press aimed at a slice edge never falls into a dead zone. The
+            // waveform visual keeps its inset width inside.
+            let help = format!(
+                "Slice {:02}. Select the pad or drag an edge to move its cut.",
+                i + 1
+            );
+            panel = panel
+                .child(
+                    el().size(pitch, wave_h)
+                        .key(format!("sampler-wave-{i}"))
+                        .help(help)
+                        .absolute(x, 44. * u)
+                        .child(
+                            el().size(width, wave_h)
+                                .fill(if active {
+                                    p.bg.mix(p.accent, 0.14)
+                                } else {
+                                    p.bg
+                                })
+                                .child(canvas(wave).size(width, wave_h)),
+                        )
+                        .on_drag(move |s: &mut Studio, d, tx| {
+                            tx.instant();
+                            wave::strip_drag(s, &binding, d, i, u);
+                        }),
                 )
-                .absolute(x, y),
-            )
+                .child(
+                    p.control(
+                        &format!("sampler-pad-{i}"),
+                        &format!("{}{:02}", if a.reverse[i] { "← " } else { "" }, i + 1),
+                        width / u,
+                        active,
+                        move |s| s.sampler.pad = i,
+                    )
+                    .help("Select this slice. Switch to the 4 × 4 kit to audition.")
+                    .press_on_return()
+                    .absolute(x, y),
+                );
+        }
+        panel = panel.child(
+            wave::strip_feedback(s, p, source, rate, pitch * 16., wave_h)
+                .absolute(20. * u, 44. * u),
+        );
+    }
+    for i in 0..16 {
+        let x = 20. * u + i as f32 * pitch;
+        let width = pitch - 4. * u;
+        panel = panel
             .child(
                 p.label(
                     format!("{:02}", i + 1),
@@ -938,7 +1243,7 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     650.,
                     if i % 4 == 0 { p.accent } else { p.dim },
                 )
-                .absolute(x + 4. * u, y + 167. * u),
+                .absolute(x + 4. * u, steps_y + 3. * u),
             )
             .child(
                 p.control(
@@ -957,80 +1262,90 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     a.steps[i].is_some_and(|v| v.pad == pad),
                     move |s| s.sampler.place(i),
                 )
-                .absolute(x, y + 190. * u),
+                .press_on_return()
+                .absolute(x, steps_y + 26. * u),
             );
         if let Some(hit) = a.steps[i] {
             panel = panel.child(
                 el().size(width * f32::from(hit.velocity) / 127., 3. * u)
                     .fill(p.accent)
-                    .absolute(x, y + 221. * u),
+                    .absolute(x, steps_y + 57. * u),
             );
         }
     }
-    if let Some(edge) = a.drag_edge {
-        panel = panel.child(
-            el().size(2., wave_h)
-                .fill(p.accent)
-                .absolute(20. * u + edge as f32 * pitch - 1., 48. * u),
-        );
-    }
-    let y = y + 40. * u;
     panel = panel.child(
         p.label(format!("PAD {:02}", pad + 1), 13., 750., p.accent)
-            .absolute(20. * u, y + 52. * u),
+            .help(format!("{duration} before tuning"))
+            .absolute(20. * u, slider_y + 10. * u),
     );
     let values = [
         format!("Pitch {:+} st", a.pitch[pad]),
         format!("Gain {:+} dB", a.gain[pad]),
         if a.decay[pad] == 0 {
-            "Full tail".into()
+            "Decay · full tail".into()
         } else {
             format!("Decay {} ms", a.decay[pad])
         },
-        format!("Swing {}%", a.swing),
+        format!("Bar swing {}%", a.swing),
         format!("Attack {} ms", a.attack[pad]),
     ];
-    let ranges = [
-        (i32::from(a.pitch[pad]), -12, 12, 1),
-        (i32::from(a.gain[pad]), -60, 6, 1),
-        (i32::from(a.decay[pad]), 0, 2000, 25),
-        (i32::from(a.swing), 0, 60, 5),
-        (i32::from(a.attack[pad]), 0, 200, 5),
-    ];
     let cell = (w / u - 110.) / values.len() as f32;
-    let rail = (cell - 80.).max(12.) * u;
+    let rail = (cell - 20.) * u;
     for (k, label) in values.iter().enumerate() {
-        let (value, lo, hi, step) = ranges[k];
+        let (value, lo, hi, step) = a.control(pad, k);
         let x = (110. + k as f32 * cell) * u;
         let ratio = (value - lo) as f32 / (hi - lo) as f32;
+        let zero = (-lo) as f32 / (hi - lo) as f32;
+        let active = a
+            .control_drag
+            .as_ref()
+            .is_some_and(|g| g.index == k && g.pad == pad);
+        let ink = if active { p.accent } else { p.ink };
+        let binding = owner.clone();
+        let edit = move |s: &mut Studio, target| {
+            if s.sampler.pad == pad
+                && s.sampler.control(pad, k).0 == value
+                && !wave::edits::busy(s)
+                && binding.current(s).is_some()
+            {
+                s.sampler.set_control(pad, k, target);
+            }
+        };
+        let nudge = edit.clone();
+        let limit = edit.clone();
+        let binding = owner.clone();
         let to_value = move |v: f64| lo + ((v - lo as f64) / step as f64).round() as i32 * step;
         let mut slider = el()
             .key(format!("sampler-slider-{k}"))
             .role("slider")
-            .label(label.to_owned())
+            .label(if k == 3 { label.clone() } else { format!("Pad {:02} {label}", pad + 1) })
+            .cursor(rune::Cursor::ResizeEw)
+            .hover_fill(p.bg.mix(p.accent, 0.07))
+            .radius(4. * u)
             .focusable(true)
             .focus_ring(2., 1., p.accent)
             .size(rail, 36. * u)
             .range_value(value as f64, lo as f64, hi as f64)
             .range_step(step as f64)
-            .help("Drag to set the value. Use arrow keys for precise steps.")
+            .help("Click the rail to set a value, or drag the readout to adjust. Hold Shift for fine adjustments. Escape cancels. Arrows step; Home and End set limits.")
             .child(
-                p.label(label, 12., 650., p.ink)
+                p.label(label, 12., 650., ink)
+                    .key(format!("sampler-value-{k}"))
                     .w(rail)
                     .truncate()
                     .absolute(0., 0.),
             )
             .child(el().size(rail, 4. * u).fill(p.grid).absolute(0., 24. * u))
             .child(
-                el().size(rail * ratio, 4. * u)
+                el().size(rail * (ratio - zero).abs(), 4. * u)
                     .fill(p.accent)
-                    .absolute(0., 24. * u),
+                    .absolute(rail * zero.min(ratio), 24. * u),
             );
         if lo < 0 {
             slider = slider.child(
                 el().size(u, 12. * u)
                     .fill(p.ink)
-                    .absolute(rail * (-lo) as f32 / (hi - lo) as f32, 20. * u),
+                    .absolute(rail * zero, 20. * u),
             );
         }
         panel = panel.child(
@@ -1038,58 +1353,84 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 .child(
                     el().size(8. * u, 12. * u)
                         .radius(3. * u)
-                        .fill(p.ink)
+                        .fill(ink)
                         .absolute((rail - 8. * u) * ratio, 20. * u),
                 )
                 .on_step(move |s: &mut Studio, d, _| {
-                    s.sampler.set_control(pad, k, value + d as i32 * step)
+                    nudge(s, value.saturating_add((d as i32).saturating_mul(step)))
                 })
-                .on_step_limit(move |s: &mut Studio, end, _| {
-                    s.sampler.set_control(pad, k, if end { hi } else { lo })
-                })
+                .on_step_limit(move |s: &mut Studio, end, _| limit(s, if end { hi } else { lo }))
                 .on_set_value(move |s: &mut Studio, v, _| {
-                    s.sampler
-                        .set_control(pad, k, to_value(v.clamp(lo as f64, hi as f64)))
+                    if v.is_finite() {
+                        edit(s, to_value(v.clamp(lo as f64, hi as f64)));
+                    }
                 })
                 .on_drag(move |s: &mut Studio, d, tx| {
+                    let fine = tx.mods().shift;
                     if d.phase == rune::Phase::Down {
-                        d.data = value as f32;
+                        if wave::edits::busy(s)
+                            || binding.current(s).is_none()
+                            || s.sampler.pad != pad
+                            || s.sampler.control(pad, k).0 != value
+                        {
+                            return;
+                        }
+                        tx.focus(format!("sampler-slider-{k}"), true);
+                        s.sampler.control_drag = Some(ControlDrag {
+                            owner: binding.clone(),
+                            pad,
+                            index: k,
+                            before: value,
+                            last: value,
+                            relative: (d.y < 16. * u || fine).then(|| {
+                                crate::precision::Drag::new(
+                                    f64::from(value - lo) / f64::from(hi - lo),
+                                    180.,
+                                )
+                            }),
+                        });
                     }
-                    let v = lo as f64 + (hi - lo) as f64 * (d.x / rail).clamp(0., 1.) as f64;
-                    s.sampler.set_control(
-                        pad,
-                        k,
-                        if d.cancelled() {
-                            d.data as i32
-                        } else {
-                            to_value(v)
-                        },
-                    );
+                    let Some(mut g) = s.sampler.control_drag.take() else {
+                        return;
+                    };
                     tx.instant();
+                    if !g.owner.same_session(s) || s.sampler.control(g.pad, g.index).0 != g.last {
+                        return;
+                    }
+                    if d.cancelled()
+                        || g.owner.current(s).is_none()
+                        || s.sampler.pad != g.pad
+                        || g.index != k
+                    {
+                        s.sampler.set_control(g.pad, g.index, g.before);
+                        return;
+                    }
+                    let pos = if let Some(drag) = &mut g.relative {
+                        drag.sample(d.dx, d.dy, fine)
+                    } else {
+                        Some(f64::from((d.x / d.w).clamp(0., 1.)))
+                    };
+                    if let Some(pos) = pos.filter(|v| v.is_finite()) {
+                        g.last = to_value(lo as f64 + (hi - lo) as f64 * pos);
+                        s.sampler.set_control(g.pad, k, g.last);
+                    }
+                    if d.phase != rune::Phase::Up {
+                        s.sampler.control_drag = Some(g);
+                    }
                 })
-                .absolute(x + 34. * u, y + 42. * u),
-        );
-        for (delta, sign, offset) in [(-1, "−", 0.), (1, "+", cell - 42.)] {
-            panel = panel.child(
-                p.control(
-                    &format!("sampler-adjust-{k}-{delta}"),
-                    sign,
-                    30.,
-                    false,
-                    move |s| s.sampler.set_control(pad, k, value + delta * step),
-                )
-                .label(format!("{label} {sign}"))
-                .absolute(x + offset * u, y + 46. * u),
-            );
-        }
-    }
-    let left = 244.;
-    {
-        panel = panel.child(
-            p.label("Tap to place · repeat to clear", 13., 650., p.dim)
-                .absolute(20. * u, y + 94. * u),
+                .absolute(x, slider_y),
         );
     }
+    let left = (w / u - 744.).min(244.);
+    let hint = if left < 226. {
+        "Edit steps"
+    } else {
+        "Tap to place · repeat to clear"
+    };
+    panel = panel.child(
+        p.label(hint, 13., 650., p.dim)
+            .absolute(20. * u, choices_y + 6. * u),
+    );
     for (j, (title, current, choices)) in [
         ("Velocity", a.velocity, [32, 64, 96, 127]),
         ("Repeats", a.repeats, [1, 2, 3, 4]),
@@ -1100,7 +1441,7 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         let x = left + j as f32 * 226.;
         panel = panel.child(
             p.label(title, 12., 650., p.dim)
-                .absolute(x * u, y + 95. * u),
+                .absolute(x * u, choices_y + 7. * u),
         );
         for (i, n) in choices.into_iter().enumerate() {
             let selected = current == n;
@@ -1109,58 +1450,236 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             } else {
                 format!("×{n}")
             };
-            panel = panel.child(p.control(&format!("sampler-choice-{j}-{n}"), &caption, 36., selected, move |s| {
-                if j == 0 { s.sampler.velocity = n; } else { s.sampler.repeats = n; }
-            }).label(format!("{title} {n}{}", if selected { ", selected" } else { "" }))
-              .help("Sets the next hit. Tap a step to place it, or tap the same hit again to clear it.")
-              .press_on_return().absolute((x + 58. + i as f32 * 39.) * u, y + 88. * u));
+            let help = if j == 0 {
+                "Sets pad audition velocity and the next step. Print pad uses full velocity."
+            } else {
+                "Sets repeats for the next step. Tap the same hit again to clear it."
+            };
+            panel = panel.child(
+                p.control(
+                    &format!("sampler-choice-{j}-{n}"),
+                    &caption,
+                    36.,
+                    selected,
+                    move |s| {
+                        if j == 0 {
+                            s.sampler.velocity = n;
+                        } else {
+                            s.sampler.repeats = n;
+                        }
+                    },
+                )
+                .label(format!(
+                    "{title} {n}{}",
+                    if selected { ", selected" } else { "" }
+                ))
+                .help(help)
+                .press_on_return()
+                .absolute((x + 58. + i as f32 * 39.) * u, choices_y),
+            );
         }
     }
+    let draft = PadDrag::capture(s, source, pad);
+    // A ruler range only applies in Arrange. Never offer to send the whole
+    // clip's cuts while the destination editor would actually use a subset.
+    let setup = crate::timeline_tools::selection(s).is_none() && !s.layout.float_editor;
+    if setup {
+        panel = panel.child(
+            p.control_tx("sampler-midi-setup", "MIDI setup…", 112., false, move |s, tx| {
+                if s.layout.float_editor
+                    || crate::timeline_tools::selection(s).is_some()
+                    || !draft.current_kit(s)
+                    || !can_leave_draft(s)
+                {
+                    return;
+                }
+                stop(s);
+                s.switch(Page::Arrange);
+                crate::timeline_tools::show(s, crate::timeline_tools::Tool::Sampler);
+                if crate::timeline_tools::sampler_visible(s) {
+                    tx.focus_when_shown("sampler-midi-target", true);
+                }
+            })
+            .help("Choose a Forge track in Arrange. Cuts → MIDI copies timing only; the kit and step pattern stay here.")
+            .press_on_return()
+            .absolute(w - 400. * u, print_y),
+        );
+    }
+    let footer_width = w - (if setup { 428. } else { 300. }) * u;
     panel
         .child(
             p.control("sampler-sequence", "In order", 88., false, |s| {
                 s.sampler.steps = ordered()
             })
-            .absolute(w - 298. * u, y + 88. * u),
+            .press_on_return()
+            .absolute(w - 298. * u, choices_y),
         )
         .child(
             p.control("sampler-flip", "Flip order", 88., false, |s| {
                 s.sampler.steps.reverse()
             })
-            .absolute(w - 202. * u, y + 88. * u),
+            .press_on_return()
+            .absolute(w - 202. * u, choices_y),
         )
         .child(
             p.control("sampler-clear", "Clear", 78., false, |s| {
                 s.sampler.steps.fill(None)
             })
-            .absolute(w - 106. * u, y + 88. * u),
+            .press_on_return()
+            .absolute(w - 106. * u, choices_y),
         )
         .child(
             p.label(
-                "Print appends a new audio clip at track end. Only printed audio is saved.",
-                13.,
+                "Cuts & kit aren’t saved · Print adds audio at track end · original kept",
+                12.,
                 600.,
+                p.ink,
+            )
+            .key("sampler-kit-result")
+            .w(footer_width)
+            .truncate()
+            .absolute(20. * u, print_y - 2. * u),
+        )
+        .child(
+            p.label(
+                "Arrange → Slice: Cuts → MIDI copies timing to Forge. No kit is linked.",
+                11.,
+                550.,
                 p.dim,
             )
-            .absolute(20. * u, y + 211. * u),
+            .key("sampler-kit-midi")
+            .w(footer_width)
+            .truncate()
+            .absolute(20. * u, print_y + 14. * u),
         )
         .child(
-            p.control("sampler-print-pad", "Print pad", 112., false, move |s| {
-                print(s, source, true)
-            })
-            .absolute(w - 272. * u, y + 203. * u),
+            draft
+                .scoped(
+                    "print-pad",
+                    s.track,
+                    112.,
+                    u,
+                    p.control("sampler-print-pad", "Print pad", 112., false, move |s| {
+                        print(s, draft, true)
+                    })
+                    .help("Append the selected pad as audio at full velocity.")
+                    .press_on_return(),
+                )
+                .absolute(w - 272. * u, print_y),
         )
         .child(
-            p.control("sampler-print-bar", "Print bar", 130., true, move |s| {
-                print(s, source, false)
-            })
-            .absolute(w - 150. * u, y + 203. * u),
+            draft
+                .scoped(
+                    "print-bar",
+                    s.track,
+                    130.,
+                    u,
+                    p.control("sampler-print-bar", "Print bar", 130., true, move |s| {
+                        print(s, draft, false)
+                    })
+                    .help("Append one bar of audio using the step velocities, repeats and swing.")
+                    .press_on_return(),
+                )
+                .absolute(w - 150. * u, print_y),
         )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_time_uses_source_rate_and_preserves_submillisecond_values() {
+        assert_eq!(native_time(60_000, 48_000), "1.250 s");
+        assert_eq!(native_time(72_000, 48_000), "1.500 s");
+        assert_eq!(native_time(1_678, 48_000), "34.958 ms");
+        assert_eq!(native_time(9_733, 48_000), "202.771 ms");
+        assert_eq!(native_time(685, 48_000), "14.271 ms");
+        assert_eq!(native_time(441, 44_100), "10.000 ms");
+        assert_eq!(native_time(1, 192_000), "0.005 ms");
+        assert_eq!(native_time(3_000_000, 8_000), "375.000 s");
+        assert_eq!(native_time(1, 0), "—");
+    }
+
+    #[test]
+    fn mounted_cut_and_loop_times_follow_native_frame_edits_at_both_sizes() -> anyhow::Result<()> {
+        fn caption(rt: &Runtime<Studio>, key: &str) -> String {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .and_then(|e| e.text)
+                .unwrap_or_else(|| panic!("missing time readout: {key}"))
+        }
+        fn step(rt: &mut Runtime<Studio>, key: &'static str) {
+            rt.update(|_, tx| tx.focus(key, true));
+            rt.frame(0.016);
+            let event = rune::KeyEvent::from(rune::Key::Right);
+            rt.key(event.clone());
+            rt.key_up(event);
+            rt.frame(0.016);
+        }
+        fn before_next(rt: &Runtime<Studio>, label: &str, next: &str) {
+            let [x, _, width, _] = rt.presented(label).unwrap().0;
+            assert!(
+                width > 0. && x + width <= rt.presented(next).unwrap().0[0],
+                "{label} overlaps {next}"
+            );
+        }
+
+        for size in [(1024., 576.), (1440., 900.)] {
+            let (_dir, mut s) = wave::journey::fixture()?;
+            let before = s.song.doc().clone();
+            // The clip starts 3,200 frames into a 32 kHz file. Cuts count
+            // from the trim; loop coordinates restart at the chosen cut.
+            s.sampler.pad = 5;
+            crate::timeline_tools::show(&mut s, crate::timeline_tools::Tool::Sampler);
+            let mut rt = Runtime::new(s, crate::view, size, Env::new(true, 1.));
+            rt.frame(0.);
+            rt.settle_all();
+            assert!(
+                caption(&rt, "inline-sampler-wave-time")
+                    .contains("900.000 ms · 28800 frames at 32000 Hz")
+            );
+            assert_eq!(
+                caption(&rt, "inline-sampler-cut-time"),
+                "Frames at 32000 Hz · 281.250 ms – 337.500 ms"
+            );
+            before_next(&rt, "inline-sampler-cut-time", "inline-sampler-source");
+            before_next(&rt, "inline-sampler-wave-time", "inline-sampler-detect");
+            step(&mut rt, "inline-sampler-start");
+            assert!(caption(&rt, "inline-sampler-cut-time").contains("281.281 ms"));
+            rt.click("inline-sampler-loop");
+            rt.frame(0.016);
+            rt.settle_all();
+            assert_eq!(caption(&rt, "loop-in-time"), "In 0.000 ms · 0 frames");
+            assert_eq!(caption(&rt, "loop-out-time"), "Out 56.219 ms · 1799 frames");
+            step(&mut rt, "loop-fade");
+            assert_eq!(
+                caption(&rt, "loop-fade-time"),
+                "Xfade 0.031 ms · 1 frame per side"
+            );
+            before_next(&rt, "loop-in-time", "loop-out");
+            before_next(&rt, "loop-out-time", "loop-fade");
+            rt.click("inline-sampler-kit");
+            rt.frame(0.016);
+            rt.settle_all();
+            assert_eq!(
+                caption(&rt, "sampler-source-time"),
+                "PRE-GAIN · 900.000 ms · 32000 Hz"
+            );
+            assert_eq!(caption(&rt, "sampler-cut-time-0"), "Start 281.281 ms");
+            assert_eq!(caption(&rt, "sampler-cut-frames-0"), "9001 frames");
+            assert_eq!(caption(&rt, "sampler-cut-time-1"), "End 337.500 ms");
+            assert_eq!(caption(&rt, "sampler-cut-frames-1"), "10800 frames");
+            for (edge, next) in ["sampler-end", "sampler-nudge"].into_iter().enumerate() {
+                before_next(&rt, &format!("sampler-cut-time-{edge}"), next);
+                before_next(&rt, &format!("sampler-cut-frames-{edge}"), next);
+            }
+            assert!(rt.state.null && rt.state.sampler.pending.is_none());
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        }
+        Ok(())
+    }
 
     #[test]
     fn nearest_edge_only_grabs_within_tolerance_of_a_column_boundary() {
@@ -1267,16 +1786,20 @@ mod tests {
     use std::path::Path;
 
     fn studio_runtime() -> anyhow::Result<Runtime<Studio>> {
+        sized_runtime::<1100, 620>()
+    }
+
+    fn sized_runtime<const W: usize, const H: usize>() -> anyhow::Result<Runtime<Studio>> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/night-market/Night Market.rizz.json");
         let song = crate::Score::load(&path, true)?;
         Ok(Runtime::new(
             Studio::new(song),
             |s, _: &mut Cx<Studio>| {
-                let p = Palette::new(s.style, 1100., 620., 1.);
-                view(s, &p, 1100., 620.)
+                let p = Palette::new(s.style, W as f32, H as f32, 1.);
+                view(s, &p, W as f32, H as f32)
             },
-            (1100., 620.),
+            (W as f32, H as f32),
             Env::new(true, 1.),
         ))
     }
@@ -1311,6 +1834,325 @@ mod tests {
             offset: range.start,
             frames: range.len(),
         })
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn compact_edges_pointer_and_tab() -> anyhow::Result<()> {
+        use crate::journey::compact::{WINDOWS, press, settle, tab, wheel};
+        for keyboard in [false, true] {
+            for (size, scale) in WINDOWS {
+                let (_dir, mut s) = wave::journey::fixture()?;
+                s.switch(Page::Sampler);
+                let doc = s.song.doc().clone();
+                let depth = s.song.ctl.undo_stack().undo_len();
+                let mut rt = crate::journey::compact::mount(s, size, scale);
+                settle(&mut rt);
+                let activate = |rt: &mut Runtime<Studio>, name| {
+                    if keyboard {
+                        tab(rt, name);
+                        let event = rune::KeyEvent::from(rune::Key::Enter);
+                        rt.key(event.clone());
+                        rt.key_up(event);
+                        settle(rt);
+                    } else {
+                        press(rt, name);
+                    }
+                };
+                if !keyboard {
+                    wheel(&mut rt, 200., 200., -180., 0.);
+                }
+                activate(&mut rt, "sampler-pad-15");
+                assert_eq!(rt.state.sampler.pad, 15);
+                activate(&mut rt, "sampler-reverse-pad");
+                assert!(rt.state.sampler.reverse[15] && !rt.state.sampler.reverse[14]);
+                activate(&mut rt, "sampler-reverse");
+                assert!(rt.state.sampler.reverse.iter().all(|v| *v));
+                if !keyboard {
+                    wheel(&mut rt, 200., 200., 0., -200.);
+                }
+                activate(&mut rt, "sampler-flip");
+                assert_eq!(rt.state.sampler.steps[0].unwrap().pad, 15);
+                activate(&mut rt, "sampler-sequence");
+                assert_eq!(rt.state.sampler.steps[0].unwrap().pad, 0);
+                activate(&mut rt, "sampler-clear");
+                assert!(rt.state.sampler.steps.iter().all(Option::is_none));
+                activate(&mut rt, "sampler-step-15");
+                assert_eq!(rt.state.sampler.steps[15].unwrap().pad, 15);
+                assert!(rt.state.sampler.steps[..15].iter().all(Option::is_none));
+                if keyboard {
+                    tab(&mut rt, "sampler-print-bar");
+                    let esc = rune::KeyEvent::from(rune::Key::Escape);
+                    rt.key(esc.clone());
+                    rt.key_up(esc);
+                    settle(&mut rt);
+                    assert_eq!(rt.state.sampler.pad, 15);
+                    assert!(rt.state.page == Page::Arrange);
+                    rt.state.switch(Page::Sampler);
+                    settle(&mut rt);
+                }
+                assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+                // 32 kHz at 120 BPM: two seconds per bar, 28,800 trimmed
+                // frames divided evenly among sixteen pads.
+                for (name, frames) in [("sampler-print-bar", 64_000), ("sampler-print-pad", 1800)] {
+                    if name == "sampler-print-pad" {
+                        rt.state.song.reindex();
+                        rt.state.select_clip(0, 0);
+                        rt.state.switch(Page::Sampler);
+                        settle(&mut rt);
+                        if !keyboard {
+                            wheel(&mut rt, 200., 200., -180., 0.);
+                            wheel(&mut rt, 200., 200., 0., -200.);
+                        }
+                    }
+                    activate(&mut rt, name);
+                    assert_eq!(
+                        rt.state.song.doc().tracks()[0].clips().len(),
+                        2,
+                        "{}",
+                        rt.state.notice
+                    );
+                    let clips = rt.state.song.doc().tracks()[0].clips();
+                    assert_eq!(rt.state.selected().unwrap().id(), clips[1].id());
+                    assert_ne!(clips[1].media(), clips[0].media());
+                    let pcm = rt.state.song.ctl.native_audio(clips[1].media()).unwrap();
+                    assert_eq!(pcm.frames(), frames, "{name}");
+                    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+                    assert!(rt.state.song.ctl.undo()?);
+                    assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn bank_plays_and_shares_the_strip_draft_at_both_heights() -> anyhow::Result<()> {
+        for build in [sized_runtime::<1024, 418>, sized_runtime::<1440, 742>] {
+            let mut rt = build()?;
+            assert!(select_audio_clip(&mut rt.state));
+            rt.state.switch(Page::Sampler);
+            let before = rt.state.song.doc().clone();
+            let src = source(&rt.state)?;
+            rt.frame(0.);
+            rt.click("sampler-pad-5");
+            rt.frame(0.016);
+            rt.click("sampler-start");
+            rt.frame(0.016);
+            let nudge = rune::KeyEvent {
+                key: rune::Key::Right,
+                mods: rune::Mods::SHIFT,
+            };
+            rt.key(nudge.clone());
+            rt.key_up(nudge);
+            rt.frame(0.016);
+            assert_eq!(
+                rt.state.sampler.boundaries(src)[5],
+                (src.even()[5] + 128).min(src.even()[6] - 1)
+            );
+            for key in [
+                "sampler-reverse-pad",
+                "sampler-choice-0-64",
+                "sampler-step-0",
+                "sampler-view-bank",
+            ] {
+                rt.click(key);
+                rt.frame(0.016);
+            }
+            let cuts = rt.state.sampler.boundaries(src);
+            assert!(rt.find("sampler-wave-5").is_none());
+            let (first_x, first_y) = rt.find("sampler-bank-pad-0").unwrap();
+            let (last_x, last_y) = rt.find("sampler-bank-pad-15").unwrap();
+            assert!(last_x > first_x && last_y > first_y);
+            for i in 0..16 {
+                let (x, y) = rt.find(&format!("sampler-bank-pad-{i}")).unwrap();
+                let expected_x = first_x + (i % 4) as f32 * (last_x - first_x) / 3.;
+                let expected_y = first_y + (i / 4) as f32 * (last_y - first_y) / 3.;
+                assert!((x - expected_x).abs() < 2. && (y - expected_y).abs() < 2.);
+            }
+            rt.click("sampler-bank-pad-5");
+            rt.frame(0.016);
+            let draft = &rt.state.sampler;
+            assert_eq!(draft.pending.as_ref().unwrap().frames(), cuts[6] - cuts[5]);
+            assert!(draft.reverse[5] && draft.bank_preview.is_some());
+            rt.click("sampler-bank-stop");
+            rt.frame(0.016);
+            assert!(rt.state.sampler.pending.is_none());
+            rt.click("sampler-bank-pad-15");
+            rt.frame(0.016);
+            assert_eq!(rt.state.sampler.pad, 15);
+            rt.click("sampler-view-strip");
+            rt.frame(0.016);
+            let draft = &rt.state.sampler;
+            assert!(draft.pending.is_none() && draft.bank_preview.is_none());
+            assert!(draft.reverse[5] && draft.pad == 15);
+            assert_eq!(draft.boundaries(src), cuts);
+            let step = draft.steps[0].unwrap();
+            assert_eq!((step.pad, step.velocity), (5, 64));
+            assert!(rt.find("sampler-wave-15").is_some());
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn bank_velocity_scales_the_render_and_a_stale_hit_is_revoked() -> anyhow::Result<()> {
+        let (_dir, mut rt) = wave::journey::mounted::<960, 280>()?;
+        let s = &mut rt.state;
+        s.switch(Page::Sampler);
+        s.sampler.bank_open = true;
+        let src = source(s)?;
+        audition(s, src, 0);
+        let full = s.sampler.pending.clone().unwrap();
+        assert!(full.channel(0)[900] > 0.);
+        s.sampler.velocity = 32;
+        audition(s, src, 0);
+        let quiet = s.sampler.pending.as_ref().unwrap();
+        assert!((quiet.channel(0)[900] / full.channel(0)[900] - 32. / 127.).abs() < 1e-6);
+        let hit = s.sampler.bank_preview.unwrap();
+        assert!(pads::current(s, hit));
+        s.sampler.move_cut(src, 1, true);
+        assert!(!pads::current(s, hit));
+        assert!(commit_preview(s, &mut rune::Tx::default(), false));
+        assert!(s.sampler.preview.is_none() && s.sampler.bank_preview.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn cuts_to_midi_rejects_stale_destination_and_queued_play_before_telemetry()
+    -> anyhow::Result<()> {
+        let (_dir, mut rt) = wave::journey::mounted::<820, 100>()?;
+        let first = rt.state.song.ctl.add_live_forge_track("Ballast")?;
+        let second = rt.state.song.ctl.add_live_forge_track("Ballast")?;
+        // Rebuild the initially targetless control before sending pointer events.
+        rt.update(|s, _| {
+            s.song.reindex();
+            s.position = 15_360;
+        });
+        rt.frame(0.016);
+        let before = rt.state.song.doc().clone();
+        let revision = rt.state.song.ctl.document_revision();
+        let undo = rt.state.song.ctl.undo_stack().undo_len();
+        let (x, y) = rt.find("sampler-midi-groove").unwrap();
+        // Change the destination while the implicit first-track button is
+        // still mounted. Neither track should receive this stale activation.
+        rt.pointer_down(x, y);
+        rt.state.sampler.groove_track = Some(second);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        assert!(
+            rt.state.notice.contains("destination changed"),
+            "{}",
+            rt.state.notice
+        );
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        rt.pointer_down(x, y);
+        rt.update(|s, _| s.sampler.groove_track = Some(first));
+        rt.frame(0.016);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        assert!(
+            Arc::ptr_eq(&before, rt.state.song.doc()),
+            "retargeted after redraw"
+        );
+        rt.update(|s, _| s.sampler.groove_track = Some(second));
+        rt.frame(0.016);
+        rt.state.song.ctl.play()?;
+        assert!(rt.state.song.ctl.playback_pending_or_active() && !rt.state.playing);
+        rt.click("sampler-midi-groove");
+        rt.frame(0.016);
+        assert!(
+            rt.state.notice.contains("Stop and recheck"),
+            "{}",
+            rt.state.notice
+        );
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo);
+        assert!(rt.state.song.doc().track(first).unwrap().clips().is_empty());
+        assert!(
+            rt.state
+                .song
+                .doc()
+                .track(second)
+                .unwrap()
+                .clips()
+                .is_empty()
+        );
+        rt.state.song.ctl.stop()?;
+        Ok(())
+    }
+
+    #[test]
+    fn cuts_to_midi_uses_current_forge_target_and_preserves_native_lead_and_edges()
+    -> anyhow::Result<()> {
+        let (_dir, mut s) = wave::journey::fixture()?;
+        let first = s.song.ctl.add_live_forge_track("Ballast")?;
+        let second = s.song.ctl.add_live_forge_track("Ballast")?;
+        s.song.reindex();
+        let (src, _) = selected_region(&s)?;
+        let mut cuts = src.even();
+        cuts[..3].copy_from_slice(&[73, 1593, 4703]);
+        s.sampler.cuts = Some((src, cuts));
+        s.position = 15_360;
+        let mut rt = Runtime::new(s, crate::view, (1280., 720.), Env::new(true, 1.));
+        rt.frame(0.);
+        rt.click("arrange-slice");
+        rt.frame(0.25);
+        let before = rt.state.song.doc().clone();
+        let undo = rt.state.song.ctl.undo_stack().undo_len();
+        rt.click("sampler-midi-target");
+        rt.frame(0.016);
+        assert_eq!(rt.state.sampler.groove_track, Some(second));
+        rt.click("sampler-midi-groove");
+        rt.frame(0.016);
+        rt.settle_all();
+        assert!(
+            rt.state
+                .notice
+                .contains("no kit linked · original 01 unmuted"),
+            "{}",
+            rt.state.notice
+        );
+        let doc = rt.state.song.doc();
+        assert!(doc.track(first).unwrap().clips().is_empty());
+        assert_eq!(doc.tracks()[0].clips(), before.tracks()[0].clips());
+        let lane = doc.track(second).unwrap();
+        let clip = &lane.clips()[0];
+        assert_eq!(clip.start().get(), 15_360);
+        assert_eq!(rt.state.selected().unwrap().id(), clip.id());
+        assert_eq!(rt.state.position, 15_360);
+        assert!(rt.state.page == Page::Arrange);
+        assert!(!crate::timeline_tools::mounted(&rt.state));
+        assert!(rt.find("arrangement").is_some() && rt.find("notes-grid").is_some());
+        assert_eq!(rt.presented_focus_key(), Some("notes-grid"));
+        let notes = crate::Controller::editable_midi_grid(lane, clip)?.notes;
+        assert_eq!(notes.len(), 16);
+        // 32 kHz, 120 BPM: the three native edges land at ticks 4, 96, 282.
+        assert_eq!(
+            (notes[0].key, notes[0].start, notes[0].duration),
+            (60, 4, 92)
+        );
+        assert_eq!(
+            (notes[1].key, notes[1].start, notes[1].duration),
+            (61, 96, 186)
+        );
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo + 1);
+        // Edit from the transferred focus, without clicking into the roll.
+        let recorded = doc.clone();
+        for key in [rune::Key::End, rune::Key::Delete] {
+            rt.key(rune::KeyEvent::from(key.clone()));
+            rt.key_up(rune::KeyEvent::from(key));
+            rt.frame(0.016);
+        }
+        let edited = rt.state.song.doc().track(second).unwrap();
+        let remaining = crate::Controller::editable_midi_grid(edited, &edited.clips()[0])?;
+        assert_eq!(remaining.notes, notes[..15]);
+        rt.state.undo();
+        assert!(Arc::ptr_eq(&recorded, rt.state.song.doc()));
+        rt.state.undo();
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
     }
 
     #[test]
@@ -1395,7 +2237,8 @@ mod tests {
         rt.frame(0.016);
         assert_eq!(rt.state.sampler.pad, 5);
         assert_eq!(
-            rt.state.sampler.drag_edge, None,
+            rt.state.sampler.wave.edge(),
+            None,
             "a mid-column press grabs no edge"
         );
         Ok(())
@@ -1405,6 +2248,7 @@ mod tests {
     fn dragging_a_column_edge_moves_the_cut_and_clamps_at_neighbors() -> anyhow::Result<()> {
         let mut rt = studio_runtime()?;
         assert!(select_audio_clip(&mut rt.state), "fixture has audio");
+        rt.state.switch(Page::Sampler);
         rt.frame(0.0);
         let src = source(&rt.state)?;
         let even = src.even();
@@ -1413,14 +2257,17 @@ mod tests {
         rt.pointer_down(press.0, press.1);
         rt.frame(0.016);
         assert_eq!(
-            rt.state.sampler.drag_edge,
+            rt.state.sampler.wave.edge(),
             Some(5),
             "pressing the boundary grabs edge 5"
         );
         assert_eq!(rt.state.sampler.pad, 0, "edge grabs never reselect the pad");
+        let marker = rt.presented("sampler-live-marker").unwrap().0[0];
         // Dragging right moves the cut with the pointer.
         rt.pointer_move(press.0 + 40., press.1);
         rt.frame(0.016);
+        let moved_marker = rt.presented("sampler-live-marker").unwrap().0[0];
+        assert!((moved_marker - marker - 40.).abs() < 2.);
         let moved = rt.state.sampler.boundaries(src)[5];
         assert!(
             moved > even[5],
@@ -1436,11 +2283,24 @@ mod tests {
         );
         rt.pointer_up(press.0 + 4000., press.1);
         rt.frame(0.016);
-        assert_eq!(rt.state.sampler.drag_edge, None, "release frees the edge");
+        assert_eq!(rt.state.sampler.wave.edge(), None, "release frees the edge");
         assert!(
             rt.state.sampler.cuts.is_some(),
             "the trim persists as a draft"
         );
+        let trimmed = rt.state.sampler.boundaries(src);
+        rt.pointer_down(press.0, press.1);
+        rt.frame(0.016);
+        assert_eq!(rt.state.sampler.boundaries(src), trimmed);
+        rt.pointer_move(press.0 - 30., press.1);
+        rt.frame(0.016);
+        assert!(rt.state.sampler.boundaries(src)[5] < trimmed[5]);
+        rt.cancel_pointer();
+        rt.frame(0.016);
+        assert_eq!(rt.state.sampler.boundaries(src), trimmed);
+        rt.click("sampler-undo");
+        rt.frame(0.016);
+        assert_eq!(rt.state.sampler.boundaries(src), even);
         Ok(())
     }
 }

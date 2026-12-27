@@ -122,6 +122,8 @@ mod performance_capture;
 mod performance_take;
 #[path = "../studio/plugins.rs"]
 mod plugins;
+#[path = "../studio/precision.rs"]
+mod precision;
 #[cfg(any(test, feature = "workspace-experimental"))]
 #[path = "../studio/presentation.rs"]
 mod presentation;
@@ -237,6 +239,7 @@ pub struct Studio {
     anchor: i64,
     first: usize,
     visible_rows: Cell<usize>,
+    lane_height: art::LaneHeight,
     scroll_remainder: f32,
     left: f32,
     zoom: usize,
@@ -276,6 +279,7 @@ pub struct Studio {
     stopped_seek: Option<i64>,
     follow: bool,
     master: [Live<[f32; 2]>; 2],
+    lane_meters: art::channel::Meters,
     meter_width: Cell<f32>,
     lost: bool,
     null: bool,
@@ -600,7 +604,7 @@ pub(crate) fn reapply_remembered_output(s: &mut Studio) {
     }
 }
 
-const SILENT_NOTICE: &str = "Silent driver · no speaker output — Settings → Retry output";
+const SILENT_NOTICE: &str = "To hear your project, open Settings → Retry output";
 
 impl Studio {
     fn new(mut song: Score) -> Self {
@@ -691,6 +695,7 @@ impl Studio {
             clip,
             first: 0,
             visible_rows: Cell::new(1),
+            lane_height: Default::default(),
             scroll_remainder: 0.,
             left: 0.,
             zoom: 1,
@@ -723,6 +728,7 @@ impl Studio {
             stopped_seek: None,
             follow: true,
             master: std::array::from_fn(|_| Live::new([-512., 0.])),
+            lane_meters: Default::default(),
             meter_width: Cell::default(),
             lost: false,
             null,
@@ -758,6 +764,17 @@ impl Studio {
     }
 
     fn run(&mut self, cmd: impl FnOnce(&mut Controller) -> anyhow::Result<()>) {
+        // The direct instrument take owns its original document revision.
+        // Even an Undo back to the same snapshot would invalidate Keep.
+        if self.performance_take.active() {
+            self.notice = "Keep or discard the MIDI take before editing the project".into();
+            return;
+        }
+        self.run_controller(cmd);
+    }
+
+    // Only transport and the validated take commit may bypass the edit guard.
+    fn run_controller(&mut self, cmd: impl FnOnce(&mut Controller) -> anyhow::Result<()>) {
         mix::cancel_gestures(self);
         self.link.local();
         let lane_before = self.track;
@@ -845,7 +862,7 @@ impl Studio {
     }
 
     fn seek(&mut self, tick: i64) {
-        self.run(|ctl| ctl.seek(tick));
+        self.run_controller(|ctl| ctl.seek(tick));
         if self.notice.is_empty() && (!self.playing || self.stopped_seek.is_some()) {
             self.project_stopped_seek(tick);
         }
@@ -859,7 +876,7 @@ impl Studio {
 
     fn stop_at(&mut self, tick: i64) {
         let mut stopped = false;
-        self.run(|c| {
+        self.run_controller(|c| {
             c.stop()?;
             stopped = true;
             c.seek(tick)
@@ -912,7 +929,7 @@ impl Studio {
         sampler::stop(self);
         if self.playing {
             typing::cancel(self);
-            self.run(Controller::stop);
+            self.run_controller(Controller::stop);
             #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
             self.clear_grain_gate();
             if self.notice.is_empty() {
@@ -1144,6 +1161,7 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
         tx.set_title(title);
     }
     finished |= output::poll(s, tx);
+    finished |= fx::exact::poll(s, tx);
     finished |= link::poll(s, tx);
     finished |= takes::poll(s);
     finished |= plugins::poll(s, tx);
@@ -1216,9 +1234,9 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
     timeline_tools::retire_hidden(s);
     finished |= browser::commit_preview(s, tx, allowed);
     finished |= takes::commit_preview(s, allowed);
-    let pad_allowed = allowed && timeline_tools::sampler_visible(s);
-    finished |= sampler::commit_preview(s, tx, pad_allowed);
-    forge::poll_audition(s, tx, info.as_ref());
+    // Sampler checks its own surface, selection and snapshot at publication.
+    finished |= sampler::commit_preview(s, tx, allowed);
+    finished |= forge::poll_audition_redraw(s, tx, info.as_ref());
     match info {
         Some(info) => publish_transport(s, info, finished, tx),
         None => finished,
@@ -1244,6 +1262,7 @@ fn publish_transport(
     tx: &mut Tx,
 ) -> bool {
     mix::measure(s, Some(&info));
+    s.lane_meters.publish(&info);
     if info.device_lost || info.status.fault_reset {
         revoke_previews(s);
         typing::cancel(s);
@@ -1484,7 +1503,6 @@ fn zone_spring() -> rune::Spring {
 /// Presentation only. Never drain meters or infer playback from a pending command.
 struct PlaybackStatus<'a> {
     frame: Option<&'a rizzdaw_rune::controller::Telemetry>,
-    output: &'a str,
     output_detail: &'a str,
     compact: &'static str,
     transport: &'static str,
@@ -1499,21 +1517,13 @@ impl Studio {
                 .as_ref()
                 .is_some_and(|f| f.device_lost || f.status.fault_reset);
         let frame = self.frame.as_ref().filter(|_| !lost);
-        let (output, output_detail, compact) = if lost {
-            (
-                "Unavailable",
-                "Unavailable · Settings → Retry output",
-                "Output lost",
-            )
+        let (output_detail, compact) = if lost {
+            ("Unavailable · Settings → Retry output", "Output lost")
         } else if frame.map_or(self.null, |f| f.null_audio) {
-            (
-                "Silent driver",
-                "Silent driver · Settings → Retry output",
-                "NULL AUDIO",
-            )
+            ("Silent driver · Settings → Retry output", "Output off")
         } else {
             let name = self.song.ctl.output_name();
-            (name, name, "Device")
+            (name, "Audio out")
         };
         let transport = match frame {
             None => "Unknown",
@@ -1535,7 +1545,6 @@ impl Studio {
         };
         PlaybackStatus {
             frame,
-            output,
             output_detail,
             compact,
             transport,
@@ -1645,6 +1654,14 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                     tx.instant();
                     return true;
                 }
+                if fx::exact::escape(s, tx) {
+                    return true;
+                }
+                if fx::dragging_parameter(s) || forge::dragging_parameter(s) {
+                    tx.cancel_pointer();
+                    tx.instant();
+                    return true;
+                }
                 if forge::cancel_entry(s, tx) {
                     // An open exact-entry box is the innermost transient: Escape
                     // cancels the entry, not the page or the draft session.
@@ -1690,6 +1707,9 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                 if notes::dismiss_entry(s, tx) {
                     return true;
                 }
+                if fx::library_escape(s, tx) {
+                    return true;
+                }
                 // Keep the range ahead of the workspace navigator and drag in
                 // every feature set.
                 if automation::range::escape(s, tx) {
@@ -1697,6 +1717,12 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
                 }
                 #[cfg(feature = "workspace-experimental")]
                 if automation::navigator_escape(s, tx) {
+                    return true;
+                }
+                #[cfg(feature = "workspace-experimental")]
+                if workspace::mounted(s, workspace::Panel::Grains)
+                    && grain_panel::dismiss_replacement(s, tx)
+                {
                     return true;
                 }
                 #[cfg(feature = "workspace-experimental")]
@@ -1733,7 +1759,7 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
         let top = top + strip;
         let avail = (avail - strip).max(1.);
         let bottom = if home && bottom > 0. {
-            s.layout.bottom_height(scale, avail)
+            bottom::visible_height(s, scale, avail)
         } else {
             bottom
         };
@@ -1819,40 +1845,27 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
         commands::shortcut("Ctrl+1  Arrange     Ctrl+2  Mixer     Ctrl+3  Devices     Ctrl+4  Edit     Esc  Return to arrangement").into_owned()
     } else {
         format!(
-            "{} tracks    /    {} clips    /    {} Hz engine    /    {} verified waveforms      ·      Arrows  Select      Enter  Seek      Space  Play / stop      Esc  Arrangement",
+            "{} tracks   ·   {} clips       Arrows  Select      Enter  Seek      Space  Play / stop",
             song.doc().tracks().len(),
-            song.clips,
-            song.ctl.render_rate(),
-            song.peaks.len()
+            song.clips
         )
     };
-    // The footer is one-line chrome, not two absolutely positioned strings
-    // racing each other. Reserve the right-hand status lane before truncating
-    // the message; at genuinely narrow widths the link half of the status
-    // drops away first, then the lane itself.
-    let compact_status = w < 850. * scale;
+    // Preserve room for errors and hints. Manual project paths are available
+    // on demand, with the same keyboard toolbar and modal return target.
     let show_status = w >= 420. * scale;
-    let status_w = if compact_status { 195. } else { 400. } * scale;
-    let status_x = w - status_w - 10. * scale;
-    let text_right = if show_status {
-        status_x - 14. * scale
-    } else {
-        w - 10. * scale
-    };
-    let paths_fit = text_right >= 360. * scale;
-    let path_x = if paths_fit {
-        text_right - 218. * scale
-    } else {
-        text_right
-    };
-    let footer_text_w = (path_x - 24. * scale).max(24. * scale);
+    let paths_fit = w >= 600. * scale;
+    let expanded = paths_fit && s.project_path.show_paths;
+    let toggle_x = w - if paths_fit { 96. } else { 10. } * scale;
+    let path_x = toggle_x - if expanded { 224. } else { 0. } * scale;
+    let status_x = path_x - if show_status { 158. } else { 0. } * scale;
+    let footer_text_w = (status_x - 24. * scale).max(24. * scale);
     let mut footer_el = el()
         .absolute(0.0, h - footer)
         .size(w, footer)
         .fill(palette.panel)
         .child(
             palette
-                .label(&footer_text, 11., 500., palette.dim)
+                .label(&footer_text, 12., 500., palette.dim)
                 .key("footer-message")
                 .label(footer_text.clone())
                 .size(footer_text_w, 15. * scale)
@@ -1867,48 +1880,60 @@ fn view(s: &Studio, cx: &mut Cx<Studio>) -> El {
             "Output: {}. Transport: {}. Selected track: {} (Mixer). {link}. F12: engine snapshot and peak levels.",
             playback.output_detail, playback.transport, playback.mix
         );
-        // Keep transport and Link readable even for long hardware names.
-        let (output_w, output, context) = if compact_status {
-            (
-                78.,
-                playback.compact.to_owned(),
-                format!("{}  /  F12 audio", playback.transport),
-            )
+        let context = if s.saving.is_some() {
+            "Saving…"
+        } else if s.song.ctl.undo_stack().is_dirty() || s.song.ctl.plugin_changes_pending() {
+            "Unsaved"
+        } else if playback.frame.is_some() {
+            playback.transport
         } else {
-            (
-                158.,
-                format!("Output: {}", playback.output),
-                format!("{}  /  {link}  /  F12 audio", playback.transport),
-            )
+            ""
         };
-        let context_x = (output_w + 4.) * scale;
+        let ink = if s.lost
+            || s.frame
+                .as_ref()
+                .is_some_and(|f| f.device_lost || f.status.fault_reset)
+        {
+            palette.tokens.danger
+        } else if playback.frame.map_or(s.null, |f| f.null_audio) {
+            palette.tokens.warning
+        } else {
+            palette.accent
+        };
         footer_el = footer_el
             .child(
                 palette
-                    .label(output, 10., 650., palette.accent)
+                    .label(playback.compact, 11.5, 650., ink)
                     .key("footer-status")
                     .role("status")
                     .label(detail.clone())
                     .help(detail.clone())
-                    .size(output_w * scale, 14. * scale)
+                    .size(78. * scale, 15. * scale)
                     .truncate()
                     .absolute(status_x, 7. * scale),
             )
             .child(
                 palette
-                    .label(context, 10., 650., palette.accent)
+                    .label(context, 11.5, 650., palette.ink)
                     .key("footer-transport")
                     .help(detail)
-                    .size(status_w - context_x, 14. * scale)
+                    .size(70. * scale, 15. * scale)
                     .truncate()
-                    .absolute(status_x + context_x, 7. * scale),
+                    .absolute(status_x + 80. * scale, 7. * scale),
             );
     }
-    if paths_fit {
+    if expanded {
         footer_el = footer_el.child(
             s.project_path
                 .footer(&palette)
                 .absolute(path_x, 2.5 * scale),
+        );
+    }
+    if paths_fit {
+        footer_el = footer_el.child(
+            s.project_path
+                .disclosure(&palette)
+                .absolute(toggle_x, 2.5 * scale),
         );
     }
     tree = tree.child(footer_el);
@@ -2031,7 +2056,16 @@ pub(crate) fn studio_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) ->
         rune::Key::Command('j') if matches!(s.page, Page::Arrange | Page::Edit | Page::Bounce) => {
             bounce::consolidate(s)
         }
-        rune::Key::Command('2') => bottom::select(s, layout::BottomTab::Mixer),
+        rune::Key::Command('2') => {
+            bottom::select(s, layout::BottomTab::Mixer);
+            #[cfg(feature = "workspace-experimental")]
+            if s.bottom_tab_visible(layout::BottomTab::Mixer)
+                && !float::Panel::Mixer.floated(s)
+                && mix::can_focus_bank(s, tx)
+            {
+                tx.focus_when_shown("mix-bank", true);
+            }
+        }
         rune::Key::Command('3') => bottom::select(s, layout::BottomTab::Devices),
         rune::Key::Command('7') => s.toggle_browser(tx),
         rune::Key::Command('9') => s.switch(Page::Routing),
@@ -2079,7 +2113,8 @@ pub(crate) fn studio_key_capture(s: &mut Studio, event: &rune::KeyEvent, tx: &mu
     if !s.project_path.active()
         && (output::capture_path_key(s, event, tx)
             || browser::import::capture_path_key(s, event, tx)
-            || mix::capture_entry_key(s, event, tx))
+            || mix::capture_entry_key(s, event, tx)
+            || fx::exact::capture(s, event, tx))
     {
         return true;
     }
@@ -2108,7 +2143,9 @@ pub(crate) fn studio_key_capture(s: &mut Studio, event: &rune::KeyEvent, tx: &mu
             if tx.key_repeat() {
                 return true;
             }
-            if event.mods.shift {
+            if s.performance_take.recording() {
+                performance_take::stop_for_review(s, tx);
+            } else if event.mods.shift {
                 s.toggle();
             } else {
                 s.play_stop();
@@ -2527,7 +2564,12 @@ fn studio_input(mut spec: AppSpec<Studio>, state: Studio) -> rune::App<Studio> {
         .on_key_up_capture(|s, event, tx| {
             forge::keybed::physical_up(s, event, tx) || typing::up(s, event, tx)
         })
-        .on_focus(|s, focused, _| typing::focus(s, focused))
+        .on_focus(|s, focused, tx| {
+            if !focused {
+                fx::exact::blur(s, tx);
+            }
+            typing::focus(s, focused);
+        })
         .modifier_keys()
 }
 

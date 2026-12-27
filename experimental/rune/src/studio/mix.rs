@@ -2,6 +2,7 @@
 //! this module owns gesture state, exact-entry drafts and meter ballistics.
 use super::{Studio, Style};
 use rizz_core::edit::{EditCommand, TrackMix};
+use rizz_core::engine_api::{MeterFrame, MeterTarget};
 use rizz_core::{Db, Track, TrackId};
 use rizz_engine::mix::v2;
 use rizzdaw_rune::{
@@ -68,10 +69,18 @@ const WORKSPACE: bool = cfg!(feature = "workspace-experimental");
 
 const MICRO: TextStyle = TextStyle::new(9.0, 600.0).mono().lh(11.0);
 const SMALL_NUMBER: TextStyle = TextStyle::new(11.0, 600.0).mono().lh(14.0);
+const STRIP_LABEL: TextStyle = TextStyle::new(14.0, 600.0).lh(16.0);
+const STRIP_VALUE: TextStyle = TextStyle::new(14.0, 600.0).mono().lh(16.0);
+const STRIP_META: TextStyle = TextStyle::new(11.0, 550.0).lh(14.0);
 const HEADER_H: f32 = 52.0;
+const BANK_GUTTER: f32 = 12.;
+const MIN_BANK_SLOTS: usize = 6;
+const MAX_FLEX_SLOTS: usize = 8;
+const NAME_X: f32 = 12.;
+const BADGE_RIGHT: f32 = 32.;
 const PAN_Y: f32 = 55.0;
 const PAN_H: f32 = 44.0;
-const PAN_DRAG: &str = "Drag vertically: up for right, down for left. Shift for fine control. Wheel with Mixer focused. Double-click or Ctrl-click to reset. Page Up/Down to step; Enter to type.";
+const PAN_DRAG: &str = "Drag left or right. Hold Shift for 10× finer movement. Click to focus for wheel steps. Double-click or Ctrl-click for centre. Page Up/Down to step; Enter to type.";
 const PAN_TYPE: &str = "Click or press Enter to type pan: -0.25 = 25L, +0.25 = 25R, 0 to reset. Page Up/Down to adjust; Shift for fine steps.";
 const PAN_OFFLINE: &str = "Pan unavailable · reconnect audio in Settings";
 const BUTTON_Y: f32 = 103.0;
@@ -81,13 +90,18 @@ const ROUTE_Y: f32 = 134.0;
 const ROUTE_ROW_H: f32 = 18.0;
 const ROUTE_GAP: f32 = 1.0;
 const ROUTE_PAD: f32 = 4.0;
-const MIN_FADER_TRAVEL: f32 = 88.0;
+const ROUTED_HEAD: f32 = 10.;
+const FADER_FOOT: f32 = 6.;
+// Routing can scroll, but leave the cap and L/R labels outside the usable throw.
+const MIN_FADER_SPACE: f32 = if WORKSPACE {
+    100. + ROUTED_HEAD + FADER_FOOT
+} else {
+    88.
+};
 const _: () = assert!(BUTTON_H >= 24.0);
 
-/// Height-adaptive strip sections. A full strip needs
-/// 137 + MIN_FADER_TRAVEL + BOTTOM_H = 293 pt; bottom-slot clients regularly
-/// give less, so the sections compress in tiers instead of overflowing the
-/// strip.
+/// Height-adaptive strip sections. Routing yields first, then the sections
+/// compress in tiers to stay within the bottom panel.
 ///
 /// * full (h >= 240): every section at its designed position.
 /// * compact (181..240): the pan row hides (it stays reachable through the
@@ -179,6 +193,7 @@ pub struct State {
     control_row: MixerControlRow,
     control_column: usize,
     page_owner: Option<MixerControlItem>,
+    wheel_owner: Option<(MixerControlItem, f64)>,
 }
 
 struct Entry {
@@ -186,6 +201,8 @@ struct Entry {
     binding: precision::Binding,
     edit: TextEdit,
     error: Option<EntryError>,
+    blur_pending: bool,
+    menu_suspended: bool,
 }
 
 struct RoutingEntry {
@@ -193,6 +210,26 @@ struct RoutingEntry {
     send: Option<sends::Binding>,
     edit: TextEdit,
     error: Option<EntryError>,
+    blur_pending: bool,
+    menu_suspended: bool,
+}
+
+/// Menus borrow keyboard focus transiently. They do not count as the user
+/// choosing another editor, even though Rune necessarily blurs the text field
+/// while the menu is active.
+fn menu_focus_transient(s: &Studio) -> bool {
+    s.menus.is_open() || s.menus.access_keys_active()
+}
+
+fn menu_focus_restore_safe(s: &Studio) -> bool {
+    !menu_focus_transient(s)
+        && s.prompt.is_none()
+        && !s.commands.is_open()
+        && !s.dock.modal()
+        && s.forge.replace.is_none()
+        && !s.project_path.active()
+        && !s.collect.reviewing()
+        && !s.link.open
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,7 +263,7 @@ impl MixerStrip {
     }
 }
 
-/// Vertical control rows inside one mixer strip. Pan and the mute/solo row
+/// Vertical control rows inside one mixer strip. Pan, switches and sends
 /// have horizontal sub-items; `control_column` addresses those without making
 /// them independent focus stops.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -296,7 +333,28 @@ impl MixerControlItem {
         }
     }
 
-    fn page_input(self, s: &mut Studio, input: Input, tx: &mut Tx) -> bool {
+    fn key_hints(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Select(_) => (
+                "select",
+                "Enter: select track · ↓ Pan · R Sends · I Inserts",
+            ),
+            Self::GroupFold(_) => ("fold", "Enter folds or expands the group"),
+            Self::Pan { .. } => ("pan", "Enter: type pan · PgUp/PgDn adjust · Shift fine"),
+            Self::Mute(_) => ("mute", "Enter toggles mute · → Solo"),
+            Self::Solo(_) => ("solo", "Enter toggles solo · ← Mute"),
+            Self::SendTarget { .. } => ("send", "Enter edits the send · → selects gain"),
+            Self::SendLevel { .. } => ("gain", "← Target · Enter: type gain · PgUp/PgDn adjust"),
+            Self::SendAdd { .. } => ("add", "Enter adds a send"),
+            Self::SendExpander { .. } => ("sends", "Enter expands or collapses sends"),
+            Self::Duck { .. } => ("duck", "Enter opens ducking settings"),
+            Self::Volume { .. } => ("level", "Enter: type dB · PgUp/PgDn adjust · Shift fine"),
+            Self::Peak { .. } => ("reset", "Enter resets peak hold · Bright bar: RMS"),
+            Self::AddReturn => ("add", "Enter adds a return or group"),
+        }
+    }
+
+    fn adjust(self, s: &mut Studio, input: Input, tx: &mut Tx) -> bool {
         if let Some(target) = self.value_target() {
             dispatch_input(s, target, input, tx);
         } else if let Self::SendLevel { target } = self {
@@ -526,6 +584,15 @@ impl StripRoving<'_> {
     }
 }
 
+/// Rune can paint a child’s ordinary ring when its focusable ancestor owns
+/// keyboard focus. Clear the ring supplied by the shared button styles, including
+/// on pointer-only shortcuts. Only the active descendant opts back in below.
+fn bank_child(element: El) -> El {
+    element
+        .focusable(false)
+        .focus_ring(0., 0., Color::TRANSPARENT)
+}
+
 /// Mark one strip control as composite content: pointer behavior stays local,
 /// while keyboard focus and arrows belong to `mix-bank`. Pressing the item
 /// also publishes its position to the virtual cursor.
@@ -540,9 +607,9 @@ fn roving_item(
     let active = context.is_active(s, row, item);
     let row_index = context.rows.iter().position(|r| *r == row).unwrap_or(0) + 1;
     let column = context.item_column(row, item);
+    let last_column = context.item_count(row).saturating_sub(1);
     let strip = context.strip;
-    let mut element = element
-        .focusable(false)
+    let mut element = bank_child(element)
         .focus_selected(active)
         .row_index(row_index)
         .column_index(context.strip_position * 2 + column + 1)
@@ -554,7 +621,81 @@ fn roving_item(
     if active {
         element = element.focus_ring_for("mix-bank", 2.0, 1.0, t.accent);
     }
+    if matches!(
+        item,
+        MixerControlItem::Pan { readout: false, .. }
+            | MixerControlItem::Volume { readout: false, .. }
+            | MixerControlItem::SendLevel { .. }
+    ) {
+        let revision = s.song.ctl.document_revision();
+        element = element.on_wheel(move |s: &mut Studio, w, tx| {
+            // Focus belongs to the grid, so check the live cell too. Scrolling
+            // a bank can carry many different sliders under a stationary mouse.
+            if tx.focused() != Some("mix-bank") || w.touch {
+                return false;
+            }
+            if w.cancelled {
+                return finish_wheel(s, Input::WheelCancel, tx);
+            }
+            let now = tx.clock();
+            if s.mix.wheel_owner.is_some_and(|(_, due)| now >= due) {
+                finish_wheel(s, Input::WheelEnd, tx);
+            }
+            let ended = w.phase == rune::GesturePhase::Ended;
+            if w.momentum {
+                // Swallow the tail of our own adjustment so it cannot fling
+                // the bank. Momentum from ordinary scrolling still bubbles.
+                return if ended {
+                    finish_wheel(s, Input::WheelEnd, tx)
+                } else {
+                    s.mix.wheel_owner.is_some()
+                };
+            }
+            let dy = w.unrouted_dy.unwrap_or(w.dy);
+            if w.mods.cmd
+                || w.mods.ctrl
+                || w.mods.logo
+                || w.mods.alt
+                || (!w.mods.shift && w.dx.abs() > dy.abs())
+                || s.mix.cursor != Some(strip)
+                || s.mix.control_row != row
+                || s.mix.control_column.min(last_column) != column
+                || s.mix.page_owner.is_some()
+                || s.mix.wheel_owner.is_some_and(|(owner, _)| owner != item)
+                || (matches!(item, MixerControlItem::SendLevel { .. })
+                    && s.song.ctl.document_revision() != revision)
+            {
+                return ended && finish_wheel(s, Input::WheelEnd, tx);
+            }
+            let ticks = w.ticks.unwrap_or(dy / 40.);
+            if ticks.is_finite() && ticks != 0. {
+                if s.mix.wheel_owner.is_none() && busy(s) {
+                    return false;
+                }
+                let input = Input::Wheel {
+                    ticks,
+                    fine: w.mods.shift,
+                    now,
+                };
+                item.adjust(s, input, tx);
+                let due = now + rizzdaw_rune::controls::WHEEL_IDLE;
+                s.mix.wheel_owner = Some((item, due));
+                tx.wake_at(due);
+            }
+            if ended {
+                return finish_wheel(s, Input::WheelEnd, tx);
+            }
+            s.mix.wheel_owner.is_some()
+        });
+    }
     element
+}
+
+fn finish_wheel(s: &mut Studio, input: Input, tx: &mut Tx) -> bool {
+    s.mix
+        .wheel_owner
+        .take()
+        .is_some_and(|(owner, _)| owner.adjust(s, input, tx))
 }
 
 /// Latch peaks during Devices/Notes performance too. Switching to the mixer
@@ -572,6 +713,39 @@ struct Meters {
 }
 
 impl Meters {
+    fn valid_pair(id: Option<TrackId>, m: &MeterFrame) -> bool {
+        m.target == id.map_or(MeterTarget::Master, MeterTarget::Track)
+            && [m.peak_l, m.peak_r]
+                .iter()
+                .all(|&v| v.is_finite() && v >= 0.)
+    }
+
+    // A partial drain can omit a whole bus. Keep its latch for the next
+    // measurement, but never present the cached bars as a current reading.
+    fn reading(&self, frame: Option<&Telemetry>, id: Option<TrackId>) -> Meter {
+        let Some(current) = frame
+            .filter(|f| {
+                self.last
+                    .is_some_and(|(serial, _)| serial == f.meter_serial)
+            })
+            .and_then(|f| match id {
+                Some(id) => f.tracks.get(&id),
+                None => f.master.as_ref(),
+            })
+            .filter(|m| Self::valid_pair(id, m))
+        else {
+            return Meter::default();
+        };
+        let mut meter = self.buses.get(&id).copied().unwrap_or_default();
+        for (db, rms) in meter.rms_db.iter_mut().zip([current.rms_l, current.rms_r]) {
+            if !rms.is_finite() || rms < 0. {
+                // Only on the display copy: measured silence is finite (-60).
+                *db = f32::NEG_INFINITY;
+            }
+        }
+        meter
+    }
+
     fn update(&mut self, frame: Option<&Telemetry>) {
         let Some(f) = frame.filter(|f| !f.device_lost && !f.status.fault_reset) else {
             // Measurement is gone, not silent: drop every stale trace and let
@@ -605,14 +779,14 @@ impl Meters {
             .chain(f.master.iter().map(|m| (None, m)))
         {
             // A misaddressed drain must never become a later strip’s held peak.
-            use rizz_core::engine_api::MeterTarget;
-            if m.target != id.map_or(MeterTarget::Master, MeterTarget::Track) {
+            if !Self::valid_pair(id, m) {
                 continue;
             }
+            let rms = [m.rms_l, m.rms_r].map(|v| v.max(0.));
             self.buses
                 .entry(id)
                 .or_default()
-                .update([m.peak_l, m.peak_r], [m.rms_l, m.rms_r], dt);
+                .update([m.peak_l, m.peak_r], rms, dt);
         }
     }
 }
@@ -877,6 +1051,8 @@ fn open_routing_entry(s: &mut Studio, target: RoutingTarget, seed: String, tx: &
         send,
         edit,
         error: None,
+        blur_pending: false,
+        menu_suspended: false,
     });
     let key = routing_entry_key(target);
     tx.focus(key.clone(), false);
@@ -911,6 +1087,16 @@ fn mixer_binding_input(mut input: Input) -> Input {
 }
 
 fn dispatch_routing_input(s: &mut Studio, target: RoutingTarget, input: Input, tx: &mut Tx) {
+    if matches!(input, Input::Down { .. } | Input::Key { .. }) {
+        finish_wheel(s, Input::WheelEnd, tx);
+    }
+    if matches!(input, Input::Down { .. })
+        && let RoutingTarget::SendLevel { track, index } = target
+    {
+        s.mix.cursor = Some(MixerStrip::Track(track));
+        s.mix.control_row = MixerControlRow::Send(index);
+        s.mix.control_column = 1;
+    }
     // Routing rows are denser than the main fader. Keep the console's familiar
     // double-click reset there; exact entry remains the focused Enter gesture.
     let input = if matches!(input, Input::DoubleClick) {
@@ -1010,6 +1196,8 @@ fn open_entry(s: &mut Studio, target: Target, seed: String, tx: &mut Tx) {
         binding: precision::Binding::capture(s, target),
         edit,
         error: None,
+        blur_pending: false,
+        menu_suspended: false,
     });
     let key = entry_key(target);
     tx.focus(key.clone(), false);
@@ -1031,7 +1219,7 @@ pub(crate) fn discard_exact_entries(s: &mut Studio) {
 
 fn cancel_precision_entry(s: &mut Studio, tx: &mut Tx) {
     s.mix.entry = None;
-    tx.focus("mix-bank", false);
+    tx.focus("mix-bank", WORKSPACE);
 }
 
 fn capture_precision_entry_key(
@@ -1192,6 +1380,11 @@ fn pan_unavailable(s: &Studio) -> bool {
 }
 
 fn dispatch_input(s: &mut Studio, target: Target, input: Input, tx: &mut Tx) {
+    // Publishing a wheel burst calls Studio::run, which cancels active drafts.
+    // Publish it before installing the next drag or held-key gesture.
+    if matches!(input, Input::Down { .. } | Input::Key { .. }) {
+        finish_wheel(s, Input::WheelEnd, tx);
+    }
     let existing = s.mix.controls.borrow().get(&target).cloned();
     // Roving keys and assistive actions bypass pointer hit testing. If audio
     // disappears mid-gesture, let its existing owner restore the preview.
@@ -1203,6 +1396,20 @@ fn dispatch_input(s: &mut Studio, target: Target, input: Input, tx: &mut Tx) {
     } else {
         input
     };
+    // A drag may never produce a click. Move the grid cursor at grab time,
+    // even when the pointer will be released outside this strip.
+    if matches!(input, Input::Down { .. }) {
+        let (strip, row) = match target {
+            Target::Pan(id) => (MixerStrip::Track(id), MixerControlRow::Pan),
+            Target::Volume(id) => (
+                id.map_or(MixerStrip::Master, MixerStrip::Track),
+                MixerControlRow::Volume,
+            ),
+        };
+        s.mix.cursor = Some(strip);
+        s.mix.control_row = row;
+        s.mix.control_column = 0;
+    }
     // The console contract uses double-click as reset on both faders and pan.
     // Exact fader entry remains available from Enter or the numeric readout.
     let input = if target.parameter() == Parameter::Volume && matches!(input, Input::DoubleClick) {
@@ -1220,6 +1427,25 @@ fn dispatch_input(s: &mut Studio, target: Target, input: Input, tx: &mut Tx) {
     control.input(input, |change| changes.push(change));
     s.mix.controls.borrow_mut().insert(target, control);
     for change in changes {
+        // Subtracting two window coordinates can leave a few ulps when
+        // landing exactly on the painted reference. Resolve only that residue
+        // on release; never quantize the accumulator, text or wheel steps.
+        if matches!(input, Input::Drag { released: true, .. })
+            && let rizzdaw_rune::controls::Change::Commit { before, after } = change
+        {
+            let epsilon = match target {
+                Target::Volume(_) => 0.0001,
+                Target::Pan(_) => 0.000001,
+            };
+            if after.abs() < epsilon && (before == 0. || before.abs() >= epsilon) {
+                if before == 0. {
+                    target.preview(s, before);
+                } else {
+                    target.commit(s, 0.);
+                }
+                continue;
+            }
+        }
         handle_change(s, target, change, tx);
     }
 }
@@ -1229,6 +1455,7 @@ fn dispatch_input(s: &mut Studio, target: Target, input: Input, tx: &mut Tx) {
 /// so this is a no-op for the edit they are in the middle of publishing.
 pub fn cancel_gestures(s: &mut Studio) {
     s.mix.page_owner = None;
+    s.mix.wheel_owner = None;
     s.mix.sends.gestures.clear();
     #[cfg(feature = "workspace-experimental")]
     s.mix.navigator.dismiss();
@@ -1271,6 +1498,23 @@ pub fn cancel_gestures(s: &mut Studio) {
 }
 
 /// Finish idle wheel bursts. Rune wakes this poll from the control adapter.
+fn discard_routing_entry_draft(s: &mut Studio, tx: &mut Tx) {
+    #[cfg(feature = "workspace-experimental")]
+    if s.mix.send_entry.ui.active {
+        if let Some(entry) = s.mix.routing_entry.as_ref() {
+            let target = entry.target;
+            let generation = s.mix.send_entry.ui.session_seq;
+            send_entry::finish(s, target, generation, send_entry::Finish::Blur, tx);
+        }
+    } else {
+        s.mix.routing_entry = None;
+    }
+    #[cfg(not(feature = "workspace-experimental"))]
+    {
+        s.mix.routing_entry = None;
+    }
+}
+
 pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     let stale_group = group::discard_stale(s, tx);
     #[cfg(feature = "workspace-experimental")]
@@ -1344,6 +1588,79 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
         tx.focus("mix-bank", false);
         tx.instant();
     }
+    let menu_transient = menu_focus_transient(s);
+    let restore_safe = menu_focus_restore_safe(s);
+    let mut discard_precision = false;
+    if let Some(entry) = s.mix.entry.as_mut()
+        && entry.blur_pending
+    {
+        if menu_transient {
+            entry.blur_pending = false;
+            entry.menu_suspended = true;
+        } else {
+            // Menu activation reaches the text blur before the menu-open
+            // command. One poll later the state is authoritative; an ordinary
+            // outside click still cancels the draft exactly as before.
+            discard_precision = true;
+        }
+    }
+    if discard_precision {
+        s.mix.entry = None;
+    }
+    let mut restore_entry = None;
+    let mut discard_suspended_precision = false;
+    if let Some(entry) = s.mix.entry.as_mut()
+        && entry.menu_suspended
+        && !menu_transient
+    {
+        if restore_safe {
+            entry.menu_suspended = false;
+            restore_entry = Some(entry_key(entry.target));
+        } else {
+            discard_suspended_precision = true;
+        }
+    }
+    if discard_suspended_precision {
+        s.mix.entry = None;
+    }
+    if let Some(key) = restore_entry {
+        tx.focus(key, false);
+        tx.instant();
+    }
+    let mut discard_routing = false;
+    if let Some(entry) = s.mix.routing_entry.as_mut()
+        && entry.blur_pending
+    {
+        if menu_transient {
+            entry.blur_pending = false;
+            entry.menu_suspended = true;
+        } else {
+            discard_routing = true;
+        }
+    }
+    if discard_routing {
+        discard_routing_entry_draft(s, tx);
+    }
+    let mut restore_routing_entry = None;
+    let mut discard_suspended_routing = false;
+    if let Some(entry) = s.mix.routing_entry.as_mut()
+        && entry.menu_suspended
+        && !menu_transient
+    {
+        if restore_safe {
+            entry.menu_suspended = false;
+            restore_routing_entry = Some(routing_entry_key(entry.target));
+        } else {
+            discard_suspended_routing = true;
+        }
+    }
+    if discard_suspended_routing {
+        discard_routing_entry_draft(s, tx);
+    }
+    if let Some(key) = restore_routing_entry {
+        tx.focus(key, false);
+        tx.instant();
+    }
     let now = tx.clock();
     let active: Vec<_> = s
         .mix
@@ -1365,6 +1682,9 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     }
     for target in routing_active {
         dispatch_routing_input(s, target, Input::Poll(now), tx);
+    }
+    if s.mix.wheel_owner.is_some_and(|(_, due)| now >= due) {
+        s.mix.wheel_owner = None;
     }
     #[cfg(feature = "workspace-experimental")]
     let had_active = s.mix.history.take_repaint() || stale_popup || had_active;
@@ -1406,7 +1726,7 @@ fn submit_entry(s: &mut Studio, target: Target, tx: &mut Tx) {
             for change in changes {
                 handle_change(s, target, change, tx);
             }
-            tx.focus("mix-bank", false);
+            tx.focus("mix-bank", WORKSPACE);
         }
         Err(error) => {
             s.notice = match error {
@@ -1560,13 +1880,21 @@ fn routing_entry_field(
         })
         .on_submit(move |s: &mut Studio, tx: &mut Tx| submit_routing_entry(s, target, tx))
         .on_focus_change(move |s: &mut Studio, focused, _| {
-            if !focused
-                && s.mix
-                    .routing_entry
-                    .as_ref()
-                    .is_some_and(|entry| entry.target == target)
+            if !s
+                .mix
+                .routing_entry
+                .as_ref()
+                .is_some_and(|entry| entry.target == target)
             {
-                s.mix.routing_entry = None;
+                return;
+            }
+            if let Some(entry) = s.mix.routing_entry.as_mut() {
+                if focused {
+                    entry.blur_pending = false;
+                    entry.menu_suspended = false;
+                } else {
+                    entry.blur_pending = true;
+                }
             }
         })
         .on_key_preview(move |s: &mut Studio, event, tx: &mut Tx| {
@@ -1602,45 +1930,6 @@ impl WidthMode {
             Self::Expanded => 156.0,
         }
     }
-
-    fn meter_labels(self) -> &'static [f32] {
-        match self {
-            Self::Narrow => &[0.0, -24.0],
-            Self::Standard => &[6.0, 0.0, -12.0, -24.0, -48.0],
-            Self::Expanded => &[6.0, 0.0, -12.0, -24.0, -48.0, -60.0],
-        }
-    }
-
-    fn fader_labels(self) -> &'static [(f32, &'static str)] {
-        match self {
-            Self::Narrow => &[
-                (6.0, "+6"),
-                (0.0, "0"),
-                (-24.0, "-24"),
-                (f32::NEG_INFINITY, "-∞"),
-            ],
-            Self::Standard => &[
-                (6.0, "+6"),
-                (0.0, "0"),
-                (-6.0, "-6"),
-                (-12.0, "-12"),
-                (-24.0, "-24"),
-                (-48.0, "-48"),
-                (f32::NEG_INFINITY, "-∞"),
-            ],
-            Self::Expanded => &[
-                (6.0, "+6"),
-                (0.0, "0"),
-                (-6.0, "-6"),
-                (-12.0, "-12"),
-                (-24.0, "-24"),
-                (-36.0, "-36"),
-                (-48.0, "-48"),
-                (-60.0, "-60"),
-                (f32::NEG_INFINITY, "-∞"),
-            ],
-        }
-    }
 }
 
 fn width_mode(view_width: f32) -> WidthMode {
@@ -1655,6 +1944,15 @@ fn width_mode(view_width: f32) -> WidthMode {
 
 fn strip_width(mode: WidthMode, view_width: f32, count: usize, inset: f32) -> f32 {
     let base = mode.strip_width();
+    if WORKSPACE && count <= MAX_FLEX_SLOTS {
+        // Share spare room across a small bank. Keep six slots even in a
+        // smaller project so the first few additions don't move the faders.
+        // Whole-point pitches keep repeated rulers on the same pixel grid.
+        let room = view_width - master_width(base, mode) - BANK_GUTTER - 2. * inset;
+        return (room / count.max(MIN_BANK_SLOTS) as f32)
+            .floor()
+            .clamp(base, 264.);
+    }
     if mode != WidthMode::Expanded {
         return base;
     }
@@ -1663,8 +1961,9 @@ fn strip_width(mode: WidthMode, view_width: f32, count: usize, inset: f32) -> f3
     // the channels themselves is more useful than adding empty master chrome.
     // Many-channel projects remain at the dense expanded floor and scroll
     // instead of shrinking below legible geometry.
-    let fill = (view_width - 200.0 - 12.0 - 2.0 * inset) / count.max(1) as f32;
-    fill.clamp(base, 184.0)
+    let fill = (view_width - 200.0 - BANK_GUTTER - 2.0 * inset) / count.max(1) as f32;
+    let ceiling = (184. + (view_width - 1920.).max(0.) / 16.).min(224.);
+    fill.clamp(base, ceiling).floor()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1694,7 +1993,11 @@ impl Geometry {
     fn routed(width: f32, height: f32, master: bool, routing_height: f32) -> Self {
         let narrow = width < 120.0;
         let expanded = width >= 145.0;
-        let cap_w = if narrow {
+        let cap_w: f32 = if width >= 220. {
+            50.
+        } else if !master && width >= 180. {
+            42.
+        } else if narrow {
             30.0
         } else if expanded {
             38.0
@@ -1702,33 +2005,28 @@ impl Geometry {
             34.0
         } + if master { 4.0 } else { 0.0 };
         let cap_h = if master { 21.0 } else { 19.0 };
-        let fader_x = if WORKSPACE && narrow {
-            42.0
-        } else {
-            (width * 0.43).clamp(43.0, width - 61.0)
-        };
-        let meter_x = fader_x + cap_w / 2.0 + 11.0;
-        let meter_w = if narrow {
-            6.0
-        } else if expanded || master {
-            8.0
-        } else {
-            7.0
-        };
         let meter_gap = if master { 4.0 } else { 2.0 };
-        let (meter_x, meter_w) = if WORKSPACE {
+        let (fader_x, meter_x, meter_w) = {
+            // Centre the two rulers as one unit. Reserve three digits on
+            // each outside edge and keep the grip clear of both stereo lanes.
             let gap = if narrow { 5.0 } else { (width * 0.075).round() };
-            let x = (fader_x + cap_w / 2.0 + gap).round();
-            // Reserve the label gutter, three mono digits and an outer
-            // inset before dividing the remaining space between L and R.
-            let lane = ((width - x - meter_gap - 4.0 - 18.0 - 6.0) * 0.5).floor();
-            (x, lane.clamp(6.0, if master { 16.0 } else { 12.0 }))
-        } else {
-            (meter_x, meter_w)
+            let grip = cap_w * 0.5;
+            let left = if narrow { grip } else { grip.max(19.) } + 3. + 18.;
+            let right = grip + gap + meter_gap + 4. + 18.;
+            let room = width - left - right;
+            let lane = ((room - 12.) * 0.5).floor().min(if width >= 220. {
+                22.
+            } else if master {
+                20.
+            } else {
+                18.
+            });
+            let x = left + ((room - 2. * lane) * 0.5).floor();
+            (x, x + grip + gap, lane)
         };
         let meter_label_x = meter_x + meter_w * 2.0 + meter_gap + 4.0;
-        let button_w = if narrow { 26.0 } else { 29.0 };
-        let button_gap = 5.0;
+        let button_gap = 4.0;
+        let button_w = ((width - 16.0 - button_gap) * 0.5).min(if WORKSPACE { 102. } else { 68. });
         let button_x = (width - (button_w * 2.0 + button_gap)) / 2.0;
         let sections = Sections::for_height(height);
         let fader_top = sections.fader_top + routing_height.max(0.0);
@@ -1741,9 +2039,13 @@ impl Geometry {
         // Leave space for the entire cap above +6 and below silence, and
         // for L/R outside the measured area. The hit area and both maps
         // consume this same travel, including on dense bottom-slot panels.
-        let (fader_top, fader_bottom) = if WORKSPACE && fader_bottom - fader_top >= 24.0 {
-            let head = if routing_height > 0.0 { 10.0 } else { 2.0 };
-            (fader_top + head, fader_bottom - 6.0)
+        let (fader_top, fader_bottom) = if fader_bottom - fader_top >= 24.0 {
+            let head = if routing_height > 0.0 {
+                ROUTED_HEAD
+            } else {
+                2.0
+            };
+            (fader_top + head, fader_bottom - FADER_FOOT)
         } else {
             (fader_top, fader_bottom)
         };
@@ -1769,48 +2071,70 @@ impl Geometry {
         (self.fader_bottom - self.fader_top).max(1.0)
     }
 
+    fn fader_hit_width(self) -> f32 {
+        // Grow sideways into spare space without touching the stereo lanes.
+        // Keep height exactly equal to the travel sampled by Input::Down.
+        (self.cap_w + 24.).min(2. * (self.meter_x - self.fader_x - 1.))
+    }
+
     fn meter_pair_w(self) -> f32 {
         self.meter_w * 2.0 + self.meter_gap
     }
 
-    fn name_width(self) -> f32 {
-        (self.width - 24.0).max(24.0)
+    fn name_width(self, badge: bool) -> f32 {
+        let right = if badge { BADGE_RIGHT + 4. } else { 6. };
+        (self.width - NAME_X - right).max(24.)
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 struct RoutingLayout {
     visible: usize,
+    row_h: f32,
+    gap: f32,
+    output_h: f32,
     content_height: f32,
     viewport_height: f32,
 }
 
-fn routing_content_height(rows: usize) -> f32 {
-    if rows == 0 {
-        0.0
-    } else {
-        rows as f32 * ROUTE_ROW_H + (rows - 1) as f32 * ROUTE_GAP + ROUTE_PAD
+impl RoutingLayout {
+    fn new(visible: usize, height: f32) -> Self {
+        let budget = routing_budget(height);
+        // With room for output, one send and both pinned actions, keep the
+        // destination visible even as the sends scroll. Short panels retain
+        // the original three-row minimum and the same fader travel.
+        let roomy = WORKSPACE && budget >= 112.;
+        let (row_h, gap) = if roomy {
+            (24., 4.)
+        } else {
+            (ROUTE_ROW_H, ROUTE_GAP)
+        };
+        let output_h = if roomy { row_h + gap } else { 0. };
+        let content_height = if visible == 0 {
+            0.
+        } else {
+            visible as f32 * (row_h + gap) - gap + ROUTE_PAD
+        };
+        let pinned = 2. * (row_h + gap);
+        let natural = output_h + content_height + pinned;
+        Self {
+            visible,
+            row_h,
+            gap,
+            output_h,
+            content_height,
+            viewport_height: natural.min(budget),
+        }
     }
 }
 
 fn routing_layout(strip: &RoutingStrip, expanded: bool, strip_height: f32) -> RoutingLayout {
-    let visible = strip.visible(expanded);
-    // Send rows scroll. The add/expand row and duck detector are pinned below
-    // them, so expanding a long list never hides the controls needed to add a
-    // slot, collapse the list again, or open ducking.
-    let content_height = routing_content_height(visible);
-    let pinned_height = ROUTE_ROW_H * 2.0 + ROUTE_GAP * 2.0;
-    let natural_height = content_height + pinned_height;
-    RoutingLayout {
-        visible,
-        content_height,
-        viewport_height: natural_height.min(routing_budget(strip_height)),
-    }
+    RoutingLayout::new(strip.visible(expanded), strip_height)
 }
 
 fn routing_budget(strip_height: f32) -> f32 {
     let sections = Sections::for_height(strip_height);
-    let available = strip_height - sections.bottom_h - sections.fader_top - MIN_FADER_TRAVEL;
+    let available = strip_height - sections.bottom_h - sections.fader_top - MIN_FADER_SPACE;
     // The bottom-slot mixer can be shorter than the console's minimum useful
     // routing block. Hide routing there rather than overlapping the pinned
     // rows or stealing the last of the fader travel; the full-page mixer keeps
@@ -1877,164 +2201,57 @@ fn meter_y(db: f32, top: f32, height: f32) -> f32 {
     top + (1.0 - meter_fraction(db)) * height
 }
 
-fn arc(cx: f32, cy: f32, radius: f32, from: f32, to: f32) -> Vec<[f32; 2]> {
-    (0..=28)
-        .map(|i| {
-            let v = from + (to - from) * i as f32 / 28.0;
-            let a = v * std::f32::consts::PI * 0.75;
-            [cx + a.sin() * radius, cy - a.cos() * radius]
-        })
-        .collect()
-}
-
-fn pan_point(value: f32, cx: f32, cy: f32, radius: f32) -> [f32; 2] {
-    let a = value * std::f32::consts::PI * 0.75;
-    [cx + a.sin() * radius, cy - a.cos() * radius]
+fn pan_width(width: f32) -> f32 {
+    // Reserve at least 47 points for the separately editable signed value.
+    (width * 0.58).round().min(width - 64.)
 }
 
 fn paint_pan(mut shape: Shape, pan: f32, width: f32, t: Tokens) -> Shape {
-    let cx = if width < 120.0 { 27.0 } else { 32.0 };
-    let cy = PAN_Y + PAN_H * 0.5 + 1.0;
-    let radius = 15.0;
-    let centered = pan == 0.0;
+    let face = pan_width(width);
+    let cx = 5. + face * 0.5;
+    let cy = PAN_Y + PAN_H * 0.5;
+    let span = face * 0.5 - 8.;
+    let x = cx + pan * span;
+    let ink = if pan == 0. { t.text } else { t.accent };
     shape = shape.rounded_rect(
-        [cx - 12., cy - 12., 24., 24.],
-        12.,
-        if centered {
-            t.accent.alpha(0.13)
-        } else {
-            t.background
-        },
+        [cx - span - 2., cy - 3., span * 2. + 4., 6.],
+        3.,
+        t.background,
     );
-    shape = shape.stroke(arc(cx, cy, radius, -1.0, 1.0), 2.4, t.stroke);
-    for side in [-0.5, 0.5] {
-        shape = shape.line(
-            pan_point(side, cx, cy, radius + 2.),
-            pan_point(side, cx, cy, radius),
-            1.,
-            LineCap::Round,
-            t.secondary,
-        );
+    for side in [-1., -0.5, 0.5, 1.] {
+        let h = if side == -1. || side == 1. { 10. } else { 5. };
+        shape = shape.rect([cx + side * span - 0.5, cy - h * 0.5, 1., h], t.secondary);
     }
-    shape = shape.line(
-        pan_point(0.0, cx, cy, radius + 3.0),
-        pan_point(0.0, cx, cy, radius - 2.0),
-        1.6,
-        LineCap::Round,
-        if centered { t.accent } else { t.text },
-    );
-    for side in [-1.0, 1.0] {
-        shape = shape.line(
-            pan_point(side, cx, cy, radius + 2.0),
-            pan_point(side, cx, cy, radius - 1.0),
-            1.2,
-            LineCap::Round,
-            t.secondary.alpha(0.65),
-        );
-    }
-    if pan != 0.0 {
-        shape = shape.stroke(arc(cx, cy, radius, 0.0, pan), 3.0, t.accent);
-    }
-    shape = shape.line(
-        pan_point(pan, cx, cy, 5.0),
-        pan_point(pan, cx, cy, 13.0),
-        2.8,
-        LineCap::Round,
-        t.text,
-    );
-    shape.rounded_rect(
-        [cx - 2., cy - 2., 4., 4.],
-        2.,
-        if centered { t.accent } else { t.secondary },
-    )
-}
-
-fn paint_button(
-    mut shape: Shape,
-    rect: [f32; 4],
-    active: bool,
-    color: Color,
-    mute: bool,
-    t: Tokens,
-) -> Shape {
-    let [x, y, w, h] = rect;
-    shape = shape.rounded_rect(
-        rect,
-        3.0,
-        if active {
-            color
-        } else {
-            t.secondary.alpha(0.44)
-        },
-    );
-    shape = shape.rounded_rect(
-        [x + 1.0, y + 1.0, w - 2.0, h - 2.0],
-        2.0,
-        if active {
-            color.mix(t.background, 0.08)
-        } else {
-            t.raised.mix(t.text, 0.035)
-        },
-    );
-    if active {
-        if mute {
-            shape = shape.line(
-                [x + 6.0, y + h - 5.0],
-                [x + w - 6.0, y + 5.0],
-                1.5,
-                LineCap::Round,
-                t.background.alpha(0.85),
-            );
-        } else {
-            shape = shape.rect([x + w / 2.0 - 2.0, y + h - 5.0, 4.0, 2.0], t.background);
-        }
-    } else {
-        shape = shape.rect([x + 5.0, y + h - 4.0, w - 10.0, 1.0], t.stroke.alpha(0.5));
+    // Keep the centre visible on both sides of the moving thumb.
+    shape = shape.rect([cx - 1., cy - 13., 2., 26.], t.secondary);
+    if x != cx {
+        shape = shape.rect([cx.min(x), cy - 1.5, (x - cx).abs(), 3.], ink);
     }
     shape
+        .rounded_rect([x - 5., cy - 10., 10., 20.], 3., t.background)
+        .rounded_rect([x - 4., cy - 9., 8., 18.], 2., ink)
+        .rect([x - 1., cy - 6., 2., 12.], t.background)
 }
 
-fn paint_fader(mut shape: Shape, g: Geometry, value: f32, color: Color, t: Tokens) -> Shape {
+fn paint_fader(mut shape: Shape, g: Geometry, volume: &Control, color: Color, t: Tokens) -> Shape {
     let top = g.fader_top;
     let bottom = g.fader_bottom;
     let travel = g.travel();
     let x = g.fader_x;
+    let edge = if volume.active() { t.accent } else { t.stroke };
+    shape = shape.rounded_rect([x - 5., top - 1., 10., travel + 2.], 5., edge);
     shape = shape.rounded_rect([x - 3.5, top, 7.0, travel], 3.5, t.background);
     if travel > 4.0 {
         shape = shape.rect([x - 0.5, top + 2.0, 1.0, travel - 4.0], t.stroke.alpha(0.7));
     }
-    if !WORKSPACE {
-        for db in [
-            -60.0, -48.0, -36.0, -24.0, -18.0, -12.0, -6.0, -3.0, 0.0, 6.0,
-        ] {
-            let y = fader_y(db, top, travel);
-            let major = matches!(db, -60.0 | -24.0 | -12.0 | -6.0 | 0.0 | 6.0);
-            let len = if major { 10.0 } else { 6.0 };
-            shape = shape.line(
-                [x - len - 8.0, y],
-                [x - 8.0, y],
-                if db == 0.0 { 2.0 } else { 1.0 },
-                LineCap::Butt,
-                if db == 0.0 { t.accent } else { t.stroke },
-            );
-        }
-        let unity = fader_y(0.0, top, travel);
-        shape = shape.line(
-            [x - g.cap_w / 2.0 - 4.0, unity],
-            [x + g.cap_w / 2.0 + 4.0, unity],
-            1.5,
-            LineCap::Butt,
-            t.accent.alpha(0.72),
-        );
-    }
-    let y = fader_y(value, top, travel);
+    let y = fader_y(volume.value(), top, travel);
     if y + g.cap_h * 0.35 < bottom - 2.0 {
         shape = shape.line(
             [x, y + g.cap_h * 0.35],
             [x, bottom - 2.0],
-            if WORKSPACE { 2.5 } else { 1.2 },
+            3.5,
             LineCap::Round,
-            color.alpha(if WORKSPACE { 0.74 } else { 0.22 }),
+            color.alpha(0.92),
         );
     }
     let cap_x = x - g.cap_w / 2.0;
@@ -2044,33 +2261,33 @@ fn paint_fader(mut shape: Shape, g: Geometry, value: f32, color: Color, t: Token
         4.0,
         Color::BLACK.alpha(0.32),
     );
-    shape = shape.rounded_rect([cap_x, cap_y, g.cap_w, g.cap_h], 4.0, t.stroke);
+    shape = shape.rounded_rect([cap_x, cap_y, g.cap_w, g.cap_h], 4.0, edge);
     shape = shape.rounded_rect(
         [cap_x + 1.0, cap_y + 1.0, g.cap_w - 2.0, g.cap_h - 2.0],
         3.0,
         t.text,
     );
-    if WORKSPACE {
-        // A single full-width hairline points to the scale, even over a
-        // dark track colour. Keep the colour on the finger grip instead.
-        return shape
-            .rect([cap_x + 2.0, cap_y + 2.0, g.cap_w - 4.0, 2.5], color)
-            .rect([cap_x + 1.0, y - 1.0, g.cap_w - 2.0, 2.0], t.background)
-            .rect(
-                [cap_x, y - 2., 3., 4.],
-                if value == 0. { t.accent } else { t.background },
-            )
-            .rect(
-                [cap_x + 4.0, y + 4.0, g.cap_w - 8.0, 1.5],
-                t.background.alpha(0.4),
-            );
+    // Put the grip texture perpendicular to the scale. Only the index line
+    // spans the cap, with both ends meeting the unity mark at exactly 0 dB.
+    shape = shape
+        .rounded_rect(
+            [cap_x + 1., y, g.cap_w - 2., g.cap_h * 0.5 - 1.],
+            3.,
+            t.text.mix(t.secondary, 0.52),
+        )
+        .rect([cap_x + 3., cap_y + 2., g.cap_w - 6., 3.], color);
+    for dx in [-8., -4., 0., 4., 8.] {
+        shape = shape.rect([x + dx - 0.5, y + 3., 1., 4.], t.background.alpha(0.5));
     }
-    shape = shape.rect([cap_x + 5.0, y - 1.0, g.cap_w - 10.0, 2.0], t.background);
-    shape = shape.rect(
-        [x - 2.0, cap_y + 3.0, 4.0, g.cap_h - 6.0],
-        color.alpha(0.72),
-    );
+    let index = if volume.value() == 0. {
+        t.accent
+    } else {
+        t.background
+    };
     shape
+        .rect([cap_x, y - 1., g.cap_w, 2.], t.background)
+        .rect([cap_x, y - 2., 4., 4.], index)
+        .rect([cap_x + g.cap_w - 4., y - 2., 4., 4.], index)
 }
 
 fn paint_meter_level(
@@ -2088,7 +2305,7 @@ fn paint_meter_level(
     let height = g.travel();
     let bottom = top + height;
     for (lo, hi, color) in [
-        (-60.0, -12.0, t.ok),
+        (-60.0, -12.0, t.accent),
         (-12.0, 0.0, t.warning),
         (0.0, 6.0, t.danger),
     ] {
@@ -2125,33 +2342,30 @@ fn paint_meter(mut shape: Shape, g: Geometry, meter: Meter, master: bool, t: Tok
     shape = shape.rounded_rect(
         [x0 - 2.0, top - 7.0, pair_w + 4.0, height + 9.0],
         3.0,
-        t.stroke.alpha(0.48),
+        if WORKSPACE {
+            t.stroke
+        } else {
+            t.stroke.alpha(0.48)
+        },
     );
     shape = shape.rect(
         [x0 - 1.0, top - 6.0, pair_w + 2.0, height + 7.0],
         t.background,
     );
-    for (lo, hi, color) in [
-        (-60.0, -12.0, t.ok),
-        (-12.0, 0.0, t.warning),
-        (0.0, 6.0, t.danger),
-    ] {
-        let y0 = meter_y(hi, top, height);
-        let y1 = if lo <= -60.0 {
-            bottom
-        } else {
-            meter_y(lo, top, height)
-        };
-        shape = shape.rect(
-            [x0 - 1.0, y0, pair_w + 2.0, y1 - y0],
-            color.alpha(if WORKSPACE {
-                0.065
-            } else if master {
-                0.038
-            } else {
-                0.026
-            }),
-        );
+    // The meter wells stay neutral even on a coloured track. Only measured
+    // signal, peak holds and clip lamps can light the two lanes.
+    let well = if WORKSPACE {
+        t.raised
+            .mix(t.stroke, if meter.available() { 0.48 } else { 0.26 })
+    } else {
+        t.raised.alpha(0.72)
+    };
+    for side in 0..2 {
+        let x = x0 + side as f32 * (g.meter_w + g.meter_gap);
+        shape = shape.rect([x, top, g.meter_w, height], well);
+    }
+    if !meter.available() {
+        return shape;
     }
     for db in [6.0, 0.0, -6.0, -12.0, -24.0, -36.0, -48.0, -60.0] {
         if WORKSPACE && height < 48.0 && db != 0.0 {
@@ -2178,7 +2392,7 @@ fn paint_meter(mut shape: Shape, g: Geometry, meter: Meter, master: bool, t: Tok
             g,
             side,
             meter.peak_db[side],
-            if WORKSPACE { 0.42 } else { 0.27 },
+            if WORKSPACE { 0.50 } else { 0.27 },
             0.0,
             t,
         );
@@ -2199,29 +2413,25 @@ fn paint_meter(mut shape: Shape, g: Geometry, meter: Meter, master: bool, t: Tok
             } else if peak >= -12.0 {
                 t.warning
             } else {
-                t.ok
+                t.accent
             };
             shape = shape.rect([x, y, g.meter_w, 1.5], color);
         }
         if hold_db[side] > -60.0 {
             let y = meter_y(hold_db[side], top, height);
-            shape = shape.rect([x - 0.5, y - 0.7, g.meter_w + 1.0, 1.4], t.text);
+            shape = shape.rect(
+                [x - 0.5, y - 0.7, g.meter_w + 1.0, 1.4],
+                if hold_db[side] > 0. { t.danger } else { t.text },
+            );
         }
-    }
-    let clip_color = if meter.clipped() {
-        t.danger
-    } else {
-        t.stroke.alpha(0.55)
-    };
-    shape = shape.rounded_rect([x0 - 1.0, top - 6.0, pair_w + 2.0, 4.0], 1.5, clip_color);
-    if meter.clipped() {
-        shape = shape.line(
-            [x0 + 2.0, top - 5.2],
-            [x0 + pair_w - 2.0, top - 2.9],
-            1.0,
-            LineCap::Butt,
-            t.background,
-        );
+        // Each side has its own lamp. The existing peak control still
+        // acknowledges the stereo latch in one action.
+        let lamp = if hold_db[side] > 0. {
+            t.danger
+        } else {
+            t.stroke
+        };
+        shape = shape.rounded_rect([x, top - 6., g.meter_w, 4.], 1., lamp);
     }
     if !WORKSPACE && (master || g.width >= 120.0) {
         for side in 0..2 {
@@ -2236,18 +2446,16 @@ fn paint_meter(mut shape: Shape, g: Geometry, meter: Meter, master: bool, t: Tok
     shape
 }
 
-#[allow(clippy::too_many_arguments)]
 fn paint_strip(
-    width: f32,
     height: f32,
     g: Geometry,
     color: Color,
     selected: bool,
     pan: Option<f32>,
-    mute_solo: Option<(bool, bool)>,
     master: bool,
     t: Tokens,
 ) -> Shape {
+    let width = g.width;
     let base = if master {
         t.panel.mix(t.raised, 0.34)
     } else {
@@ -2256,12 +2464,19 @@ fn paint_strip(
     let mut shape = Shape::with_capacity(96).rect([0.0, 0.0, width, height], base);
     if WORKSPACE {
         let header = if master { t.accent } else { color };
-        let opacity = if selected { 0.19 } else { 0.085 };
+        let opacity = if selected { 0.19 } else { 0.055 };
         shape = shape.rect([0.0, 0.0, width, HEADER_H], header.alpha(opacity));
         shape = shape.rect([0., HEADER_H - 1., width, 1.], header.alpha(0.36));
-        if selected && !master {
-            shape = shape.rect([0., 3., 2., height - 3.], t.accent);
-        }
+        let controls_end = g.sections.button_y + BUTTON_H + 4.;
+        shape = shape.rect(
+            [1., HEADER_H, width - 2., controls_end - HEADER_H],
+            t.raised.alpha(0.60),
+        );
+        let footer = height - g.sections.bottom_h + 2.;
+        shape = shape.rect(
+            [1., footer, width - 2., height - footer],
+            t.raised.alpha(0.56),
+        );
         if master {
             shape = shape.rect([0.0, 0.0, 1.0, height], t.accent.alpha(0.55));
         }
@@ -2272,10 +2487,12 @@ fn paint_strip(
             t.accent.alpha(if WORKSPACE { 0.027 } else { 0.045 }),
         );
     }
-    shape = shape.rect(
-        [0.0, 0.0, width, 3.0],
-        color.alpha(if selected { 1.0 } else { 0.82 }),
-    );
+    // The band identifies the lane; the accent rail and pointer identify selection.
+    shape = if master {
+        shape.rect([0., 0., width, 3.], color.alpha(0.82))
+    } else {
+        shape.rect([0., 0., width - 1., 4.], color)
+    };
     shape = shape.rect([width - 1.0, 0.0, 1.0, height], t.stroke.alpha(0.58));
     shape = shape.rect([0.0, HEADER_H, width, 1.0], t.stroke.alpha(0.36));
     shape = shape.rect(
@@ -2287,80 +2504,13 @@ fn paint_strip(
         t.stroke.alpha(0.28),
     );
     if selected {
-        shape = shape.rect([0.0, 3.0, 2.0, height - 3.0], t.accent.alpha(0.72));
-        shape = shape.fill([[4.0, 30.0], [4.0, 39.0], [10.0, 34.5]], t.accent);
+        shape = shape.rect([0., 4., 2., height - 4.], t.accent);
+        shape = shape.fill([[4., 32.], [4., 42.], [10., 37.]], t.accent);
     }
     if let Some(pan) = pan.filter(|_| g.sections.pan_visible) {
         shape = paint_pan(shape, pan, width, t);
     }
-    if let Some((mute, solo)) = mute_solo {
-        shape = paint_button(
-            shape,
-            [g.button_x, g.sections.button_y, g.button_w, BUTTON_H],
-            mute,
-            t.danger,
-            true,
-            t,
-        );
-        shape = paint_button(
-            shape,
-            [
-                g.button_x + g.button_w + g.button_gap,
-                g.sections.button_y,
-                g.button_w,
-                BUTTON_H,
-            ],
-            solo,
-            t.warning,
-            false,
-            t,
-        );
-    }
     shape
-}
-
-fn scale_overlay(g: Geometry, mode: WidthMode, height: f32, master: bool, t: Tokens) -> El {
-    let travel = g.travel();
-    let mut overlay = el().absolute(0.0, 0.0).size(g.width, height).a11y_hidden();
-    // Compressed tiers squeeze the travel toward zero; scale labels closer than
-    // a text line to each other would paint as a smear, so they only appear
-    // where the travel can separate them.
-    if travel >= 48.0 {
-        for (db, label) in mode.fader_labels() {
-            let y = fader_y(*db, g.fader_top, travel);
-            overlay = overlay.child(
-                text(*label)
-                    .font(MICRO)
-                    .color(if *db == 0.0 { t.accent } else { t.secondary })
-                    .absolute(4.0, y - 5.5),
-            );
-        }
-    }
-    if (mode != WidthMode::Narrow || master) && travel >= 48.0 {
-        for db in mode.meter_labels() {
-            let y = meter_y(*db, g.fader_top, travel);
-            overlay = overlay.child(
-                text(format!("{db:+.0}"))
-                    .font(MICRO)
-                    .color(if *db == 0.0 {
-                        t.warning
-                    } else {
-                        t.secondary.alpha(0.82)
-                    })
-                    .absolute(g.meter_label_x, y - 5.0),
-            );
-        }
-        for (side, label) in ["L", "R"].iter().enumerate() {
-            let x = g.meter_x + side as f32 * (g.meter_w + g.meter_gap) + g.meter_w * 0.5 - 2.0;
-            overlay = overlay.child(
-                text(*label)
-                    .font(MICRO)
-                    .color(t.text.alpha(0.58))
-                    .absolute(x, g.fader_bottom - 13.0),
-            );
-        }
-    }
-    overlay
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2492,6 +2642,7 @@ fn switch_button(
 ) -> El {
     let key_label = label.to_ascii_lowercase();
     let text_color = if active { t.background } else { t.text };
+    let on = if label == "Mute" { t.danger } else { t.warning };
     let face = el()
         .key(format!("mix-{key_label}-{track}"))
         .role("button")
@@ -2499,19 +2650,30 @@ fn switch_button(
         .checked(active)
         .size(rect[2], rect[3])
         .center()
-        .radius(3.0)
-        .fill(Color::TRANSPARENT)
-        .hover_fill(t.text.alpha(0.055))
+        .radius(4.0)
+        .fill(if active { on } else { t.raised })
+        .border(HAIRLINE, if active { on } else { t.stroke })
+        .hover_fill(if active {
+            on.mix(t.text, 0.16)
+        } else {
+            t.stroke
+        })
         .focus_ring(2.0, 1.0, t.text)
         .help(format!(
             "{label} {name}. Currently {}. Press to toggle.",
             if active { "on" } else { "off" }
         ))
-        .child(
-            text(if label == "Mute" { "M" } else { "S" })
-                .font(LABEL)
-                .color(text_color),
-        );
+        .child(text(label).font(STRIP_LABEL).color(text_color));
+    let face = if active {
+        face.child(
+            el().absolute(8., rect[3] - 4.)
+                .size(rect[2] - 16., 2.)
+                .fill(t.background)
+                .a11y_hidden(),
+        )
+    } else {
+        face
+    };
     t.interactive_roving(face).on_press(move |s: &mut Studio| {
         s.run(|c| {
             if label == "Mute" {
@@ -2538,7 +2700,7 @@ fn entry_field(
         .filter(|entry| entry.target == target)?;
     let key = entry_key(target);
     let error = entry.error.is_some();
-    let field = rune::text_input(&entry.edit, SMALL_NUMBER)
+    let field = rune::text_input(&entry.edit, NUMBER)
         .key(key)
         .label(label)
         .single_line()
@@ -2566,13 +2728,24 @@ fn entry_field(
         })
         .on_submit(move |s: &mut Studio, tx: &mut Tx| submit_entry(s, target, tx))
         .on_focus_change(move |s: &mut Studio, focused, _| {
-            if !focused
-                && s.mix
-                    .entry
-                    .as_ref()
-                    .is_some_and(|entry| entry.target == target)
+            if !s
+                .mix
+                .entry
+                .as_ref()
+                .is_some_and(|entry| entry.target == target)
             {
-                s.mix.entry = None;
+                return;
+            }
+            if let Some(entry) = s.mix.entry.as_mut() {
+                if focused {
+                    entry.blur_pending = false;
+                    entry.menu_suspended = false;
+                } else {
+                    // Presses are offered to the newly hit element before the
+                    // menu command has opened it. Defer the blur decision to
+                    // the next mixer poll, when menu state is authoritative.
+                    entry.blur_pending = true;
+                }
             }
         })
         .on_key_preview(move |s: &mut Studio, event, tx: &mut Tx| {
@@ -2582,8 +2755,7 @@ fn entry_field(
                     .as_ref()
                     .is_some_and(|entry| entry.target == target)
                 {
-                    s.mix.entry = None;
-                    tx.focus("mix-bank", false);
+                    cancel_precision_entry(s, tx);
                 }
                 true
             } else {
@@ -2596,12 +2768,11 @@ fn entry_field(
 struct ValueControlSpec {
     rect: [f32; 4],
     label: String,
-    compact: bool,
     row: MixerControlRow,
     item: MixerControlItem,
     /// Transient exact-entry placement when it should span more than the
     /// readout it replaces — on a narrow strip the pan readout leaves room for
-    /// the knob, but while the entry holds focus the knob is inert and the
+    /// the pan rail, but while the entry holds focus the rail is inert and the
     /// draft deserves the full row.
     entry_rect: Option<[f32; 4]>,
 }
@@ -2617,7 +2788,6 @@ fn value_control(
     let ValueControlSpec {
         rect,
         label,
-        compact,
         row,
         item,
         entry_rect,
@@ -2631,16 +2801,40 @@ fn value_control(
     let readout = control.readout();
     let pan = matches!(target, Target::Pan(_));
     let offline = pan && pan_unavailable(s);
+    let editing = control.active();
+    let font = console::value_font(pan, rect[2], &readout);
+    let label = format!("Edit {label}: {readout}");
+    let value = text(readout)
+        .font(font)
+        .color(if editing || (pan && control.value() != 0.) {
+            t.accent
+        } else {
+            t.text
+        });
+    let value = if !pan && rect[2] >= 112. {
+        rune::row()
+            .center()
+            .gap(8.)
+            .child(
+                text("Vol")
+                    .font(STRIP_META)
+                    .color(t.secondary)
+                    .a11y_hidden(),
+            )
+            .child(value)
+    } else {
+        value
+    };
     let face = el()
         .key(format!("mix-readout-{}", target.key()))
         .role("button")
-        .label(format!("Edit {label}: {readout}"))
+        .label(label)
         .size(rect[2], rect[3])
         .center()
-        .radius(3.0)
-        .fill(t.background.alpha(0.34))
-        .border(HAIRLINE, t.stroke.alpha(0.6))
-        .hover_border(t.text)
+        .radius(4.0)
+        .fill(t.background)
+        .border(HAIRLINE, if editing { t.accent } else { t.stroke })
+        .hover_border(t.accent)
         .focus_ring(2.0, 1.0, t.text)
         .help(if offline {
             PAN_OFFLINE
@@ -2649,11 +2843,7 @@ fn value_control(
         } else {
             "Type an exact value. Enter accepts it; Escape cancels."
         })
-        .child(
-            text(readout)
-                .font(if compact { SMALL_NUMBER } else { NUMBER })
-                .color(t.text),
-        );
+        .child(value);
     let face = if offline {
         face.disabled(true).opacity(0.55)
     } else {
@@ -2696,7 +2886,7 @@ fn close_routing_popup(s: &mut Studio, tx: &mut Tx, restore_focus: bool) {
     #[cfg(feature = "workspace-experimental")]
     s.mix.chooser.dismiss();
     if restore_focus {
-        tx.focus("mix-bank", false);
+        tx.focus("mix-bank", WORKSPACE && tx.focus_visible());
     }
     tx.instant();
 }
@@ -2711,8 +2901,19 @@ fn route_text_button(
     t: Tokens,
 ) -> El {
     let visible = visible.into();
+    let font = if size[0] >= 70. && visible.chars().count() <= 13 {
+        if size[1] >= 24. && size[0] >= 90. {
+            STRIP_LABEL
+        } else {
+            CAPTION
+        }
+    } else if size[0] >= 32. && visible.chars().count() <= 6 {
+        STRIP_META
+    } else {
+        MICRO
+    };
     let caption = text(visible)
-        .font(MICRO)
+        .font(font)
         .color(if checked { t.accent } else { t.text });
     route_button(key, label, caption, checked, size, help, t)
 }
@@ -2728,7 +2929,7 @@ fn route_action(
     t: Tokens,
 ) -> El {
     let caption = text(visible.to_owned())
-        .font(if WORKSPACE { LABEL } else { MICRO })
+        .font(if WORKSPACE { STRIP_LABEL } else { MICRO })
         .color(t.text);
     route_button(key, label, caption, false, size, help, t)
 }
@@ -2753,10 +2954,10 @@ fn route_button(
         .fill(if checked {
             t.accent.alpha(0.18)
         } else {
-            t.background.alpha(0.3)
+            t.raised
         })
         .border(HAIRLINE, t.stroke.alpha(0.58))
-        .hover_fill(t.text.alpha(0.055))
+        .hover_fill(t.accent.alpha(0.12))
         .focus_ring(2.0, 1.0, t.text)
         .help(help)
         .child(caption);
@@ -2766,13 +2967,22 @@ fn route_button(
 fn send_add_button(strip: &RoutingStrip, index: usize, width: f32, height: f32, t: Tokens) -> El {
     let track = strip.track;
     let revision = strip.revision;
+    let needs_return = sends::needs_return(strip);
     route_text_button(
         send_target_key(track, index),
-        format!("Add send {} to an existing bus · Post-fader by default", index + 1),
+        if needs_return {
+            "Add a post-fader send · choose a new return first".into()
+        } else {
+            format!("Add send {} to an existing bus · Post-fader by default", index + 1)
+        },
         if width >= 90.0 { "+ Send · Post" } else { "+ Send" },
         false,
         [width, height],
-        "Choose Post-fader or Pre-fader, then a return, room, echo or group. Use + Return to create a bus.".into(),
+        if needs_return {
+            "Choose a new return, then confirm the send separately.".into()
+        } else {
+            "Choose Post-fader or Pre-fader, then a return, room, echo or group. Use + Return to create a bus.".into()
+        },
         t,
     )
     .on_press(move |s: &mut Studio, tx: &mut Tx| {
@@ -2854,11 +3064,11 @@ fn send_level_control(
         .hover_border(t.text)
         .focus_ring(2.0, 1.0, t.text)
         .help(format!(
-            "{label}. Drag vertically; hold Shift for fine adjustment. Focused arrows or wheel step the value. Enter types an exact value. Double-click resets to -12 dB. The edit commits on release."
+            "{label}. Left selects the destination. Page Up/Down or focused wheel adjusts gain. Drag vertically; hold Shift for fine adjustment. Enter types an exact value. Double-click resets to -12 dB. The edit commits on release."
         ))
         .child(
             text(compact_db(control.value()))
-                .font(MICRO)
+                .font(if width >= 38. { NUMBER } else { SMALL_NUMBER })
                 .color(t.text),
         )
         .child(
@@ -2897,18 +3107,25 @@ fn send_row(
     strip: &RoutingStrip,
     index: usize,
     width: f32,
-    level_width: f32,
+    layout: RoutingLayout,
     roving: &StripRoving,
     t: Tokens,
 ) -> El {
     let track = strip.track;
     let Some(slot) = strip.sends.get(index).copied() else {
-        return el().size(width, ROUTE_ROW_H);
+        return el().size(width, layout.row_h);
     };
     let destination = track_label(&strip.destinations, slot.target);
     let missing = destination.is_none();
     let destination = destination.unwrap_or("Missing");
-    let target_width = (width - level_width - ROUTE_GAP).max(24.0);
+    let level_width = if width < 106. {
+        32.
+    } else if width < 131. {
+        38.
+    } else {
+        44.
+    };
+    let target_width = (width - level_width - layout.gap).max(24.0);
     let revision = strip.revision;
     let tap = if slot.pre { "Pre-fader" } else { "Post-fader" };
     let name = if slot.pre {
@@ -2923,7 +3140,7 @@ fn send_row(
             "Edit send {} from this channel to {destination} · {tap}",
             index + 1
         ))
-        .size(target_width, ROUTE_ROW_H)
+        .size(target_width, layout.row_h)
         .radius(3.0)
         .fill(if missing {
             t.warning.alpha(0.12)
@@ -2941,7 +3158,7 @@ fn send_row(
         .hover_fill(t.text.alpha(0.05))
         .focus_ring(2.0, 1.0, t.text)
         .help(format!(
-            "Send {} to {destination} · {tap}. Click for destination, pre/post and disconnect options.",
+            "Send {} to {destination} · {tap}. Right selects gain. Click or press Enter for destination, pre/post and disconnect options.",
             index + 1
         ))
         .child(
@@ -2950,7 +3167,7 @@ fn send_row(
                 .w((target_width - 7.0).max(12.0))
                 .truncate_fade()
                 .color(if missing { t.warning } else { t.text })
-                .absolute(4.0, 1.0),
+                .absolute(4.0, (layout.row_h - 16.) * 0.5),
         );
     el().key(format!("wui-send-{track}-row-{}", slot.target))
         .role("group")
@@ -2958,7 +3175,7 @@ fn send_row(
             "Send to {destination} · {tap} · {:+.2} dB",
             slot.db
         ))
-        .size(width, ROUTE_ROW_H)
+        .size(width, layout.row_h)
         .child(
             roving_item(
                 s,
@@ -2978,8 +3195,8 @@ fn send_row(
             .absolute(0.0, 0.0),
         )
         .child(
-            send_level_control(s, strip, index, level_width, ROUTE_ROW_H, roving, t)
-                .absolute(target_width + ROUTE_GAP, 0.0),
+            send_level_control(s, strip, index, level_width, layout.row_h, roving, t)
+                .absolute(target_width + layout.gap, 0.0),
         )
 }
 
@@ -2988,6 +3205,7 @@ fn send_control_row(
     strip: &RoutingStrip,
     expanded: bool,
     width: f32,
+    layout: RoutingLayout,
     roving: &StripRoving,
     t: Tokens,
 ) -> El {
@@ -2995,11 +3213,11 @@ fn send_control_row(
     let hidden = len.saturating_sub(2);
     let can_add = len < 8;
     let add_index = len;
-    let half = ((width - ROUTE_GAP) / 2.0).max(24.0);
+    let half = ((width - layout.gap) / 2.0).max(24.0);
     if !expanded && len > 2 {
         return roving_item(
             s,
-            send_expander_button(strip.track, false, hidden, width, ROUTE_ROW_H, t),
+            send_expander_button(strip.track, false, hidden, width, layout.row_h, t),
             MixerControlRow::SendControl,
             MixerControlItem::SendExpander { track: strip.track },
             roving,
@@ -3009,11 +3227,11 @@ fn send_control_row(
     if expanded && len > 2 {
         if can_add {
             return el()
-                .size(width, ROUTE_ROW_H)
+                .size(width, layout.row_h)
                 .child(
                     roving_item(
                         s,
-                        send_add_button(strip, add_index, half, ROUTE_ROW_H, t),
+                        send_add_button(strip, add_index, half, layout.row_h, t),
                         MixerControlRow::SendControl,
                         MixerControlItem::SendAdd {
                             track: strip.track,
@@ -3027,7 +3245,7 @@ fn send_control_row(
                 .child(
                     roving_item(
                         s,
-                        send_expander_button(strip.track, true, hidden, half, ROUTE_ROW_H, t),
+                        send_expander_button(strip.track, true, hidden, half, layout.row_h, t),
                         MixerControlRow::SendControl,
                         MixerControlItem::SendExpander { track: strip.track },
                         roving,
@@ -3038,7 +3256,7 @@ fn send_control_row(
         }
         return roving_item(
             s,
-            send_expander_button(strip.track, true, hidden, width, ROUTE_ROW_H, t),
+            send_expander_button(strip.track, true, hidden, width, layout.row_h, t),
             MixerControlRow::SendControl,
             MixerControlItem::SendExpander { track: strip.track },
             roving,
@@ -3048,7 +3266,7 @@ fn send_control_row(
     if can_add {
         return roving_item(
             s,
-            send_add_button(strip, add_index, width, ROUTE_ROW_H, t),
+            send_add_button(strip, add_index, width, layout.row_h, t),
             MixerControlRow::SendControl,
             MixerControlItem::SendAdd {
                 track: strip.track,
@@ -3060,7 +3278,7 @@ fn send_control_row(
     }
     // Invalid imported projects are quarantined by graph validation, but keep
     // a legible inert row if one somehow reaches the projection.
-    el().size(width, ROUTE_ROW_H).child(
+    el().size(width, layout.row_h).child(
         text("8 sends")
             .font(MICRO)
             .color(t.secondary)
@@ -3068,7 +3286,14 @@ fn send_control_row(
     )
 }
 
-fn duck_row(s: &Studio, strip: &RoutingStrip, width: f32, roving: &StripRoving, t: Tokens) -> El {
+fn duck_row(
+    s: &Studio,
+    strip: &RoutingStrip,
+    width: f32,
+    height: f32,
+    roving: &StripRoving,
+    t: Tokens,
+) -> El {
     let track = strip.track;
     let duck = strip.duck;
     let source = match duck.source {
@@ -3092,7 +3317,7 @@ fn duck_row(s: &Studio, strip: &RoutingStrip, width: f32, roving: &StripRoving, 
         .role("button")
         .label(format!("Edit duck detector: source {source}"))
         .checked(active)
-        .size(width, ROUTE_ROW_H)
+        .size(width, height)
         .radius(3.0)
         .fill(if active {
             t.accent.alpha(0.12)
@@ -3104,21 +3329,21 @@ fn duck_row(s: &Studio, strip: &RoutingStrip, width: f32, roving: &StripRoving, 
         .focus_ring(2.0, 1.0, t.text)
         .help("Open ducking controls for source, amount, attack, release and muted-trigger tap.")
         .child(
-            text("DUCK")
-                .font(MICRO)
+            text("Duck")
+                .font(if WORKSPACE { CAPTION } else { STRIP_META })
                 .color(if active { t.accent } else { t.secondary })
-                .absolute(4.0, 4.0),
+                .absolute(4.0, (height - if WORKSPACE { 16. } else { 14. }) * 0.5),
         )
-        .child(source_text.absolute(38.0, 1.0))
+        .child(source_text.absolute(38.0, (height - 16.) * 0.5))
         .child(
             text(if active {
                 compact_db(duck.amount_db)
             } else {
                 "+".into()
             })
-            .font(MICRO)
+            .font(SMALL_NUMBER)
             .color(if active { t.text } else { t.secondary })
-            .absolute(width - value_width, 4.0),
+            .absolute(width - value_width, (height - 14.) * 0.5),
         );
     roving_item(
         s,
@@ -3143,24 +3368,17 @@ fn routing_section(
     t: Tokens,
 ) -> El {
     let width = (strip_width - 14.0).max(44.0);
-    let level_width = if strip_width < 120.0 {
-        32.0
-    } else if strip_width < 145.0 {
-        38.0
-    } else {
-        44.0
-    };
     let mut content = el()
         .key(format!("mix-routes-content-{}", strip.track))
         .size(width, layout.content_height);
     let mut y = 2.0;
     for index in 0..layout.visible {
-        content = content
-            .child(send_row(s, strip, index, width, level_width, roving, t).absolute(0.0, y));
-        y += ROUTE_ROW_H + ROUTE_GAP;
+        content =
+            content.child(send_row(s, strip, index, width, layout, roving, t).absolute(0.0, y));
+        y += layout.row_h + layout.gap;
     }
-    let control_y = (layout.viewport_height - ROUTE_ROW_H * 2.0 - ROUTE_GAP).max(0.0);
-    let scroll_h = (control_y - ROUTE_GAP).max(0.0);
+    let control_y = (layout.viewport_height - layout.row_h * 2.0 - layout.gap).max(0.0);
+    let scroll_h = (control_y - layout.gap - layout.output_h).max(0.0);
     // Shrinking the viewport can clip a selected send without any key event.
     // Re-key only the separator so a resize never remounts gesture controls.
     let track = strip.track;
@@ -3197,9 +3415,10 @@ fn routing_section(
                         .size(width, layout.content_height)
                         .child(content),
                 )
-                .absolute(0.0, 0.0),
+                .absolute(0.0, layout.output_h),
         );
-    } else if WORKSPACE && scroll_h >= ROUTE_ROW_H {
+    }
+    if layout.output_h > 0. || (WORKSPACE && layout.visible == 0 && scroll_h >= layout.row_h) {
         let output = match strip.output {
             Some(id) => track_label(&strip.sources, id).unwrap_or("Unknown"),
             None => "Master",
@@ -3207,20 +3426,23 @@ fn routing_section(
         let label = format!("Out → {output}");
         section = section.child(
             text(label.clone())
-                .font(SMALL_NUMBER)
+                .key(format!("mix-output-{track}"))
+                .font(CAPTION)
                 .color(t.secondary)
-                .w(width - 6.0)
+                .w(width - 8.0)
                 .truncate_fade()
                 .help_when_truncated(label)
-                .absolute(3.0, scroll_h - 17.0),
+                .absolute(4.0, (layout.row_h - 16.) * 0.5),
         );
     }
     section
         .child(divider)
-        .child(send_control_row(s, strip, expanded, width, roving, t).absolute(0.0, control_y))
         .child(
-            duck_row(s, strip, width, roving, t)
-                .absolute(0.0, layout.viewport_height - ROUTE_ROW_H),
+            send_control_row(s, strip, expanded, width, layout, roving, t).absolute(0.0, control_y),
+        )
+        .child(
+            duck_row(s, strip, width, layout.row_h, roving, t)
+                .absolute(0.0, layout.viewport_height - layout.row_h),
         )
 }
 
@@ -3231,7 +3453,8 @@ fn popup_frame(width: f32, height: f32, label: String, t: Tokens) -> El {
         // Rune previews keys outermost first. Bound that walk here while the
         // popup owns focus so Studio's Escape-to-Arrange preview cannot run
         // before the send search or this dialog. Leave outside keys alone.
-        .key_layer(|_: &mut Studio, _, _| false)
+        // A held Enter that created a return cannot also confirm its send.
+        .key_layer(|_: &mut Studio, event, tx| event.key == Key::Enter && tx.key_repeat())
         .focusable(true)
         .focus_ring(2.0, 1.0, t.text)
         .on_press(|_: &mut Studio, _: &mut Tx| {})
@@ -3262,6 +3485,34 @@ fn popup_row_scroll(
         .scroll(ScrollSpec::default())
         .scroll_edge_fade(4.0)
         .child(content.size(width, content_height))
+}
+
+/// Navigate the rows actually offered by a picker. Moving focus never
+/// invokes an action; Enter still goes through the row's validated press.
+#[cfg(feature = "workspace-experimental")]
+fn picker_keys(rows: El, scroll: &'static str, keys: Vec<String>) -> El {
+    rows.on_key_preview(move |_: &mut Studio, event, tx| {
+        if !event.mods.is_empty() {
+            return false;
+        }
+        let Some(index) = keys
+            .iter()
+            .position(|key| tx.focused() == Some(key.as_str()))
+        else {
+            // Incoming feeds have their own paged navigation.
+            return false;
+        };
+        let next = match event.key {
+            Key::Up => index.saturating_sub(1),
+            Key::Down => (index + 1).min(keys.len() - 1),
+            Key::Home => 0,
+            Key::End => keys.len() - 1,
+            _ => return false,
+        };
+        tx.focus(keys[next].clone(), true);
+        tx.scroll_into_view_in(scroll, keys[next].clone());
+        true
+    })
 }
 
 fn send_popup(s: &Studio, strip: &RoutingStrip, index: usize, w: f32, h: f32, t: Tokens) -> El {
@@ -3852,7 +4103,6 @@ fn routing_overlay(s: &Studio, w: f32, h: f32, t: Tokens, strips: &[RoutingStrip
 struct StripSpec {
     width: f32,
     height: f32,
-    mode: WidthMode,
     position: usize,
     active: MixerStrip,
     routing_height: f32,
@@ -3870,7 +4120,6 @@ fn strip(
     let StripSpec {
         width,
         height: h,
-        mode,
         position: strip_position,
         active: active_strip,
         routing_height,
@@ -3881,9 +4130,9 @@ fn strip(
     let key = id.map_or_else(|| "master".to_owned(), |id| id.to_string());
     let name = channel.map_or("Master", |(_, track)| track.name());
     let selected = channel.is_some_and(|(i, _)| s.track == i);
-    let color = channel.map_or(t.accent, |(_, track)| {
-        let rgb = track.color();
-        Color::srgb_u8(rgb.r, rgb.g, rgb.b)
+    // Channels and returns carry the document index even when the bank is folded.
+    let color = channel.map_or(t.accent, |(index, track)| {
+        crate::art::lane_colour(track, index)
     });
     let kind = channel.map_or(ChannelKind::Master, |(_, track)| channel_kind(s, track));
     let master = channel.is_none();
@@ -3914,14 +4163,8 @@ fn strip(
         master,
         routing_layout.map_or(routing_height, |layout| layout.viewport_height),
     );
-    let meter = s
-        .mix
-        .meters
-        .borrow()
-        .buses
-        .get(&id)
-        .copied()
-        .unwrap_or_default();
+    let (g, footer) = console::footer(g, h);
+    let meter = s.mix.meters.borrow().reading(s.frame.as_ref(), id);
     let volume_target = Target::Volume(id);
     let hold_db = meter.hold_db();
     let peak = hold_db[0].max(hold_db[1]);
@@ -3941,10 +4184,15 @@ fn strip(
         .is_some_and(|entry| matches!(entry.target, Target::Pan(track) if Some(track) == id));
     #[cfg(feature = "workspace-experimental")]
     if pairs && let Some((index, track)) = channel {
-        return detail::pair(s, track, index, &roving, g, h, t);
+        // The compact meter overview has only two points above its title.
+        return detail::pair(s, track, index, &roving, g, h, t).child(
+            el().absolute(0., 0.)
+                .size(width - 1., 2.)
+                .fill(color)
+                .a11y_hidden(),
+        );
     }
     let shape = paint_strip(
-        width,
         h,
         g,
         color,
@@ -3953,16 +4201,11 @@ fn strip(
             .as_ref()
             .filter(|_| !editing_pan)
             .map(|(_, control, _)| control.value()),
-        channel.map(|(_, track)| (track.mute(), track.solo())),
         master,
         t,
     );
-    let (shape, scales) = if WORKSPACE {
-        console::rulers(shape, g, h, t)
-    } else {
-        (shape, scale_overlay(g, mode, h, master, t))
-    };
-    let shape = paint_fader(shape, g, volume.value(), color, t);
+    let (shape, scales) = console::rulers(shape, g, h, meter.available(), t);
+    let shape = paint_fader(shape, g, &volume, color, t);
     let shape = paint_meter(shape, g, meter, master, t);
     let mut body = el()
         .key(format!("mix-strip-{key}"))
@@ -3989,7 +4232,6 @@ fn strip(
     if let Some((i, track)) = channel {
         let track_id = track.id();
         let full_name = track.name().to_owned();
-        let name_width = g.name_width();
         let select_label = group::select_label(s, track);
         let help = format!(
             "{full_name}\n{} channel. Selects this channel in Arrange.",
@@ -4000,18 +4242,17 @@ fn strip(
             .filter(|_| routing_height == 0.)
             .and_then(|strip| routes::badge(s, strip, projection, name, t));
         #[cfg(feature = "workspace-experimental")]
-        let (name_width, select_label, help) = if routing.is_some() {
+        let name_width = g.name_width(badge.is_some());
+        #[cfg(not(feature = "workspace-experimental"))]
+        let name_width = g.name_width(false);
+        #[cfg(feature = "workspace-experimental")]
+        let (select_label, help) = if routing.is_some() {
             (
-                if badge.is_some() {
-                    width - 48.
-                } else {
-                    name_width
-                },
-                format!("{select_label}. R opens sends and returns"),
-                format!("{help}\nSelect, then R for sends and returns"),
+                format!("{select_label}. R opens sends and returns. I adds an insert"),
+                format!("{help}\nShift + ←/→ selects a track · R sends and returns · I insert"),
             )
         } else {
-            (name_width, select_label, help)
+            (select_label, help)
         };
         let header = el()
             .key(format!("mix-select-{key}"))
@@ -4023,16 +4264,12 @@ fn strip(
             .hover_fill(t.text.alpha(0.035))
             .focus_ring(2.0, 1.0, t.text)
             .help(help);
-        let title_x = if kind == ChannelKind::Group {
-            30.0
-        } else {
-            12.0
-        };
+        let mark_x = if kind == ChannelKind::Group { 28. } else { 8. };
         let compact_peak;
         let tag = if WORKSPACE && !g.sections.peak_visible && meter.clipped() {
-            ("CLIP", t.danger)
+            (console::clip_label(hold_db), t.danger)
         } else if WORKSPACE && !g.sections.peak_visible && !meter.available() {
-            ("PK N/A", t.secondary)
+            ("PK —", t.secondary)
         } else if WORKSPACE && !g.sections.peak_visible && peak > -60. {
             compact_peak = format!("PK {peak:.0}");
             (
@@ -4044,25 +4281,56 @@ fn strip(
         } else {
             (kind.tag(), t.secondary)
         };
+        let tag_x = mark_x + 38.;
+        // The second header line belongs to the full name; compact docks
+        // already have a routing shortcut there. Keep the group fold clear.
+        let tag_min = if kind == ChannelKind::Group { 44. } else { 28. };
+        let insert_w = if !WORKSPACE || routing_height == 0. {
+            0.
+        } else if width - tag_x >= 128. {
+            72.
+        } else if width - tag_x >= tag_min + 64. {
+            52.
+        } else {
+            0.
+        };
+        let tag_width = width - tag_x - if insert_w > 0. { insert_w + 12. } else { 4. };
+        let fx = track.devices().len();
+        let tag_text = if WORKSPACE && insert_w == 0. && g.sections.peak_visible && fx > 0 {
+            if tag_width >= 72. {
+                format!("{} · {fx} FX", tag.0)
+            } else if tag_width >= 54. && fx < 10 && kind != ChannelKind::Group {
+                format!("{} {fx} FX", tag.0)
+            } else {
+                format!("{fx} FX")
+            }
+        } else {
+            tag.0.to_owned()
+        };
         body = body
             .child(
-                text(tag.0.to_owned())
-                    .font(MICRO)
+                text(tag_text)
+                    .key(format!("mix-channel-tag-{key}"))
+                    .font(if tag_width < 40. && insert_w == 0. {
+                        MICRO
+                    } else {
+                        STRIP_META
+                    })
                     .color(tag.1)
-                    .w(38.0)
+                    .w(tag_width)
                     .truncate_fade()
-                    .absolute(width - 42.0, 12.0)
+                    .absolute(tag_x, 8.0)
                     .a11y_hidden(),
             )
             .child(
                 text(full_name.clone())
                     .key(format!("mix-channel-name-{key}"))
-                    .font(LABEL)
+                    .font(TextStyle::new(if name_width >= 100. { 15. } else { 14. }, 700.).lh(18.))
                     .w(name_width)
-                    .truncate_fade()
+                    .truncate()
                     .help_when_truncated(full_name.clone())
-                    .color(if selected { t.accent } else { t.text })
-                    .absolute(if WORKSPACE { 12.0 } else { title_x }, 29.0),
+                    .color(t.text)
+                    .absolute(NAME_X, 28.),
             )
             .child(
                 roving_item(
@@ -4086,10 +4354,16 @@ fn strip(
                 )
                 .absolute(0.0, 0.0),
             )
-            .child(group::mark(s, track, i, t).absolute(title_x, 5.));
+            .child(group::mark(s, track, i, t).absolute(mark_x, 5.));
+        #[cfg(feature = "workspace-experimental")]
+        if insert_w > 0. {
+            body = body.child(
+                inserts::strip_button(s, track, insert_w, t).absolute(width - insert_w - 8., 4.),
+            );
+        }
         #[cfg(feature = "workspace-experimental")]
         if let Some(badge) = badge {
-            body = body.child(badge.absolute(width - 32., 26.));
+            body = body.child(badge.absolute(width - BADGE_RIGHT, 26.));
         }
         if kind == ChannelKind::Group {
             let folded = s.mix.folded_groups.contains(&track_id);
@@ -4165,12 +4439,12 @@ fn strip(
             );
     } else {
         let clips = s.frame.as_ref().map_or(0, |f| f.status.master_clip_count);
-        let counter_missing = WORKSPACE
-            && s.frame
-                .as_ref()
-                .is_none_or(|frame| s.lost || frame.device_lost || frame.status.fault_reset);
+        let counter_missing = s
+            .frame
+            .as_ref()
+            .is_none_or(|frame| s.lost || frame.device_lost || frame.status.fault_reset);
         let counter = if counter_missing {
-            "N/A".into()
+            "—".into()
         } else {
             clips.to_string()
         };
@@ -4180,12 +4454,15 @@ fn strip(
             format!("{clips} clipped samples at the final device output")
         };
         let overload = !counter_missing && clips > 0;
-        let (detail, compact_title) = if s.lost {
-            ("OFFLINE", "MASTER · OFFLINE")
-        } else if s.null {
-            ("NULL AUDIO", "MASTER · NULL")
+        let silent = s.frame.as_ref().map_or(s.null, |frame| frame.null_audio);
+        let detail = if pan_unavailable(s) {
+            "Stereo · Offline"
+        } else if silent && width < 160. {
+            "Output off"
+        } else if silent {
+            "Stereo · Output off"
         } else {
-            ("DEVICE", "MASTER")
+            "Stereo · Device"
         };
         let compact = !g.sections.pan_visible;
         #[cfg(feature = "workspace-experimental")]
@@ -4194,47 +4471,43 @@ fn strip(
         }
         body = body
             .child(
-                text(if compact { compact_title } else { "MASTER" })
-                    .font(if compact { MICRO } else { SECTION })
+                text("Master")
+                    .font(if compact { STRIP_LABEL } else { SECTION })
                     .color(t.accent)
-                    .absolute(13.0, 13.0),
+                    .absolute(12., if compact { 3. } else { 8. }),
             )
             .child(
-                text(if WORKSPACE {
-                    "CLIPS"
-                } else {
-                    "CLIPPED SAMPLES"
-                })
-                .font(MICRO)
-                .color(if overload { t.danger } else { t.secondary })
-                .absolute(13.0, g.sections.button_y + 4.0),
+                text(detail)
+                    .key("mix-master-output")
+                    .font(CAPTION)
+                    .color(t.secondary)
+                    .absolute(12., if compact { 19. } else { 28. }),
+            )
+            .child(
+                text("Clips")
+                    .font(CAPTION)
+                    .color(if overload { t.danger } else { t.secondary })
+                    .absolute(12.0, g.sections.button_y + 4.0),
             )
             .child(
                 text(counter)
+                    .key("mix-master-device-clips")
                     .label(counter_label.clone())
                     .help(counter_label)
-                    .font(SMALL_NUMBER)
-                    .color(if overload { t.danger } else { t.text })
-                    .w(if WORKSPACE { width - 68.0 } else { 32.0 })
+                    .font(NUMBER)
+                    .color(if overload {
+                        t.danger
+                    } else if counter_missing {
+                        t.secondary
+                    } else {
+                        t.text
+                    })
+                    .w(width - 68.)
                     .truncate_fade()
-                    .absolute(
-                        if WORKSPACE { 57.0 } else { width - 34.0 },
-                        g.sections.button_y + 3.0,
-                    ),
+                    .absolute(56., g.sections.button_y + 4.),
             );
-        if !compact {
-            body = body.child(
-                text(format!("STEREO BUS  /  {detail}"))
-                    .font(MICRO)
-                    .color(t.secondary)
-                    .w((width - 22.0).max(24.0))
-                    .truncate_fade()
-                    .absolute(13.0, 35.0)
-                    .a11y_hidden(),
-            );
-        }
         if WORKSPACE && routing_height >= 56.0 {
-            body = body.child(console::bridge(meter, width - 18.0, t).absolute(9.0, ROUTE_Y));
+            body = body.child(console::bridge(meter, width - 16., t).absolute(8., ROUTE_Y));
         }
         // Imported gain may exceed the fader travel. Use the graphical
         // value only during a gesture, including in the compact header.
@@ -4249,39 +4522,39 @@ fn strip(
                 .key("mix-master-ceiling")
                 .label(explanation.clone())
                 .help(explanation)
-                .font(SMALL_NUMBER)
+                .font(NUMBER)
                 .w((width - 22.).max(24.))
                 .truncate_fade()
                 .color(if warning { t.danger } else { t.secondary })
-                .absolute(13.0, if compact { 32. } else { PAN_Y + 5. }),
+                .absolute(12.0, if compact { 35. } else { PAN_Y + 4. }),
         );
     }
 
     if let Some((target, pan, track)) = pan_control.filter(|_| g.sections.pan_visible) {
         let offline = pan_unavailable(s);
         let active = pan.active();
-        let readout_x = if width < 120.0 { 49.0 } else { 57.0 };
-        let caption_x = if editing_pan { 9. } else { readout_x };
+        let readout_x = pan_width(width) + 9.;
+        let caption_x = if editing_pan { 8. } else { readout_x };
         let caption = if offline {
-            "OFFLINE"
+            "Offline"
         } else if editing_pan {
-            "L -1   0   +1 R"
-        } else if width >= 145. {
-            "PAN · DRAG ↑↓"
+            "L −1   0   +1 R"
+        } else if width >= 224. {
+            "Pan · drag ↔"
         } else {
-            "PAN ↑↓"
+            "Pan ↔"
         };
         // Keep both the drag surface and the numeric target distinct even at
         // the 104-point pitch. Only the active text draft spans the whole row.
         body = body.child(
-            el().absolute(caption_x, PAN_Y + 1.)
-                .size(width - caption_x - 9., 12.)
+            el().absolute(caption_x, PAN_Y)
+                .size(width - caption_x - 8., 16.)
                 .center()
                 .a11y_hidden()
                 .child(
                     text(caption)
                         .key(format!("mix-pan-cue-{key}"))
-                        .font(MICRO)
+                        .font(if width < 120. { STRIP_META } else { CAPTION })
                         .color(if offline {
                             t.warning
                         } else if active || editing_pan {
@@ -4292,7 +4565,7 @@ fn strip(
                 ),
         );
         let pan_face = el()
-            .size(if width < 120.0 { 40.0 } else { 48.0 }, PAN_H)
+            .size(pan_width(width), PAN_H)
             .radius(4.)
             .focus_ring(2.0, 1.0, t.text);
         let pan_face = if offline || editing_pan {
@@ -4305,7 +4578,7 @@ fn strip(
                 .help(if offline { PAN_OFFLINE } else { PAN_TYPE })
         } else {
             pan_face
-                .cursor(rune::Cursor::ResizeNs)
+                .cursor(rune::Cursor::ResizeEw)
                 .fill(if active {
                     t.accent.alpha(0.18)
                 } else {
@@ -4334,6 +4607,21 @@ fn strip(
                     },
                     "mix-bank"
                 )
+                .touch_drag_axis(true)
+                .on_drag(move |s: &mut Studio, d, tx| {
+                    // Control integrates cumulative displacement, including
+                    // the last Up sample. A press alone never changes pan.
+                    let input = match d.phase {
+                        rune::Phase::Down => Input::Down { travel: 200. },
+                        rune::Phase::Up if d.cancelled() => Input::Cancel,
+                        _ => Input::Drag {
+                            dy: -d.dx,
+                            fine: tx.mods().shift,
+                            released: d.phase == rune::Phase::Up,
+                        },
+                    };
+                    dispatch_input(s, target, input, tx);
+                })
                 .disabled(offline || editing_pan),
                 MixerControlRow::Pan,
                 MixerControlItem::Pan {
@@ -4350,15 +4638,14 @@ fn strip(
             target,
             &pan,
             ValueControlSpec {
-                rect: [readout_x, PAN_Y + 16.0, width - readout_x - 9.0, 24.0],
+                rect: [readout_x, PAN_Y + 16.0, width - readout_x - 8.0, 24.0],
                 label: format!("{} pan", track.name()),
-                compact: width < 135.0,
                 row: MixerControlRow::Pan,
                 item: MixerControlItem::Pan {
                     target,
                     readout: true,
                 },
-                entry_rect: Some([9.0, PAN_Y + 16.0, width - 18.0, 24.0]),
+                entry_rect: Some([8.0, PAN_Y + 16.0, width - 16.0, 24.0]),
             },
             &roving,
             t,
@@ -4367,11 +4654,12 @@ fn strip(
 
     let travel = g.travel();
     let volume_face = el()
-        .size(g.cap_w + 8.0, travel)
+        .size(g.fader_hit_width(), travel)
         .fill(Color::TRANSPARENT)
-        .hover_fill(t.text.alpha(0.018))
+        .cursor(rune::Cursor::ResizeNs)
+        .hover_fill(t.accent.alpha(0.06))
         .focus_ring(2.0, 1.0, t.text)
-        .help("Drag vertically. Shift for fine adjustment. Focused wheel steps. Double-click or Ctrl-click resets to unity.");
+        .help("Drag up or down. Shift gives 10× finer movement. Click to focus for wheel steps. Double-click or Ctrl-click for unity (0 dB).");
     body = body.child(
         roving_item(
             s,
@@ -4394,19 +4682,17 @@ fn strip(
             &roving,
             t,
         )
-        .absolute(g.fader_x - (g.cap_w + 8.0) / 2.0, g.fader_top),
+        .absolute(g.fader_x - g.fader_hit_width() * 0.5, g.fader_top),
     );
 
-    let readout_w = (width - 18.0).max(54.0);
     if g.sections.readout_visible {
         body = body.child(value_control(
             s,
             volume_target,
             &volume,
             ValueControlSpec {
-                rect: [9.0, g.sections.readout_y, readout_w, 25.0],
+                rect: footer.gain,
                 label: format!("{name} volume"),
-                compact: width < 135.0,
                 row: MixerControlRow::VolumeReadout,
                 item: MixerControlItem::Volume {
                     target: volume_target,
@@ -4419,23 +4705,33 @@ fn strip(
         ));
     }
 
+    // The master already has a stereo bridge. Show both channel holds in the
+    // reset button where they fit, retaining the exact latch's floor and side.
+    let stereo = WORKSPACE && !master && meter.available() && width >= 152.;
     let value = if !meter.available() {
-        "N/A".to_owned()
-    } else if meter.clipped() && !WORKSPACE {
-        "CLIP".to_owned()
-    } else if peak > -60.0 {
-        format!("{peak:+.1}")
-    } else {
         "—".to_owned()
+    } else if stereo {
+        let [left, right] = hold_db.map(console::held_level);
+        format!("L{left} R{right}")
+    } else {
+        console::held_level(peak)
+    };
+    let show_units = width >= if stereo { 192. } else { 128. };
+    let status = if meter.clipped() {
+        console::clip_label(hold_db)
+    } else if meter.available() && show_units {
+        "Peak dBFS"
+    } else {
+        "Peak"
     };
     let clear_label = if !meter.available() {
         format!(
             "{name} peak measurement unavailable · {}",
             rizz_vm::forge::peak::ClippingHoldState::Unavailable.accessibility_caption()
         )
-    } else if meter.clipped() && WORKSPACE {
-        format!("Clear {name} peak hold and clip indicator: {value} dBFS, clipping held")
-    } else if meter.clipped() || peak > -60.0 {
+    } else if meter.clipped() {
+        format!("Clear {name} peak hold and clip indicator: {value} dBFS, clipping held · {status}")
+    } else if peak > -60.0 {
         format!("Clear {name} peak hold and clip indicator: {value} dBFS")
     } else {
         format!("Clear {name} peak hold and clip indicator: no peak held")
@@ -4444,54 +4740,32 @@ fn strip(
         .key(format!("mix-peak-{key}"))
         .role("button")
         .label(clear_label)
-        .size(width - 18.0, 22.0)
+        .size(footer.peak_w, 24.)
         .center()
         .radius(3.0)
         .border(
             HAIRLINE,
             if meter.clipped() {
                 t.danger
-            } else {
+            } else if meter.available() {
                 t.stroke.alpha(0.58)
+            } else {
+                Color::TRANSPARENT
             },
         )
-        .fill(if WORKSPACE && meter.clipped() {
+        .fill(if meter.clipped() {
             t.danger.alpha(0.11)
         } else {
-            t.background.alpha(0.24)
+            Color::TRANSPARENT
         })
         .hover_fill(t.text.alpha(0.04))
         .focus_ring(2.0, 1.0, t.text)
         .help(if meter.available() {
-            "Clear the peak-hold markers and acknowledge the clip indicator."
+            "Held peaks in dBFS. Clear the peak-hold markers and acknowledge the clip indicator."
         } else {
             "Peak measurement is unavailable on this bus; there is nothing stale to clear."
         })
-        .child(
-            row()
-                .center()
-                .gap(4.0)
-                .child(if WORKSPACE && meter.clipped() {
-                    text("CLIP").font(MICRO).color(t.danger)
-                } else {
-                    text(if WORKSPACE && width >= 128.0 {
-                        "PK dBFS"
-                    } else {
-                        "PK"
-                    })
-                    .font(MICRO)
-                    .color(t.secondary)
-                })
-                .child(text(value).font(SMALL_NUMBER).color(if meter.clipped() {
-                    t.danger
-                } else if meter.available() && peak >= -6.0 {
-                    t.warning
-                } else if meter.available() {
-                    t.text
-                } else {
-                    t.secondary
-                })),
-        );
+        .child(footer.peak_caption(&key, status, value, stereo, meter, t));
     if g.sections.peak_visible {
         body = body.child(
             roving_item(
@@ -4510,7 +4784,7 @@ fn strip(
                 &roving,
                 t,
             )
-            .absolute(9.0, g.sections.peak_y),
+            .absolute(footer.peak_x, g.sections.peak_y),
         );
     }
     body
@@ -4592,6 +4866,7 @@ struct ActiveControl {
     points: Option<[usize; 3]>,
     row: MixerControlRow,
     item: MixerControlItem,
+    columns: usize,
     rows: Vec<MixerControlRow>,
 }
 
@@ -4636,6 +4911,7 @@ fn resolve_mixer_control(
         points: context.points,
         row,
         item,
+        columns: count,
         rows,
     })
 }
@@ -4736,6 +5012,28 @@ fn activate_mixer_item(s: &mut Studio, item: MixerControlItem, tx: &mut Tx) {
     tx.instant();
 }
 
+#[cfg(feature = "workspace-experimental")]
+fn focus_on_entry(s: &mut Studio, tx: &mut Tx) {
+    // A restored lower panel shares the window with Arrange. Keep its initial
+    // focus, and let the tab toolbar keep roving after Enter activates a tab.
+    let keyboard_dock = s.bottom_tab_visible(crate::layout::BottomTab::Mixer)
+        && tx.focus_visible()
+        && tx.focused() != Some("bottom-tabs");
+    if (s.page == crate::Page::Mixer || keyboard_dock) && can_focus_bank(s, tx) {
+        tx.focus("mix-bank", true);
+    }
+}
+
+pub(super) fn can_focus_bank(s: &Studio, tx: &Tx) -> bool {
+    crate::float::Panel::from_window_key(tx.window_key()).is_none()
+        && !crate::local_keyboard(s, tx)
+        && !s.link.open
+        && !s.menus.is_open()
+        && !s.edit.context.is_open()
+        && s.tour.is_none()
+        && !busy(s)
+}
+
 fn bank_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx, strip_height: f32) -> bool {
     if event.mods.cmd || event.mods.alt || event.mods.ctrl || event.mods.logo {
         return false;
@@ -4744,6 +5042,12 @@ fn bank_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx, strip_height: f
     // Their editing keys must never be reinterpreted as roving navigation.
     if s.mix.entry.is_some() || s.mix.routing_entry.is_some() {
         return false;
+    }
+    if event.key == Key::Enter && tx.key_repeat() {
+        return true;
+    }
+    if event.key == Key::Escape && finish_wheel(s, Input::WheelCancel, tx) {
+        return true;
     }
     if group::shortcut(s, event, tx) {
         return true;
@@ -4812,10 +5116,20 @@ fn bank_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx, strip_height: f
     };
     s.mix.cursor = Some(cursor);
 
-    if matches!(event.key, Key::Left | Key::Right) && active.row == MixerControlRow::Switches {
-        s.mix.control_column = if event.key == Key::Right { 1 } else { 0 };
-        tx.instant();
-        return true;
+    if matches!(event.key, Key::Left | Key::Right) && !event.mods.shift {
+        // A send has two cells. Cross between them before leaving the strip;
+        // Right from gain still moves to the next track during a held edit.
+        let column = usize::from(event.key == Key::Right);
+        let paired_send = matches!(
+            active.row,
+            MixerControlRow::Send(_) | MixerControlRow::SendControl
+        ) && active.columns == 2
+            && s.mix.control_column != column;
+        if active.row == MixerControlRow::Switches || paired_send {
+            s.mix.control_column = column;
+            tx.instant();
+            return true;
+        }
     }
 
     let position = order.iter().position(|strip| *strip == cursor).unwrap_or(0);
@@ -4830,6 +5144,16 @@ fn bank_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx, strip_height: f
                 _ => unreachable!(),
             };
             if target != position {
+                if event.mods.shift && matches!(event.key, Key::Left | Key::Right) {
+                    // A direct track selection always lands on a mounted cell,
+                    // even when the next channel has fewer sends.
+                    s.mix.control_row = if order[target] == MixerStrip::Master {
+                        MixerControlRow::Volume
+                    } else {
+                        MixerControlRow::Select
+                    };
+                    s.mix.control_column = 0;
+                }
                 move_mixer_cursor(s, order[target], tx);
             } else {
                 tx.instant();
@@ -4877,7 +5201,7 @@ fn bank_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx, strip_height: f
                 steps: if event.key == Key::PageUp { 10 } else { -10 },
                 fine: event.mods.shift,
             };
-            if owner.page_input(s, input, tx) {
+            if owner.adjust(s, input, tx) {
                 s.mix.page_owner = Some(owner);
                 return true;
             }
@@ -4911,35 +5235,34 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     let channel_indices = &projection.channels;
     let bus_indices = &projection.returns;
     let mode = width_mode(w);
-    let strip_w = strip_width(mode, w, channel_indices.len() + bus_indices.len(), t.inset);
-    let master_w = master_width(strip_w, mode);
-    let gutter = 12.0;
+    let master_w = master_width(mode.strip_width(), mode);
+    let gutter = BANK_GUTTER;
     // Both banks scroll independently. A minimum on the channel viewport
     // after reserving returns used to push the pinned master out of a split.
     let available_w = (w - master_w - gutter - 2.0 * t.inset).max(1.0);
-    let bus_content_w = bus_indices.len() as f32 * strip_w;
     let bus_gap = if bus_indices.is_empty() || channel_indices.is_empty() {
         0.0
     } else {
         gutter
     };
-    let bus_cap = if channel_indices.is_empty() {
-        available_w
+    let slots = channel_indices.len() + bus_indices.len();
+    // An empty slot already covers the separator when a first return is added.
+    let pitch_room = if WORKSPACE && slots >= MIN_BANK_SLOTS {
+        w - bus_gap
     } else {
-        (available_w * 0.4).min((available_w - bus_gap - strip_w).max(available_w * 0.25))
+        w
     };
-    let bus_bank_w = if bus_indices.is_empty() {
-        0.0
+    let strip_w = strip_width(mode, pitch_room, slots, t.inset);
+    // Keep the 32-point actions intact on short consoles, returning the
+    // extra space to the bank. Restore padding gradually on taller panels.
+    let padding = if WORKSPACE {
+        ((h - 430.) / 120.).clamp(0., 1.)
     } else {
-        bus_content_w.min(bus_cap)
+        1.
     };
-    let bank_w = (available_w - bus_bank_w - bus_gap).max(0.0);
-    // The strip fills whatever height the panel client offers. Sections compress
-    // in tiers (see Sections::for_height) instead of forcing a floor the bank
-    // cannot contain.
-    let compact = WORKSPACE && h < 360.0;
-    let top = if compact { 36.0 } else { 56.0 };
-    let strip_h = (h - top - if compact { 6.0 } else { t.inset }).max(1.0);
+    let top = 36. + (20. * padding).round();
+    let bottom = 6. + ((t.inset - 6.) * padding).round();
+    let strip_h = (h - top - bottom).max(1.);
     let routing_height = projection.routing_height(strip_h);
     let selected_key = tracks
         .get(s.track)
@@ -4984,6 +5307,26 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     let show_detail = false;
     #[cfg(feature = "workspace-experimental")]
     let pairs = detail::overview(s, show_detail, strip_h);
+    #[cfg(feature = "workspace-experimental")]
+    let strip_w = if show_detail && slots <= MAX_FLEX_SLOTS && !channel_indices.is_empty() {
+        detail::fit_card(
+            strip_w,
+            mode.strip_width(),
+            slots,
+            available_w - bus_gap,
+            strip_h,
+        )
+    } else {
+        strip_w
+    };
+    let bus_content_w = bus_indices.len() as f32 * strip_w;
+    let bus_cap = if channel_indices.is_empty() {
+        available_w
+    } else {
+        (available_w * 0.4).min((available_w - bus_gap - strip_w).max(available_w * 0.25))
+    };
+    let bus_bank_w = bus_content_w.min(bus_cap);
+    let bank_w = (available_w - bus_bank_w - bus_gap).max(0.0);
     let channel_keys = projection.clone();
     let channel_bank_data = projection.clone();
     let strips = row()
@@ -5007,7 +5350,6 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                     StripSpec {
                         width: strip_w,
                         height: strip_h,
-                        mode,
                         position: i,
                         active: active_strip,
                         routing_height,
@@ -5053,7 +5395,6 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                     StripSpec {
                         width: strip_w,
                         height: strip_h,
-                        mode,
                         position: channel_count + i,
                         active: active_strip,
                         routing_height,
@@ -5077,30 +5418,6 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         .focusable(false)
         .child(bus_strips);
     let sends_hidden = !projection.routes.is_empty() && routing_budget(strip_h) == 0.0;
-    let hint = if count > 0 {
-        "X toggle mark · G adjust gain and pan · Esc clear marks"
-    } else if pan_unavailable(s) {
-        PAN_OFFLINE
-    } else if WORKSPACE && sends_hidden {
-        "Select a channel · R for sends and returns · ↓ then Enter to type pan"
-    } else if sends_hidden && !Sections::for_height(strip_h).pan_visible {
-        "Make Mixer taller to show + Send rows · Pan: ↓ then Enter to type · Page Up/Down to adjust"
-    } else if !Sections::for_height(strip_h).pan_visible {
-        "Pan: select a channel, then ↓ · Enter to type · Page Up/Down to adjust · Shift fine"
-    } else if active_control
-        .as_ref()
-        .is_some_and(|c| c.row == MixerControlRow::Pan)
-    {
-        "Pan: Enter to type -1 to +1 · 0 resets · Page Up/Down to adjust · Shift fine · Double-click knob to reset"
-    } else if sends_hidden {
-        "Make Mixer taller to show + Send rows · Choose Post-fader, then a return"
-    } else if WORKSPACE && w >= 920.0 {
-        "Pan: drag up/down · click value for -1 to +1 · double-click knob to reset · X mark · G group mix · M mute · S solo · Gain dB / Meter dBFS · bright RMS · line holds peak"
-    } else if WORKSPACE {
-        "Pan: drag ↑↓ · click value to type · Gain dB / Meter dBFS · bright RMS · line holds peak"
-    } else {
-        "Pan: drag up/down · click value for -1 to +1 · double-click knob to reset · X mark · G group mix · M mute · S solo · ←/→ channel · Shift fine"
-    };
     let bus_present = !bus_indices.is_empty();
     let bus_x = t.inset + bank_w + bus_gap;
     let master_x = bus_x + bus_bank_w + gutter;
@@ -5113,7 +5430,6 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         StripSpec {
             width: master_w,
             height: strip_h,
-            mode,
             position: master_position,
             active: active_strip,
             routing_height,
@@ -5168,26 +5484,41 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     } else {
         0.
     };
+    let shortcuts = if WORKSPACE {
+        " R opens sends and returns. I opens inserts."
+    } else {
+        ""
+    };
     let mut bank = row()
         .key("mix-bank")
         .role("grid")
-        .label(format!("Mixer strips. Left and Right move between strips; Up and Down move through controls; Enter activates; Page Up and Page Down adjust values. {count} marked. X toggles a strip, G adjusts marked strips, Escape clears marks."))
+        .label(format!("Mixer strips. Shift plus Left or Right selects a track. Up and Down move through controls; Left and Right choose mute or solo, send destination or gain. Enter activates; Page Up and Page Down adjust values.{shortcuts} {count} marked. X toggles a strip, G adjusts marked strips, Escape clears marks."))
         .row_count(row_count)
         .column_count(column_count)
         .size(console_w, strip_h)
         .focusable(true)
-        .focus_ring(2.0, 2.0, t.accent)
+        .on_wheel(|s: &mut Studio, w, tx| {
+            // A burst can end over the space between strips.
+            if w.cancelled {
+                finish_wheel(s, Input::WheelCancel, tx)
+            } else {
+                w.phase == rune::GesturePhase::Ended && finish_wheel(s, Input::WheelEnd, tx)
+            }
+        })
         .on_key(move |s: &mut Studio, event, tx| bank_key(s, event, tx, strip_h))
         .on_key_up(|s: &mut Studio, event, tx| {
             matches!(event.key, Key::PageUp | Key::PageDown)
                 && s.mix
                     .page_owner
                     .take()
-                    .is_some_and(|owner| owner.page_input(s, Input::KeyUp, tx))
+                    .is_some_and(|owner| owner.adjust(s, Input::KeyUp, tx))
         })
         .on_focus_change(|s: &mut Studio, focused, tx| {
-            if !focused && let Some(owner) = s.mix.page_owner.take() {
-                owner.page_input(s, Input::Cancel, tx);
+            if !focused {
+                finish_wheel(s, Input::WheelCancel, tx);
+                if let Some(owner) = s.mix.page_owner.take() {
+                    owner.adjust(s, Input::Cancel, tx);
+                }
             }
         });
     #[cfg(feature = "workspace-experimental")]
@@ -5222,7 +5553,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     }
     let bank = bank
         .child(master_strip.absolute(master_x - t.inset, 0.0))
-        .child(add_return.absolute(add_x, if compact { -29.0 } else { -42.0 }));
+        .child(add_return.absolute(add_x, -(top + 24.) / 2.));
 
     let mut root = el()
         .key("mix-panel")
@@ -5267,6 +5598,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         }
     }
     if !show_detail && precision.is_none() {
+        const KEY_HINT_W: f32 = 156.;
         let mut title_space = header_space;
         if WORKSPACE && console_w - header_space >= 300. {
             title_space += 84.;
@@ -5280,10 +5612,18 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                     && let MixerStrip::Track(id) = active_strip
                     && let Some(track) = s.song.doc().track(id)
                 {
-                    title_space += 84.;
+                    let room = console_w - title_space;
+                    let width = if room >= 512. {
+                        // Full routing caption, two-line key guide and three gaps.
+                        (room - 258. - KEY_HINT_W - 3. * 8.).clamp(184., 300.)
+                    } else {
+                        76.
+                    };
+                    let height = if width >= 184. { 32. } else { 24. };
+                    title_space += width + 8.;
                     root = root.child(
-                        inserts::trigger(s, track, t)
-                            .absolute(w - t.inset - title_space, (top - 24.) / 2.),
+                        inserts::trigger(s, track, width, t)
+                            .absolute(w - t.inset - title_space, (top - height) / 2.),
                     );
                 }
             }
@@ -5299,36 +5639,106 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
             title
         };
         let hint_x = 210.;
-        let title = title.absolute(t.inset, if compact { 8.0 } else { 17.0 });
+        let title = title.absolute(t.inset, (top - 20.) * 0.5);
         #[cfg(feature = "workspace-experimental")]
         let (title, hint_x) = if let MixerStrip::Track(id) = active_strip
             && let Some(strip) = projection.route(id)
             && console_w - title_space >= 88.
         {
-            let width = (console_w - title_space).min(420.);
+            // Keep a visible gap even when both action cards fill the header.
+            // At 1024 pt reserve a two-line track shortcut between the cards.
+            let room = console_w - title_space;
+            let reserve = if room >= 176. + KEY_HINT_W + 16. {
+                KEY_HINT_W + 16.
+            } else if room >= 320. {
+                96.
+            } else {
+                8.
+            };
+            let width = (room - reserve).clamp(88., 420.);
             (
                 routes::trigger(s, strip, &projection, width, t)
                     .absolute(t.inset, (top - 32.) / 2.),
-                width + 10.,
+                width + 8.,
             )
         } else {
             (title, hint_x)
         };
-        root = root.child(title).child(
-            text(hint)
-                .font(CAPTION)
-                .color(t.secondary)
-                .help_when_truncated(hint)
-                .w((console_w - hint_x - title_space).max(0.0))
-                .truncate_fade()
-                .absolute(t.inset + hint_x, if compact { 10.0 } else { 20.0 }),
-        );
+        root = root.child(title);
+        let hint_width = console_w - hint_x - title_space - if WORKSPACE { 8. } else { 0. };
+        let group_hint = "X toggle mark · G adjust gain and pan · Esc clear marks";
+        if WORKSPACE && hint_width >= 80. {
+            let (short, hint) = if count > 0 {
+                ("X Mark · G Mix · Esc Clear".into(), group_hint)
+            } else if pan_unavailable(s) {
+                ("Pan offline · Settings".into(), PAN_OFFLINE)
+            } else if let Some(control) = &active_control {
+                let (action, help) = control.item.key_hints();
+                (format!("↑/↓ Control · Enter: {action}"), help)
+            } else {
+                ("↑/↓ Control".into(), "↑/↓ Control · Enter to activate")
+            };
+            let (keys, action) = if hint_width >= 300. {
+                ("Shift + ←/→ Track   ·   ↑/↓ Control", hint.to_owned())
+            } else if hint_width >= KEY_HINT_W {
+                ("Shift + ←/→ Track", short)
+            } else {
+                ("Shift + ←/→", "Select track".to_owned())
+            };
+            let x = t.inset + hint_x;
+            let y = (top - 32.) / 2.;
+            root = root
+                .child(
+                    text(keys)
+                        .key("mix-track-keys")
+                        .font(CAPTION)
+                        .color(t.secondary)
+                        .absolute(x, y),
+                )
+                .child(
+                    text(action)
+                        .key("mix-track-hint")
+                        .font(CAPTION)
+                        .color(t.secondary)
+                        .w(hint_width)
+                        .truncate_fade()
+                        .help(hint)
+                        .absolute(x, y + 16.),
+                );
+        } else if !WORKSPACE {
+            let hint = if count > 0 {
+                group_hint
+            } else if pan_unavailable(s) {
+                PAN_OFFLINE
+            } else if sends_hidden && !Sections::for_height(strip_h).pan_visible {
+                "Make Mixer taller to show + Send rows · Pan: ↓ then Enter to type · Page Up/Down to adjust"
+            } else if !Sections::for_height(strip_h).pan_visible {
+                "Pan: select a channel, then ↓ · Enter to type · Page Up/Down to adjust · Shift fine"
+            } else if active_control
+                .as_ref()
+                .is_some_and(|c| c.row == MixerControlRow::Pan)
+            {
+                "Pan: Enter to type · Double-click to reset"
+            } else if sends_hidden {
+                "Make Mixer taller to show + Send rows · Choose Post-fader, then a return"
+            } else {
+                "Pan: drag left/right · click value for -1 to +1 · double-click for centre · X mark · G group mix · M mute · S solo · ←/→ channel · Shift fine"
+            };
+            root = root.child(
+                text(hint)
+                    .font(CAPTION)
+                    .color(t.secondary)
+                    .help_when_truncated(hint)
+                    .w(hint_width.max(0.0))
+                    .truncate_fade()
+                    .absolute(t.inset + hint_x, (top - 16.) / 2.),
+            );
+        }
     }
     #[cfg(feature = "workspace-experimental")]
     if offer_detail {
         root = root.child(
-            detail::trigger(t, show_detail)
-                .absolute(t.inset + add_x - 156.0, if compact { 7.0 } else { 14.0 }),
+            detail::trigger(t, show_detail).absolute(t.inset + add_x - 156.0, (top - 24.) / 2.),
         );
         if meter_width > 0. {
             root = root.child(
@@ -5336,8 +5746,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
             );
         }
         if show_detail {
-            // Only occupy unused bank surface. The virtual strip pitch, pinned
-            // returns/master and every existing control retain their bounds.
+            // The optional trim card stays clear of both scrolling banks.
             let used = channel_count as f32 * strip_w;
             if let Some(card) = detail::strip_card(s, active_strip, bank_w - used, strip_h, t) {
                 root = root.child(card.absolute(t.inset + used + 8., top + 8.));
@@ -5354,10 +5763,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     }
     #[cfg(feature = "workspace-experimental")]
     if show_nav {
-        root = root.child(
-            navigator::trigger(t)
-                .absolute(t.inset + add_x - 78.0, if compact { 7.0 } else { 14.0 }),
-        );
+        root = root.child(navigator::trigger(t).absolute(t.inset + add_x - 78.0, (top - 24.) / 2.));
         if let Some(panel) = navigator::overlay(s, &projection, w, h, top, t) {
             root = root.child(panel);
         }
@@ -5367,11 +5773,20 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
         root = root.child(editor);
     }
     root = root.child(routing_overlay(s, w, h, t, &projection.routes));
-    if let Some(editor) = group::editor(s, w, h, t) {
+    let group_editor = group::editor(s, w, h, t);
+    #[cfg(feature = "workspace-experimental")]
+    let point_editor = point::editor(s, w, h, t);
+    // Only request focus in the commit that mounts this Mixer. A later frame
+    // can belong to an editor, popup or another pane entirely.
+    #[cfg(feature = "workspace-experimental")]
+    if group_editor.is_none() && point_editor.is_none() {
+        root = root.on_mount(focus_on_entry);
+    }
+    if let Some(editor) = group_editor {
         root = root.child(editor);
     }
     #[cfg(feature = "workspace-experimental")]
-    if let Some(editor) = point::editor(s, w, h, t) {
+    if let Some(editor) = point_editor {
         root = root.child(editor);
     }
     root
@@ -5639,7 +6054,7 @@ mod tests {
             .find_map(|child| accessibility_node(child, key))
     }
 
-    fn bank_active_descendant(rt: &Runtime<Studio>) -> Option<String> {
+    pub(super) fn bank_active_descendant(rt: &Runtime<Studio>) -> Option<String> {
         let tree = rt.accessibility_json();
         accessibility_node(&tree, "mix-bank")
             .and_then(|bank| bank.get("activeDescendant"))
@@ -5667,6 +6082,204 @@ mod tests {
             .find(|e| e.key.as_deref() == Some(id))
             .and_then(|e| e.text)
             .unwrap_or_else(|| panic!("missing detail field {id}"))
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn ux11_wide_channel_holds_require_a_complete_stereo_measurement() -> anyhow::Result<()> {
+        let mut rt = studio_runtime()?;
+        let id = rt.state.song.doc().tracks()[0].id();
+        let key = format!("mix-peak-value-{id}");
+        let mut frame = master_overload();
+        frame.tracks.insert(
+            id,
+            MeterFrame {
+                target: MeterTarget::Track(id),
+                ..frame.master.unwrap()
+            },
+        );
+        rt.state.frame = Some(frame);
+        rt.frame(0.);
+        assert_eq!(detail_text(&rt, &key), "L+1.6 R-6.0");
+        assert_eq!(detail_text(&rt, &format!("mix-peak-status-{id}")), "CLIP L");
+        for (right, expected) in [(f32::NAN, "—"), (0., "L+1.6 R-6.0")] {
+            rt.update(|s, _| {
+                let f = s.frame.as_mut().unwrap();
+                f.meter_serial += 1;
+                let track = f.tracks.get_mut(&id).unwrap();
+                track.peak_l = 0.;
+                track.peak_r = right;
+            });
+            rt.frame(0.016);
+            assert_eq!(detail_text(&rt, &key), expected);
+        }
+        rt.click(&format!("mix-peak-{id}"));
+        rt.frame(0.016);
+        assert_eq!(detail_text(&rt, &key), "L≤−60 R≤−60");
+        assert_eq!(detail_text(&rt, "mix-peak-status-master"), "CLIP L");
+        rt.update(|s, _| s.lost = true);
+        rt.frame(0.016);
+        assert_eq!(detail_text(&rt, &key), "—");
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn ux11_stereo_hold_identifies_overload_and_hides_incomplete_drains() -> anyhow::Result<()> {
+        let mut rt = studio_runtime()?;
+        let doc = rt.state.song.doc().clone();
+        rt.state.frame = Some(master_overload());
+        rt.frame(0.);
+        assert_eq!(detail_text(&rt, "mix-master-hold-L"), "+1.6");
+        assert_eq!(detail_text(&rt, "mix-master-hold-R"), "-6.0");
+        assert_eq!(detail_text(&rt, "mix-master-rms-L"), "-14.0");
+        assert_eq!(detail_text(&rt, "mix-master-rms-R"), "-20.0");
+        assert_eq!(detail_text(&rt, "mix-peak-status-master"), "CLIP L");
+        assert_eq!(detail_text(&rt, "mix-master-device-clips"), "0");
+
+        let mut sample = master_overload().master.unwrap();
+        sample.peak_r = f32::NAN;
+        for missing in [None, Some(sample)] {
+            rt.update(|s, _| {
+                let f = s.frame.as_mut().unwrap();
+                f.meter_serial += 1;
+                f.master = missing;
+            });
+            rt.frame(0.016);
+            assert_eq!(detail_text(&rt, "mix-master-meter-empty"), "No meter data");
+            assert_eq!(detail_text(&rt, "mix-peak-value-master"), "—");
+            assert!(rt.find("mix-master-hold-L").is_none());
+        }
+        rt.update(|s, _| {
+            let f = s.frame.as_mut().unwrap();
+            f.meter_serial += 1;
+            f.master = Some(MeterFrame {
+                peak_l: 1.,
+                peak_r: 1.25,
+                rms_l: -1.,
+                ..sample
+            });
+        });
+        rt.frame(0.016);
+        assert_eq!(detail_text(&rt, "mix-master-rms-L"), "n/a");
+        assert_eq!(detail_text(&rt, "mix-peak-status-master"), "CLIP LR");
+        rt.click("mix-peak-master");
+        rt.frame(0.016);
+        assert_eq!(detail_text(&rt, "mix-peak-status-master"), "CLIP R");
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn ux11_insert_chain_and_master_output_fit_review_sizes() -> anyhow::Result<()> {
+        use rizz_core::{BuiltinKind, edit::DeviceTarget};
+        let (mut rt, _, buses) = routing_runtime(0)?;
+        let bus = buses[0];
+        let target = DeviceTarget::Track(bus);
+        let ctl = &mut rt.state.song.ctl;
+        ctl.insert_builtin(target, 0, BuiltinKind::Saturation)?;
+        let comp = ctl.insert_builtin(target, 1, BuiltinKind::Compressor)?;
+        ctl.insert_builtin(target, 2, BuiltinKind::Filter)?;
+        rt.state.mix.cursor = Some(MixerStrip::Track(bus));
+        let full = "3 FX · Saturation → Compressor → Filter";
+        for (size, caption, output) in [
+            ((1024., 425.), "3 FX · Sat → Comp → Filter", "Output off"),
+            ((1440., 749.), full, "Stereo · Output off"),
+        ] {
+            rt.set_viewport(size, 1.);
+            rt.frame(0.016);
+            assert_eq!(detail_text(&rt, "mix-master-output"), output);
+            assert_eq!(detail_text(&rt, "mix-insert-chain"), caption);
+            let button = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some("mix-add-insert"))
+                .unwrap();
+            assert!(button.label.unwrap().ends_with(full));
+            assert!(button.help.unwrap().ends_with(full));
+        }
+        let ctl = &mut rt.state.song.ctl;
+        ctl.set_builtin_enabled(target, comp, false)?;
+        ctl.insert_builtin(target, 3, BuiltinKind::Delay)?;
+        rt.set_viewport((1024., 220.), 1.);
+        rt.frame(0.016);
+        assert_eq!(detail_text(&rt, "mix-insert-chain"), "4 FX · 3 active");
+        assert_eq!(detail_text(&rt, "mix-master-output"), "Output off");
+        rt.update(|s, _| s.lost = true);
+        rt.frame(0.016);
+        assert_eq!(detail_text(&rt, "mix-master-output"), "Stereo · Offline");
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn ux11_route_and_insert_rows_fit_short_and_tall_consoles() -> anyhow::Result<()> {
+        use rizz_core::{BuiltinKind, edit::DeviceTarget};
+        let (mut rt, source, buses) = routing_runtime(1)?;
+        let bus = buses[0];
+        let target = DeviceTarget::Track(bus);
+        let ctl = &mut rt.state.song.ctl;
+        let filter = ctl.insert_builtin(target, 0, BuiltinKind::Filter)?;
+        ctl.insert_builtin(target, 1, BuiltinKind::Delay)?;
+        ctl.set_builtin_enabled(target, filter, false)?;
+        let depth = ctl.undo_stack().undo_len();
+        rt.state.mix.cursor = Some(MixerStrip::Track(bus));
+        // Mixer client heights from the 1024×576 and 1440×900 layouts.
+        for (w, h) in [(1024., 425.), (1440., 749.)] {
+            rt.set_viewport((w, h), 1.);
+            rt.frame(0.016);
+            assert_eq!(
+                detail_text(&rt, "mix-insert-chain"),
+                "2 FX · Filter (off) → Delay"
+            );
+            let scene = rt.elements();
+            let rect = |key: &str| {
+                scene
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(key))
+                    .unwrap()
+                    .rect
+            };
+            let mut right = 0.;
+            for key in [
+                "mix-route-open",
+                "mix-add-insert",
+                "mix-point-open",
+                "mix-detail-toggle",
+                "mix-nav-open",
+                "mix-add-return",
+            ] {
+                let [x, y, width, height] = rect(key);
+                assert!(
+                    x >= right && y >= 0. && y + height <= rect("mix-bank")[1],
+                    "{key}"
+                );
+                right = x + width;
+            }
+            let send = rect(&send_target_key(source, 0));
+            let duck = rect(&duck_row_key(source));
+            let volume = rect(&format!("mix-volume-{source}"));
+            let master = rect("mix-volume-master");
+            let bridge = rect("mix-master-bridge");
+            let readout = rect(&format!("mix-readout-volume-{source}"));
+            let strip = rect("mix-strip-master");
+            let bank = rect("mix-bank");
+            assert_eq!(strip[0] + strip[2], bank[0] + bank[2]);
+            // Leave room for the grip at both endpoints and L/R below the meter.
+            assert!(duck[1] + duck[3] + 10. <= volume[1]);
+            assert!(bridge[1] + bridge[3] + 11. <= master[1]);
+            assert!(volume[1] + volume[3] + 13. <= readout[1]);
+            assert_eq!((volume[1], volume[3]), (master[1], master[3]));
+            assert!(master[3] >= if w == 1024. { 100. } else { 330. });
+            if w == 1440. {
+                let output = rect(&format!("mix-output-{source}"));
+                assert!(output[1] + output[3] <= send[1]);
+                assert_eq!(send[3], 24.);
+            }
+        }
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        Ok(())
     }
 
     #[cfg(feature = "workspace-experimental")]
@@ -6013,7 +6626,7 @@ mod tests {
                 (rect[1], rect[3])
             };
             let master = travel("mix-volume-master");
-            assert!(master.1 >= 72.0);
+            assert!(master.1 >= 100.0);
             for id in [source, returns[0]] {
                 assert_eq!(travel(&format!("mix-volume-{id}")), master);
             }
@@ -6033,11 +6646,11 @@ mod tests {
             let g = Geometry::new(width, 620.0, false);
             assert!(g.button_w >= 24.0);
             assert!(g.meter_label_x < width + 8.0);
-            assert!(g.name_width() >= 24.0);
+            assert_eq!(g.name_width(false), width - 18.);
+            assert_eq!(g.name_width(true), width - 48.);
             assert!(g.travel() > 300.0);
             assert!(g.fader_x > 30.0 && g.fader_x < width - 35.0);
         }
-        assert!(WidthMode::Narrow.fader_labels().len() < WidthMode::Expanded.fader_labels().len());
         assert_eq!(strip_width(WidthMode::Narrow, 1100.0, 9, 16.0), 104.0);
         assert_eq!(strip_width(WidthMode::Standard, 1440.0, 9, 16.0), 128.0);
         let expanded = strip_width(WidthMode::Expanded, 1920.0, 9, 16.0);
@@ -6247,6 +6860,27 @@ mod tests {
             }
             scroll_channel_bank(rt, -220.0);
         }
+    }
+
+    #[test]
+    fn mixer_inactive_rail_passes_wheel_to_the_overflowing_bank() -> anyhow::Result<()> {
+        let mut rt = narrow_scroll_runtime()?;
+        rt.frame(0.);
+        let before = rt.state.song.doc().clone();
+        let id = before.tracks()[1].id();
+        let key = format!("mix-volume-{id}");
+        rt.click("mix-volume-master");
+        rt.frame(0.016);
+        let master = rt.find("mix-volume-master");
+        let (x, y) = rt.find(&key).unwrap();
+        rt.wheel_event(WheelEvent::new(0., -60.).at(x, y));
+        rt.frame(0.016);
+        assert!(rt.find(&key).unwrap().0 < x);
+        assert_eq!(rt.find("mix-volume-master"), master);
+        assert!(rt.state.mix.wheel_owner.is_none());
+        assert!(!input_control(&rt.state, Target::Volume(Some(id))).active());
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
     }
 
     #[test]
@@ -8917,6 +9551,61 @@ mod tests {
 
     #[cfg(feature = "workspace-experimental")]
     #[test]
+    fn compact_peak_summary_and_send_exact_entry_reject_live_gain_together() -> anyhow::Result<()> {
+        let (mut rt, track, _) = routing_runtime(1)?;
+        open_send_exact_draft(&mut rt, track);
+        let mut frame = master_overload();
+        frame.tracks.insert(
+            track,
+            MeterFrame {
+                target: MeterTarget::Track(track),
+                peak_l: 0.5,
+                peak_r: 0.25,
+                rms_l: 0.1,
+                rms_r: 0.1,
+            },
+        );
+        rt.state.frame = Some(frame);
+        rt.set_viewport((1100., 220.), 1.);
+        rt.frame(0.016);
+        assert!(
+            rt.find(&format!("mix-peak-{track}")).is_none(),
+            "the cramped tier must replace its hidden peak row with the compact header"
+        );
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|element| element.text.as_deref() == Some("PK -6")),
+            "the compact header must carry the measured peak"
+        );
+        assert!(
+            rt.state.mix.routing_entry.is_some() && rt.state.mix.send_entry.ui.active,
+            "compacting the mixer must not discard the typed send draft"
+        );
+        assert_eq!(rt.state.mix.send_entry.ui.draft.text, "2.5");
+
+        let original = routing_strip(&rt.state, track).unwrap().sends[0];
+        let mut changed = original;
+        changed.db = -6.0;
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        apply_send_slot(&mut rt, track, 0, changed)?;
+        key(&mut rt, Key::Enter);
+        assert!(rt.state.mix.routing_entry.is_none());
+        assert!(!rt.state.mix.send_entry.ui.active);
+        assert_eq!(rt.state.notice, sends::STALE);
+        assert_eq!(routing_strip(&rt.state, track).unwrap().sends[0], changed);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|element| element.text.as_deref() == Some("PK -6")),
+            "the compact meter summary must remain mounted after the stale draft closes"
+        );
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
     fn send_exact_entry_follows_track_reorder_to_the_original_send() -> anyhow::Result<()> {
         let (mut rt, track, _) = routing_runtime(1)?;
         let displaced = rt.state.song.doc().tracks()[1].id();
@@ -9668,6 +10357,8 @@ mod tests {
     #[test]
     fn narrow_duck_off_leaves_space_before_the_plus() -> anyhow::Result<()> {
         let (mut rt, source, _) = routing_runtime(0)?;
+        // Exercise the 104-point minimum even when sparse strips can expand.
+        rt.set_viewport((800., 430.), 1.);
         rt.frame(0.);
         let elements = rt.elements();
         let key = duck_row_key(source);
@@ -9829,7 +10520,7 @@ mod tests {
         assert!(rt.state.song.ctl.undo()?);
         let (x, y) = rt.find(&format!("mix-pan-{id}")).unwrap();
         rt.pointer_down(x, y);
-        rt.pointer_move(x, y - 24.);
+        rt.pointer_move(x + 24., y);
         rt.frame(0.016);
         assert!(
             rt.state
@@ -9840,7 +10531,7 @@ mod tests {
                 .is_some_and(Control::active)
         );
         rt.key(KeyEvent::from(Key::Escape));
-        rt.pointer_up(x, y - 24.);
+        rt.pointer_up(x + 24., y);
         rt.frame(0.016);
         assert!(
             !rt.state

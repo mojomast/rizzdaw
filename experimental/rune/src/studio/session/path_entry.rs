@@ -13,6 +13,7 @@ pub(crate) struct PathState {
     chooser: Option<ProjectId>,
     midi_window: Option<String>,
     draft: Option<Draft>,
+    pub(crate) show_paths: bool,
     footer_save: bool,
     pub(super) retry_name: Option<String>,
 }
@@ -614,6 +615,31 @@ const OPEN: &str = "project-open-path";
 const SAVE: &str = "project-save-path";
 
 impl PathState {
+    pub(crate) fn disclosure(&self, p: &Palette) -> El {
+        let label = if self.show_paths {
+            "Hide paths"
+        } else {
+            "File paths"
+        };
+        p.control("project-path-toggle", label, 86., self.show_paths, |_| {})
+            .size(86. * p.scale, 22. * p.scale)
+            .expanded(self.show_paths)
+            .help("Show or hide manual Open and Save As when a file picker is unavailable.")
+            .press_on_return()
+            .on_press(|s: &mut Studio, tx: &mut Tx| {
+                s.project_path.show_paths = !s.project_path.show_paths;
+                tx.instant();
+                tx.focus(
+                    if s.project_path.show_paths {
+                        FOOTER
+                    } else {
+                        "project-path-toggle"
+                    },
+                    true,
+                );
+            })
+    }
+
     /// The footer is one Tab stop. Keep both named buttons independently
     /// pressable, and show the toolbar's ring on its active descendant.
     pub(crate) fn footer(&self, p: &Palette) -> El {

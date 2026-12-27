@@ -23,6 +23,16 @@ pub(super) fn configured_punch(s: &Studio) -> Option<(f64, f64)> {
     Some((beats(start.get()), beats(end.get())))
 }
 
+fn displayed_punch(s: &Studio, phase: Phase) -> Option<(f64, f64)> {
+    // Once admitted, the interval belongs to the take through finalization
+    // and replacement. The loop may have moved on another page.
+    if matches!(phase, Phase::Idle | Phase::Armed) && s.record.previous.is_none() {
+        configured_punch(s)
+    } else {
+        s.record.punch
+    }
+}
+
 fn key(s: &Studio) -> String {
     // A new take retires old controls even at the same tick on the same
     // input. Also retire them when a decision changes hands without a new
@@ -73,9 +83,9 @@ fn record_state(phase: Phase, beats_left: u8, passes: u16) -> RecordState {
         Phase::Finalizing => RecordState::Finalizing,
         Phase::Ready => RecordState::TakePending {
             take_label: if passes > 1 {
-                format!("Audio pending · {passes} WAVs saved ·")
+                format!("Audio pending · {passes} passes")
             } else {
-                "Audio pending · WAV saved ·".into()
+                "Audio pending".into()
             },
         },
         Phase::Unimportable => RecordState::Unimportable,
@@ -106,11 +116,7 @@ fn model(s: &Studio) -> TransportModel<Option<f64>> {
     } else {
         DriverState::Connected
     };
-    let device = match s.record.selected() {
-        Some(i) => format!("{} · {}", i + 1, s.record.devices[i].name),
-        None if cfg.device.is_some() => "Missing input".into(),
-        None => "System default input".into(),
-    };
+    let device = super::device_name(&s.record);
     let first = cfg.channel + 1;
     let route = if cfg.stereo {
         format!("stereo {first} + {}", first + 1)
@@ -132,7 +138,7 @@ fn model(s: &Studio) -> TransportModel<Option<f64>> {
     let notes = s.midiin.pending_notes();
     let record = match decision(phase, recording_midi, notes) {
         Some(Decision::Midi(n)) => RecordState::TakePending {
-            take_label: format!("MIDI pending · {n} notes ·"),
+            take_label: format!("MIDI pending · {n} notes"),
         },
         _ if recording_midi => RecordState::Capturing,
         _ => record_state(phase, take.beats_left(), take.pass()),
@@ -165,13 +171,7 @@ fn model(s: &Studio) -> TransportModel<Option<f64>> {
         seconds: frame.map(|f| f.status.position_samples as f64 / f64::from(f.status.sample_rate)),
         record,
         driver,
-        // Show the actual requested interval through finalization, even if
-        // the user changes the project's loop on another page mid-take.
-        punch: if matches!(phase, Phase::Idle | Phase::Armed) {
-            configured_punch(s)
-        } else {
-            s.record.punch
-        },
+        punch: displayed_punch(s, phase),
         count_in_bars: (cfg.count_bars > 0).then_some(u32::from(cfg.count_bars)),
         supports_punch: !midi_only,
         supports_count_in: !midi_only,
@@ -266,7 +266,9 @@ pub(super) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     // and read-only timing review after the audio section, including when
     // its two columns stack.
     let width = w.max(456. * p.scale);
-    let height = if width < 860. * p.scale { 1072. } else { 772. } * p.scale;
+    let offset = super::section_offset(s.record.take.phase(), width < 860. * p.scale);
+    let review_height = if width < 600. * p.scale { 872. } else { 772. };
+    let height = (review_height + offset) * p.scale;
     let panel = controls(s, p, width, height)
         .key(format!("{}-controls-{}", model.key, model.revision))
         .min_w(width)

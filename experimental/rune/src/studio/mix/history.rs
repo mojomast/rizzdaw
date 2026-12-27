@@ -167,7 +167,7 @@ impl History {
                 .child(text("L").font(MICRO).color(t.accent).absolute(3., 0.))
                 .child(text("R").font(MICRO).color(t.text).absolute(3., 12.))
                 .child(
-                    text(if self.available { "3 s" } else { "N/A" })
+                    text("3 s")
                         .font(MICRO)
                         .color(t.secondary)
                         .absolute(w - 22., 6.),

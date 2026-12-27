@@ -5,6 +5,14 @@ use precision::Binding;
 use rizz_core::{BuiltinKind, edit::DeviceTarget};
 
 const OPEN: &str = "mix-add-insert";
+const SCROLL: &str = "mix-insert-scroll";
+
+fn builtin_key(kind: BuiltinKind) -> String {
+    format!(
+        "mix-insert-{}",
+        kind.type_str().trim_start_matches("builtin.")
+    )
+}
 
 fn destination(s: &Studio, binding: Binding) -> Result<TrackId, &'static str> {
     let MixerStrip::Track(id) = binding.strip else {
@@ -44,30 +52,159 @@ fn destination(s: &Studio, binding: Binding) -> Result<TrackId, &'static str> {
     Ok(id)
 }
 
-pub(super) fn trigger(s: &Studio, track: &Track, t: Tokens) -> El {
-    let binding = Binding::for_strip(s, MixerStrip::Track(track.id()));
-    route_action(
-        OPEN.into(),
-        format!("Add insert to {}", track.name()),
-        "+ Insert",
-        [76., 24.],
-        format!(
-            "Choose a built-in or scanned effect for {} · I in Mixer",
-            track.name()
-        ),
+fn chain(track: &Track, abbreviated: bool) -> String {
+    use rizz_core::DeviceKind;
+    let slots = track.devices();
+    if slots.is_empty() {
+        return "No inserts".into();
+    }
+    let mut summary = format!("{} FX · ", slots.len());
+    for (i, slot) in slots.iter().enumerate() {
+        if i > 0 {
+            summary.push_str(" → ");
+        }
+        summary.push_str(match slot.kind() {
+            DeviceKind::Builtin(BuiltinKind::Saturation) if abbreviated => "Sat",
+            DeviceKind::Builtin(BuiltinKind::Compressor) if abbreviated => "Comp",
+            DeviceKind::Builtin(BuiltinKind::Equalizer) if abbreviated => "EQ",
+            DeviceKind::Builtin(BuiltinKind::FreqShift) if abbreviated => "Freq Shift",
+            DeviceKind::Builtin(kind) => kind.label(),
+            DeviceKind::Clap { plugin_name, .. } if !plugin_name.is_empty() => plugin_name,
+            DeviceKind::Clap { .. } => "External",
+        });
+        if !slot.enabled() {
+            summary.push_str(" (off)");
+        }
+    }
+    summary
+}
+
+fn caption(track: &Track, summary: &str, width: f32) -> String {
+    // Budget whole names conservatively. Keep the complete chain
+    // on the button for hover and assistive technology, even for long plugins.
+    let advance = if width >= 258. { 7.2 } else { 7. };
+    let budget = ((width - 16.) / advance) as usize;
+    let fits = |s: &str| s.chars().take(budget + 1).count() <= budget;
+    if fits(summary) {
+        return summary.to_owned();
+    }
+    let short = chain(track, true);
+    if fits(&short) {
+        return short;
+    }
+    let slots = track.devices();
+    let active = slots.iter().filter(|slot| slot.enabled()).count();
+    format!("{} FX · {active} active", slots.len())
+}
+
+/// Pointer equivalent of selecting a strip and pressing I. Keep the picker
+/// bound to the pressed track even when the previous cursor was on Master.
+pub(super) fn strip_button(s: &Studio, track: &Track, width: f32, t: Tokens) -> El {
+    let id = track.id();
+    let binding = Binding::for_strip(s, MixerStrip::Track(id));
+    let label = format!(
+        "Add insert to {} (I) · {}",
+        track.name(),
+        chain(track, false)
+    );
+    let count = track.devices().len();
+    let caption = match count {
+        0 if width >= 72. => "+ Insert".to_owned(),
+        0 => "+ FX".to_owned(),
+        1..=99 => format!("{count} FX +"),
+        _ => "99+ FX".to_owned(),
+    };
+    let face = route_button(
+        format!("mix-fx-{id}"),
+        label.clone(),
+        text(caption)
+            .font(if width >= 72. { CAPTION } else { STRIP_META })
+            .color(if count > 0 { t.accent } else { t.secondary }),
+        false,
+        [width, 24.],
+        label,
         t,
-    )
-    .focusable(false)
-    .press_on_return()
-    .on_press(move |s: &mut Studio, tx: &mut Tx| {
+    );
+    bank_child(face).on_press(move |s: &mut Studio, tx: &mut Tx| {
+        if group::busy(s)
+            || Binding::for_strip(s, binding.strip) != binding
+            || !bank::Projection::for_view(s).order.contains(&binding.strip)
+        {
+            return;
+        }
+        s.mix.control_row = MixerControlRow::Select;
+        s.mix.control_column = 0;
+        move_mixer_cursor(s, binding.strip, tx);
         tx.focus("mix-bank", false);
         open(s, binding, tx);
     })
 }
 
+pub(super) fn trigger(s: &Studio, track: &Track, width: f32, t: Tokens) -> El {
+    let binding = Binding::for_strip(s, MixerStrip::Track(track.id()));
+    let summary = chain(track, false);
+    let label = format!("Add insert to {} (I) · {summary}", track.name());
+    let help = format!(
+        "Choose a built-in or scanned effect for {} · I in Mixer\n{summary}",
+        track.name()
+    );
+    let face = if width < 184. {
+        route_action(OPEN.into(), label, "Insert · I", [width, 24.], help, t)
+    } else {
+        let button = console::action_surface(OPEN, width, t)
+            .label(label)
+            .help(help)
+            .child(
+                text("+ Insert · I")
+                    .key("mix-insert-action")
+                    .font(CAPTION)
+                    .color(t.text)
+                    .absolute(8., 0.),
+            )
+            .child(
+                text(track.name().to_owned())
+                    .key("mix-insert-channel")
+                    .font(CAPTION)
+                    .color(t.secondary)
+                    .w(width - 84.)
+                    .truncate_fade()
+                    .help_when_truncated(track.name().to_owned())
+                    .absolute(76., 0.),
+            )
+            .child(
+                text(caption(track, &summary, width))
+                    .key("mix-insert-chain")
+                    .font(CAPTION)
+                    .color(if track.devices().is_empty() {
+                        t.secondary
+                    } else {
+                        t.text
+                    })
+                    .w(width - 16.)
+                    .truncate_fade()
+                    .help(summary)
+                    .absolute(8., 16.),
+            );
+        t.interactive_roving(button)
+    };
+    face.focusable(false)
+        .press_on_return()
+        .on_press(move |s: &mut Studio, tx: &mut Tx| {
+            tx.focus("mix-bank", false);
+            open(s, binding, tx);
+        })
+}
+
 pub(super) fn open(s: &mut Studio, binding: Binding, tx: &mut Tx) {
     match destination(s, binding) {
-        Ok(_) => open_routing_popup(s, RoutingPopup::Insert(binding), tx),
+        Ok(_) => {
+            open_routing_popup(s, RoutingPopup::Insert(binding), tx);
+            if let Some(first) = rizz_dsp::available_builtins().next() {
+                let key = builtin_key(first);
+                tx.focus(key.clone(), true);
+                tx.scroll_into_view_in(SCROLL, key);
+            }
+        }
         Err(reason) => s.notice = reason.into(),
     }
 }
@@ -136,12 +273,14 @@ pub(super) fn popup(s: &Studio, binding: Binding, w: f32, h: f32, t: Tokens) -> 
         .map_or("Missing channel", |tr| tr.name());
     let title = format!("Insert · {name}");
     let mut rows = el();
+    let mut keys = Vec::new();
     let mut y = 0.;
     for kind in rizz_dsp::available_builtins() {
-        let key = kind.type_str().trim_start_matches("builtin.");
+        let key = builtin_key(kind);
+        keys.push(key.clone());
         rows = rows.child(
             route_action(
-                format!("mix-insert-{key}"),
+                key,
                 format!("Add {} to {name}", kind.label()),
                 kind.label(),
                 [212., 26.],
@@ -156,14 +295,14 @@ pub(super) fn popup(s: &Studio, binding: Binding, w: f32, h: f32, t: Tokens) -> 
         y += 28.;
     }
     let cache = s.song.ctl.plugin_cache();
-    let keys: HashMap<_, _> = cache
+    let file_keys: HashMap<_, _> = cache
         .entries
         .iter()
         .map(|e| (&e.key.path, &e.key))
         .collect();
     let mut header = 32.;
     for d in crate::plugins::manager::effects(cache) {
-        let Some(&key) = keys.get(&d.path) else {
+        let Some(&key) = file_keys.get(&d.path) else {
             continue;
         };
         header = 52.;
@@ -187,18 +326,12 @@ pub(super) fn popup(s: &Studio, binding: Binding, w: f32, h: f32, t: Tokens) -> 
             .color(t.text)
             .w(202.)
             .truncate_fade();
+        let id = format!("mix-external-{}-{key:?}", d.id);
+        keys.push(id.clone());
         rows = rows.child(
-            route_button(
-                format!("mix-external-{}-{key:?}", d.id),
-                help.clone(),
-                caption,
-                false,
-                [212., 26.],
-                help,
-                t,
-            )
-            .on_press(move |s: &mut Studio, tx: &mut Tx| append(s, binding, &choice, tx))
-            .absolute(0., y),
+            route_button(id, help.clone(), caption, false, [212., 26.], help, t)
+                .on_press(move |s: &mut Studio, tx: &mut Tx| append(s, binding, &choice, tx))
+                .absolute(0., y),
         );
         y += 28.;
     }
@@ -209,6 +342,7 @@ pub(super) fn popup(s: &Studio, binding: Binding, w: f32, h: f32, t: Tokens) -> 
         .absolute(((w - 232.) * 0.5).max(0.), ((h - height) * 0.5).max(0.))
         .child(
             text(title.clone())
+                .key("mix-insert-title")
                 .font(LABEL)
                 .color(t.text)
                 .w(212.)
@@ -224,7 +358,6 @@ pub(super) fn popup(s: &Studio, binding: Binding, w: f32, h: f32, t: Tokens) -> 
                 .absolute(10., 29.),
         );
     }
-    frame.child(
-        popup_row_scroll("mix-insert-scroll".into(), 212., visible, y, rows).absolute(10., header),
-    )
+    let rows = picker_keys(rows, SCROLL, keys);
+    frame.child(popup_row_scroll(SCROLL.into(), 212., visible, y, rows).absolute(10., header))
 }

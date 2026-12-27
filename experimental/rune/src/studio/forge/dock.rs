@@ -11,12 +11,39 @@ fn docked(s: &Studio) -> bool {
     s.forge_docked() && s.forge.editor.is_some()
 }
 
+/// The dock has a single keyboard stop. A detent can deliberately retarget
+/// within it, but trackpad scrolling must stay on the selected control.
+pub(super) fn wheel_target(s: &Studio, tx: &Tx, key: &str, precise: bool) -> bool {
+    tx.focused() == Some(key)
+        || (docked(s)
+            && tx.focused() == Some(ROOT)
+            && (!precise || s.forge.dock_cursor.as_deref() == Some(key)))
+}
+
 pub(super) fn focus(s: &mut Studio, tx: &mut Tx, key: impl Into<String>) {
     s.forge.controls.wheel = None;
     let key = key.into();
     if docked(s) {
         tx.focus(ROOT, true);
         tx.scroll_into_view(key.clone());
+        // The editor and keyboard have their own scroll regions. Reveal the
+        // corresponding edge of the enclosing short Compose pane as well.
+        #[cfg(feature = "workspace-experimental")]
+        if crate::workspace::mounted(s, crate::workspace::Panel::Forge) {
+            tx.scroll_into_view_in("bottom-slot", "compose-pane-forge");
+            match key.as_str() {
+                "forge-keybed-toggle" => tx.scroll_to_bottom_instant("compose-forge-scroll"),
+                k if k.starts_with("forge-env-select-") => {
+                    tx.scroll_to_bottom_instant("compose-forge-scroll")
+                }
+                "forge-apply" | "forge-cancel" | "forge-compare" | "forge-audition"
+                | "forge-tab-Sound" | "forge-tab-Matrix" | "forge-tab-Perform"
+                | "instrument-play" | "instrument-shape" | "instrument-design" => {
+                    tx.scroll_to_y("compose-forge-scroll", 0.)
+                }
+                _ => {}
+            }
+        }
         s.forge.dock_cursor = Some(key);
     } else {
         tx.focus(key, true);

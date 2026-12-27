@@ -482,7 +482,7 @@ fn mixer_poll(s: &mut Studio, _dt: f64, tx: &mut Tx) -> bool {
     if !s.layout.float_mixer || !group::owns(s, Panel::Mixer, tx.window_key()) {
         return false;
     }
-    let finished = mix::poll(s, tx);
+    let finished = mix::poll(s, tx) | fx::exact::poll(s, tx);
     // Strip-meter ballistics advance inside the view build, which only re-runs
     // when this window repaints. The main window's playback loop updates the
     // shared telemetry but does not by itself repaint shared windows, so the
@@ -510,6 +510,7 @@ fn poll_for(panel: Panel) -> fn(&mut Studio, f64, &mut Tx) -> bool {
     match panel {
         Panel::Mixer => mixer_poll,
         Panel::Browser => browser_poll,
+        Panel::Devices => |s, _, tx| fx::exact::poll(s, tx),
         _ => no_poll,
     }
 }
@@ -602,7 +603,12 @@ fn open_host(s: &mut Studio, panel: Panel, tx: &mut Tx, inactive: bool) {
                 s.project_path.active() || crate::studio_key_capture(s, event, tx)
             })
             .on_key_up_capture(shared_key_up)
-            .on_focus(|s, focused, _| crate::typing::focus(s, focused));
+            .on_focus(|s, focused, tx| {
+                if !focused {
+                    fx::exact::blur(s, tx);
+                }
+                crate::typing::focus(s, focused);
+            });
     }
     if let Some(saved) = panel.placement(s).filter(usable_float_placement) {
         spec = spec.window_placement(decode_placement(saved));
@@ -786,6 +792,8 @@ mod tests {
             w.frame(0.016);
         };
         rt.window_focus(true);
+        rt.frame(0.016);
+        rt.click("project-path-toggle");
         rt.frame(0.016);
         rt.click("project-open-path");
         rt.frame(0.016);

@@ -336,6 +336,11 @@ fn telemetry(dialog: El, s: &Studio, p: &Palette, width: f32, height: f32) -> El
         "Offline inserts",
         s.song.ctl.offline_inserts().to_string(),
     ));
+    rows.push((
+        "diag-waveforms",
+        "Verified waveforms",
+        s.song.peaks.len().to_string(),
+    ));
     let columns = if width < 640. { 1 } else { 2 };
     let stride = (width - 48.) / columns as f32;
     let mut grid = el().size(
@@ -426,6 +431,132 @@ mod tests {
             .unwrap_or_else(|| panic!("missing {key}"));
         assert_eq!(element.role, "status");
         element.label.expect("accessible status")
+    }
+
+    #[test]
+    fn floating_devices_keep_forge_and_master_guard_on_arrange_return() -> anyhow::Result<()> {
+        use crate::{Page, float::Panel, layout::BottomTab};
+        use rune::{AppSpec, Key, KeyEvent};
+
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("Lead.rizz"))?;
+        let mut s = Studio::new(crate::Score::load(&path, true)?);
+        s.paths.local = dir.path().join("profile");
+        s.ui_zoom = 1.;
+        let track = s.song.ctl.add_forge_track("Gold Finch")?;
+        s.song.ctl.rename_track(track, "Lead")?;
+        s.song.reindex();
+        let before = s.song.doc().clone();
+        let index = before
+            .tracks()
+            .iter()
+            .position(|t| t.id() == track)
+            .unwrap();
+        s.select_clip(index, 0);
+        let clip = before.tracks()[index].clips()[0].id();
+        let slot = before.tracks()[index].native_instrument().unwrap().id;
+        let depth = s.song.ctl.undo_stack().undo_len();
+        let selection = |s: &Studio| {
+            let selected = &s.song.doc().tracks()[s.track];
+            assert_eq!(selected.id(), track);
+            assert_eq!(selected.native_instrument().unwrap().id, slot);
+            assert_eq!(s.selected().unwrap().id(), clip);
+            assert!(std::sync::Arc::ptr_eq(&before, s.song.doc()));
+            assert_eq!(s.song.ctl.undo_stack().undo_len(), depth);
+        };
+        let rack = |rt: &Runtime<Studio>, master: bool| {
+            selection(&rt.state);
+            let elements = rt.elements();
+            let face = |key: &str| {
+                elements
+                    .iter()
+                    .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                    .unwrap_or_else(|| panic!("missing {key}"))
+            };
+            let forge = face("fx-forge");
+            assert_eq!(forge.disabled, master);
+            let title = face("fx-title").text.as_deref().unwrap();
+            if master {
+                assert_eq!(title, "Master output");
+                assert_eq!(forge.label.as_deref(), Some("Forge needs a track"));
+                assert!(forge.help.as_deref().unwrap().contains("Choose Track"));
+                assert!(!forge.focusable && rt.find("forge-edit").is_none());
+            } else {
+                assert!(title.contains("Lead") && title.contains("Instrument: Forge · Gold Finch"));
+                assert!(!face("forge-edit").disabled);
+            }
+        };
+
+        let size = (1440., 900.);
+        let mut rt = crate::studio_input(AppSpec::without_init("Studio", size, crate::view), s)
+            .headless_runtime(size, Env::new(true, 1.));
+        rt.window_focus(true);
+        rt.frame(0.);
+        rt.click("bottom-tab-devices");
+        rt.frame(0.016);
+        rack(&rt, false);
+        rt.click("bottom-float");
+        rt.frame(0.016);
+        assert!(Panel::Devices.floated(&rt.state) && rt.find("fx-rack").is_none());
+        let host = rt.state.float_handles[Panel::Devices.key()]
+            .key()
+            .to_owned();
+        rt.with_window(&host, |w| {
+            w.window_focus(true);
+            w.frame(0.);
+            rack(w, false);
+            w.click("fx-master");
+            w.frame(0.016);
+            rack(w, true);
+            let (x, y) = w.find("fx-forge").unwrap();
+            w.pointer_down(x, y);
+            w.pointer_up(x, y);
+            w.frame(0.016);
+            assert!(w.state.forge.open && !w.state.song.ctl.forge_edit_active());
+            rack(w, true);
+        })
+        .expect("floating Devices window");
+
+        rt.window_focus(true);
+        rt.click("bottom-zoom");
+        rt.settle_all();
+        rt.frame(0.016);
+        assert!(rt.state.page == Page::Devices);
+        #[cfg(feature = "workspace-experimental")]
+        assert!(rt.find("page-redock").is_some() && rt.find("fx-rack").is_none());
+        // Zoom removed the dock toolbar. Send Escape from a mounted page control.
+        let target = if rt.find("page-redock").is_some() {
+            "page-redock"
+        } else {
+            "fx-master"
+        };
+        rt.update(|_, tx| tx.focus(target, true));
+        rt.frame(0.016);
+        assert_eq!(rt.presented_focus_key(), Some(target));
+        let escape = KeyEvent::from(Key::Escape);
+        rt.key(escape.clone());
+        rt.key_up(escape);
+        rt.settle_all();
+        rt.frame(0.016);
+        assert!(rt.state.page == Page::Arrange);
+        assert_eq!(rt.presented_focus_key(), Some("arrangement"));
+        assert!(Panel::Devices.floated(&rt.state) && rt.find("fx-rack").is_none());
+        rt.with_window(&host, |w| {
+            w.frame(0.016);
+            rack(w, true);
+        })
+        .expect("same Devices window after Escape");
+
+        // Let the shared window's close callback transfer ownership back to the dock.
+        assert!(rt.request_close_window(&host));
+        rt.frame(0.016);
+        assert!(rt.shared_window_keys().is_empty() && !Panel::Devices.floated(&rt.state));
+        assert!(rt.state.bottom_tab_visible(BottomTab::Devices));
+        rack(&rt, true);
+        rt.click("fx-track");
+        rt.frame(0.016);
+        rack(&rt, false);
+        Ok(())
     }
 
     #[test]

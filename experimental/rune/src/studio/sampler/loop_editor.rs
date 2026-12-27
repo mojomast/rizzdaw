@@ -1,10 +1,15 @@
 //! Preview-only pad loops. Handles are native, pad-relative frames in playback
 //! order. The verified worker bank is on the engine clock and starts at zero.
-use super::{PadDrag, Palette, Source, Studio, selected_region, stop, wave};
+use super::{
+    PadDrag, Palette, Source, Studio, frame_count, native_time, selected_region, stop, wave,
+};
 use anyhow::{Context, Result, ensure};
 use rizz_media::DecodedBuffer;
-use rizzdaw_rune::controller::SamplerPlayback;
+use rizz_persist::paths::{MediaLocation, resolve_verified_media};
+use rizzdaw_rune::controller::{DocumentController, SamplerPlayback};
 use rune::{El, Phase, Shape, Tx, canvas, el};
+use std::ops::Range;
+use std::path::PathBuf;
 use std::sync::{Arc, Weak, mpsc};
 use std::time::Duration;
 
@@ -120,14 +125,37 @@ struct Gesture {
 
 struct Request {
     binding: Binding,
+    document: Weak<rizz_core::Document>,
+    path: PathBuf,
     region: Region,
     key: u8,
-    ready: bool,
+    stage: Stage,
+}
+
+enum Stage {
+    Render,
+    Verify,
+    Ready,
 }
 
 struct Job {
     receive: mpsc::Receiver<Result<DecodedBuffer>>,
     discarded: bool,
+}
+
+impl Job {
+    fn spawn(work: impl FnOnce() -> Result<DecodedBuffer> + Send + 'static) -> Result<Self> {
+        let (send, receive) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("sampler-loop".into())
+            .spawn(move || {
+                let _ = send.send(work());
+            })?;
+        Ok(Self {
+            receive,
+            discarded: false,
+        })
+    }
 }
 
 #[derive(Default)]
@@ -140,6 +168,10 @@ pub(super) struct Editor {
 }
 
 impl Editor {
+    pub(super) fn dragging(&self) -> bool {
+        self.gesture.is_some()
+    }
+
     // Keep even a cancelled worker in the slot until it replies. A burst of
     // notes can retain just one running job and the latest lightweight intent.
     pub(super) fn cancel(&mut self) {
@@ -165,9 +197,11 @@ fn audition(s: &mut Studio, binding: &Binding, key: u8) {
     s.sampler.preview = Some(binding.pad.source);
     s.sampler.loops.request = Some(Request {
         binding: binding.clone(),
+        document: Arc::downgrade(s.song.doc()),
+        path: s.song.ctl.source().to_owned(),
         region: binding.region(&s.sampler.loops),
         key,
-        ready: false,
+        stage: Stage::Render,
     });
 }
 
@@ -176,13 +210,16 @@ fn audition(s: &mut Studio, binding: &Binding, key: u8) {
 pub(super) fn poll(s: &mut Studio, tx: &mut Tx) -> Option<bool> {
     let request = s.sampler.loops.request.as_ref()?;
     if !s.sampler.loops.open
+        || s.sampler.preview != Some(request.binding.pad.source)
+        || !request.document.ptr_eq(&Arc::downgrade(s.song.doc()))
+        || request.path != s.song.ctl.source()
         || !request.binding.current(s)
         || request.binding.region(&s.sampler.loops) != request.region
     {
         stop(s);
         return Some(true);
     }
-    if request.ready {
+    if matches!(request.stage, Stage::Ready) {
         return None;
     }
     match advance(&s.song.ctl, &mut s.sampler.loops) {
@@ -202,10 +239,7 @@ pub(super) fn poll(s: &mut Studio, tx: &mut Tx) -> Option<bool> {
     }
 }
 
-fn advance(
-    ctl: &rizzdaw_rune::controller::DocumentController,
-    editor: &mut Editor,
-) -> Result<Option<DecodedBuffer>> {
+fn advance(ctl: &DocumentController, editor: &mut Editor) -> Result<Option<DecodedBuffer>> {
     let request = editor.request.as_mut().context("No pad selected")?;
     if let Some(job) = &editor.job {
         let reply = job.receive.try_recv();
@@ -216,63 +250,137 @@ fn advance(
         editor.job = None;
         if !discarded {
             let audio = reply.context("Preview worker stopped")??;
-            request.ready = true;
+            ensure!(
+                audio.sample_rate() == request.binding.rate && audio.num_channels() == 2,
+                "Loop preview output changed"
+            );
+            if matches!(request.stage, Stage::Render) {
+                // The verified capture may have waited in the queue while the
+                // file changed. Recheck its digest off the UI thread before
+                // handing it to output. Cancellation discards either stage.
+                let media = ctl
+                    .project()
+                    .media()
+                    .get(&request.binding.pad.source.media)
+                    .context("Loop source removed")?
+                    .clone();
+                let path = request.path.clone();
+                editor.job = Some(Job::spawn(move || {
+                    ensure!(
+                        !matches!(
+                            resolve_verified_media(&media, Some(&path))?,
+                            MediaLocation::Missing
+                        ),
+                        "Loop source missing"
+                    );
+                    Ok(audio)
+                })?);
+                request.stage = Stage::Verify;
+                return Ok(None);
+            }
+            request.stage = Stage::Ready;
             return Ok(Some(audio));
         }
     }
     let binding = &request.binding;
     let pad = binding.pad;
-    let rate = binding.rate;
-    let pcm = ctl.sampler_pcm_job(pad.source.clip, binding.ticks.map(|(a, b)| a..b))?;
-    let (region, key) = (request.region, request.key);
-    let (send, receive) = mpsc::sync_channel(1);
-    std::thread::Builder::new()
-        .name("sampler-loop".into())
-        .spawn(move || {
-            let result = pcm().and_then(|bank| render(bank, rate, pad, region, key));
-            let _ = send.send(result);
-        })?;
-    editor.job = Some(Job {
-        receive,
-        discarded: false,
-    });
+    let ticks = binding.ticks.map(|(a, b)| a..b);
+    let projected = project(ctl, pad, ticks.clone(), request.region)?;
+    let pcm = ctl.sampler_pcm_job(pad.source.clip, ticks)?;
+    let key = request.key;
+    editor.job = Some(Job::spawn(move || render(pcm()?, projected, key))?);
     Ok(None)
 }
 
-fn render(
-    mut bank: Vec<[f32; 2]>,
-    rate: u32,
+struct Projected {
     pad: PadDrag,
+    rate: u32,
+    frames: usize,
+    slice: Range<usize>,
+    sustain: Range<usize>,
+    fade: usize,
+}
+
+fn project(
+    ctl: &DocumentController,
+    pad: PadDrag,
+    ticks: Option<Range<i64>>,
     region: Region,
-    key: u8,
-) -> Result<DecodedBuffer> {
+) -> Result<Projected> {
+    let mut draft = ctl.sampler_bank_draft(pad.source.clip, ticks)?;
+    let source = draft.source();
+    ensure!(
+        source.media == pad.source.media
+            && source.region.start == pad.source.offset
+            && source.region.len() == pad.source.frames,
+        "Loop source or selection changed"
+    );
+    let native_rate = u64::from(source.native_rate);
+    ensure!(pad.pad < 16, "Choose a pad");
+    let (lo, hi) = (pad.cuts[pad.pad], pad.cuts[pad.pad + 1]);
+    ensure!(
+        lo < hi
+            && hi <= pad.source.frames
+            && region.end <= hi - lo
+            && region.end.saturating_sub(region.start) >= MIN
+            && region.fade <= (region.end - region.start) / 2,
+        "Check the loop and pad boundaries"
+    );
+    // Use the bank's absolute source clock and actual resident window for
+    // both intervals. Other pads may be too narrow to audition independently.
+    let mut interval = |range: Range<usize>| -> Result<_> {
+        let mut cuts = std::array::from_fn(|_| None);
+        cuts[pad.pad] = Some(pad.source.offset + range.start..pad.source.offset + range.end);
+        draft.recut(cuts, [0; 16], &[])?;
+        let (window, mut ranges) = draft.project(ctl)?;
+        Ok((window, ranges[pad.pad].take().context("Missing loop pad")?))
+    };
+    let (window, slice) = interval(lo..hi)?;
+    let reverse = pad.shape.4;
+    let bounds = if reverse {
+        hi - region.end..hi - region.start
+    } else {
+        lo + region.start..lo + region.end
+    };
+    let (current, span) = if bounds == (lo..hi) {
+        (window.clone(), slice.clone())
+    } else {
+        interval(bounds.clone())?
+    };
+    ensure!(
+        current == window
+            && slice.start <= span.start
+            && span.end <= slice.end
+            && (bounds.start == lo || span.start > slice.start)
+            && (bounds.end == hi || span.end < slice.end),
+        "Loop edge collapsed at the output rate"
+    );
+    let sustain = if reverse {
+        slice.end - span.end..slice.end - span.start
+    } else {
+        span.start - slice.start..span.end - slice.start
+    };
+    // Both sides share a single crossfade duration.
+    let fade = (region.fade as u64 * u64::from(ctl.render_rate()) + native_rate / 2) / native_rate;
+    Ok(Projected {
+        pad,
+        rate: ctl.render_rate(),
+        frames: window.len(),
+        slice,
+        fade: (fade as usize).min(sustain.len() / 2),
+        sustain,
+    })
+}
+
+fn render(mut bank: Vec<[f32; 2]>, projected: Projected, key: u8) -> Result<DecodedBuffer> {
+    let rate = projected.rate;
     ensure!(
         (8_000..=192_000).contains(&rate),
         "Choose an 8–192 kHz output"
     );
-    let (pitch, attack, decay, gain, reverse) = pad.shape;
-    // Project absolute native boundaries independently onto the actual verified
-    // selection. Never scale a rounded width or read a neighbouring pad.
-    let (lo, hi) = (pad.cuts[pad.pad], pad.cuts[pad.pad + 1]);
-    ensure!(
-        lo < hi && hi <= pad.source.frames && region.end <= hi - lo && region.start < region.end,
-        "Check the loop and pad boundaries"
-    );
-    let project = |x: usize| {
-        ((x as u64 * bank.len() as u64 + pad.source.frames as u64 / 2) / pad.source.frames as u64)
-            as usize
-    };
-    let slice = project(lo)..project(hi);
-    let edge = |x| {
-        if reverse {
-            slice.end - project(hi - x)
-        } else {
-            project(lo + x) - slice.start
-        }
-    };
-    let sustain = edge(region.start)..edge(region.end);
-    let fade = project(region.fade).min(sustain.len() / 2);
-    let pcm = &mut bank[slice];
+    ensure!(bank.len() == projected.frames, "Loop PCM window changed");
+    let (pitch, attack, decay, gain, reverse) = projected.pad.shape;
+    let pcm = bank.get_mut(projected.slice).context("Invalid loop pad")?;
     if reverse {
         pcm.reverse();
     }
@@ -282,8 +390,8 @@ fn render(
         ROOT,
         key,
         f32::from(pitch),
-        Some(sustain),
-        fade,
+        Some(projected.sustain),
+        projected.fade,
     )
     .map_err(anyhow::Error::msg)?;
     // Hold for at most four seconds; apply the pad envelope once, not per wrap.
@@ -369,7 +477,14 @@ fn drag(s: &mut Studio, binding: &Binding, handle: Option<Handle>, d: &rune::Dra
     }
 }
 
-fn slider(p: &Palette, binding: &Binding, region: Region, handle: Handle, w: f32) -> El {
+fn slider(
+    p: &Palette,
+    binding: &Binding,
+    region: Region,
+    handle: Handle,
+    w: f32,
+    native_rate: u32,
+) -> El {
     let u = p.scale;
     let (key, title) = match handle {
         Handle::In => ("loop-in", "In"),
@@ -378,7 +493,22 @@ fn slider(p: &Palette, binding: &Binding, region: Region, handle: Handle, w: f32
     };
     let frames = binding.frames();
     let (v, lo, hi) = region.limits(handle, frames);
-    let label = format!("{title} {v}");
+    // Binding::rate is the output clock. These values are still in native
+    // frame coordinates, before projection, pitch and keyboard transposition.
+    let time = native_time(v, native_rate);
+    let count = frame_count(v);
+    let origin = if matches!(handle, Handle::Fade) {
+        "per side"
+    } else {
+        "from pad start"
+    };
+    let label = if w >= 260. * u && matches!(handle, Handle::Fade) {
+        format!("{title} {time} · {count} per side")
+    } else if w >= 216. * u {
+        format!("{title} {time} · {count}")
+    } else {
+        format!("{title} {time}")
+    };
     let b = binding.clone();
     let set = move |s: &mut Studio, target: usize| {
         if b.region(&s.sampler.loops) == region {
@@ -389,18 +519,21 @@ fn slider(p: &Palette, binding: &Binding, region: Region, handle: Handle, w: f32
     let limit = set.clone();
     let b = binding.clone();
     let ratio = (v - lo) as f32 / (hi - lo).max(1) as f32;
-    let help = "Drag or use arrows for single frames. Home/End set limits. Crossfade is per side.";
+    let detail = format!("Loop {title}: {time} {origin} · {count} at {native_rate} Hz");
     el().key(key)
         .size(w, 28. * u)
         .role("slider")
         .focusable(true)
         .focus_ring(2., 1., p.accent)
-        .label(format!("Loop {title} in native frames: {v}"))
-        .help(help)
+        .label(detail.clone())
+        .help(format!(
+            "{detail}, before tuning. Drag or use arrows for single frames. Home/End set limits."
+        ))
         .range_value(v as f64, lo as f64, hi as f64)
         .range_step(1.)
         .child(
             p.label(label, 12., 650., p.ink)
+                .key(format!("{key}-time"))
                 .w(w)
                 .truncate()
                 .absolute(0., u),
@@ -474,11 +607,12 @@ fn strip(
             );
     }
     let label = format!(
-        "Pad {} · loop {} to {} · crossfade {} frames per side",
+        "Pad {} · loop from frame {} to frame {} · crossfade {} per side · {} Hz",
         pad.pad + 1,
         region.start,
         region.end,
-        region.fade
+        frame_count(region.fade),
+        audio.sample_rate()
     );
     el().key("loop-strip")
         .size(w, h)
@@ -503,7 +637,7 @@ pub(super) fn view(
 ) -> El {
     let u = p.scale;
     if w < 480. * u || h < 96. * u {
-        return wave::view(s, p, source, audio, w, h);
+        return wave::view(s, p, source, audio, w, h, 0.);
     }
     let editor = &s.sampler.loops;
     let open = editor.open;
@@ -514,28 +648,29 @@ pub(super) fn view(
         rate: s.song.ctl.render_rate(),
     };
     let b = binding.clone();
-    let mut panel = el().size(w, h).child(
-        p.control(
+    let toggle = p
+        .control(
             "inline-sampler-loop",
             if open { "Back to cuts" } else { "Loop pad" },
             94.,
             open,
             move |s| {
-                if b.current(s) && s.sampler.loops.open == open {
+                if b.current(s) && s.sampler.loops.open == open && !wave::edits::busy(s) {
                     stop(s);
                     s.sampler.loops.open = !open;
                 }
             },
         )
+        .disabled(wave::edits::busy(s))
         .help(
             "Edit and hear a pad loop. Preview only; Place pad still prints the original one-shot.",
         )
-        .press_on_return(),
-    );
+        .press_on_return();
     let x = 104. * u;
-    if !open {
-        return panel.child(wave::view(s, p, source, audio, w - x, h).absolute(x, 0.));
+    if !open || s.sampler.wave.reviewing(s) {
+        return wave::view(s, p, source, audio, w, h, x).child(toggle.absolute(0., 0.));
     }
+    let mut panel = el().size(w, h).child(toggle);
     if binding.frames() < MIN {
         return panel.child(
             p.label(
@@ -556,17 +691,40 @@ pub(super) fn view(
         .enumerate()
     {
         panel = panel.child(
-            slider(p, &binding, region, handle, pitch - 10. * u).absolute(x + i as f32 * pitch, 0.),
+            slider(
+                p,
+                &binding,
+                region,
+                handle,
+                pitch - 10. * u,
+                audio.sample_rate(),
+            )
+            .absolute(x + i as f32 * pitch, 0.),
         );
     }
     let row = h - 28. * u;
+    let (caption, inset) = if w >= 760. * u {
+        (
+            format!(
+                "Pad {:02} · loop preview only · C4 = base",
+                s.sampler.pad + 1
+            ),
+            214.,
+        )
+    } else {
+        ("Preview only".into(), 76.)
+    };
+    let x = inset * u;
     panel = panel
         .child(strip(p, binding.clone(), audio, region, w, row - 36. * u).absolute(0., 32. * u))
         .child(
-            p.label("Preview only", 11., 650., p.dim)
+            p.label(caption, 11., 650., p.dim)
+                .key("sampler-loop-preview")
+                .w(x - 4. * u)
+                .truncate()
+                .help("These keys transpose one slice. Loop edits affect preview only; Place prints a one-shot.")
                 .absolute(0., row + 6. * u),
         );
-    let x = 76. * u;
     let pitch = (w - x + 3. * u) / 13.;
     for key in ROOT..=ROOT + 12 {
         let name = crate::browser_forge::note_name(key);
@@ -642,26 +800,203 @@ mod tests {
         for (i, pair) in pcm[192..256].iter_mut().enumerate() {
             *pair = [i as f32 / 64., -(i as f32) / 128.];
         }
-        let region = Region {
-            start: 8,
-            end: 24,
-            fade: 0,
+        let projected = |pad, fade| Projected {
+            pad,
+            rate: 8_000,
+            frames: 1024,
+            slice: 192..256,
+            sustain: 16..48,
+            fade,
         };
-        let high = render(pcm.clone(), 8_000, pad, region, 72)?;
+        let high = render(pcm.clone(), projected(pad, 0), 72)?;
         assert_eq!(high.frames(), 32_000);
         assert_eq!(high.channel(0)[23], 46. / 64.);
         assert_eq!(high.channel(0)[24], 16. / 64.);
         assert_eq!(high.channel(1)[25], -18. / 128.);
-        let root = render(pcm.clone(), 8_000, pad, Region { fade: 2, ..region }, 60)?;
+        let root = render(pcm.clone(), projected(pad, 4), 60)?;
         assert_eq!(root.channel(0)[47], 31.5 / 64.);
         assert_eq!(root.channel(0)[48], 31.5 / 64.);
         assert_eq!(root.channel(0)[31_999], 0.);
         pad.shape.4 = true;
         assert_eq!(
-            render(pcm, 8_000, pad, region, 60)?.channel(0)[48],
+            render(pcm, projected(pad, 0), 60)?.channel(0)[48],
             47. / 64.
         );
-        assert!(render(vec![[0.; 2]; 256], 8_000, pad, region, 60).is_err());
+        assert!(render(vec![[0.; 2]; 256], projected(pad, 0), 60).is_err());
+        Ok(())
+    }
+
+    fn session(sample_rate: u32) -> Result<(rizzdaw_cli::Staging, Studio)> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = DocumentController::create(&dir.path().join("Loop.rizz"))?;
+        let mut song = crate::Score::load(&path, true)?;
+        song.ctl.set_tempo(937.5)?;
+        let path = dir.path().join("Loop.wav");
+        let mut wav = hound::WavWriter::create(
+            &path,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )?;
+        for i in 0..8820_i16 {
+            wav.write_sample(i)?;
+        }
+        wav.finalize()?;
+        let track = song.doc().tracks()[0].id();
+        song.ctl.import_audio(&path, track, 0)?;
+        song.reindex();
+        let mut s = Studio::new(song);
+        s.select_clip(0, 0);
+        crate::timeline_tools::show(&mut s, crate::timeline_tools::Tool::Sampler);
+        s.sampler.loops.open = true;
+        Ok((dir, s))
+    }
+
+    #[test]
+    fn native_octave_fixture_projects_both_fade_sides_and_the_attack() -> Result<()> {
+        let (_dir, s) = session(24_000)?;
+        let (mut source, _) = selected_region(&s)?;
+        source.offset = 912;
+        source.frames = 512;
+        let pad = PadDrag::capture(&s, source, 3);
+        let region = Region {
+            start: 8,
+            end: 24,
+            fade: 2,
+        };
+        let plan = project(&s.song.ctl, pad, Some(570..890), region)?;
+        assert_eq!((plan.frames, plan.rate), (1024, 48_000));
+        assert_eq!(plan.slice, 192..256);
+        assert_eq!(plan.sustain, 16..48);
+        assert_eq!(plan.fade, 4);
+        Ok(())
+    }
+
+    #[test]
+    fn absolute_pad_and_loop_edges_own_frame_18_at_native_offset_three() -> Result<()> {
+        let (_dir, s) = session(44_100)?;
+        let ctl = &s.song.ctl;
+        let (mut source, _) = selected_region(&s)?;
+        // At 937.5 BPM the two clocks advance 2.94 and 3.2 frames per tick.
+        let ticks = Some(1..1501);
+        let (_, native) = ctl.sampler_selection(source.clip, ticks.clone())?;
+        assert_eq!(native, 3..4413);
+        source.offset = 3;
+        source.frames = 4410;
+        let mut pad = PadDrag::capture(&s, source, 0);
+        pad.cuts[0] = 16;
+        pad.cuts[1] = 147;
+        let full = Region {
+            start: 0,
+            end: 131,
+            fade: 0,
+        };
+        let plan = project(ctl, pad, ticks.clone(), full)?;
+        // Native frame 19 maps to absolute frame 21. The PCM begins at 3.
+        assert_eq!(plan.slice, 18..160);
+        assert_eq!(plan.sustain, 0..142);
+        let mut pcm = ctl.sampler_pcm_job(source.clip, ticks.clone())?()?;
+        assert_eq!(pcm.len(), 4800);
+        assert_ne!(pcm[17], pcm[18]);
+        let expected = pcm[18];
+        pcm[..18].fill([f32::NAN; 2]);
+        pcm[160..].fill([f32::NAN; 2]);
+        let out = render(pcm, plan, ROOT)?;
+        assert_eq!([out.channel(0)[142], out.channel(1)[142]], expected);
+
+        pad.cuts[0] = 0;
+        pad.cuts[1] = 16;
+        let first = Region { end: 16, ..full };
+        assert_eq!(project(ctl, pad, ticks.clone(), first)?.slice, 0..18);
+        pad.cuts[1] = 147;
+        let inner = Region {
+            start: 16,
+            end: 147,
+            fade: 0,
+        };
+        assert_eq!(project(ctl, pad, ticks.clone(), inner)?.sustain, 18..160);
+        pad.shape.4 = true;
+        assert_eq!(project(ctl, pad, ticks.clone(), full)?.sustain, 0..142);
+        for frames in [4799, 4801] {
+            let plan = project(ctl, pad, ticks.clone(), full)?;
+            assert!(render(vec![[0.; 2]; frames], plan, ROOT).is_err());
+        }
+        pad.source.media = rizz_core::MediaId::new();
+        assert!(project(ctl, pad, ticks, full).is_err());
+        // Tick 2 starts at native 6 (projects to 7) but resident 6.
+        // Also reject a matching origin with a mismatched exclusive end.
+        for ticks in [2..1502, 1..1502] {
+            let (_, range) = ctl.sampler_selection(source.clip, Some(ticks.clone()))?;
+            pad.source = Source {
+                offset: range.start,
+                frames: range.len(),
+                ..source
+            };
+            assert!(project(ctl, pad, Some(ticks), full).is_err());
+        }
+        Ok(())
+    }
+
+    // Hold a real worker result until the test explicitly delivers it to poll.
+    fn deliver(s: &mut Studio) -> Result<()> {
+        let job = s.sampler.loops.job.as_mut().context("Missing loop job")?;
+        let reply = job.receive.recv_timeout(Duration::from_secs(10))?;
+        let (send, receive) = mpsc::sync_channel(1);
+        send.send(reply).unwrap();
+        job.receive = receive;
+        Ok(())
+    }
+
+    #[test]
+    fn late_loop_result_refuses_changed_bytes_retrigger_and_save_as() -> Result<()> {
+        let (dir, mut s) = session(44_100)?;
+        let (source, audio) = selected_region(&s)?;
+        let binding = Binding {
+            pad: PadDrag::capture(&s, source, 0),
+            ticks: ticks(&s),
+            audio: Arc::downgrade(&audio),
+            rate: s.song.ctl.render_rate(),
+        };
+        let mut tx = Tx::default();
+        audition(&mut s, &binding, ROOT);
+        assert_eq!(poll(&mut s, &mut tx), Some(false));
+        deliver(&mut s)?;
+        let file = dir.path().join("Loop.wav");
+        let bytes = std::fs::read(&file)?;
+        let mut changed = bytes.clone();
+        changed[128] ^= 1;
+        std::fs::write(&file, changed)?;
+        assert_eq!(poll(&mut s, &mut tx), Some(false));
+        deliver(&mut s)?;
+        assert_eq!(poll(&mut s, &mut tx), Some(true));
+        assert!(s.sampler.pending.is_none() && s.sampler.preview.is_none());
+        std::fs::write(file, bytes)?;
+
+        // A late verification cannot authorize even an identical new press.
+        audition(&mut s, &binding, ROOT);
+        for _ in 0..2 {
+            assert_eq!(poll(&mut s, &mut tx), Some(false));
+            deliver(&mut s)?;
+        }
+        audition(&mut s, &binding, ROOT);
+        for _ in 0..2 {
+            assert_eq!(poll(&mut s, &mut tx), Some(false));
+            assert!(s.sampler.pending.is_none());
+            deliver(&mut s)?;
+        }
+        assert_eq!(poll(&mut s, &mut tx), None);
+        assert_eq!(s.sampler.pending.as_ref().unwrap().sample_rate(), 48_000);
+
+        audition(&mut s, &binding, ROOT);
+        assert_eq!(poll(&mut s, &mut tx), Some(false));
+        deliver(&mut s)?;
+        s.song.ctl.save_as(&dir.path().join("Moved.rizz"))?;
+        assert!(binding.current(&s));
+        assert_eq!(poll(&mut s, &mut tx), Some(true));
+        assert!(s.sampler.pending.is_none() && s.sampler.loops.request.is_none());
         Ok(())
     }
 

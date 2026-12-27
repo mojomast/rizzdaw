@@ -422,6 +422,13 @@ mod tests {
         );
         rt.frame(0.);
         rt.settle_all();
+        for lane in [rack, track, group] {
+            let top = rt.presented(&format!("envelope-{lane}-0")).unwrap().0[1];
+            for button in ["M", "S", "R"] {
+                let [_, y, _, h] = rt.presented(&format!("lane-{button}-{lane}")).unwrap().0;
+                assert!(y + h <= top, "{button} overlaps the envelope action");
+            }
+        }
         let (x, _) = rt.find(&format!("clip-{clip}")).unwrap();
         let (_, y) = rt.find(&format!("envelope-curves-{rack}")).unwrap();
         rt.pointer_down(x, y);

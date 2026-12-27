@@ -54,7 +54,8 @@ impl Panel {
         match self {
             Self::Notes => (760. * u, 260. * u),
             Self::Automation => (760. * u, 360. * u),
-            Self::Equalizer => (760., 330.),
+            // EQ owns its vertical scroll so keyboard reveal reaches the actual pane.
+            Self::Equalizer => (760., 0.),
             Self::Precision => (760., 300.),
             Self::Grains => (760., 320.),
             #[cfg(feature = "manifold-experimental")]
@@ -86,6 +87,11 @@ impl Panel {
                 // explicit maximize or another editor never changes tabs.
                 if let Some(hint) = crate::native_part::score_companion_hint(s) {
                     return instrument_notice::companion(s, hint, w, h);
+                }
+                if w >= 420. * p.scale
+                    && let Some(score) = crate::native_part::companion_grid(s, p, w, h)
+                {
+                    return score;
                 }
                 return Self::Notes.render(s, cx, p, w, h);
             }
@@ -120,7 +126,12 @@ impl Panel {
             body
         };
         if height > h {
-            col().size(w, h).scroll(ScrollSpec::default()).child(body)
+            let viewport = col().size(w, h).scroll(ScrollSpec::default());
+            if self == Self::Forge {
+                viewport.key("compose-forge-scroll").child(body)
+            } else {
+                viewport.child(body)
+            }
         } else {
             body
         }
@@ -490,6 +501,15 @@ pub fn route_editor(s: &mut Studio, page: crate::Page) -> bool {
 pub(super) fn activate_editor(s: &mut Studio, panel: Panel) {
     show(s, panel, false);
     s.pending = s.pending.max(1);
+}
+
+#[cfg(feature = "manifold-experimental")]
+pub(super) fn expand_strings_score(s: &mut Studio) {
+    if crate::native_part::score_companion(s)
+        && crate::native_part::score_companion_hint(s).is_none()
+    {
+        show(s, Panel::Notes, true);
+    }
 }
 
 /// The main poll is the only owner of visual jobs. Leave inactive editors

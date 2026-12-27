@@ -32,13 +32,13 @@ fn mounted() -> anyhow::Result<(Scratch, Runtime<Studio>)> {
     let rt = Runtime::new(
         s,
         |s: &Studio, _: &mut Cx<Studio>| {
-            let p = Palette::new(Style::Precision, 972., 620., 1.);
-            let strip = timeline_tools::panel(s, &p, 972., 100.).expect("mounted sampler");
-            el().size(972., 620.)
+            let p = Palette::new(Style::Precision, 972., 800., 1.);
+            let strip = timeline_tools::panel(s, &p, 972., 280.).expect("mounted sampler");
+            el().size(972., 800.)
                 .child(p.arrangement(s, 972., 520.).absolute(0., 0.))
                 .child(strip.absolute(0., 520.))
         },
-        (972., 620.),
+        (972., 800.),
         Env::new(true, 1.),
     );
     Ok((dir, rt))
@@ -124,6 +124,58 @@ fn pad_drop_prints_the_pressed_cut_at_the_hovered_tick_as_one_edit() -> anyhow::
     s.redo();
     assert!(Arc::ptr_eq(&printed, s.song.doc()));
     assert!(fs::read(wav)? == bytes);
+    Ok(())
+}
+
+#[test]
+fn dropping_a_pad_during_detection_preserves_the_review() -> anyhow::Result<()> {
+    let (dir, mut rt) = mounted()?;
+    let before = rt.state.song.doc().clone();
+    let baseline = history(&rt.state);
+    let files = fs::read_dir(&dir.0)?.count();
+    rt.frame(0.);
+    rt.click("inline-sampler-detect");
+    hover(&mut rt);
+    release(&mut rt);
+    assert!(
+        rt.state.notice.contains("cut preview"),
+        "{}",
+        rt.state.notice
+    );
+    assert!(rt.find("inline-sampler-cancel").is_some());
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(history(&rt.state), baseline);
+    assert_eq!(fs::read_dir(&dir.0)?.count(), files);
+    Ok(())
+}
+
+#[test]
+fn queued_play_blocks_drop_and_place_before_the_ui_reports_playback() -> anyhow::Result<()> {
+    let (dir, mut rt) = mounted()?;
+    let before = rt.state.song.doc().clone();
+    let baseline = history(&rt.state);
+    let files = fs::read_dir(&dir.0)?.count();
+    hover(&mut rt);
+    rt.state.song.ctl.play()?;
+    assert!(rt.state.song.ctl.playback_pending_or_active() && !rt.state.playing);
+    release(&mut rt);
+    assert!(
+        rt.state.notice.contains("Stop and recheck"),
+        "{}",
+        rt.state.notice
+    );
+    rt.state.notice.clear();
+    rt.click("inline-sampler-print");
+    rt.frame(0.016);
+    assert!(
+        rt.state.notice.contains("Stop and recheck"),
+        "{}",
+        rt.state.notice
+    );
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(history(&rt.state), baseline);
+    assert_eq!(fs::read_dir(&dir.0)?.count(), files);
+    rt.state.song.ctl.stop()?;
     Ok(())
 }
 

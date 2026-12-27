@@ -52,7 +52,7 @@ impl<'a> Mix<'a> {
             );
         };
         let label = format!("{} · {detail}", t.name());
-        p.label(format!("{badge} · {}", t.name()), 12., 700., p.accent)
+        p.label(format!("{} · {badge}", t.name()), 12., 700., p.accent)
             .key(format!("arrange-mix-{}", t.id()))
             .role("status")
             .label(label.clone())

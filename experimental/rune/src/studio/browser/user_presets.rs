@@ -6,8 +6,9 @@ use rizz_engine::forge_live::RecipeStateClass;
 use rizzdaw_rune::controller::forge::user_bank::{UserBank, UserPreset};
 use rune::{El, FileDialogOptions, TextEdit, TextStyle, Tx, col, row, text_input};
 use std::{
+    cell::RefCell,
     path::PathBuf,
-    sync::{Arc, mpsc},
+    sync::{Arc, Weak, mpsc},
 };
 
 #[path = "user_presets/compare.rs"]
@@ -45,6 +46,9 @@ enum Side {
 #[derive(Default)]
 pub(super) struct State {
     pub(super) open: bool,
+    from_sounds: bool,
+    // First assignment inspects every MIDI clip. Cache only the immutable source.
+    midi_source: RefCell<Option<(Weak<rizz_core::Track>, bool)>>,
     path: TextEdit,
     search: TextEdit,
     favourites: bool,
@@ -63,11 +67,64 @@ impl State {
     }
 }
 
-pub(super) fn open(s: &mut Studio) {
+pub(super) fn open(s: &mut Studio, tx: &mut Tx) {
+    super::import::dismiss(s);
     stop_preview(s);
     let state = &mut s.browser.user_presets;
     state.open = true;
+    state.from_sounds = false;
     state.compare = None;
+    let focus = if state.busy() || state.choosing {
+        "user-preset-back"
+    } else if state
+        .bank
+        .as_ref()
+        .is_some_and(|bank| !bank.sounds.is_empty())
+    {
+        "user-preset-search"
+    } else {
+        "user-preset-path"
+    };
+    tx.focus_when_shown(focus, true);
+    tx.instant();
+}
+
+pub(super) fn open_from_sounds(s: &mut Studio, tx: &mut Tx) {
+    // Browsing and comparison are useful even without an eligible destination.
+    if busy_edit(s) || s.song.ctl.browser_import_active() {
+        s.notice = "Finish the active take, edit or import before leaving Sounds".into();
+        return;
+    }
+    s.switch(crate::Page::Browser);
+    if s.page == crate::Page::Browser {
+        open(s, tx);
+        s.browser.user_presets.from_sounds = true;
+    }
+}
+
+fn back(s: &mut Studio, tx: &mut Tx) {
+    if !s.browser.user_presets.open || s.browser.user_presets.compare.is_some() || tx.key_repeat() {
+        return;
+    }
+    if s.browser.user_presets.from_sounds && s.page == crate::Page::Browser {
+        if busy_edit(s) {
+            s.notice = "Finish the active take or edit before returning to Sounds".into();
+            return;
+        }
+        if s.layout.float_editor {
+            s.notice = "Dock the editor to return to Sounds".into();
+            return;
+        }
+        s.switch(crate::Page::Arrange);
+        crate::timeline_tools::show(s, crate::timeline_tools::Tool::Sounds);
+        if crate::timeline_tools::sounds_visible(s) {
+            tx.focus_when_shown("sounds-user-bank", true);
+        }
+    } else {
+        tx.focus_when_shown("browser-user-bank", true);
+    }
+    s.browser.user_presets.open = false;
+    tx.instant();
 }
 
 fn load(s: &mut Studio, folder: PathBuf) {
@@ -193,26 +250,65 @@ pub(super) fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
     true
 }
 
-const NO_TARGET: &str = "Select a Forge instrument track first";
+const NO_TARGET: &str = "Select an editable MIDI phrase or live Forge track";
 const BUSY_DRAFT: &str = "Finish the active take or edit before loading a sound";
+
+fn busy_edit(s: &Studio) -> bool {
+    s.prompt.is_some()
+        || crate::forge::pending(s)
+        || s.song.ctl.undo_stack().in_gesture()
+        || s.record.active()
+        || s.performance_take.active()
+        || s.midiin.active()
+        || s.automation.active()
+}
 
 /// Ordinary Apply is deliberately blocked while an edit, gesture, record take
 /// or automation interaction is active, and while a Forge draft/editor session
 /// has unapplied work. Saved-preset comparison is read-only; Apply from the
 /// comparison reuses the exact same gate and host Apply path.
 fn apply_block_reason(s: &Studio, target: Option<rizz_core::TrackId>) -> Option<&'static str> {
-    if target.is_none() {
+    let Some(track) = s
+        .song
+        .doc()
+        .tracks()
+        .get(s.track)
+        .filter(|t| Some(t.id()) == target)
+    else {
         return Some(NO_TARGET);
-    }
-    if crate::forge::editing(s)
-        || crate::forge::pending(s)
-        || s.song.ctl.undo_stack().in_gesture()
-        || s.record.active()
-        || s.automation.active()
+    };
+    let ctl = &s.song.ctl;
+    if busy_edit(s)
+        || crate::forge::editing(s)
+        || ctl.plugin_changes_pending()
+        || ctl.browser_import_active()
     {
         return Some(BUSY_DRAFT);
     }
-    None
+    if s.lost {
+        return Some("Restore audio before applying a preset");
+    }
+    if ctl.extensions().newer_schema.is_some() {
+        return Some("Newer project is read-only");
+    }
+    if ctl.track_locked(track.id()).unwrap_or(true) || rizz_engine::freeze::is_frozen(track) {
+        return Some("Unlock or unfreeze the selected track first");
+    }
+    if let Some(slot) = track.native_instrument() {
+        if !rizzdaw_rune::controller::forge::live_midi(track) {
+            return Some(NO_TARGET);
+        }
+        return (!slot.enabled).then_some("Enable Forge before applying a preset");
+    }
+    let mut cached = s.browser.user_presets.midi_source.borrow_mut();
+    if let Some((old, eligible)) = cached.as_ref()
+        && old.as_ptr() == Arc::as_ptr(track)
+    {
+        return (!*eligible).then_some(NO_TARGET);
+    }
+    let eligible = ctl.check_forge_assignment(track.id()).is_ok();
+    *cached = Some((Arc::downgrade(track), eligible));
+    (!eligible).then_some(NO_TARGET)
 }
 
 fn apply(
@@ -227,6 +323,7 @@ fn apply(
         return;
     };
     if !s.browser.user_presets.open
+        || (s.page != crate::Page::Browser && !s.layout.float_browser)
         || !s
             .browser
             .user_presets
@@ -250,10 +347,17 @@ fn apply(
     s.run(|ctl| ctl.assign_user_preset(id, &sound.preset));
     if s.notice.is_empty() {
         s.forge.open = true;
-        s.notice = format!(
-            "Rack macros use 32-bit precision · {} · MIDI retained · Undo restores the previous sound",
-            sound.preset.name()
-        );
+        s.notice = if s.song.ctl.document_revision() == revision {
+            format!(
+                "{} is already applied · MIDI unchanged",
+                sound.preset.name()
+            )
+        } else {
+            format!(
+                "Rack macros use 32-bit precision · {} · MIDI retained · Undo restores the previous sound",
+                sound.preset.name()
+            )
+        };
     }
     s.browser.user_presets.status.clone_from(&s.notice);
 }
@@ -415,9 +519,19 @@ pub(super) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .h(32. * u)
             .gap(14. * u)
             .child(
-                p.control("user-preset-back", "← Browser", 108., false, |s| {
-                    s.browser.user_presets.open = false
-                }),
+                p.control(
+                    "user-preset-back",
+                    if state.from_sounds && s.page == crate::Page::Browser {
+                        "← Sounds"
+                    } else {
+                        "← Browser"
+                    },
+                    108.,
+                    false,
+                    |_| {},
+                )
+                .on_press(back)
+                .press_on_return(),
             )
             .child(p.label("Forge  /  User presets", 18., 700., p.accent))
     };
@@ -518,6 +632,11 @@ pub(super) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let track = s.song.doc().tracks().get(s.track);
     let target = track.map(|t| t.id());
     let revision = s.song.ctl.document_revision();
+    let blocker = apply_block_reason(s, target);
+    let destination = match blocker {
+        Some(reason) => reason.to_owned(),
+        None => format!("Apply to: {}", track.map_or("Select a track", |t| t.name())),
+    };
     panel = panel.child(
         row()
             .gap(8. * u)
@@ -588,18 +707,24 @@ pub(super) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .child(
             p.label(
                 format!(
-                    "{} matches · {}/{}    /    Apply to: {}",
+                    "{} matches · {}/{}    /    {destination}",
                     filtered.len(),
                     page + 1,
                     pages,
-                    track.map_or("Select a track", |t| t.name())
                 ),
                 13.,
                 650.,
-                p.accent,
+                if blocker.is_some() {
+                    p.tokens.warning
+                } else {
+                    p.accent
+                },
             )
+            .key("user-preset-target")
+            .help(destination)
             .w(label_w)
-            .max_lines(1),
+            .max_lines(1)
+            .truncate(),
         );
     if !comparing {
         nav = nav.child(
@@ -651,19 +776,32 @@ pub(super) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         .label(format!("Compare saved preset {b_name} as B")),
                     )
             }
-            None => p
-                .control(
-                    &format!("user-preset-apply-{index}"),
-                    "Apply",
-                    108.,
-                    true,
-                    move |s| apply(s, &bank, index, target, revision),
-                )
-                .label(format!(
-                    "Apply {} from {}",
-                    sound.name(),
-                    sound.path().display()
-                )),
+            None => {
+                let button = p
+                    .text_button(
+                        &format!("user-preset-apply-{index}"),
+                        "Apply",
+                        108.,
+                        true,
+                        blocker.is_none(),
+                        |_| {},
+                    )
+                    .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                        if !tx.key_repeat() && s.browser.user_presets.compare.is_none() {
+                            apply(s, &bank, index, target, revision);
+                        }
+                    })
+                    .press_on_return();
+                if let Some(reason) = blocker {
+                    button
+                        .label(format!("Apply {} unavailable: {reason}", sound.name()))
+                        .help(reason)
+                } else {
+                    button
+                        .label(format!("Apply {} from {}", sound.name(), sound.path().display()))
+                        .help("Apply to the selected track, keeping its MIDI. Undo restores the previous sound.")
+                }
+            }
         };
         panel = panel.child(
             row()
@@ -771,7 +909,10 @@ fn compare_result_view(
     };
     let target = current_track.map(|track| track.id());
     let revision = s.song.ctl.document_revision();
-    let compare_status = if s.browser.user_presets.status.is_empty() {
+    let blocker = apply_block_reason(s, target);
+    let compare_status = if let Some(reason) = blocker {
+        reason
+    } else if s.browser.user_presets.status.is_empty() {
         "Nothing applied — current sound and Forge draft are unchanged until Apply."
     } else {
         s.browser.user_presets.status.as_str()
@@ -1002,7 +1143,6 @@ fn compare_result_view(
             .label("Close comparison without applying anything; current sound and Forge draft stay unchanged"),
         );
     if ok.is_some() {
-        let blocker = apply_block_reason(s, target);
         let mut apply_button = p
             .control(
                 "user-preset-compare-apply",
@@ -1065,7 +1205,8 @@ mod tests {
 
     fn open_bank(rt: &mut Runtime<Studio>, folder: &std::path::Path) -> anyhow::Result<()> {
         rt.state.switch(crate::Page::Browser);
-        rt.poll = Some(crate::poll);
+        // Only the folder scan needs polling in this isolated browser test.
+        rt.poll = Some(|s, _, tx| poll(s, tx));
         rt.frame(0.016);
         rt.click("browser-user-bank");
         rt.frame(0.016);
@@ -1215,6 +1356,15 @@ mod tests {
         assert_eq!(patch["set"]["filter1.cutoff"], 0.6);
         assert_eq!(track.native_instrument().unwrap().id, slot);
         assert_eq!(track.clips().len(), clips_len);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo_len + 1);
+        rt.click("user-preset-compare-apply");
+        rt.frame(0.016);
+        assert!(
+            rt.state.notice.contains("already applied"),
+            "{}",
+            rt.state.notice
+        );
+        assert!(!rt.state.notice.contains("Undo"));
         assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo_len + 1);
         assert!(rt.state.song.ctl.undo()?);
         assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));

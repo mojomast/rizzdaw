@@ -21,6 +21,92 @@ fn press<S: 'static>(rt: &mut Runtime<S>, key: Key) {
 }
 
 #[test]
+fn compact_record_setup_recovers_a_missing_input_without_opening_audio() -> Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = studio(dir.path())?;
+    s.ui_zoom = 1.;
+    let doc = s.song.doc().clone();
+    let mut rt = Runtime::new(s, crate::view, (1024., 576.), Env::new(true, 1.));
+    rt.frame(0.016);
+    let shows = |rt: &Runtime<Studio>, key: &str, fragment: &str| {
+        assert!(
+            rt.elements().iter().any(|e| {
+                !e.exiting
+                    && e.key.as_deref() == Some(key)
+                    && e.text
+                        .as_deref()
+                        .is_some_and(|text| text.contains(fragment))
+            }),
+            "{key} should show {fragment}"
+        );
+    };
+    let visible = |rt: &Runtime<Studio>, key: &str| {
+        let [x, y, w, h] = rt.presented(key).expect("mounted setup control").0;
+        let [left, top, width, height] = rt.presented("record-scroll").unwrap().0;
+        assert!(
+            x >= left
+                && y >= top
+                && w > 0.
+                && h > 0.
+                && x + w <= left + width
+                && y + h <= top + height,
+            "{key} outside viewport"
+        );
+    };
+    shows(&rt, "rec-status", "Output offline");
+    shows(&rt, "rec-guidance", "Apply output");
+    shows(&rt, "rec-input-summary", "System default input · Mono 1");
+    visible(&rt, "rec-settings");
+    for key in ["rec-arm", "rec-start", "rec-scan"] {
+        assert!(rt.find(key).is_none());
+    }
+    rt.click("rec-settings");
+    rt.frame(0.25);
+    assert!(rt.state.page == Page::Settings && rt.find("output-apply").is_some());
+
+    // Expose setup to the UI only. Never enumerate devices or change the null controller.
+    rt.update(|s, tx| {
+        s.switch(Page::Record);
+        s.null = false;
+        s.record.settings.device = Some("gone".into());
+        s.record.devices.push(super::super::InputDevice {
+            id: "virtual".into(),
+            name: "Virtual interface".into(),
+        });
+        tx.instant();
+    });
+    rt.frame(0.25);
+    shows(&rt, "rec-guidance", "Input missing");
+    assert!(rt.find("rec-arm").is_none() && rt.find("rec-start").is_none());
+    for key in ["rec-device", "rec-device", "rec-input-1", "rec-channel-up"] {
+        visible(&rt, key);
+        rt.click(key);
+        rt.frame(0.25);
+    }
+    shows(&rt, "rec-status", "Ready to arm");
+    shows(&rt, "rec-guidance", "Arm locks the track");
+    shows(&rt, "rec-monitor", "Input closed · Monitoring off");
+    let input = format!("wui-tsp-{}-input", key(&rt.state));
+    shows(&rt, &input, "Virtual interface · stereo 2 + 3");
+    for id in [
+        "rec-target",
+        "rec-position",
+        "rec-count",
+        "rec-length",
+        "rec-arm",
+    ] {
+        visible(&rt, id);
+    }
+    rt.click("rec-arm");
+    rt.frame(0.25);
+    assert!(rt.state.notice.contains("live audio device"));
+    assert!(rt.find("rec-start").is_none());
+    assert!(!rt.state.record.active() && rt.state.record.scan.is_none());
+    assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
 fn keyboard_stop_finishes_held_midi_and_repeated_stop_preserves_commit() -> Result<()> {
     let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut s = studio(dir.path())?;
@@ -113,12 +199,40 @@ fn previous_midi_stop_and_decisions_cannot_follow_a_retake() -> Result<()> {
 }
 
 #[test]
+fn rearmed_punch_shows_the_original_interval_even_if_the_loop_moves() -> Result<()> {
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = studio(dir.path())?;
+    s.record.settings.length = Length::PunchLoop;
+    s.song.ctl.set_loop(Some((960, 4800)), true)?;
+    s.record.punch = configured_punch(&s);
+    assert_eq!(s.record.punch, Some((1., 5.)));
+    // Model-only check: exercise the replacement display with no audio stream.
+    s.record.previous = Some((Default::default(), s.record.settings.clone()));
+    for range in [Some((1920, 4800)), Some((960, 5760)), None] {
+        s.song.ctl.set_loop(range, range.is_some())?;
+        assert_ne!(configured_punch(&s), s.record.punch);
+        assert_eq!(displayed_punch(&s, Phase::Armed), Some((1., 5.)));
+    }
+    assert!(s.record.restore_review());
+    assert_eq!(displayed_punch(&s, Phase::Ready), Some((1., 5.)));
+    assert_eq!(displayed_punch(&s, Phase::Armed), None);
+    Ok(())
+}
+
+#[test]
 fn simultaneous_captures_wait_for_audio_delivery_before_header_decisions() {
     for phase in [Phase::Opening, Phase::Recording, Phase::Finalizing] {
         assert!(decision(phase, true, None).is_none());
         assert!(decision(phase, false, Some(3)).is_none());
     }
     assert!(decision(Phase::Ready, true, None).is_none());
+    assert!(decision(Phase::Unimportable, false, Some(3)).is_none());
+    assert_eq!(
+        record_state(Phase::Unimportable, 0, 2),
+        RecordState::Unimportable
+    );
+    assert!(matches!(record_state(Phase::Ready, 0, 2),
+        RecordState::TakePending { take_label } if take_label == "Audio pending · 2 passes"));
     assert!(matches!(
         decision(Phase::Ready, false, Some(3)),
         Some(Decision::Audio)

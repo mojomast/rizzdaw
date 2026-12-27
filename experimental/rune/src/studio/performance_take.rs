@@ -18,6 +18,11 @@ use std::{
 };
 
 const END: i64 = MAX_TAKE_BARS as i64 * TICKS_PER_BAR;
+const REFRESH: Duration = Duration::from_millis(100);
+
+#[path = "performance_take/strip.rs"]
+mod take_strip;
+pub(super) use take_strip::{clock, strip};
 
 // Studio can still display Stopped after Play is queued, or while the
 // device finishes its stop fade. Neither interval is safe for a take.
@@ -42,6 +47,15 @@ impl Target {
     fn selected(s: &Studio) -> Result<Self> {
         ensure!(!playback(s), "Stop playback first");
         ensure!(!s.lost, "Reconnect the audio output first");
+        ensure!(
+            !s.song.ctl.browser_import_active(),
+            "Wait for the audio import to finish before recording MIDI"
+        );
+        #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+        ensure!(
+            !crate::grain_panel::print_pending(s),
+            "Wait for the Grain print to finish before recording MIDI"
+        );
         ensure!(
             !busy(s),
             "Finish the current pass, take or Forge draft first"
@@ -104,10 +118,12 @@ struct Gate {
 
 struct Take {
     target: Target,
+    destination: String,
     origin: Instant,
     last: Instant,
     device_edge: Instant,
     ui_edge: Instant,
+    refresh: Instant,
     recording: bool,
     sustain: bool,
     open: BTreeMap<Key, Gate>,
@@ -117,13 +133,15 @@ struct Take {
 }
 
 impl Take {
-    fn new(target: Target, origin: Instant) -> Self {
+    fn new(target: Target, destination: String, origin: Instant) -> Self {
         Self {
             target,
+            destination,
             origin,
             last: origin,
             device_edge: origin,
             ui_edge: origin,
+            refresh: origin,
             recording: true,
             sustain: false,
             open: BTreeMap::new(),
@@ -145,6 +163,25 @@ impl Take {
         // Round both edges against Record, never round an elapsed gate length.
         ((at.saturating_duration_since(self.origin).as_secs_f64() * self.rate()).round() as i64)
             .min(END)
+    }
+
+    fn progress(&self, now: Instant) -> Progress<'_> {
+        let at = if self.recording {
+            now.max(self.last)
+        } else {
+            self.last
+        };
+        Progress {
+            track: self.target.track,
+            destination: &self.destination,
+            start: self.target.start,
+            ticks: self.tick(at),
+            elapsed: at
+                .saturating_duration_since(self.origin)
+                .min(Duration::from_secs_f64(END as f64 / self.rate())),
+            notes: self.notes.len(),
+            recording: self.recording,
+        }
     }
 
     fn close(&mut self, key: Key, tick: i64) {
@@ -277,8 +314,20 @@ impl Take {
     }
 }
 
+/// Record-relative UI time. The transport can stay stopped or seek elsewhere.
+#[derive(Clone, Copy)]
+pub(super) struct Progress<'a> {
+    pub(super) track: TrackId,
+    pub(super) destination: &'a str,
+    pub(super) start: i64,
+    pub(super) ticks: i64,
+    pub(super) elapsed: Duration,
+    pub(super) notes: usize,
+    pub(super) recording: bool,
+}
+
 #[derive(Default)]
-pub(super) struct State(Option<Take>);
+pub(super) struct State(Option<Take>, u64);
 
 impl State {
     pub(super) fn active(&self) -> bool {
@@ -288,11 +337,32 @@ impl State {
     pub(super) fn recording(&self) -> bool {
         self.0.as_ref().is_some_and(|take| take.recording)
     }
+
+    pub(super) fn generation(&self) -> u64 {
+        self.1
+    }
+
+    pub(super) fn progress(&self) -> Option<Progress<'_>> {
+        self.0.as_ref().map(|take| take.progress(Instant::now()))
+    }
+
+    /// Only accepted attacks are visible. Extend held gates to the same
+    /// clock edge as the strip, without changing the notes Keep will write.
+    pub(super) fn for_each_gate(&self, now: i64, mut draw: impl FnMut(u8, i64, i64)) {
+        let Some(take) = &self.0 else { return };
+        for note in &take.notes {
+            draw(note.key, note.start, note.start + note.duration);
+        }
+        for gate in take.open.values() {
+            let note = &take.notes[gate.index];
+            draw(note.key, note.start, now);
+        }
+    }
 }
 
 pub(super) fn record(s: &mut Studio) {
     if s.performance_take.active() {
-        s.notice = "Finish or cancel the instrument take first".into();
+        s.notice = "Finish or discard the instrument take first".into();
         return;
     }
     let target = match Target::selected(s) {
@@ -306,6 +376,36 @@ pub(super) fn record(s: &mut Studio) {
         s.notice = "Move the playhead to a valid recording position".into();
         return;
     }
+    begin(s, target);
+}
+
+// A retake replaces only an uncommitted review. Revalidate before touching
+// the monitor or notes, and use the original placement even after a seek.
+fn retake(s: &mut Studio, tx: &mut rune::Tx) {
+    let Some(take) = s.performance_take.0.as_ref().filter(|t| !t.recording) else {
+        return;
+    };
+    let target = take.target;
+    if !target.same_snapshot(s) || !target.track_selected(s) {
+        s.notice = "Project or track changed · Original take still pending".into();
+        return;
+    }
+    if !crate::timeline_tools::sounds_visible(s) {
+        s.notice = "Return to the Sounds keyboard to retake · Original take still pending".into();
+        return;
+    }
+    if let Err(err) = Target::selected(s) {
+        s.notice = format!("{err} · Original take still pending");
+        return;
+    }
+    begin(s, target);
+    crate::browser::forge_sounds::stop(s);
+    tx.focus_when_shown("sounds-perform", true);
+}
+
+fn begin(s: &mut Studio, target: Target) {
+    let track = &s.song.doc().tracks()[s.track];
+    let destination = format!("{:02}  {}", s.track + 1, track.name());
     // Keep replaces the track snapshot. If Record beats the next poll, a
     // stale monitor would cancel the new take on its first key. Retire it
     // before arming, but reuse a matching prepared or warming voice.
@@ -314,11 +414,12 @@ pub(super) fn record(s: &mut Studio) {
     } else {
         crate::typing::cancel(s);
     }
-    s.performance_take.0 = Some(Take::new(target, Instant::now()));
     s.notice = format!(
-        "Recording instrument at tick {} · UI timing · up to {MAX_TAKE_BARS} bars",
-        target.start
+        "Recording MIDI · {destination} · Starts at {} · Timed independently of playback",
+        crate::record::location(target.start)
     );
+    s.performance_take.1 = s.performance_take.1.wrapping_add(1);
+    s.performance_take.0 = Some(Take::new(target, destination, Instant::now()));
 }
 
 /// Called only at the original typing down/up and capture_original sites.
@@ -358,6 +459,7 @@ pub(super) fn retire(s: &mut Studio, at: Instant) {
     let at = at.max(take.last);
     let limit = take.remaining(at).is_zero();
     take.close_all(take.tick(at), false);
+    take.last = at;
     take.recording = false;
     if take.notes.is_empty() {
         s.performance_take.0 = None;
@@ -376,15 +478,20 @@ pub(super) fn retire(s: &mut Studio, at: Instant) {
             "Instrument stopped"
         };
         let action = if interrupted {
-            "Stop playback to Keep, or Cancel"
+            "Stop playback to Keep, or Discard"
         } else {
-            "Keep or Cancel"
+            "Keep, Retake or Discard"
         };
-        s.notice = format!(
-            "{reason} · {} notes at tick {} · {action}",
-            take.notes.len(),
-            take.target.start
-        );
+        let count = take.notes.len();
+        let unit = if count == 1 { "note" } else { "notes" };
+        s.notice = if interrupted || limit {
+            format!(
+                "{reason} · {} · {count} {unit} · {action}",
+                take.destination
+            )
+        } else {
+            format!("Review · {} · {count} {unit}", take.destination)
+        };
     }
 }
 
@@ -408,7 +515,8 @@ fn capture_stop(s: &mut Studio, tx: &rune::Tx, cutoff: Instant) -> Result<()> {
     ensure!(
         target.can_continue(s)
             && crate::midiin::monitoring(s)
-            && crate::typing::stop_eligible(s, tx),
+            && (crate::typing::stop_eligible(s, tx)
+                || crate::typing::paused_take(s, tx) == Some(cutoff)),
         "MIDI input or focus changed"
     );
     // The live route can prepare or enqueue a voice. A Stop snapshot belongs
@@ -500,7 +608,7 @@ fn resume_after_menu_with_clock(
     }
 }
 
-pub(super) fn finish_input(s: &mut Studio, tx: &mut rune::Tx) {
+pub(super) fn stop_for_review(s: &mut Studio, tx: &mut rune::Tx) {
     finish_input_at(s, tx, Instant::now());
 }
 
@@ -532,6 +640,10 @@ pub(super) fn finish_input_at(s: &mut Studio, tx: &mut rune::Tx, cutoff: Instant
     if let Err(err) = result {
         s.notice = format!("MIDI interrupted · {err} · {}", s.notice);
     }
+    if s.performance_take.active() && s.page == crate::Page::Arrange {
+        tx.instant();
+        tx.focus_when_shown("arrange-midi-keep", true);
+    }
 }
 
 pub(super) fn cancel(s: &mut Studio) {
@@ -539,7 +651,7 @@ pub(super) fn cancel(s: &mut Studio) {
         if take.recording {
             crate::typing::reset_gates(s);
         }
-        s.notice = "Instrument take cancelled".into();
+        s.notice = "Instrument take discarded · Project unchanged".into();
     }
 }
 
@@ -547,13 +659,39 @@ pub(super) fn poll(s: &mut Studio, tx: &mut rune::Tx) -> bool {
     let Some(take) = s.performance_take.0.as_ref().filter(|t| t.recording) else {
         return false;
     };
-    let delay = take.remaining(Instant::now());
-    if !take.target.can_continue(s) || tx.text_focused() || delay.is_zero() {
+    let now = Instant::now();
+    let delay = take.remaining(now);
+    if !take.target.can_continue(s) || tx.text_focused() {
         stop(s);
         return true;
     }
-    tx.wake_after(delay);
-    false
+    if delay.is_zero() {
+        if let Some(cutoff) = s.menus.input_cutoff() {
+            // Automatic expiry must not dismiss the user's menu or move
+            // focus underneath it. Its normal dismissal owns pedal reset.
+            let snapshot = capture_stop(s, tx, cutoff);
+            stop(s);
+            if let Err(err) = snapshot {
+                s.notice = format!("MIDI interrupted · {err} · {}", s.notice);
+            }
+        } else {
+            stop_for_review(s, tx);
+        }
+        return true;
+    }
+    // Update the UI clock through held notes and rests without polling at
+    // display rate. Never defer the existing hard stop to a later refresh.
+    let until = REFRESH.saturating_sub(now.saturating_duration_since(take.refresh));
+    if until.is_zero() {
+        if let Some(take) = &mut s.performance_take.0 {
+            take.refresh = now;
+        }
+        tx.wake_after(delay.min(REFRESH));
+        true
+    } else {
+        tx.wake_after(delay.min(until));
+        false
+    }
 }
 
 pub(super) fn keep(s: &mut Studio) {
@@ -566,17 +704,17 @@ pub(super) fn keep(s: &mut Studio) {
         return;
     }
     if !target.track_selected(s) {
-        s.notice = "Selection changed · Return to the original track to Keep, or Cancel".into();
+        s.notice = "Selection changed · Return to the original track to Keep, or Discard".into();
         return;
     }
     if let Err(err) = Target::selected(s) {
-        s.notice = format!("{err} · Take still pending · retry Keep or Cancel");
+        s.notice = format!("{err} · Take still pending · retry Keep or Discard");
         return;
     }
     // Preserve review on a rejected edit (overlap, unavailable engine, etc.).
     let notes = take.notes.clone();
     let mut added = None;
-    s.run(|ctl| {
+    s.run_controller(|ctl| {
         added = Some(ctl.record_midi(target.track, target.start, notes)?);
         Ok(())
     });
@@ -589,6 +727,14 @@ pub(super) fn keep(s: &mut Studio) {
         {
             let next = s.song.doc().tracks()[s.track].clips()[index].end().get();
             s.select_clip(s.track, index);
+            // The dock is about to grow back to its saved height. The previous
+            // row count belongs to the shorter keyboard; let Arrangement clamp
+            // the destination against the new row count when it lays out.
+            if crate::timeline_tools::sounds_visible(s) && s.layout.automatic_editor_height() {
+                s.first = s.track;
+            } else {
+                s.reveal_track();
+            }
             s.seek(next);
             if !s.notice.is_empty() {
                 s.notice = format!("Take kept · could not cue the next take: {}", s.notice);
@@ -598,7 +744,7 @@ pub(super) fn keep(s: &mut Studio) {
         s.notice = "Instrument take kept as editable MIDI · Undo removes the take".into();
     } else {
         s.notice.push_str(&format!(
-            " · Take still pending at tick {} · retry Keep or Cancel",
+            " · Take still pending at tick {} · retry Keep or Discard",
             target.start
         ));
     }
@@ -652,6 +798,7 @@ mod tests {
                 start: 720,
                 tempo: TempoBpm::new(120.).unwrap(),
             },
+            "07  Gold Finch".into(),
             origin,
         )
     }
@@ -770,6 +917,78 @@ mod tests {
         s.select_track(1);
         assert_eq!(s.song.doc().tracks()[1].id(), id);
         Ok((dir, s, id))
+    }
+
+    #[test]
+    fn compact_review_freezes_the_destination_clock_and_note_count() -> Result<()> {
+        let dir = Staging::new(&std::env::temp_dir())?;
+        let path = Controller::create(&dir.path().join("Review.rizz"))?;
+        let mut song = Score::load(&path, true)?;
+        song.ctl.add_live_forge_track("Ballast")?;
+        let id = song.ctl.add_live_forge_track("Gold Finch")?;
+        song.reindex();
+        let mut s = Studio::new(song);
+        s.select_track(2);
+        s.position = 720;
+        record(&mut s);
+        let origin = s.performance_take.0.as_ref().unwrap().origin;
+        accept(&mut s, id, origin, &[on(0, 1, 80), on(0, 2, 88)]);
+        let live = s
+            .performance_take
+            .0
+            .as_ref()
+            .unwrap()
+            .progress(origin + Duration::from_millis(6250));
+        assert!(live.recording);
+        assert_eq!(
+            (live.track, live.start, live.ticks, live.notes),
+            (id, 720, 12_000, 2)
+        );
+        retire(&mut s, origin + Duration::from_secs(8));
+        s.select_track(1);
+        s.position = 0;
+        let review = s.performance_take.progress().unwrap();
+        assert!(!review.recording);
+        assert_eq!(review.destination, "03  Gold Finch");
+        assert_eq!((review.start, review.ticks), (720, 15_360));
+        assert_eq!(review.elapsed, Duration::from_secs(8));
+        let mut rt = rune::Runtime::new(
+            s,
+            |s: &Studio, _: &mut rune::Cx<Studio>| {
+                let p = crate::Palette::new(s.style, 640., 400., 1.);
+                rune::el().size(640., 400.).child(strip(s, &p, 640.))
+            },
+            (640., 400.),
+            rune::Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        let elements = rt.elements();
+        let mut right = 0.;
+        for (key, text) in [
+            ("arrange-midi-state", Some("REVIEW")),
+            ("arrange-midi-target", Some("Track 03  Gold Finch")),
+            ("arrange-midi-clock", Some("00:08.0")),
+            ("arrange-midi-bars", Some("Bar 4 / 16")),
+            ("arrange-midi-notes", Some("2 notes")),
+            ("arrange-midi-keep", None),
+            ("arrange-midi-retake", None),
+            ("take-cancel", None),
+        ] {
+            let node = elements
+                .iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .unwrap();
+            if text.is_some() {
+                assert_eq!(node.text.as_deref(), text);
+            }
+            let [x, y, w, h] = node.rect;
+            assert!(
+                x >= right && x + w <= 640. && y >= 0. && y + h <= 34.,
+                "{key}"
+            );
+            right = x + w;
+        }
+        Ok(())
     }
 
     #[test]

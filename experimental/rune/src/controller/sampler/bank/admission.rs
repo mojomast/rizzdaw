@@ -7,6 +7,7 @@ use super::{
 use anyhow::{Context, Result, ensure};
 use rizz_core::{Document, MediaId, Ticks, TimeMap, document::Blake3Hex};
 use rizz_media::DecodedBuffer;
+use rizz_persist::paths::{MediaLocation, resolve_verified_media};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
@@ -37,7 +38,9 @@ pub struct BankDraft {
     ticks: Option<Range<i64>>,
     slots: [Option<NativeSlice>; PADS],
     cuts: u64,
+    // Only one preparation or publication check can be current.
     pending: Option<Uuid>,
+    admitted: Option<(Uuid, BankContext)>,
 }
 
 /// A worker result is deliberately unplayable until admitted. Even a failed
@@ -45,12 +48,34 @@ pub struct BankDraft {
 pub struct BankCompletion {
     request: Uuid,
     cuts: u64,
+    context: BankContext,
+    result: Result<SliceBank>,
+}
+
+/// Single-use evidence of a completed digest check, not a file lock.
+#[must_use]
+pub struct PublicationReceipt(Uuid);
+
+struct BankContext {
     document: Weak<Document>,
     project_path: PathBuf,
     revision: u64,
     resident: Weak<DecodedBuffer>,
     rate: u32,
-    result: Result<SliceBank>,
+}
+
+impl BankContext {
+    fn current(&self, ctl: &DocumentController, media: MediaId) -> bool {
+        self.document.ptr_eq(&Arc::downgrade(ctl.project()))
+            && self.project_path == ctl.source()
+            && self.revision == ctl.document_revision()
+            && self.rate == ctl.render_rate()
+            && ctl
+                .audio
+                .cache
+                .get(media, self.rate)
+                .is_some_and(|pcm| self.resident.ptr_eq(&Arc::downgrade(&pcm)))
+    }
 }
 
 impl BankSource {
@@ -91,6 +116,7 @@ impl DocumentController {
             slots: std::array::from_fn(|_| None),
             cuts: 0,
             pending: None,
+            admitted: None,
         })
     }
 
@@ -157,9 +183,11 @@ impl BankDraft {
         Ok(())
     }
 
-    /// Invalidate on deselection, including a switch away and back.
+    /// Call on every deselection, even when returning to the same selection.
+    /// Abandon both outstanding work and any right to publish the old bank.
     pub fn cancel(&mut self) {
         self.pending = None;
+        self.admitted = None;
     }
 
     /// Each request supersedes the last, even for identical cuts and rates.
@@ -176,10 +204,13 @@ impl BankDraft {
             .cache
             .get(self.source.media, rate)
             .context("Sampler source offline")?;
-        let resident = Arc::downgrade(&audio);
-        let document = Arc::downgrade(ctl.project());
-        let project_path = ctl.source().to_owned();
-        let revision = ctl.document_revision();
+        let context = BankContext {
+            resident: Arc::downgrade(&audio),
+            document: Arc::downgrade(ctl.project()),
+            project_path: ctl.source().to_owned(),
+            revision: ctl.document_revision(),
+            rate,
+        };
         let cuts = self.cuts;
         let ids = self.slots.each_ref().map(|s| s.as_ref().map(|s| s.id));
         let choke = self
@@ -196,18 +227,14 @@ impl BankDraft {
             BankCompletion {
                 request,
                 cuts,
-                document,
-                project_path,
-                revision,
-                resident,
-                rate,
+                context,
                 result,
             }
         })
     }
 
-    /// Document thread only. Recheck current notes before handing the bank
-    /// to plan admission. This does not install a bank or mutate history.
+    /// In-memory admission only. Durable publication requires a fresh worker
+    /// check and `accept_receipt` at the host's publication boundary.
     pub fn admit(
         &mut self,
         ctl: &DocumentController,
@@ -224,20 +251,82 @@ impl BankDraft {
         ensure!(
             self.source.clip == clip
                 && self.ticks == ticks
-                && done.document.ptr_eq(&Arc::downgrade(ctl.project()))
-                && done.project_path == ctl.source()
-                && done.revision == ctl.document_revision()
-                && done.rate == ctl.render_rate()
-                && ctl
-                    .audio
-                    .cache
-                    .get(self.source.media, done.rate)
-                    .is_some_and(|pcm| done.resident.ptr_eq(&Arc::downgrade(&pcm))),
+                && done.context.current(ctl, self.source.media),
             "Sampler session, source, selection or output changed"
         );
         let bank = done.result?;
         check_references(&bank.ranges(), references)?;
+        self.admitted = Some((bank.revision, done.context));
         Ok(bank)
+    }
+
+    pub(in crate::controller::sampler) fn check_admitted(
+        &self,
+        ctl: &DocumentController,
+        bank: &SliceBank,
+    ) -> Result<()> {
+        ensure!(
+            self.admitted.as_ref().is_some_and(|(revision, context)| {
+                *revision == bank.revision && context.current(ctl, self.source.media)
+            }),
+            "Bank admission expired · prepare again"
+        );
+        Ok(())
+    }
+
+    /// Run the returned job on a worker as late as possible. Starting another
+    /// check supersedes earlier receipts even if the new verification fails.
+    pub fn revalidate_for_publication(
+        &mut self,
+        ctl: &DocumentController,
+        bank: &SliceBank,
+    ) -> Result<impl FnOnce() -> Result<PublicationReceipt> + Send + 'static + use<>> {
+        self.check_admitted(ctl, bank)?;
+        self.pending = None;
+        let media = ctl
+            .project()
+            .media()
+            .get(&self.source.media)
+            .context("Missing media")?
+            .clone();
+        ensure!(
+            media.content_hash() == &self.source.digest,
+            "Sampler source changed"
+        );
+        let path = ctl.source().to_owned();
+        let request = Uuid::new_v4();
+        self.pending = Some(request);
+        Ok(move || {
+            ensure!(
+                !matches!(
+                    resolve_verified_media(&media, Some(&path))?,
+                    MediaLocation::Missing
+                ),
+                "Sampler source missing · relink the audio first"
+            );
+            Ok(PublicationReceipt(request))
+        })
+    }
+
+    /// Consume immediately before publication. No file I/O here: later external
+    /// writes remain possible. If publication is deferred, revalidate again.
+    pub fn accept_receipt(
+        &mut self,
+        ctl: &DocumentController,
+        bank: &SliceBank,
+        clip: ClipId,
+        ticks: Option<Range<i64>>,
+        references: &[MidiNote],
+        receipt: PublicationReceipt,
+    ) -> Result<()> {
+        ensure!(self.pending == Some(receipt.0), "Stale bank receipt");
+        self.pending = None;
+        self.check_admitted(ctl, bank)?;
+        ensure!(
+            self.source.clip == clip && self.ticks == ticks,
+            "Sampler selection changed"
+        );
+        check_references(&bank.ranges(), references)
     }
 
     /// The absolute resident window and sparse cuts relative to its start.

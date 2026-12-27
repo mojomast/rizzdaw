@@ -3,6 +3,12 @@ use super::{BAR, Controller, Studio, batch, current, selected_note_index, viewpo
 use rune::{Mods, PhysicalInput, Runtime};
 use std::sync::Arc;
 
+fn open_edits(rt: &mut Runtime<Studio>) {
+    rt.click(super::EDIT_MODE);
+    rt.frame(0.016);
+    assert!(rt.state.notes.edits_open);
+}
+
 fn selected_pair() -> anyhow::Result<Runtime<Studio>> {
     select_pair_in(studio_runtime()?)
 }
@@ -107,6 +113,59 @@ fn mounted_keyboard_octave_preserves_timing_velocity_and_neighbors_after_reopen(
     Ok(())
 }
 
+#[test]
+fn inline_velocity_validates_mixed_selection_and_retires_stale_input() -> anyhow::Result<()> {
+    use rune::Key;
+    let mut rt = select_pair_in(super::tests::studio_runtime_sized(1024., 229.)?)?;
+    rt.window_focus(true);
+    rt.frame(0.016);
+    let before = rt.state.song.doc().clone();
+    let original = published(&rt.state);
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    assert!(rt.elements().iter().any(|e| {
+        !e.exiting
+            && e.key.as_deref() == Some("notes-set-velocity")
+            && e.label
+                .as_deref()
+                .is_some_and(|label| label.contains("mixed") && label.contains("2 selected"))
+    }));
+    for invalid in ["0", "128", "50%", "1.5"] {
+        rt.click("notes-set-velocity");
+        rt.settle_all();
+        rt.paste(invalid);
+        key(&mut rt, Key::Enter);
+        assert_eq!(rt.presented_focus_key(), Some("notes-velocity-entry"));
+        assert!(rt.state.notice.contains("1–127"));
+        key(&mut rt, Key::Escape);
+        rt.settle_all();
+        assert_pair_selected(&rt.state);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    }
+    rt.click("notes-set-velocity");
+    rt.settle_all();
+    rt.paste("1");
+    rt.frame(0.016);
+    assert_eq!(published(&rt.state), original);
+    key(&mut rt, Key::Enter);
+    let mut expected = original;
+    expected[0].3 = 1;
+    expected[1].3 = 1;
+    assert_eq!(published(&rt.state), expected);
+    assert_pair_selected(&rt.state);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    rt.click("notes-set-velocity");
+    rt.settle_all();
+    rt.paste("100");
+    rt.frame(0.016);
+    rt.state.song.ctl.set_loop(Some((123, 2345)), false)?;
+    let changed = rt.state.song.doc().clone();
+    key(&mut rt, Key::Enter);
+    rt.settle_all();
+    assert!(rt.find("notes-velocity-entry").is_none());
+    assert!(Arc::ptr_eq(&changed, rt.state.song.doc()));
+    Ok(())
+}
+
 #[cfg(feature = "workspace-experimental")]
 #[test]
 fn mounted_transform_tools_preview_reset_cancel_and_publish_only_selected_velocity()
@@ -188,6 +247,8 @@ fn compact_tools_reject_invalid_entry_and_escape_without_publishing() -> anyhow:
 fn mounted_transform_keyboard_gate_and_snap_share_real_plans_and_retire_stale_entries()
 -> anyhow::Result<()> {
     let mut rt = selected_pair()?;
+    rt.click(super::GRID_OPTIONS);
+    rt.frame(0.016);
     rt.click("notes-grid-320");
     rt.frame(0.016);
     let before = rt.state.song.doc().clone();
@@ -508,6 +569,7 @@ fn split_velocity_trim_previews_selection_and_commits_once_on_release() -> anyho
 fn split_velocity_buttons_target_selected_notes_not_step_entry() -> anyhow::Result<()> {
     let mut rt = select_pair_in(super::tests::studio_runtime_sized(760., 300.)?)?;
     let mut expected = published(&rt.state);
+    open_edits(&mut rt);
     rt.click("notes-velocity--1");
     rt.frame(0.016);
     expected[0].3 = 86;
@@ -666,7 +728,14 @@ fn harmony_follows_selection_in_both_summary_slots_without_a_write() -> anyhow::
         assert!(!label.focusable);
         assert!(label.rect[0] >= 0. && label.rect[0] + label.rect[2] <= width);
         let grid = live("notes-grid");
-        let detail = grid.label.as_deref().unwrap();
+        assert!(grid.label.as_deref().unwrap().contains("3 selected: C/E"));
+        let tree = rt.accessibility_tree();
+        let detail = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.author_id() == Some("notes-grid"))
+            .and_then(|(_, node)| node.description())
+            .expect("written harmony in the grid description");
         assert!(detail.contains("C major triad (C/E)") && detail.contains("Bass E4"));
         assert!(
             label.rect[1] + label.rect[3] <= grid.rect[1]
@@ -735,6 +804,7 @@ fn notes_gather_keeps_primary_and_doubles_through_group_velocity_and_undo() -> a
     expected[0].3 = 97;
     expected[n].3 = 70;
     expected[n + 1].3 = 70;
+    open_edits(&mut rt);
     rt.click("notes-velocity-10");
     rt.frame(0.016);
     gathered(&rt.state);
@@ -1199,6 +1269,7 @@ fn scale_key_keeps_group_and_chromatic_input_after_draft_blur() -> anyhow::Resul
         (grid.root, grid.scale)
     };
     assert_eq!(key_of(&rt.state), (6, Scale::Minor));
+    open_edits(&mut rt);
     rt.click("notes-length");
     rt.frame(0.016);
     rt.paste("78");
@@ -1624,6 +1695,7 @@ fn staccato_period_previews_each_release_and_rebinds_the_selection_once() -> any
 #[test]
 fn staccato_button_cancels_and_rejects_stale_selection_or_revision() -> anyhow::Result<()> {
     let mut rt = select_pair_in(super::tests::studio_runtime_sized(1440., 620.)?)?;
+    open_edits(&mut rt);
     let original = rt.state.song.doc().clone();
     let clip = current(&rt.state).unwrap().clone();
     let open = |rt: &mut Runtime<Studio>| {
@@ -2183,6 +2255,8 @@ fn step_pick_uses_primary_and_preserves_phrase_and_cursor() -> anyhow::Result<()
     assert_eq!(rt.state.notes.step_duration, Some(240));
     assert_eq!(rt.state.notes.step_octave, 0);
     assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+    rt.click(super::STEP_MODE);
+    rt.frame(0.016);
     rt.click("notes-step-insert");
     rt.frame(0.016);
     assert_eq!(published(&rt.state).last(), Some(&(66, 12_000, 240, 96)));
@@ -2194,6 +2268,7 @@ fn step_pick_uses_primary_and_preserves_phrase_and_cursor() -> anyhow::Result<()
 #[test]
 fn exact_length_group_uses_tightest_release_and_one_undo() -> anyhow::Result<()> {
     let mut rt = selected_pair()?;
+    open_edits(&mut rt);
     let before = rt.state.song.doc().clone();
     let depth = rt.state.song.ctl.undo_stack().undo_len();
     let mut expected = published(&rt.state);
@@ -2227,6 +2302,7 @@ fn exact_length_group_uses_tightest_release_and_one_undo() -> anyhow::Result<()>
 #[test]
 fn exact_length_blur_retires_only_its_own_notice() -> anyhow::Result<()> {
     let mut rt = selected_pair()?;
+    open_edits(&mut rt);
     let before = rt.state.song.doc().clone();
     for other_notice in [false, true] {
         rt.click("notes-length");
@@ -2250,6 +2326,7 @@ fn exact_length_blur_retires_only_its_own_notice() -> anyhow::Result<()> {
 #[test]
 fn exact_length_draft_rejects_intervening_undo_and_escape() -> anyhow::Result<()> {
     let mut rt = selected_pair()?;
+    open_edits(&mut rt);
     let before = rt.state.song.doc().clone();
     rt.click("notes-length");
     rt.frame(0.016);
@@ -2432,7 +2509,7 @@ fn notes_escape_dismisses_draft_before_leaving_standalone_roll() -> anyhow::Resu
         rt.frame(0.016);
         assert!(rt.state.page == crate::Page::Notes);
         assert!(rt.find(field).is_none());
-        rt.update(|_, tx| assert!(tx.focus_within("notes-grid")));
+        rt.update(|_, tx| assert!(tx.focus_within("notes-grid") && tx.focus_visible()));
         assert_eq!(
             selected_note_index(&rt.state, current(&rt.state).unwrap()),
             primary
@@ -2541,6 +2618,8 @@ fn open_roll_select_all_and_transpose_without_a_grid_click() -> anyhow::Result<(
 fn change_grid_then_soft_and_full_snap_keep_only_selected_attacks() -> anyhow::Result<()> {
     let mut rt = selected_pair()?;
     let original = published(&rt.state);
+    rt.click(super::GRID_OPTIONS);
+    rt.frame(0.016);
     rt.click("notes-grid-320");
     rt.frame(0.016);
     assert_eq!(published(&rt.state), original, "changing grid moved notes");
@@ -2595,6 +2674,7 @@ fn octave_shortcut_respects_text_loop_and_locked_pair_ownership() -> anyhow::Res
         alt: true,
         ..Default::default()
     };
+    open_edits(&mut rt);
     rt.click("notes-length");
     rt.frame(0.016);
     rt.update(|_, tx| assert!(tx.text_focused()));
@@ -2784,6 +2864,7 @@ fn pitch_boundary_toolbar_disables_only_the_blocked_group_direction() -> anyhow:
         });
         rt.frame(0.016);
         assert_pair_selected(&rt.state);
+        open_edits(&mut rt);
         let items = super::toolbar_model(&rt.state);
         for (id, enabled) in [(blocked, false), (open, true)] {
             assert!(
@@ -2816,6 +2897,7 @@ fn pitch_boundary_toolbar_disables_only_the_blocked_group_direction() -> anyhow:
 #[test]
 fn note_group_toolbar_edits_keep_the_pair_until_remove_and_undo() -> anyhow::Result<()> {
     let mut rt = selected_pair()?;
+    open_edits(&mut rt);
     let original = published(&rt.state);
     // No re-selection between clicks. Lengthen before shortening: the second
     // attack is shorter than one grid step and must retain its own length.
@@ -2873,6 +2955,7 @@ fn trimmed_pair_refuses_a_partial_drag_and_keeps_pitch_and_velocity_controls() -
     rt.physical_input(PhysicalInput::Modifiers(Mods::default()));
     rt.frame(0.016);
     assert_pair_selected(&rt.state);
+    open_edits(&mut rt);
     let items = super::toolbar_model(&rt.state);
     for (id, enabled) in [
         ("notes-edit-1", false),
@@ -3066,6 +3149,7 @@ fn viewport_marquee_scroll_paste_snap_and_drag_offscreen_group() -> anyhow::Resu
     let pasted = rt.state.song.doc().clone();
     click(&mut rt, "notes-up");
     click(&mut rt, "notes-zoom-in");
+    click(&mut rt, super::GRID_OPTIONS);
     click(&mut rt, "notes-grid-320");
     let unsnapped = rt.state.song.doc().clone();
     click(&mut rt, "notes-snap-50");
@@ -3212,6 +3296,8 @@ fn late_chord_selection_stays_visible_across_zoom_and_grid_change() -> anyhow::R
     for key in [60, 64, 67] {
         assert!(rt.find(&cell(&rt, key)).is_some(), "key {key} before grid");
     }
+    rt.click(super::GRID_OPTIONS);
+    rt.frame(0.016);
     rt.click("notes-grid-960");
     rt.frame(0.016);
     assert_eq!(rt.state.notes.batch.count(), 3);
@@ -3514,6 +3600,7 @@ fn invert_shortcut_previews_commits_recovers_on_double_apply_and_restores_select
 #[test]
 fn invert_button_cancels_and_rejects_stale_selection_or_revision() -> anyhow::Result<()> {
     let mut rt = select_pair_in(super::tests::studio_runtime_sized(1440., 620.)?)?;
+    open_edits(&mut rt);
     let original = rt.state.song.doc().clone();
     let clip = current(&rt.state).unwrap().clone();
     let open = |rt: &mut Runtime<Studio>| {
@@ -3581,6 +3668,9 @@ fn invert_button_cancels_and_rejects_stale_selection_or_revision() -> anyhow::Re
 fn invert_toolbar_hides_in_compact_tiers_and_roves_by_keyboard() -> anyhow::Result<()> {
     fn check_compact(w: f32, h: f32) -> anyhow::Result<()> {
         let mut rt = select_pair_in(super::tests::studio_runtime_sized(w, h)?)?;
+        if h >= 230. {
+            open_edits(&mut rt);
+        }
         assert!(rt.find("notes-invert").is_none(), "{w}x{h}");
         assert!(
             !super::toolbar_model(&rt.state)
@@ -3611,6 +3701,7 @@ fn invert_toolbar_hides_in_compact_tiers_and_roves_by_keyboard() -> anyhow::Resu
     fn check_wide() -> anyhow::Result<()> {
         // Keyboard toolbar roving stop at 1440x620 activates notes-invert via Enter.
         let mut rt = select_pair_in(super::tests::studio_runtime_sized(1440., 620.)?)?;
+        open_edits(&mut rt);
         rt.update(|s, tx| {
             s.notes.toolbar_cursor = Some("notes-invert".to_owned());
             tx.focus("notes-toolbar", true);

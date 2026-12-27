@@ -105,7 +105,7 @@ pub fn dispatch_transfer<S: TransferHost>(s: &mut S, action: TransferAction) {
 }
 
 fn transfer_shape(model: &TransferModel, t: Tokens) -> Shape {
-    let mut shape = Shape::new();
+    let mut shape = Shape::new().rect([0., 0., TRANSFER_WIDTH, TRANSFER_HEIGHT], t.background);
     let to_xy = |(xi, yi): (f32, f32)| -> [f32; 2] {
         let x = if xi.is_finite() { xi.clamp(-1.0, 1.0) } else { 0.0 };
         let y = if yi.is_finite() { yi.clamp(-1.0, 1.0) } else { 0.0 };
@@ -114,6 +114,12 @@ fn transfer_shape(model: &TransferModel, t: Tokens) -> Shape {
             (1.0 - (y * 0.5 + 0.5)) * TRANSFER_HEIGHT,
         ]
     };
+    for tick in [-0.5, 0., 0.5] {
+        let grid = t.text.alpha(if tick == 0. { 0.25 } else { 0.1 });
+        for (a, b) in [((tick, -1.), (tick, 1.)), ((-1., tick), (1., tick))] {
+            shape = shape.line(to_xy(a), to_xy(b), 1., LineCap::Round, grid);
+        }
+    }
     // Dry reference y = x, always present, visually distinct (dim).
     let steps = 16;
     for i in 0..steps {
@@ -190,20 +196,31 @@ pub fn view_embedded<S: TransferHost + 'static>(t: Tokens, model: &TransferModel
                 });
             });
     } else {
-        switcher = switcher.disabled(true);
+        switcher = switcher
+            .disabled(true)
+            .label(format!(
+                "{} · {other_label} unavailable",
+                model.active_label()
+            ))
+            .help(format!("No {other_label} curve has been supplied."));
     }
-    panel = panel.child(switcher.child(
-        text(if other_available {
-            format!("show {other_label}")
-        } else {
-            format!("{other_label} unavailable — no data")
-        })
-        .font(CAPTION)
-        .color(if other_available { t.accent } else { t.secondary })
-        .w(TRANSFER_WIDTH)
-        .wrap()
-        .key(format!("{key}-switch-label")),
-    ));
+    let caption = if other_available {
+        format!("show {other_label}")
+    } else if model.mode == TransferMode::Analytical {
+        "Static curve · no measurement".to_owned()
+    } else {
+        "Measured curve · no static model".to_owned()
+    };
+    panel = panel.child(
+        switcher.child(
+            text(caption)
+                .font(CAPTION)
+                .color(if other_available { t.accent } else { t.text })
+                .w(TRANSFER_WIDTH)
+                .wrap()
+                .key(format!("{key}-switch-label")),
+        ),
+    );
 
     panel = panel.child(
         canvas(transfer_shape(model, t).view_box(TRANSFER_WIDTH, TRANSFER_HEIGHT))
@@ -223,9 +240,11 @@ pub fn view_embedded<S: TransferHost + 'static>(t: Tokens, model: &TransferModel
         axes.push_str(" · omits oversampling FIR, DC blocker, latency, smoothing");
     }
     panel.child(
-        text(axes)
+        text("Input → Output · ±1 · diagonal = dry")
+            .label(axes.clone())
+            .help(axes)
             .font(CAPTION)
-            .color(t.secondary)
+            .color(t.text)
             .w(TRANSFER_WIDTH)
             .wrap()
             .key(format!("{key}-axes")),

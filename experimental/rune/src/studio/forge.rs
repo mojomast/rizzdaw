@@ -14,6 +14,8 @@ mod controls;
 mod morph;
 #[path = "forge/shape_display.rs"]
 mod shape_display;
+#[path = "forge/surface.rs"]
+mod surface;
 
 // Adding a Forge track writes Pattern WAVs beside the project.
 #[cfg(test)]
@@ -41,6 +43,9 @@ pub(crate) fn cancel_entry(s: &mut Studio, tx: &mut rune::Tx) -> bool {
 }
 #[path = "forge/dock.rs"]
 mod dock;
+#[cfg(test)]
+#[path = "forge/edit_keys_journey.rs"]
+mod edit_keys_journey;
 #[path = "forge/editor.rs"]
 mod editor;
 #[path = "forge/fresponse.rs"]
@@ -67,6 +72,11 @@ mod playable_journey;
 #[cfg(feature = "workspace-experimental")]
 #[path = "forge/precision.rs"]
 pub(crate) mod precision;
+#[path = "forge/preset_save.rs"]
+mod preset_save;
+#[cfg(test)]
+#[path = "forge/synth_flow.rs"]
+mod synth_flow;
 #[path = "forge/viz.rs"]
 mod viz;
 #[cfg(feature = "workspace-experimental")]
@@ -79,10 +89,7 @@ pub(crate) use editor::prepare_pattern;
 pub(super) use editor::{replace_view, select_for_editor};
 
 use rizz_core::TrackId;
-use rizz_vm::forge::{
-    Target,
-    control::{ControlSection, knob_position_delta},
-};
+use rizz_vm::forge::{Target, control::ControlSection};
 use rizzdaw_rune::controller::forge::{self as model, ForgeEdit, ForgeEditPoll};
 use rizzdaw_rune::design::{CAPTION, Direction, LABEL, NUMBER, SECTION, Tokens};
 use rune::{Color, El, Phase, col, el, row, spacer, text};
@@ -96,6 +103,7 @@ use super::{
 pub struct State {
     pub open: bool,
     editor: Option<editor::Editor>,
+    publishing: Option<preset_save::Publication>,
     shape_response: shape_display::Cache,
     #[cfg(feature = "workspace-experimental")]
     precision: precision::State,
@@ -103,7 +111,7 @@ pub struct State {
     oscillator: oscillator::State,
     controls: controls::State,
     dock_cursor: Option<String>,
-    pedal_drag: Option<(PedalControl, f32)>,
+    pedal_drag: Option<(PedalControl, crate::precision::Drag)>,
     /// View choice for an open editor session: the playable performance
     /// surface when true, the deep patch editor when false.
     playable: bool,
@@ -120,6 +128,7 @@ impl Default for State {
         Self {
             open: true,
             editor: None,
+            publishing: None,
             shape_response: Default::default(),
             #[cfg(feature = "workspace-experimental")]
             precision: Default::default(),
@@ -159,10 +168,27 @@ pub(super) fn monitor_live(s: &Studio) -> bool {
     crate::typing::ready(s)
 }
 
+pub(super) fn saving_preset(s: &Studio) -> bool {
+    s.forge.publishing.is_some()
+        || s.forge
+            .editor
+            .as_ref()
+            .is_some_and(|e| e.preset_save.busy())
+}
+
 pub(super) fn pending(s: &Studio) -> bool {
-    s.song.ctl.forge_edit_active()
+    saving_preset(s)
+        || s.song.ctl.forge_edit_active()
         || s.forge.editor.as_ref().is_some_and(editor::Editor::dirty)
         || control_edit_active(s)
+}
+
+pub(super) fn dragging_parameter(s: &Studio) -> bool {
+    let controls = &s.forge.controls;
+    s.forge.pedal_drag.is_some()
+        || controls.transaction.is_some()
+        || controls.env_drag.is_some()
+        || controls.filter_drag.is_some()
 }
 
 fn control_edit_active(s: &Studio) -> bool {
@@ -202,6 +228,7 @@ pub(super) fn track_added(s: &mut Studio) {
     crate::typing::cancel(s);
     s.forge = State {
         open: s.forge.open,
+        publishing: s.forge.publishing.take(),
         ..Default::default()
     };
 }
@@ -429,7 +456,7 @@ impl PedalControl {
         s.forge
             .pedal_drag
             .filter(|(owner, _)| *owner == self)
-            .map_or(base, |(_, v)| v)
+            .map_or(base, |(_, drag)| drag.position() as f32)
     }
 
     fn commit(self, s: &mut Studio, value: f32) {
@@ -478,7 +505,7 @@ struct ControlSpec {
     owner: PedalControl,
 }
 
-fn normalized_control(spec: ControlSpec) -> El {
+fn normalized_control(s: &Studio, spec: ControlSpec) -> El {
     let ControlSpec {
         t,
         colors,
@@ -497,14 +524,15 @@ fn normalized_control(spec: ControlSpec) -> El {
         ),
         PedalControl::Macro(..) => (format!("{:.0}%", value * 100.0), ""),
     };
-    let control = fx::knob_face(size, value, colors, enabled, None)
-        .key(key)
+    let adjusting = s.forge.pedal_drag.is_some_and(|(held, _)| held == owner);
+    let control = fx::knob_face(size, value, colors, enabled, false, adjusting, None)
+        .key(key.clone())
         .role("slider")
         .label(label.clone())
         .range_value(f64::from(value), 0.0, 1.0)
         .a11y_value(spoken)
         .help(format!(
-            "{label}. Drag up or right to increase. Arrows or wheel step. Shift for fine changes. Delete or double-click resets.{entry}"
+            "{label}. Drag up or right to increase. Focus to use arrows or wheel. Shift for fine changes. Delete or double-click resets.{entry}"
         ));
     if !enabled {
         return control.disabled(true);
@@ -559,15 +587,21 @@ fn normalized_control(spec: ControlSpec) -> El {
             tx.instant();
         })
         .on_wheel(move |s: &mut Studio, wheel, tx| {
-            if wheel.cancelled || wheel.momentum || wheel.mods.cmd || wheel.mods.alt {
-                return true;
-            }
-            let ticks = -wheel
-                .ticks
-                .unwrap_or_else(|| wheel.unrouted_dy.unwrap_or(wheel.dy) / 40.0);
-            if ticks == 0.0 || !ticks.is_finite() {
+            if tx.focused() != Some(key.as_str())
+                || wheel.touch
+                || wheel.cancelled
+                || wheel.momentum
+            {
                 return false;
             }
+            let Some(ticks) = crate::precision::wheel_ticks(
+                wheel.mods,
+                wheel.dx,
+                wheel.unrouted_dy.unwrap_or(wheel.dy),
+                wheel.ticks,
+            ) else {
+                return false;
+            };
             step(s, ticks, wheel.mods.shift);
             tx.instant();
             true
@@ -575,30 +609,33 @@ fn normalized_control(spec: ControlSpec) -> El {
         .on_drag(move |s: &mut Studio, d, tx| {
             if d.phase == Phase::Down {
                 d.data = value;
-                s.forge.pedal_drag = owner.current(s).then_some((owner, value));
+                s.forge.pedal_drag = owner.current(s).then_some((
+                    owner,
+                    crate::precision::Drag::new(value.into(), crate::precision::ROTARY),
+                ));
                 tx.instant();
                 return;
             }
             // Rune refreshes the handler after each preview frame. `value`
             // can now equal the final preview, or even belong to another
             // track. Only the captured owner and press baseline are stable.
-            let Some((held, _)) = s.forge.pedal_drag.take() else {
+            let Some((held, mut motion)) = s.forge.pedal_drag.take() else {
                 return;
             };
             tx.instant();
             if d.cancelled() || held != owner || !owner.current(s) {
                 return;
             }
-            let Some(delta) = knob_position_delta(d.dx, d.dy, d.press_mods().shift) else {
+            let Some(position) = motion.pointer(d.dx, d.dy, tx.mods()) else {
                 return;
             };
-            let next = (f64::from(d.data) + delta).clamp(0., 1.) as f32;
+            let next = position as f32;
             if d.phase == Phase::Up {
                 if next != d.data {
                     owner.commit(s, next);
                 }
             } else {
-                s.forge.pedal_drag = Some((owner, next));
+                s.forge.pedal_drag = Some((owner, motion));
             }
         })
 }
@@ -700,11 +737,7 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     }
     .tokens();
     if let Some(editor) = &s.forge.editor {
-        return if s.forge.playable {
-            playable::view(s, editor, t, w, h)
-        } else {
-            editor::view(s, editor, t, w, h)
-        };
+        return surface::view(s, editor, t, w, h);
     }
     let Some(track) = s.song.doc().tracks().get(s.track) else {
         return empty_panel(t, w, h, "Select a track");
@@ -954,17 +987,20 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
     let hero = shell(
         "CUTOFF",
         readout,
-        normalized_control(ControlSpec {
-            t,
-            colors,
-            key: "forge-cutoff".into(),
-            label: "Forge filter cutoff".into(),
-            size: if compact { 58.0 } else { 104.0 },
-            value: cutoff,
-            reset: cutoff_reset,
-            enabled: editable,
-            owner,
-        }),
+        normalized_control(
+            s,
+            ControlSpec {
+                t,
+                colors,
+                key: "forge-cutoff".into(),
+                label: "Forge filter cutoff".into(),
+                size: if compact { 58.0 } else { 104.0 },
+                value: cutoff,
+                reset: cutoff_reset,
+                enabled: editable,
+                owner,
+            },
+        ),
         if compact { 78.0 } else { 132.0 },
         colors.ink,
     );
@@ -1015,21 +1051,24 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
             .font(NUMBER)
             .color(ink)
             .max_lines(1),
-            normalized_control(ControlSpec {
-                t,
-                colors,
-                key: format!("forge-macro-{}", index + 1),
-                label: if label.is_empty() {
-                    format!("Forge macro {}", index + 1)
-                } else {
-                    format!("Forge macro {label}")
+            normalized_control(
+                s,
+                ControlSpec {
+                    t,
+                    colors,
+                    key: format!("forge-macro-{}", index + 1),
+                    label: if label.is_empty() {
+                        format!("Forge macro {}", index + 1)
+                    } else {
+                        format!("Forge macro {label}")
+                    },
+                    size: if compact { 31.0 } else { 45.0 },
+                    value,
+                    reset: 0.0,
+                    enabled: editable && mapped,
+                    owner,
                 },
-                size: if compact { 31.0 } else { 45.0 },
-                value,
-                reset: 0.0,
-                enabled: editable && mapped,
-                owner,
-            }),
+            ),
             if compact { 48.0 } else { 68.0 },
             ink,
         ));
@@ -1130,10 +1169,7 @@ pub(super) fn output_changed(s: &mut Studio) {
     if let Some(e) = &mut s.forge.editor {
         // Use the same edit + inspection key as poll_audition, even when
         // the last edit has not been observed by a poll yet.
-        let revision = e
-            .draft
-            .edit_revision()
-            .wrapping_add(e.compare.compare_revision() << 32);
+        let revision = editor::explore::audition_revision(e);
         e.audition.output_changed(revision);
     }
 }
@@ -1150,8 +1186,13 @@ pub fn poll(s: &mut Studio, tx: &mut rune::Tx) -> bool {
     let mut viz_landed = false;
     if let Some(e) = &mut s.forge.editor {
         let group = viz::viz_group(s.forge.controls.group).unwrap_or("");
-        viz_landed = viz::maintain(&mut e.viz, &e.draft, group);
-        viz_landed |= viz::reap(&mut e.viz);
+        // Reap only inside maintain: a late stale completion still needs the
+        // next wake to schedule its replacement for the visible oscillator.
+        viz_landed = if s.forge.playable {
+            viz::maintain_sources(&mut e.viz, &e.draft)
+        } else {
+            viz::maintain(&mut e.viz, &e.draft, group)
+        };
     }
     if s.forge.editor.as_ref().is_some_and(|e| e.viz.waiting()) {
         tx.wake_after(std::time::Duration::from_millis(16));
@@ -1234,7 +1275,21 @@ pub fn poll(s: &mut Studio, tx: &mut rune::Tx) -> bool {
             true
         }
     };
-    printed || viz
+    let saved = preset_save::poll(s, tx);
+    printed || viz || saved
+}
+
+/// Poll once and report a view change independently of the next worker wake.
+pub(super) fn poll_audition_redraw(
+    s: &mut Studio,
+    tx: &mut rune::Tx,
+    info: Option<&rizzdaw_rune::controller::Telemetry>,
+) -> bool {
+    poll_audition(s, tx, info);
+    s.forge
+        .editor
+        .as_mut()
+        .is_some_and(|e| e.audition.take_redraw())
 }
 
 pub(super) fn poll_audition(
@@ -1248,16 +1303,15 @@ pub(super) fn poll_audition(
     if let Some(e) = &mut s.forge.editor {
         if !current {
             e.audition.set_enabled(false);
+            if e.compare.comparing() {
+                let _ = e.compare.restore(&e.draft);
+            }
         }
-        // Entering or restoring inspection does not bump the draft's edit
-        // revision, yet the inspected patch flips; the compare revision joins
-        // the render key so the audition hears exactly what the surface shows.
-        let revision = e
-            .draft
-            .edit_revision()
-            .wrapping_add(e.compare.compare_revision() << 32);
+        // A/B steps and Restore change the sound without editing the draft.
+        let revision = editor::explore::audition_revision(e);
         let draft = &e.draft;
         let compare = &mut e.compare;
+        let explore = &e.explore;
         let audition = &mut e.audition;
         // The worker input is the whole validated canonical patch through
         // DraftPreview, never the Apply request body: that payload uses JSON
@@ -1266,6 +1320,9 @@ pub(super) fn poll_audition(
         // preview returns the draft patch outside inspection, so this one
         // path serves both phases.
         let body = || {
+            if let Some(patch) = explore.preview() {
+                return Some(patch);
+            }
             compare
                 .preview(draft)
                 .ok()
