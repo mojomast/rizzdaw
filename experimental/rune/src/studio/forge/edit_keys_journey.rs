@@ -362,6 +362,18 @@ fn shape_filter_adsr_design_and_matrix_keep_one_gate() -> Result<()> {
             rt.overflow_warnings()
         );
         assert_eq!(gate(&rt.state), Some(held));
+        let original = draft(rt).patch().clone();
+        let (x, y) = rt.find("forge-adsr-handle-release-time").unwrap();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_move(x - 32., y);
+        rt.frame(0.016);
+        assert_eq!(gate(&rt.state), Some(held), "release handle stole C4");
+        assert_ne!(draft(rt).patch(), &original);
+        rt.cancel_pointer();
+        rt.frame(0.016);
+        assert_eq!(draft(rt).patch(), &original);
+        assert_eq!(gate(&rt.state), Some(held), "cancel retired the gate");
         rt.set_viewport((2560., 1440.), 1.);
         rt.frame(0.016);
         rt.settle_all();

@@ -167,6 +167,9 @@ fn handle(target: Target, which: EnvelopeHandle, n: usize, geom: HandleGeom, t: 
         .hover_fill(t.accent.alpha(0.3))
         .center()
         .cursor(rune::Cursor::Grab)
+        // A graph handle is a pointer target, not a new keyboard owner.
+        // Blurring the editor here would release a held performance key.
+        .preserve_focus_on_press(true)
         .child(dot.a11y_hidden())
         .on_drag(move |s: &mut Studio, d, tx| {
             if d.phase == Phase::Down {
