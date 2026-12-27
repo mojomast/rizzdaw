@@ -88,6 +88,9 @@ fn ordered() -> [Option<Strike>; 16] {
     })
 }
 
+#[cfg(test)]
+#[path = "sampler/drop_journey.rs"]
+mod drop_journey;
 #[path = "sampler/loop_editor.rs"]
 mod loop_editor;
 #[path = "sampler/wave.rs"]
