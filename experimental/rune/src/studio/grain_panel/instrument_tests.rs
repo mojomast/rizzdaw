@@ -757,6 +757,7 @@ fn save_discloses_unprinted_grain_edits_and_keeps_the_preview_intact() -> Result
     let source = s.song.ctl.source().to_owned();
     let mut rt = rune::Runtime::new(s, crate::view, (1440., 900.), rune::Env::new(true, 1.));
     rt.frame(0.);
+    assert!(rt.state.target.is_some(), "Save requires the opened target");
     rt.update(|s, tx| s.save_current(tx));
     crate::session::settle_save(&mut rt);
     assert!(
@@ -894,6 +895,7 @@ fn saving_during_new_requires_a_separate_grain_discard_decision() -> Result<()> 
     rt.update(|s, tx| s.request(action.clone(), tx));
     rt.frame(0.016);
     assert!(rt.find("save-and-continue").is_some());
+    assert!(rt.state.target.is_some(), "Save before New must be in place");
     rt.click("save-and-continue");
     rt.frame(0.016);
     assert!(!rt.state.song.ctl.undo_stack().is_dirty());
