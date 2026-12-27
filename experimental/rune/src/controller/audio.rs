@@ -215,6 +215,8 @@ impl AudioRenderer for Renderer {
 #[cfg(all(test, feature = "manifold-experimental"))]
 mod mixed_callback;
 #[cfg(test)]
+mod transport_admission_tests;
+#[cfg(test)]
 mod transport_tests;
 #[cfg(test)]
 mod wet_tests;
