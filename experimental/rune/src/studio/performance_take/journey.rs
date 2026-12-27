@@ -634,6 +634,74 @@ fn stop_dispatch_menu_polls_do_not_follow_disconnect_or_track_change() -> Result
 }
 
 #[test]
+fn stop_dispatch_menu_pedal_clears_after_projection_overflow() -> Result<()> {
+    interrupted_pedal(false)
+}
+
+#[test]
+fn stop_dispatch_menu_pedal_clears_after_blur() -> Result<()> {
+    interrupted_pedal(true)
+}
+
+fn interrupted_pedal(blur: bool) -> Result<()> {
+    let (_dir, mut rt) = sounds()?;
+    let mut writer = rt.state.midiin.input.inject("Interrupted pedal");
+    rt.update(|_, tx| tx.instant());
+    rt.frame(0.016);
+    click(&mut rt, "sounds-monitor");
+    start(&mut rt);
+    let origin = Instant::now();
+    writer.receive(0, &[0x90, 60, 91], origin);
+    writer.receive(0, &[0x80, 60, 0], origin);
+    rt.update(|s, tx| {
+        assert!(s.midiin.input.injected());
+        crate::midiin::poll(s, tx);
+    });
+    assert_eq!(take(&rt).notes.len(), 1);
+    click(&mut rt, "menu-file");
+    let inside = origin.elapsed().as_micros() as u64;
+    writer.receive(inside, &[0xb0, 64, 127], Instant::now());
+    if blur {
+        rt.update(|s, tx| {
+            crate::midiin::poll(s, tx);
+            typing::poll(s, tx);
+        });
+        rt.window_focus(false);
+        rt.frame(0.016);
+        rt.window_focus(true);
+        rt.frame(0.016);
+    } else {
+        // Overflow the monitor projection, not the device queue.
+        for _ in 0..129 {
+            writer.receive(inside, &[0xe0, 0, 96], Instant::now());
+        }
+    }
+    if rt.state.menus.is_open() {
+        rt.key(Key::Escape.into());
+        rt.key_up(Key::Escape.into());
+        rt.frame(0.016);
+    }
+    assert!(!take(&rt).recording);
+    if !blur {
+        assert!(rt.state.notice.contains("overflow"), "{}", rt.state.notice);
+    }
+    let mut send =
+        |data: &[u8]| writer.receive(origin.elapsed().as_micros() as u64, data, Instant::now());
+    send(&[0x90, 65, 89]);
+    rt.update(|s, tx| {
+        crate::midiin::poll(s, tx);
+    });
+    assert_eq!(crate::midiin::key_state(&rt.state, 65), (true, false));
+    send(&[0x80, 65, 0]);
+    rt.update(|s, tx| {
+        crate::midiin::poll(s, tx);
+    });
+    assert_eq!(crate::midiin::key_state(&rt.state, 65), (false, false));
+    assert_eq!(take(&rt).notes.len(), 1);
+    Ok(())
+}
+
+#[test]
 fn stop_dispatch_menu_polls_do_not_mask_reset_or_blur() -> Result<()> {
     for reset in [false, true] {
         let (_dir, mut rt) = sounds()?;

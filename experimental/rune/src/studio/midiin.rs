@@ -1067,10 +1067,16 @@ mod tests {
         let (_folder, mut s) = studio("late-stop")?;
         let mut writer = s.midiin.input.inject("Keys");
         s.position = 3840;
+        // The writer anchors the first timestamp. Reusing zero for the
+        // second take would correctly classify that attack as pre-Record.
+        let mut origin = None;
         for key in [60, 67] {
             start(&mut s);
-            writer.receive(0, &[0x90, key, 89], Instant::now());
+            let now = Instant::now();
+            let micros = now.duration_since(*origin.get_or_insert(now)).as_micros() as u64;
+            writer.receive(micros, &[0x90, key, 89], now);
             stop(&mut s);
+            assert_eq!(s.midiin.pending_notes(), Some(1), "{}", s.notice);
             commit(&mut s);
         }
         // Both takes started at the same tick. The second commit must fail
