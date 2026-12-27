@@ -447,7 +447,7 @@ pub(super) fn capture_gates(
 
 // A delayed pedal packet must be rejected before the driver translates
 // key releases. Never fence the queue again after the recording snapshot.
-fn resume_monitor(s: &mut Studio, resumed: Instant) -> Result<()> {
+pub(super) fn resume_monitor(s: &mut Studio, resumed: Instant) -> Result<()> {
     s.midiin
         .input
         .resume_monitor_after_gap(resumed)
@@ -464,7 +464,10 @@ pub(super) fn resume_after_menu(s: &mut Studio, tx: &rune::Tx, cutoff: Instant) 
         return;
     }
     let resumed = Instant::now();
-    if let Err(err) = capture_stop(s, tx, cutoff).and_then(|_| resume_monitor(s, resumed)) {
+    // Even a refused snapshot may already have consumed a pedal change.
+    // Always release menu ownership, preserving the first interruption.
+    let snapshot = capture_stop(s, tx, cutoff);
+    if let Err(err) = snapshot.and(resume_monitor(s, resumed)) {
         retire(s, cutoff);
         crate::typing::reset_gates(s);
         s.notice = format!("MIDI interrupted · {err} · {}", s.notice);

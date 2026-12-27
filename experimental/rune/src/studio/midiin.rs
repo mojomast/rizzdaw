@@ -856,7 +856,12 @@ mod tests {
         let mut writer = studio.midiin.input.inject("Keys");
         toggle_monitor(&mut studio);
         let mut rt = Runtime::new(studio, crate::view, (1280., 720.), Env::new(true, 1.));
-        let mut send = |data: &[u8]| writer.receive(0, data, std::time::Instant::now());
+        let mut origin = None;
+        let mut send = |data: &[u8]| {
+            let now = Instant::now();
+            let elapsed = now.duration_since(*origin.get_or_insert(now));
+            writer.receive(elapsed.as_nanos().div_ceil(1000) as u64, data, now);
+        };
         send(&[0x90, 60, 100]);
         rt.state.stop_transport();
         rt.update(|s, tx| {
@@ -1073,7 +1078,8 @@ mod tests {
         for key in [60, 67] {
             start(&mut s);
             let now = Instant::now();
-            let micros = now.duration_since(*origin.get_or_insert(now)).as_micros() as u64;
+            let elapsed = now.duration_since(*origin.get_or_insert(now));
+            let micros = elapsed.as_nanos().div_ceil(1000) as u64;
             writer.receive(micros, &[0x90, key, 89], now);
             stop(&mut s);
             assert_eq!(s.midiin.pending_notes(), Some(1), "{}", s.notice);

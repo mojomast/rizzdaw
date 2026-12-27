@@ -53,6 +53,15 @@ pub fn focus(s: &mut Studio, focused: bool) {
         // The driver can enqueue notes while the window is unfocused even
         // when the UI never got a chance to poll during the interruption.
         crate::midiin::reset_gates(s);
+        // Blur may already have retired the take before the menu closed.
+        // Reset the monitor's pedal and reject delayed unfocused packets
+        // before they can turn a fresh key release into a sustained note.
+        if s.midiin.monitor
+            && !s.midiin.input.recording()
+            && let Err(err) = crate::performance_take::resume_monitor(s, std::time::Instant::now())
+        {
+            s.notice = format!("MIDI interrupted · {err} · {}", s.notice);
+        }
     }
     s.typing.suspended = !focused;
     if !focused {
