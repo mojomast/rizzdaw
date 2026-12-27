@@ -271,10 +271,17 @@ impl State {
     /// Stop, blur or panic: close even sustained gates, retain the phrase for
     /// review, and invalidate every outstanding release and pedal stamp.
     pub(super) fn retire(&mut self, at: Instant) {
+        let Some(first) = self.accept_from else {
+            return;
+        };
+        // Per-stream clocks reset when a new track arms. Carry the cancellation
+        // boundary across that handoff, even if the previous track was silent.
+        // Previously completed notes remain available for deliberate review.
+        let at = self.last.map_or(at, |last| last.max(at)).max(first);
+        self.accept_from = Some(at);
         if self.owner.is_none() {
             return;
         }
-        let at = self.last.map_or(at, |last| last.max(at));
         self.ui_edge = Some(at);
         self.device_edge = Some(at);
         self.advance(at);
@@ -569,6 +576,47 @@ mod tests {
             state.preview(owner, ms(500), TEMPO),
             [expected(0, 960, 90), expected(0, 240, 83)]
         );
+    }
+
+    #[test]
+    fn delayed_attack_from_before_blur_cannot_rebind_recent_notes() {
+        let (mut state, owner) = armed();
+        let mut midi = Openings::default();
+        let start = Instant::now();
+        let ms = |n| start + Duration::from_millis(n);
+        let next = TrackId::new();
+        state.push(owner, start, false, on(0, 0x10000, 96));
+        state.retire(ms(125));
+        let review = state.target(owner.session, owner.track).unwrap();
+        // This event was already queued before the old owner's gates retired.
+        midi.accept(&mut state, owner.session, next, ms(100), on(0, 0x2003c, 70));
+        assert_eq!(state.target(owner.session, owner.track), Some(review));
+        assert_eq!(
+            state.preview(review, ms(150), TEMPO),
+            [expected(0, 240, 96)]
+        );
+        assert!(midi.0.is_empty());
+        midi.accept(&mut state, owner.session, next, ms(160), on(0, 0x2003c, 85));
+        midi.accept(&mut state, owner.session, next, ms(285), off(0, 0x2003c));
+        let fresh = state.target(owner.session, next).unwrap();
+        assert_eq!(state.preview(fresh, ms(300), TEMPO), [expected(0, 240, 85)]);
+    }
+
+    #[test]
+    fn retirement_before_first_key_fences_buffered_input() {
+        let mut state = State::default();
+        state.set_enabled(true);
+        let old = Instant::now();
+        state.retire(old + Duration::from_millis(50));
+        let mut midi = Openings::default();
+        midi.accept(
+            &mut state,
+            ProjectId::new(),
+            TrackId::new(),
+            old,
+            on(0, 0x2003c, 75),
+        );
+        assert!(state.owner.is_none() && state.notes.is_empty() && midi.0.is_empty());
     }
 
     #[test]
