@@ -345,12 +345,12 @@ pub fn keyboard(s: &mut Studio, event: &KeyEvent, tx: &mut Tx) -> bool {
                 .any(|(menu, _)| trigger_key(menu) == focused)
         });
         if !trigger_focused {
-            s.menus.menu_keys = false;
+            release_input(s, tx);
             return false;
         }
         match event.key {
             Key::Escape => {
-                s.menus.menu_keys = false;
+                release_input(s, tx);
                 return true;
             }
             Key::Left | Key::Right => {
@@ -377,19 +377,28 @@ pub fn keyboard(s: &mut Studio, event: &KeyEvent, tx: &mut Tx) -> bool {
                 }
                 // Not a menu access key: leave access-key mode and let the key
                 // keep its ordinary meaning.
-                s.menus.menu_keys = false;
+                release_input(s, tx);
             }
             _ => {
-                s.menus.menu_keys = false;
+                release_input(s, tx);
             }
         }
     }
     false
 }
 
+fn release_input(s: &mut Studio, tx: &Tx) {
+    let cutoff = s.menus.input_until;
+    let owned = s.menus.is_open() || s.menus.access_keys_active();
+    s.menus.close();
+    if owned {
+        crate::performance_take::resume_after_menu(s, tx, cutoff);
+    }
+}
+
 fn toggle(s: &mut Studio, tx: &mut Tx, menu: Menu) {
     if s.menus.open == Some(menu) {
-        s.menus.close();
+        release_input(s, tx);
     } else {
         open(s, menu);
     }
@@ -885,7 +894,7 @@ fn execute(s: &mut Studio, tx: &mut Tx, key: &str) {
     if let Some(menu @ (Menu::Transport | Menu::AddTrack)) = s.menus.open {
         tx.return_focus(trigger_key(menu), tx.focus_visible());
     }
-    s.menus.close();
+    release_input(s, tx);
     tx.instant();
     if let Some(index) = key
         .strip_prefix("open-recent-")
@@ -1585,7 +1594,7 @@ pub fn bar(s: &Studio, p: &Palette, w: f32) -> El {
 /// dismissal came from the keyboard.
 pub fn dismiss(s: &mut Studio, tx: &mut Tx, ring: bool) {
     if let Some(menu) = s.menus.open {
-        s.menus.close();
+        release_input(s, tx);
         tx.return_focus(trigger_key(menu), ring);
         tx.instant();
     }
@@ -1634,7 +1643,10 @@ pub fn overlay(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 // Dismissal restores UI eligibility, not ownership of any
                 // MIDI received while the menu was handling input.
                 let cutoff = s.menus.input_until;
-                dismiss(s, tx, false);
+                // Stop owns the one and only snapshot on this path.
+                s.menus.close();
+                tx.return_focus(trigger_key(menu), false);
+                tx.instant();
                 s.stop_from_ui(tx, cutoff);
                 return;
             }

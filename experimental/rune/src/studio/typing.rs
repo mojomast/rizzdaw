@@ -76,16 +76,20 @@ pub fn cancel(s: &mut Studio) {
 pub fn reset_gates(s: &mut Studio) {
     let at = std::time::Instant::now();
     crate::performance_take::retire(s, at);
+    if s.typing.target.is_some() {
+        s.song.ctl.panic_monitor();
+    }
+    clear_owners(s, at);
+    crate::midiin::reset_gates(s);
+}
+
+pub(super) fn clear_owners(s: &mut Studio, at: std::time::Instant) {
     s.recent.retire(at);
     s.typing.recent.fill(None);
     s.typing.keybed_opens.clear();
     s.typing.midi_opens.clear();
-    if s.typing.target.is_some() {
-        s.song.ctl.panic_monitor();
-    }
     s.typing.held = 0;
     keybed::reset(s);
-    crate::midiin::reset_gates(s);
 }
 
 fn keyboard_page(s: &Studio) -> bool {

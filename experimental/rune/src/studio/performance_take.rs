@@ -426,6 +426,31 @@ fn capture_stop(s: &mut Studio, tx: &rune::Tx, cutoff: Instant) -> Result<()> {
     Ok(())
 }
 
+/// The menu has just closed, but an ordinary poll has not necessarily run.
+/// Drain once, retaining only gates from before the menu took ownership.
+/// Close held notes there and leave the take clock running across the rest.
+pub(super) fn resume_after_menu(s: &mut Studio, tx: &rune::Tx, cutoff: Instant) {
+    if !s.performance_take.recording() || !s.midiin.monitor {
+        return;
+    }
+    s.song.ctl.panic_monitor();
+    if let Err(err) = capture_stop(s, tx, cutoff) {
+        retire(s, cutoff);
+        crate::typing::reset_gates(s);
+        s.notice = format!("MIDI interrupted · {err} · {}", s.notice);
+        return;
+    }
+    if let Some(take) = &mut s.performance_take.0 {
+        take.close_all(take.tick(cutoff), false);
+        take.sustain = false;
+    }
+    // The snapshot already consumed the menu prefix. A second queue fence
+    // could swallow the first new attack arriving during this handoff.
+    crate::typing::clear_owners(s, cutoff);
+    crate::midiin::clear_replay(s);
+    s.midiin.input.clear_monitor_events();
+}
+
 pub(super) fn finish_input(s: &mut Studio, tx: &mut rune::Tx) {
     finish_input_at(s, tx, Instant::now());
 }

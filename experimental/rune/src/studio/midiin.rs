@@ -123,9 +123,13 @@ fn panic_input(s: &mut Studio) {
 }
 
 pub(crate) fn reset_gates(s: &mut Studio) {
+    clear_replay(s);
+    s.midiin.input.cancel_monitor_input();
+}
+
+pub(super) fn clear_replay(s: &mut Studio) {
     s.midiin.gates.clear();
     s.midiin.expression = [None; 3];
-    s.midiin.input.cancel_monitor_input();
 }
 
 pub(crate) fn replay_expression(s: &Studio, events: &mut Vec<MonitorEvent>) {
