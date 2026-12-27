@@ -1797,6 +1797,18 @@ impl DocumentController {
     /// A captured take is one edit. An untouched starter can receive notes
     /// in place; any other intersection leaves the take pending for retry.
     pub fn record_midi(&mut self, id: TrackId, start: i64, notes: Vec<Note>) -> Result<ClipId> {
+        self.record_midi_span(id, start, notes, 0)
+    }
+
+    /// A selected source can end with intentional silence. Reserve the full
+    /// extent in the same edit, including collision checks and starter reuse.
+    pub(super) fn record_midi_span(
+        &mut self,
+        id: TrackId,
+        start: i64,
+        notes: Vec<Note>,
+        minimum_ticks: i64,
+    ) -> Result<ClipId> {
         self.ensure_midi_batch_ready()?;
         ensure!(!self.track_locked(id)?, "Unlock the track first");
         ensure!(
@@ -1804,11 +1816,12 @@ impl DocumentController {
             "Invalid MIDI take"
         );
         ensure!(
-            notes.iter().all(|n| n.fits(MAX_BARS * BAR)),
+            (0..=MAX_BARS * BAR).contains(&minimum_ticks)
+                && notes.iter().all(|n| n.fits(MAX_BARS * BAR)),
             "Take must fit in 16 editable bars"
         );
         let last = notes.iter().map(|n| n.start + n.duration).max().unwrap();
-        let bars = (last + BAR - 1) / BAR;
+        let bars = (last.max(minimum_ticks) + BAR - 1) / BAR;
         let end = start.checked_add(bars * BAR).context("Track too long")?;
         let track = self.project().track(id).context("Select a track")?;
         editable(track)?;
