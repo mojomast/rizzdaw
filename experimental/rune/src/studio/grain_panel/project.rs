@@ -87,13 +87,21 @@ impl Selection {
 #[derive(Default)]
 pub(super) struct Loader {
     requested: Option<Selection>,
-    job: Option<(u64, JoinHandle<Result<Capture>>)>,
+    job: Option<((u64, u64), JoinHandle<Result<Capture>>)>,
+    generation: u64,
     message: Option<&'static str>,
 }
 
 impl Loader {
     pub(super) fn waiting(&self) -> bool {
         self.requested.is_some()
+    }
+
+    #[cfg(feature = "manifold-experimental")]
+    pub(super) fn recall_waiting(&self) -> bool {
+        self.requested
+            .as_ref()
+            .is_some_and(|selection| selection.recipe.is_some())
     }
 
     pub(super) fn cancel(&mut self) {
@@ -108,6 +116,18 @@ impl Loader {
             self.message
         }
     }
+}
+
+#[cfg(feature = "manifold-experimental")]
+pub(super) fn cancel_recall(s: &mut Studio) -> bool {
+    let loader = &mut s.grain_panel.loader;
+    if !loader.recall_waiting() {
+        return false;
+    }
+    loader.requested = None;
+    loader.message = Some("Recipe recall canceled.");
+    loader.generation = loader.generation.wrapping_add(1);
+    true
 }
 
 pub(crate) fn request(s: &mut Studio) {
@@ -136,7 +156,9 @@ pub(super) fn recall(s: &mut Studio) {
         s.grain_panel.loader.message = Some("Invalid saved phrase. Load selected to use the WAV.");
         return;
     }
-    request(s);
+    // Verification is not yet a replacement: leave the current capture,
+    // prepared voice, entries and revision untouched until the worker succeeds.
+    s.grain_panel.loader.requested = Selection::read(s);
     if let Some(selection) = &mut s.grain_panel.loader.requested {
         selection.recipe = Some(Arc::new(recipe));
     }
@@ -278,6 +300,7 @@ pub(super) fn poll(s: &mut Studio) -> bool {
         return false;
     }
     let revision = state.revision;
+    let generation = state.loader.generation;
     if let Some((_, job)) = &state.loader.job {
         if !job.is_finished() {
             return false;
@@ -285,12 +308,22 @@ pub(super) fn poll(s: &mut Studio) -> bool {
         let Some((token, job)) = s.grain_panel.loader.job.take() else {
             return false;
         };
-        if token != revision {
+        if token != (revision, generation) {
             return false;
         }
         s.grain_panel.loader.requested = None;
         match job.join().unwrap_or(Err("Clip worker stopped.")) {
-            Ok(c) if c.current(s) => {
+            Ok(mut c) if c.current(s) => {
+                #[cfg(feature = "manifold-experimental")]
+                let recalled = matches!(
+                    &c.origin,
+                    Origin::Clip { selection, .. } if selection.recipe.is_some()
+                );
+                #[cfg(feature = "manifold-experimental")]
+                if recalled {
+                    super::interrupt(s);
+                    c.preview.data_revision = s.grain_panel.revision;
+                }
                 s.grain_panel.capture = Some(c);
                 #[cfg(feature = "manifold-experimental")]
                 super::instrument::apply_recall(s);
@@ -302,7 +335,7 @@ pub(super) fn poll(s: &mut Studio) -> bool {
     }
     match spawn(s, selection.clone(), revision) {
         Ok(job) => {
-            s.grain_panel.loader.job = Some((revision, job));
+            s.grain_panel.loader.job = Some(((revision, generation), job));
             false
         }
         Err(msg) => {
@@ -599,7 +632,7 @@ mod tests {
         settle(&mut s);
         let c = s.grain_panel.capture.as_ref().unwrap();
         assert!(c.current(&s));
-        assert_ne!(c.preview.data_revision, first);
+        assert_ne!(c.preview.data_revision, first.0);
         assert!(c.preview.voices.is_empty());
         Ok(())
     }

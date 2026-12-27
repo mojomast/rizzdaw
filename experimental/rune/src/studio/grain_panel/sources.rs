@@ -190,6 +190,66 @@ fn selected(s: &Studio, t: Tokens, reason: Option<&'static str>) -> El {
 }
 
 pub(super) fn bar(s: &Studio, t: Tokens, c: &Capture) -> El {
+    let action = match c.origin {
+        Origin::Reference { .. } => selected(s, t, blocked(s)),
+        Origin::Clip { .. } => {
+            #[cfg(feature = "manifold-experimental")]
+            {
+                if s.grain_panel.loader.recall_waiting() {
+                    button(
+                        t,
+                        "grain-recall-cancel",
+                        "Cancel recall",
+                        "Cancel recipe verification and keep the current sound",
+                        124.,
+                        move |s| {
+                            project::cancel_recall(s);
+                        },
+                    )
+                    .press_on_return()
+                    .help("Leave the current capture, prepared keys, crop and printed media untouched; the canceled worker can never install later.")
+                } else if let Some(clip) = s.selected()
+                    && rizzdaw_rune::controller::manifold::grain_voice::print::recipe::Recipe::recall(
+                        s.song.doc(),
+                        clip,
+                    )
+                    .is_ok()
+                {
+                    let session = s.session_id;
+                    let revision = s.song.ctl.document_revision();
+                    let selected_id = clip.id();
+                    button(
+                        t,
+                        "grain-recall",
+                        "Recall recipe",
+                        "Verify the original grain source and restore the print settings",
+                        124.,
+                        move |s| {
+                            if s.session_id == session
+                                && s.song.ctl.document_revision() == revision
+                                && s.selected().map(|c| c.id()) == Some(selected_id)
+                            {
+                                project::recall(s);
+                            }
+                        },
+                    )
+                    .press_on_return()
+                    .disabled(
+                        s.grain_panel.loader.waiting()
+                            || s.grain_panel.instrument.busy()
+                            || s.song.ctl.browser_import_active(),
+                    )
+                    .help("Restore the original crop, sound and phrase or MIDI snapshot without discarding the current sound until verification succeeds.")
+                } else {
+                    example(t)
+                }
+            }
+            #[cfg(not(feature = "manifold-experimental"))]
+            {
+                example(t)
+            }
+        }
+    };
     row()
         .gap(6.)
         .child(
@@ -204,10 +264,7 @@ pub(super) fn bar(s: &Studio, t: Tokens, c: &Capture) -> El {
             .help("Discard this crop and texture to choose project audio or import a file.")
             .press_on_return(),
         )
-        .child(match c.origin {
-            Origin::Reference { .. } => selected(s, t, blocked(s)),
-            Origin::Clip { .. } => example(t),
-        })
+        .child(action)
 }
 
 pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
