@@ -244,6 +244,21 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     ),
     ("Routing", "", Show(Page::Routing)),
     (OPEN_SAMPLER, "", Navigate(Page::Sampler, &[Alt(3)])),
+    (
+        "Slice audio in Arrangement",
+        "",
+        Run(|s, _| crate::timeline_tools::show(s, crate::timeline_tools::Tool::Sampler)),
+    ),
+    (
+        "Browse Sounds in Arrangement",
+        "",
+        Run(|s, _| crate::timeline_tools::show(s, crate::timeline_tools::Tool::Sounds)),
+    ),
+    (
+        "Loop selection in Arrangement",
+        "",
+        Run(|s, _| crate::timeline_tools::loop_range(s)),
+    ),
     #[cfg(feature = "workspace-experimental")]
     (OPEN_GRAINS, "", Run(open_grains)),
     (

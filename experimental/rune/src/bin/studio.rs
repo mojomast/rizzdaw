@@ -103,6 +103,9 @@ mod fx;
 mod ideas;
 #[path = "../studio/macro_lanes.rs"]
 mod macro_lanes;
+#[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+#[path = "../studio/man_canvas.rs"]
+mod man_canvas;
 #[path = "../studio/menus.rs"]
 mod menus;
 #[path = "../studio/midiin.rs"]
@@ -113,8 +116,15 @@ mod mix;
 mod notes;
 #[path = "../studio/output.rs"]
 mod output;
+#[path = "../studio/performance_capture.rs"]
+mod performance_capture;
 #[path = "../studio/plugins.rs"]
 mod plugins;
+#[cfg(any(test, feature = "workspace-experimental"))]
+#[path = "../studio/presentation.rs"]
+mod presentation;
+#[path = "../studio/recent_actions.rs"]
+mod recent_actions;
 #[path = "../studio/record.rs"]
 mod record;
 #[path = "../studio/relink.rs"]
@@ -190,6 +200,7 @@ pub struct Studio {
     browser: browser::State,
     sampler: sampler::State,
     timeline: timeline_tools::State,
+    recent: performance_capture::State,
     routing: routing::State,
     commands: commands::State,
     menus: menus::State,
@@ -554,6 +565,7 @@ impl Studio {
             browser,
             sampler: Default::default(),
             timeline: Default::default(),
+            recent: Default::default(),
             routing: Default::default(),
             commands: Default::default(),
             menus: Default::default(),
@@ -1043,6 +1055,7 @@ fn poll(s: &mut Studio, _: f64, tx: &mut Tx) -> bool {
     // its surviving attacks, after revalidating the editor session.
     finished |= midiin::poll(s, tx);
     finished |= typing::poll(s, tx);
+    finished |= recent_actions::poll(s, tx);
     if !cfg!(test) {
         float::restore_floats(s, tx);
     }

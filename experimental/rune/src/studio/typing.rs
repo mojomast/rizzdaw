@@ -28,6 +28,9 @@ enum Ready {
 pub struct State {
     target: Option<Target>,
     held: u16,
+    recent: [Option<crate::performance_capture::Target>; 16],
+    keybed_opens: crate::performance_capture::Openings,
+    midi_opens: crate::performance_capture::Openings,
     // Only one preparation in flight, even while browsing rapidly.
     preparing: Option<mpsc::Receiver<Result<Ready, String>>>,
     discarded: bool,
@@ -70,6 +73,10 @@ pub fn cancel(s: &mut Studio) {
 
 /// Record pre-roll ends the current gates without replacing a prepared voice.
 pub fn reset_gates(s: &mut Studio) {
+    s.recent.retire(std::time::Instant::now());
+    s.typing.recent.fill(None);
+    s.typing.keybed_opens.clear();
+    s.typing.midi_opens.clear();
     if s.typing.target.is_some() {
         s.song.ctl.panic_monitor();
     }
@@ -79,6 +86,14 @@ pub fn reset_gates(s: &mut Studio) {
 }
 
 fn keyboard_page(s: &Studio) -> bool {
+    if crate::timeline_tools::sounds_visible(s) {
+        return s
+            .song
+            .doc()
+            .tracks()
+            .get(s.track)
+            .is_some_and(|t| live_midi(t));
+    }
     #[cfg(feature = "manifold-experimental")]
     if s.page == Page::Notes
         && s.song
@@ -99,6 +114,9 @@ fn keyboard_page(s: &Studio) -> bool {
 // The split shares a window with Arrange. Only the explicit preview stop
 // borrows its letter keys and monitor; mounting the pane alone does neither.
 fn keyboard_focus(s: &Studio, tx: &Tx) -> bool {
+    if crate::timeline_tools::sounds_visible(s) {
+        return tx.focus_within("sounds-perform") && keyboard_page(s);
+    }
     (s.page == Page::Notes || tx.focus_within("strings-keys") || tx.focus_within("part-keys"))
         && keyboard_page(s)
 }
@@ -289,6 +307,31 @@ fn sync_preview(s: &mut Studio, clear: bool) {
     }
 }
 
+pub(super) enum Origin {
+    Keybed,
+    Midi,
+}
+
+/// Timestamp only the original accepted input batch on the UI thread.
+/// The monitor may later replay cold gates; those are not new performances.
+pub(super) fn capture_original(s: &mut Studio, source: Origin, events: &[Input]) {
+    if !s.recent.enabled() || !matches(s) {
+        return;
+    }
+    let Some(target) = s.typing.target.as_ref() else {
+        return;
+    };
+    let track = target.track.id();
+    let at = std::time::Instant::now();
+    let openings = match source {
+        Origin::Keybed => &mut s.typing.keybed_opens,
+        Origin::Midi => &mut s.typing.midi_opens,
+    };
+    for &event in events {
+        openings.accept(&mut s.recent, s.session_id, track, at, event);
+    }
+}
+
 pub fn send(s: &mut Studio, events: &[Input]) {
     if !matches(s) {
         cancel(s);
@@ -407,6 +450,17 @@ pub fn down(s: &mut Studio, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.typing.held & (1 << i) == 0 {
         s.typing.held |= 1 << i;
+        if let Some(owner) = s.typing.target.as_ref()
+            && let Some(stamp) = s.recent.arm(s.session_id, owner.track.id())
+        {
+            s.typing.recent[i] = Some(stamp);
+            s.recent.push(
+                stamp,
+                std::time::Instant::now(),
+                tx.text_focused(),
+                note(i, true),
+            );
+        }
         if s.typing.ready {
             send(s, &[note(i, true)]);
         }
@@ -414,7 +468,7 @@ pub fn down(s: &mut Studio, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-pub fn up(s: &mut Studio, ev: &KeyEvent, _: &mut Tx) -> bool {
+pub fn up(s: &mut Studio, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(i) = index(ev) else {
         return false;
     };
@@ -422,6 +476,14 @@ pub fn up(s: &mut Studio, ev: &KeyEvent, _: &mut Tx) -> bool {
         return false;
     }
     s.typing.held &= !(1 << i);
+    if let Some(stamp) = s.typing.recent[i].take() {
+        s.recent.push(
+            stamp,
+            std::time::Instant::now(),
+            tx.text_focused(),
+            note(i, false),
+        );
+    }
     if s.typing.ready {
         send(s, &[note(i, false)]);
     }

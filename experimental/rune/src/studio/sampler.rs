@@ -88,7 +88,11 @@ fn ordered() -> [Option<Strike>; 16] {
     })
 }
 
+#[path = "sampler/wave.rs"]
+mod wave;
+
 pub struct State {
+    wave: wave::Editor,
     pad: usize,
     pitch: [i8; 16],
     attack: [u16; 16],
@@ -110,6 +114,7 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            wave: Default::default(),
             pad: 0,
             pitch: [0; 16],
             attack: [0; 16],
@@ -299,8 +304,8 @@ pub(super) fn commit_preview(s: &mut Studio, tx: &mut rune::Tx, allowed: bool) -
 pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let u = p.scale;
     let mut panel = el().key("inline-sampler").size(w, h).fill(p.panel);
-    let source = match selected_region(s) {
-        Ok((source, _)) => source,
+    let (source, audio) = match selected_region(s) {
+        Ok(pair) => pair,
         Err(e) => {
             return panel.child(
                 p.label(e.to_string(), 12., 650., p.dim)
@@ -363,7 +368,13 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         "Raw source · {} frames · before fades, gain and effects",
         source.frames
     );
-    if h >= y + 62. * u {
+    if h >= y + 96. * u {
+        panel = panel.child(
+            wave::view(s, p, source, &audio, w - 16. * u, h - y - 56. * u)
+                .absolute(8. * u, y + 49. * u),
+        );
+    }
+    if h >= y + 50. * u {
         panel = panel.child(
             p.label(info, 11., 550., p.dim)
                 .w(w - 16. * u)

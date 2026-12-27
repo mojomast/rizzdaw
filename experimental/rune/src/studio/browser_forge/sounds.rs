@@ -9,6 +9,27 @@ use rune::{Color, El, el};
 const BASS: [&str; 3] = ["Ballast", "Intake", "Live Wire"];
 const C2: u8 = 36;
 
+fn add(s: &mut Studio, name: &'static str, tx: &mut rune::Tx) {
+    if s.record.active() || s.automation.active() || crate::forge::pending(s) {
+        s.notice = "Finish the current take or draft before adding an instrument".into();
+        return;
+    }
+    stop(s);
+    let mut added = None;
+    s.run(|ctl| {
+        added = Some(ctl.add_live_forge_track(name)?);
+        Ok(())
+    });
+    if let Some(index) =
+        added.and_then(|id| s.song.doc().tracks().iter().position(|t| t.id() == id))
+    {
+        s.select_track(index);
+        s.reveal_track();
+        tx.focus_when_shown("sounds-perform", true);
+        s.notice = format!("Added {name} · play A W S E D F T G Y H U J K");
+    }
+}
+
 fn play(s: &mut Studio, preset: &'static str, pitch: u8) {
     // Clear the previous row's ownership and seek position. This also lets
     // an identical key retrigger from the cache after Stop or output loss.
@@ -103,6 +124,38 @@ pub(crate) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 .size(inner, 16. * u)
                 .absolute(8. * u, h - 20. * u),
         );
+    if w >= 360. * u {
+        panel = panel.child(
+            p.control("sounds-add", "Add to Song", 106., false, |_| {})
+                .on_press(move |s: &mut Studio, tx: &mut rune::Tx| add(s, preset, tx))
+                .label(format!("Add {preset} as a playable Forge track"))
+                .press_on_return()
+                .absolute(w - 170. * u, 5. * u),
+        );
+    }
+    if w >= 530. * u
+        && s.song.doc().tracks().get(s.track).is_some_and(|track| {
+            rizzdaw_rune::controller::forge::live_midi(track)
+                && track.native_instrument().is_some_and(|slot| slot.enabled)
+                && !rizz_engine::freeze::is_frozen(track)
+        })
+    {
+        let track = &s.song.doc().tracks()[s.track];
+        panel = panel.child(
+            p.control("sounds-perform", "Play track · A–K", 142., false, |_| {})
+                .on_press(|s: &mut Studio, tx: &mut rune::Tx| {
+                    stop(s);
+                    tx.focus("sounds-perform", true);
+                    s.notice = "Typing plays the selected track · move focus to release".into();
+                })
+                .label(format!(
+                    "Play {} with computer keys A through K",
+                    track.name()
+                ))
+                .press_on_return()
+                .absolute(w - 320. * u, 5. * u),
+        );
+    }
     let step = (inner / u + 4.) / 3.;
     for (index, name) in BASS.into_iter().enumerate() {
         panel = panel.child(

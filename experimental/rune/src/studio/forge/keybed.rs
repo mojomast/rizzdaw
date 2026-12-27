@@ -145,6 +145,7 @@ fn perform(s: &mut Studio, action: impl FnOnce(&mut Keybed) -> Vec<KeybedIntent>
     let events = kb.translate(&intents);
     if !events.is_empty() {
         typing::send(s, &events);
+        typing::capture_original(s, typing::Origin::Keybed, &events);
     }
 }
 

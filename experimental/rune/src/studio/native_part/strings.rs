@@ -164,6 +164,9 @@ fn current(s: &Studio) -> Option<(&StringsModel, &ui::State, &ui::Editor)> {
 }
 
 impl StringsHost for Studio {
+    fn excitation_canvas(&self, model: &StringsModel, t: Tokens) -> El {
+        crate::man_canvas::excitation_canvas(model, t)
+    }
     fn strings_ui(&self) -> &StringsUi {
         &self.native.strings.ui
     }

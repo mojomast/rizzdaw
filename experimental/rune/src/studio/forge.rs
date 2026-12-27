@@ -9,6 +9,9 @@ pub(crate) mod audition;
 mod cohesive;
 #[path = "forge/controls.rs"]
 mod controls;
+#[cfg(test)]
+#[path = "forge/morph.rs"]
+mod morph;
 
 // Adding a Forge track writes Pattern WAVs beside the project.
 #[cfg(test)]

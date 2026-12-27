@@ -193,6 +193,7 @@ fn route_input(s: &mut Studio, tx: &mut Tx) -> bool {
                 .monitor_inputs(&events)
                 .map_err(|e| e.to_string())?;
         }
+        crate::typing::capture_original(s, crate::typing::Origin::Midi, &events);
         for event in events {
             match event {
                 MonitorEvent::NoteOn { .. } => s.midiin.gates.push(event),

@@ -445,6 +445,12 @@ fn arrangement_entries(s: &Studio) -> Vec<ctxmenu::Entry> {
                     editable && multi,
                 ),
                 Menu::item("ctx-clip-loop", "Loop clip", "", editable),
+                Menu::item(
+                    "ctx-clip-slice",
+                    "Slice audio",
+                    "",
+                    !multi && s.page == crate::Page::Arrange,
+                ),
             ]);
             if let Some(ov) = overlap {
                 let length = ov.end - ov.start;
@@ -623,6 +629,7 @@ fn arrangement_execute(s: &mut Studio, _tx: &mut rune::Tx, key: &str, target: &c
         },
         "ctx-clip-consolidate" => super::bounce::consolidate(s),
         "ctx-clip-loop" => s.apply_action("loop-clip"),
+        "ctx-clip-slice" => crate::timeline_tools::show(s, crate::timeline_tools::Tool::Sampler),
         "ctx-clip-crossfade" => super::comp::crossfade(s),
         "ctx-clip-start-earlier" => s.apply_action("start-earlier"),
         "ctx-clip-start-later" => s.apply_action("start-later"),

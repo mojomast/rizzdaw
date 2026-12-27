@@ -15,6 +15,7 @@ pub(super) enum Tool {
 
 #[derive(Default)]
 pub(super) struct State {
+    pub(super) review: Option<crate::recent_actions::Review>,
     tool: Option<Tool>,
     pub(super) recording: bool,
     selection: Option<Span>,
@@ -34,9 +35,16 @@ pub(super) fn sampler_visible(s: &Studio) -> bool {
     mounted(s) && s.timeline.tool == Some(Tool::Sampler)
 }
 
+pub(super) fn sounds_visible(s: &Studio) -> bool {
+    mounted(s) && s.timeline.tool == Some(Tool::Sounds)
+}
+
 pub(super) fn close(s: &mut Studio) {
     match s.timeline.tool.take() {
-        Some(Tool::Sounds) => browser::forge_sounds::stop(s),
+        Some(Tool::Sounds) => {
+            browser::forge_sounds::stop(s);
+            crate::typing::cancel(s);
+        }
         Some(Tool::Sampler) => sampler::stop(s),
         None => (),
     }
@@ -207,6 +215,55 @@ pub(super) fn strip(s: &Studio, p: &Palette, w: f32) -> El {
                 .absolute(x * u, 4. * u),
         );
         x += width + 5.;
+    }
+    let enabled = s.recent.enabled();
+    let review = s.timeline.review.is_some();
+    let capture = if enabled { 286. } else { 122. };
+    if w >= (x + capture) * u {
+        row = row.child(
+            p.control("recent-enable", "Recent notes", 112., enabled, |s| {
+                s.timeline.review = None;
+                s.recent.set_enabled(!s.recent.enabled());
+                s.notice = if s.recent.enabled() {
+                    "Typing, Forge keys and monitored MIDI · in memory for 60s, up to 16 bars · UI timing"
+                } else {
+                    "Recent notes cleared and disabled"
+                }
+                .into();
+            })
+            .press_on_return()
+            .absolute(x * u, 4. * u),
+        );
+        x += 118.;
+        if enabled {
+            row = row.child(
+                p.control(
+                    "recent-review",
+                    if review { "Keep MIDI" } else { "Capture" },
+                    90.,
+                    review,
+                    move |s| {
+                        if review {
+                            crate::performance_capture::State::keep(s)
+                        } else {
+                            crate::performance_capture::State::review(s)
+                        }
+                    },
+                )
+                .press_on_return()
+                .absolute(x * u, 4. * u),
+            );
+            row = row.child(
+                p.control("recent-clear", "Clear", 62., false, |s| {
+                    s.timeline.review = None;
+                    s.recent.clear();
+                    s.notice = "Recent notes cleared".into();
+                })
+                .press_on_return()
+                .absolute((x + 96.) * u, 4. * u),
+            );
+            x += 164.;
+        }
     }
     if w > (x + 180.) * u {
         let label = match selection(s) {

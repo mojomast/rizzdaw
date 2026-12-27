@@ -9,8 +9,8 @@
 //! chrome `Host` gains no required fields.
 
 use crate::design::{CAPTION, Tokens};
-use rune::tok::space::{S1, S2};
-use rune::{Color, Cx, El, Key, Phase, Shape, canvas, col, row, text};
+use rune::tok::space::S1;
+use rune::{Color, Cx, El, Key, Phase, Shape, canvas, col, text};
 
 /// One live grain voice exactly as the engine supplies it: position and age
 /// normalized over the FULL buffer (not crop-relative), envelope 0..=1
@@ -227,7 +227,11 @@ pub fn clamp_crop(start: f32, end: f32) -> (f32, f32) {
 }
 
 fn clamp01(v: f32) -> f32 {
-    if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }
+    if v.is_finite() {
+        v.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
 }
 
 /// Pure reducer: interaction state in, typed intents out. Model truth is
@@ -248,7 +252,9 @@ pub fn reduce<S: CloudHost>(s: &mut S, action: CloudAction) -> Vec<CloudIntent> 
             }
             // Empty data cannot dispatch: no peaks or zero frames means
             // there is nothing the gesture could mean.
-            if s.cloud_model(&cloud).is_some_and(|m| m.peaks.is_empty() || m.frame_count == 0) {
+            if s.cloud_model(&cloud)
+                .is_some_and(|m| m.peaks.is_empty() || m.frame_count == 0)
+            {
                 return vec![];
             }
             let ui = s.cloud_ui_mut();
@@ -404,7 +410,13 @@ fn x_of(v: f32, width: f32) -> f32 {
     clamp01(v) * width
 }
 
-fn waveform_shape(model: &CloudModel, gesture: Option<&CloudDrag>, t: Tokens, width: f32, height: f32) -> Shape {
+fn waveform_shape(
+    model: &CloudModel,
+    gesture: Option<&CloudDrag>,
+    t: Tokens,
+    width: f32,
+    height: f32,
+) -> Shape {
     let mut shape = Shape::new();
     let bins = model.peaks.len();
     if bins > 0 {
@@ -436,7 +448,12 @@ fn waveform_shape(model: &CloudModel, gesture: Option<&CloudDrag>, t: Tokens, wi
     // Crop dimming outside the half-open crop, full-buffer coordinates.
     let cs = x_of(crop_start, width);
     let ce = x_of(crop_end, width);
-    let dim = Color { r: 0.0, g: 0.0, b: 0.0, a: 0.45 };
+    let dim = Color {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 0.45,
+    };
     shape = shape.rect([0.0, 0.0, cs.max(0.0), height], dim);
     shape = shape.rect([ce.max(0.0), 0.0, (width - ce).max(0.0), height], dim);
     shape = shape.rect([(cs - 0.5).max(0.0), 0.0, 1.0, height], t.accent);
@@ -469,7 +486,10 @@ fn waveform_shape(model: &CloudModel, gesture: Option<&CloudDrag>, t: Tokens, wi
     if let Some(xn) = position_x(&marker_model) {
         let px = xn * width;
         let sw = spray_half_width(&marker_model, xn) * width;
-        shape = shape.rect([(px - sw).max(0.0), height * 0.7, sw * 2.0, height * 0.3], t.accent.alpha(0.15));
+        shape = shape.rect(
+            [(px - sw).max(0.0), height * 0.7, sw * 2.0, height * 0.3],
+            t.accent.alpha(0.15),
+        );
         shape = shape.rect([(px - 0.75).max(0.0), 0.0, 1.5, height], t.accent);
     }
     shape
@@ -575,7 +595,12 @@ pub fn view<S: CloudHost + 'static>(
             };
             match ev.key {
                 Key::Escape => {
-                    dispatch_cloud(s, CloudAction::Cancel { cloud: key3.clone() });
+                    dispatch_cloud(
+                        s,
+                        CloudAction::Cancel {
+                            cloud: key3.clone(),
+                        },
+                    );
                     true
                 }
                 Key::Right => {
@@ -602,17 +627,19 @@ pub fn view<S: CloudHost + 'static>(
                     // supplied frame count there is no honest frame step:
                     // the key refuses rather than inventing one.
                     // Shift selects the fine normalized step instead.
-                    let target = if ch == "[" { CloudTarget::CropStart } else { CloudTarget::CropEnd };
+                    let target = if ch == "[" {
+                        CloudTarget::CropStart
+                    } else {
+                        CloudTarget::CropEnd
+                    };
                     let sign = if ch == "[" { 1.0 } else { -1.0 };
-                    let frame_step = s
-                        .cloud_model(&key5)
-                        .and_then(|m| {
-                            if m.frame_count > 0 && crop_frames(m).is_some() {
-                                Some(1.0 / m.frame_count as f32)
-                            } else {
-                                None
-                            }
-                        });
+                    let frame_step = s.cloud_model(&key5).and_then(|m| {
+                        if m.frame_count > 0 && crop_frames(m).is_some() {
+                            Some(1.0 / m.frame_count as f32)
+                        } else {
+                            None
+                        }
+                    });
                     if let Some(d) = if fine { Some(step) } else { frame_step } {
                         nudge(s, target, sign * d);
                     }
@@ -658,7 +685,13 @@ pub fn view<S: CloudHost + 'static>(
                         CloudTarget::CropStart | CloudTarget::CropEnd => fx,
                         CloudTarget::Spray => spray,
                     };
-                    dispatch_cloud(s, CloudAction::Update { cloud: key2.clone(), value });
+                    dispatch_cloud(
+                        s,
+                        CloudAction::Update {
+                            cloud: key2.clone(),
+                            value,
+                        },
+                    );
                 }
                 Phase::Move => {
                     // Whatever target Down picked: crop handles map full-
@@ -678,65 +711,28 @@ pub fn view<S: CloudHost + 'static>(
                     } else {
                         fx
                     };
-                    dispatch_cloud(s, CloudAction::Update { cloud: key2.clone(), value });
+                    dispatch_cloud(
+                        s,
+                        CloudAction::Update {
+                            cloud: key2.clone(),
+                            value,
+                        },
+                    );
                 }
                 Phase::Up => {
-                    dispatch_cloud(s, CloudAction::End { cloud: key2.clone() });
+                    dispatch_cloud(
+                        s,
+                        CloudAction::End {
+                            cloud: key2.clone(),
+                        },
+                    );
                 }
             }
         });
     root = root.child(surface);
 
     if size != CloudSize::Compact {
-        let mut handles = row().key(format!("{}-handles", canvas_key)).gap(S2);
-        for (target, label) in [
-            (CloudTarget::CropStart, "crop start"),
-            (CloudTarget::CropEnd, "crop end"),
-            (CloudTarget::Position, "position"),
-            (CloudTarget::Spray, "spray"),
-        ] {
-            let tkey = format!("{}-handle-{}", canvas_key, label.replace(' ', "-"));
-            let key4 = key.clone();
-            let current = match gesture.filter(|d| d.target == target) {
-                Some(d) => d.current,
-                None => match target {
-                    CloudTarget::CropStart => crop_start,
-                    CloudTarget::CropEnd => crop_end,
-                    CloudTarget::Position => position,
-                    CloudTarget::Spray => spray,
-                },
-            };
-            handles = handles.child(
-                col()
-                    .key(tkey)
-                    .role("slider")
-                    .label(format!("{} {}", key, label))
-                    .a11y_value(format!("{:.4}", current))
-                    .range_value(current as f64, 0.0, 1.0)
-                    .focusable(true)
-                    .on_key_preview(move |s: &mut S, ev, _tx| {
-                        let fine = ev.mods.shift;
-                        let step = if fine { 1.0 / 4096.0 } else { 1.0 / 256.0 };
-                        let delta = match ev.key {
-                            Key::Right | Key::Up => step,
-                            Key::Left | Key::Down => -step,
-                            _ => return false,
-                        };
-                        dispatch_cloud(
-                            s,
-                            CloudAction::Nudge {
-                                cloud: key4.clone(),
-                                target,
-                                delta,
-                                revision,
-                            },
-                        );
-                        true
-                    })
-                    .child(text(label).font(CAPTION).color(t.secondary)),
-            );
-        }
-        root = root.child(handles);
+        root = root.child(crate::presentation::grain_handles::<S>(t, model, gesture));
     }
 
     if size == CloudSize::Expanded {

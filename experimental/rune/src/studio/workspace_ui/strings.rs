@@ -111,6 +111,9 @@ pub enum StringsIntent {
 }
 
 pub trait StringsHost {
+    fn excitation_canvas(&self, model: &StringsModel, t: Tokens) -> El {
+        canvas(strip_shape(model, t).view_box(STRIP_WIDTH, STRIP_HEIGHT))
+    }
     fn strings_ui(&self) -> &StringsUi;
     fn strings_ui_mut(&mut self) -> &mut StringsUi;
     fn strings_model(&self, key: &str) -> Option<&StringsModel>;
@@ -320,7 +323,8 @@ pub fn view<S: StringsHost + 'static>(
     // units through the inverse range transform.
     let skey3 = skey.clone();
     let skey3b = skey.clone();
-    let strip = canvas(strip_shape(model, t).view_box(STRIP_WIDTH, STRIP_HEIGHT))
+    let strip = _s
+        .excitation_canvas(model, t)
         .key(format!("{key}-strip"))
         .w(STRIP_WIDTH)
         .h(STRIP_HEIGHT)
@@ -373,71 +377,7 @@ pub fn view<S: StringsHost + 'static>(
             .key(format!("{key}-articulation")),
     );
 
-    // The seven exact parameter rows.
-    let mut rows = col().key(format!("{key}-params")).gap(S1);
-    for (index, &(pkey, label, min, max, _default, step)) in STRING_PARAMS.iter().enumerate() {
-        let value = model.values[index];
-        let skey4 = skey.clone();
-        rows = rows.child(
-            col()
-                .key(format!("{key}-param-{pkey}"))
-                .role("slider")
-                .label(format!("Strings {label}"))
-                .a11y_value(format!("{value:.3}"))
-                .range_value(value as f64, min as f64, max as f64)
-                .range_step(step as f64)
-                .focusable(true)
-                .on_key_preview(move |s: &mut S, ev, _tx| {
-                    let fine = ev.mods.shift;
-                    let delta = match ev.key {
-                        Key::Right | Key::Up => {
-                            if fine {
-                                step / 10.0
-                            } else {
-                                step
-                            }
-                        }
-                        Key::Left | Key::Down => {
-                            if fine {
-                                -step / 10.0
-                            } else {
-                                -step
-                            }
-                        }
-                        Key::Delete | Key::Backspace => {
-                            dispatch_strings(
-                                s,
-                                StringsAction::Reset {
-                                    strings: skey4.clone(),
-                                    param: index,
-                                    revision,
-                                },
-                            );
-                            return true;
-                        }
-                        _ => return false,
-                    };
-                    dispatch_strings(
-                        s,
-                        StringsAction::Nudge {
-                            strings: skey4.clone(),
-                            param: index,
-                            delta,
-                            revision,
-                        },
-                    );
-                    true
-                })
-                .child(
-                    row()
-                        .center_y()
-                        .gap(S2)
-                        .child(text(label).font(CAPTION).color(t.text).w(110.0))
-                        .child(text(format!("{value:.3}")).font(CAPTION).color(t.secondary)),
-                ),
-        );
-    }
-    root = root.child(rows);
+    root = root.child(crate::presentation::string_rows::<S>(t, model));
     let _ = S1;
     root
 }
