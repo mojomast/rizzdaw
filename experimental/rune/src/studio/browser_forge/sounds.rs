@@ -70,6 +70,68 @@ fn audition(s: &mut Studio, row: &Preset) {
     play(s, row.name, base_note(row));
 }
 
+// A preview belongs to the highlighted preset. Held notes belong to the
+// selected track, even if the musician is browsing a different category.
+fn activity(s: &Studio) -> Option<String> {
+    let track = s.song.doc().tracks().get(s.track)?;
+    let monitoring = crate::midiin::monitoring(s);
+    let mut notes = Vec::new();
+    let range = if monitoring { 0..=127 } else { 60..=72 };
+    for pitch in range {
+        let (down, sustained) = if monitoring {
+            crate::midiin::key_state(s, pitch)
+        } else {
+            (false, false)
+        };
+        if down || crate::typing::held_pitch(s, pitch) {
+            notes.push(note_name(pitch));
+        } else if sustained {
+            notes.push(format!("{} (pedal)", note_name(pitch)));
+        }
+        if notes.len() == 8 {
+            break;
+        }
+    }
+    (!notes.is_empty()).then(|| format!("{}: {}", track.name(), notes.join(" ")))
+}
+
+fn monitor_button(s: &Studio, p: &Palette, width: f32, track: rizz_core::TrackId) -> El {
+    let input = &s.midiin.input;
+    let generation = input.generation();
+    let session = s.session_id;
+    let armed = s.midiin.monitor;
+    let label = if width < 70. { "MIDI" } else { "Monitor" };
+    let description = if armed {
+        "Turn off MIDI monitoring and release notes"
+    } else {
+        "Monitor the connected MIDI input on the selected track"
+    };
+    p.control(
+        "sounds-monitor",
+        label,
+        width,
+        crate::midiin::monitoring(s),
+        move |s| {
+            // A delayed click must never opt a new device or a different track in.
+            if s.session_id != session
+                || s.midiin.monitor != armed
+                || s.midiin.input.generation() != generation
+                || !s.midiin.input.connected()
+                || !crate::timeline_tools::sounds_visible(s)
+                || s.song.doc().tracks().get(s.track).map(|t| t.id()) != Some(track)
+            {
+                return;
+            }
+            stop(s);
+            crate::midiin::toggle_monitor(s);
+        },
+    )
+    .label(description)
+    .help(description)
+    .press_on_return()
+    .h(26. * p.scale)
+}
+
 #[derive(Clone, Copy)]
 struct Grid {
     columns: usize,
@@ -233,7 +295,13 @@ pub(crate) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let search_x = if wide { 80. } else { 8. };
     let add_width = if width >= 400. { 106. } else { 44. };
     let add_x = width - 64. - add_width;
-    let search_end = if wide { add_x - 322. } else { add_x - 6. };
+    let connected = s.midiin.input.connected();
+    let monitor_space = if connected { 88. } else { 0. };
+    let search_end = if wide {
+        add_x - 322. - monitor_space
+    } else {
+        add_x - 6.
+    };
     let mut panel = el()
         .key("sounds")
         .role("group")
@@ -350,16 +418,18 @@ pub(crate) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             count.div_ceil(grid.page)
         )
     };
-    panel = panel.child(
-        p.label(position, 11., 550., p.dim)
-            .absolute((pager_x + 60.) * u, (pager_y + 6.) * u),
-    );
+    if !connected || width >= 300. {
+        panel = panel.child(
+            p.label(position, 11., 550., p.dim)
+                .absolute((pager_x + 60.) * u, (pager_y + 6.) * u),
+        );
+    }
     if let Some(track) = s.song.doc().tracks().get(s.track).filter(|track| {
         rizzdaw_rune::controller::forge::live_midi(track)
             && track.native_instrument().is_some_and(|slot| slot.enabled)
             && !rizz_engine::freeze::is_frozen(track)
     }) {
-        let (label, size) = if width >= 350. {
+        let (label, size) = if width >= 350. + monitor_space {
             ("Play track · A–K", 142.)
         } else {
             ("A–K", 44.)
@@ -369,6 +439,13 @@ pub(crate) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         } else {
             width - size - 8.
         };
+        if connected {
+            let monitor_width = if width >= 350. { 82. } else { 38. };
+            panel = panel.child(
+                monitor_button(s, p, monitor_width, track.id())
+                    .absolute((x - monitor_width - 6.) * u, pager_y * u),
+            );
+        }
         panel = panel.child(
             p.control("sounds-perform", label, size, false, |_| {})
                 .on_press(|s: &mut Studio, tx: &mut rune::Tx| {
@@ -387,6 +464,8 @@ pub(crate) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     }
     panel = panel.child(
         p.control("sounds-stop", "Stop", 50., active, stop)
+            .label("Stop factory sound preview")
+            .help("Stop this preview. Live track monitoring stays separate.")
             .press_on_return()
             .h(26. * u)
             .absolute(w - 58. * u, 5. * u),
@@ -470,7 +549,7 @@ pub(crate) fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .parse::<u8>()
             .ok()
     });
-    let status = status(s, row, active, pitch);
+    let status = activity(s).unwrap_or_else(|| status(s, row, active, pitch));
     panel = panel.child(
         p.label(&status, 11., 540., p.dim)
             .key("sounds-status")
@@ -537,6 +616,123 @@ mod tests {
         rt.key(event.clone());
         rt.key_up(event);
         rt.frame(0.016);
+    }
+
+    #[test]
+    fn ten_rapid_changes_keep_only_the_final_render_and_never_arm_input() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("Rapid.rizz"))?;
+        let mut s = Studio::new(crate::Score::load(&path, true)?);
+        s.browser = crate::browser::State::new(dir.path());
+        let before = s.song.doc().clone();
+        let revision = s.song.ctl.document_revision();
+        let history = s.song.ctl.undo_stack().undo_len();
+        let start = Instant::now();
+        let presets = [
+            "Ballast",
+            "Copper Kite",
+            "Live Wire",
+            "Arc Lamp",
+            "Cloud Map",
+            "Floor Pillow",
+            "Intake",
+            "Thin Line",
+            "Old Radio",
+            "Paper Halo",
+        ];
+        for name in presets {
+            audition(&mut s, rizz_dsp::forge::presets::find(name).unwrap());
+            assert!(!s.browser.preview.playback_pending());
+            assert!(!s.midiin.input.connected() && !s.midiin.monitor);
+        }
+        let preview = &mut s.browser.preview;
+        while preview.is_busy() {
+            assert!(start.elapsed() < Duration::from_secs(15));
+            preview.poll();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let final_render = preview.current().expect("latest preset rendered");
+        assert!(
+            final_render
+                .key
+                .path
+                .starts_with("forge-presets/Paper Halo")
+        );
+        assert!(final_render.key.path.ends_with("60"));
+        assert!(
+            final_render
+                .audio
+                .channel(0)
+                .iter()
+                .any(|v| v.abs() > 0.001)
+        );
+        eprintln!("Ten requests to final PCM: {:?}", start.elapsed());
+        // Arm a cached preview without ever committing playback to an output.
+        s.null = false;
+        s.null_explicit = false;
+        play(&mut s, "Paper Halo", 60);
+        assert!(s.browser.preview.playback_pending());
+        stop(&mut s);
+        assert!(!s.browser.preview.playback_pending());
+        assert!(std::sync::Arc::ptr_eq(&before, s.song.doc()));
+        assert_eq!(s.song.ctl.document_revision(), revision);
+        assert_eq!(s.song.ctl.undo_stack().undo_len(), history);
+        Ok(())
+    }
+
+    #[test]
+    fn sounds_add_perform_and_monitor_are_distinct_explicit_actions() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("Monitor.rizz"))?;
+        let mut s = Studio::new(crate::Score::load(&path, true)?);
+        s.page = crate::Page::Arrange;
+        s.browser = crate::browser::State::new(dir.path());
+        crate::timeline_tools::show(&mut s, crate::timeline_tools::Tool::Sounds);
+        let size = (1280., 720.);
+        let mut rt =
+            crate::studio_input(crate::AppSpec::without_init("Studio", size, crate::view), s)
+                .headless_runtime(size, Env::new(true, 1.));
+        rt.window_focus(true);
+        rt.poll = Some(crate::poll);
+        rt.frame(0.016);
+        rt.click("sounds-bank-lead");
+        rt.frame(0.016);
+        rt.click("sounds-preset-copper-kite");
+        rt.frame(0.016);
+        rt.click("sounds-add");
+        rt.frame(0.016);
+        assert_eq!(rt.presented_focus_key(), Some("sounds-perform"));
+        assert!(rt.find("sounds-monitor").is_none());
+        let track = rt.state.song.doc().clone();
+        let a = KeyEvent::from(Key::Text("a".into()));
+        rt.key(a.clone());
+        rt.frame(0.016);
+        assert_eq!(activity(&rt.state).as_deref(), Some("Copper Kite: C4"));
+        rt.key_up(a);
+        rt.frame(0.016);
+        assert!(activity(&rt.state).is_none());
+        let mut writer = rt.state.midiin.input.inject("Synthetic keys");
+        rt.frame(0.016);
+        assert!(!rt.state.midiin.monitor);
+        rt.click("sounds-monitor");
+        rt.frame(0.016);
+        assert!(crate::midiin::monitoring(&rt.state));
+        writer.receive(0, &[0x90, 67, 90], Instant::now());
+        rt.frame(0.016);
+        assert_eq!(activity(&rt.state).as_deref(), Some("Copper Kite: G4"));
+        writer.receive(0, &[0xb0, 64, 127], Instant::now());
+        writer.receive(0, &[0x80, 67, 0], Instant::now());
+        rt.frame(0.016);
+        assert_eq!(
+            activity(&rt.state).as_deref(),
+            Some("Copper Kite: G4 (pedal)")
+        );
+        rt.click("sounds-monitor");
+        rt.frame(0.016);
+        assert!(!rt.state.midiin.monitor && !rt.state.midiin.input.recording());
+        assert!(activity(&rt.state).is_none());
+        assert!(std::sync::Arc::ptr_eq(&track, rt.state.song.doc()));
+        Ok(())
     }
 
     #[test]
