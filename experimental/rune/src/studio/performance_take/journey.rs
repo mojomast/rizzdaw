@@ -418,6 +418,62 @@ fn ready_typing_release(poll_menu: bool) -> Result<()> {
 }
 
 #[test]
+fn stop_dispatch_access_key_mode_preserves_the_unpolled_tap() -> Result<()> {
+    for button in ["stop", "arrange-midi-stop"] {
+        menu_boundary_stop(Some(button))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn stop_dispatch_popup_rejects_delayed_live_attack_after_stop() -> Result<()> {
+    menu_boundary_stop(None)
+}
+
+fn menu_boundary_stop(access_button: Option<&str>) -> Result<()> {
+    let (_dir, mut rt) = sounds()?;
+    let mut writer = rt.state.midiin.input.inject("Access mode");
+    rt.update(|_, tx| tx.instant());
+    rt.frame(0.016);
+    click(&mut rt, "sounds-monitor");
+    start(&mut rt);
+    let origin = Instant::now();
+    writer.receive(0, &[0x90, 60, 85], origin);
+    writer.receive(0, &[0x80, 60, 0], origin);
+    if access_button.is_some() {
+        rt.key(Key::Function(10).into());
+        rt.key_up(Key::Function(10).into());
+        rt.frame(0.016);
+        assert!(rt.state.menus.access_keys_active() && !rt.state.menus.is_open());
+    } else {
+        click(&mut rt, "menu-file");
+    }
+    let inside = origin.elapsed().as_micros() as u64;
+    writer.receive(inside, &[0x90, 63, 99], Instant::now());
+    click(&mut rt, access_button.unwrap_or("stop"));
+    assert!(!rt.state.performance_take.recording());
+    assert!(rt.state.performance_take.active(), "{}", rt.state.notice);
+    assert_eq!(take(&rt).notes.len(), 1);
+    assert_eq!(take(&rt).notes[0].key, 60);
+    assert!(rt.state.menus.input_cutoff().is_none());
+    writer.receive(inside, &[0x90, 65, 99], Instant::now());
+    let fresh = Instant::now();
+    writer.receive(
+        fresh.duration_since(origin).as_micros() as u64,
+        &[0x90, 67, 93],
+        fresh,
+    );
+    rt.update(|s, tx| {
+        assert!(s.midiin.input.injected());
+        crate::midiin::poll(s, tx);
+        assert_eq!(crate::midiin::key_state(s, 65), (false, false));
+        assert_eq!(crate::midiin::key_state(s, 67), (true, false));
+    });
+    assert_eq!(take(&rt).notes.len(), 1);
+    Ok(())
+}
+
+#[test]
 fn stop_dispatch_menu_polls_do_not_mask_reset_or_blur() -> Result<()> {
     for reset in [false, true] {
         let (_dir, mut rt) = sounds()?;
