@@ -377,6 +377,18 @@ fn ready_typing_release(poll_menu: bool) -> Result<()> {
     rt.key_up(key('a'));
     rt.frame(0.016);
     assert!(rt.state.menus.is_open() && rt.state.performance_take.recording());
+    if poll_menu {
+        // Empty interval: a prepared target alone used to trigger cancellation
+        // during the typing poll, even without a MIDI batch.
+        rt.update(|s, tx| {
+            assert!(s.midiin.input.injected());
+            crate::midiin::poll(s, tx);
+            typing::poll(s, tx);
+            poll(s, tx);
+            assert!(s.performance_take.recording(), "{}", s.notice);
+            assert!(!typing::ready(s));
+        });
+    }
     let menu_at = Instant::now();
     writer.receive(0, &[0x90, 61, 79], menu_at);
     writer.receive(0, &[0x80, 61, 0], menu_at);
@@ -393,6 +405,7 @@ fn ready_typing_release(poll_menu: bool) -> Result<()> {
     rt.key_up(Key::Escape.into());
     rt.frame(0.016);
     assert!(rt.state.performance_take.recording());
+    assert!(typing::ready(&rt.state));
     assert!(!typing::held_pitch(&rt.state, 60));
     // Ordinary drain must also reject a late menu tap before voice delivery.
     writer.receive(0, &[0x90, 62, 66], Instant::now());
@@ -470,6 +483,65 @@ fn menu_boundary_stop(access_button: Option<&str>) -> Result<()> {
         assert_eq!(crate::midiin::key_state(s, 67), (true, false));
     });
     assert_eq!(take(&rt).notes.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn stop_dispatch_menu_polls_do_not_follow_disconnect_or_track_change() -> Result<()> {
+    for disconnect in [false, true] {
+        let (_dir, mut rt) = sounds()?;
+        let owner = rt.state.track;
+        let other = rt
+            .state
+            .song
+            .ctl
+            .add_live_forge_track("Other destination")?;
+        rt.state.song.reindex();
+        let lane = rt
+            .state
+            .song
+            .doc()
+            .tracks()
+            .iter()
+            .position(|t| t.id() == other)
+            .unwrap();
+        assert_ne!(owner, lane);
+        let mut writer = rt.state.midiin.input.inject("Monitor loss");
+        rt.update(|_, tx| tx.instant());
+        rt.frame(0.016);
+        click(&mut rt, "sounds-monitor");
+        start(&mut rt);
+        writer.receive(0, &[0x90, 60, 91], Instant::now());
+        click(&mut rt, "menu-file");
+        rt.update(|s, tx| {
+            assert!(s.midiin.input.injected());
+            crate::midiin::poll(s, tx);
+            typing::poll(s, tx);
+            assert!(s.performance_take.recording());
+        });
+        let before = rt.state.song.doc().clone();
+        let cutoff = rt.state.menus.input_cutoff().unwrap();
+        if disconnect {
+            rt.state.midiin.input.disconnect("MIDI input lost");
+        } else {
+            rt.state.select_track(lane);
+            assert_eq!(rt.state.track, lane);
+        }
+        rt.update(|s, tx| {
+            assert!(!s.midiin.input.connected() || s.midiin.input.injected());
+            crate::midiin::poll(s, tx);
+            typing::poll(s, tx);
+            poll(s, tx);
+        });
+        let review = take(&rt);
+        assert!(!review.recording && review.open.is_empty());
+        assert_eq!(review.target.track, before.tracks()[owner].id());
+        assert_eq!(review.notes.len(), 1);
+        let note = &review.notes[0];
+        assert_eq!(note.duration, (review.tick(cutoff) - note.start).max(1));
+        assert!(!rt.state.midiin.monitor);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    }
     Ok(())
 }
 
