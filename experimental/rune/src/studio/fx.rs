@@ -1177,6 +1177,20 @@ pub fn view(s: &Studio, w: f32, h: f32) -> El {
                 .help_when_truncated(title)
                 .absolute(title_x, chrome_y + 5.0),
         );
+    // Zooming replaces the focused arrangement or dock. Only the full page
+    // owns this handoff; a dock or floating Rack can mount in the background.
+    if s.page == crate::Page::Devices && !crate::float::Panel::Devices.floated(s) {
+        panel = panel.on_mount(move |s: &mut Studio, tx| {
+            if !crate::local_keyboard(s, tx)
+                && !s.link.open
+                && !s.menus.is_open()
+                && s.tour.is_none()
+                && !tx.focus_within("fx-rack")
+            {
+                tx.focus(if master { "fx-master" } else { "fx-track" }, true);
+            }
+        });
+    }
     for (key, name, x, dest) in [
         ("fx-prev-track", "‹ Track", 196., s.track.checked_sub(1)),
         ("fx-next-track", "Track ›", 284., s.track.checked_add(1)),
@@ -2403,33 +2417,61 @@ fn footswitch(
     )
 }
 
+const LIBRARY_SCROLL: &str = "fx-card-library";
+
+fn library_tile_key(kind: BuiltinKind) -> String {
+    format!("fx-add-{}", kind.type_str().trim_start_matches("builtin."))
+}
+
+fn library_key(i: usize, columns: usize, event: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    use rune::Key;
+    if !event.mods.is_empty() {
+        return false;
+    }
+    // Follow the filtered menu order. Leave Tab and Shift+Tab to Rune so
+    // either edge of the grid can hand focus back to the surrounding Studio.
+    let mut kinds = rizz_dsp::available_builtins();
+    let next = match event.key {
+        Key::Home => kinds.next(),
+        Key::End => kinds.last(),
+        Key::Up => i.checked_sub(columns).and_then(|j| kinds.nth(j)),
+        Key::Down => kinds.nth(i + columns),
+        Key::Left | Key::Right if columns == 1 => return false,
+        Key::Left if !i.is_multiple_of(columns) => kinds.nth(i - 1),
+        Key::Right if i % columns + 1 < columns => kinds.nth(i + 1),
+        Key::Left | Key::Right => None,
+        _ => return false,
+    };
+    if let Some(kind) = next {
+        tx.focus(library_tile_key(kind), true);
+    }
+    true
+}
+
 impl Rack<'_> {
     fn library(&self, h: f32, width: f32) -> El {
         let t = self.t;
         let target = self.target;
         let index = self.slots.len();
         let columns = if width < LIBRARY { 1 } else { 2 };
-        let mut library = el()
-            .size(width, h)
-            .fill(t.panel)
-            .radius(t.panel_radius)
-            .child(
-                text("ADD TO CHAIN")
-                    .font(LABEL)
-                    .color(t.secondary)
-                    .absolute(14., 15.),
-            );
-        let mut bottom = 45.;
+        // Keep the heading stationary unless the bottom dock is so short
+        // that it would leave less than one complete row for the scrollport.
+        const ROW: f32 = 38.;
+        let header = if h >= 41. + ROW { 41. } else { 0. };
+        let mut grid = el();
+        let mut bottom = 0.;
         for (i, kind) in rizz_dsp::available_builtins().enumerate() {
-            let key = kind.type_str().trim_start_matches("builtin.");
-            let mut add = button(
+            let mut add = button_tx(
                 t,
-                format!("fx-add-{key}"),
+                library_tile_key(kind),
                 kind.label(),
                 128.,
                 false,
                 !self.locked,
-                move |s| {
+                move |s, tx| {
+                    if tx.key_repeat() {
+                        return;
+                    }
                     let mut added = None;
                     s.run(|c| {
                         added = Some(c.insert_builtin(target, index, kind)?);
@@ -2437,30 +2479,66 @@ impl Rack<'_> {
                     });
                     if added.is_some() {
                         s.fx.select(added);
+                        if tx.focus_visible() {
+                            let key = library_tile_key(kind);
+                            tx.focus(key.clone(), true);
+                            tx.scroll_into_view_in(LIBRARY_SCROLL, key);
+                        }
                     }
                 },
             )
             .label(format!(
-                "Add {}  ·  click appends, drag onto the board inserts",
+                "Add {}  ·  click or Enter appends, drag onto the board inserts",
                 kind.label()
             ));
             // Click appends at the end; dragging the same tile onto the board
             // inserts at the gap under the pointer.
             if !self.locked {
-                add = add.drag_payload(board::LibraryDrag { kind });
+                add = add
+                    .drag_payload(board::LibraryDrag { kind })
+                    .press_on_return()
+                    .on_key(move |_: &mut Studio, event, tx| library_key(i, columns, event, tx))
+                    .on_focus_change(move |_: &mut Studio, focused, tx| {
+                        if focused && tx.focus_visible() {
+                            tx.scroll_into_view_in(LIBRARY_SCROLL, library_tile_key(kind));
+                        }
+                    });
             }
-            let y = 45. + (i / columns) as f32 * 38.;
-            bottom = y + 38.;
-            library = library.child(add.absolute(12. + (i % columns) as f32 * 134., y));
+            let y = (i / columns) as f32 * ROW;
+            bottom = y + ROW;
+            grid = grid.child(add.absolute(12. + (i % columns) as f32 * 134., y + 4.));
         }
-        if columns == 1 {
-            return el()
-                .key("fx-card-library")
-                .size(width, h)
+        // The first insert can add fx-flow ahead of this panel. Keep the
+        // scrollport and its focused tile attached across that sibling shift.
+        let mut library = el()
+            .key("fx-library")
+            .size(width, h)
+            .fill(t.panel)
+            .radius(t.panel_radius);
+        if header > 0. {
+            library = library.child(
+                text("ADD TO CHAIN")
+                    .font(LABEL)
+                    .color(t.secondary)
+                    .absolute(14., 15.),
+            );
+            if columns == 2 && bottom > h - header && !self.locked {
+                library = library.child(
+                    text("↑ ↓  ·  Enter to add")
+                        .font(CAPTION)
+                        .color(t.secondary)
+                        .absolute(158., 16.),
+                );
+            }
+        }
+        library.child(
+            el().key(LIBRARY_SCROLL)
+                .size(width, h - header)
                 .scroll(ScrollSpec::default())
-                .child(library.size(width, bottom.max(h)));
-        }
-        library
+                .scroll_edge_fade(4.)
+                .child(grid.size(width, bottom))
+                .absolute(0., header),
+        )
     }
 
     fn param_unknown(&self, s: &Studio, device: DeviceId, key: &str) -> bool {
@@ -5813,6 +5891,120 @@ mod tests {
     }
 
     #[test]
+    fn compact_library_wheel_and_keyboard_reach_last_row_and_return_focus() -> anyhow::Result<()> {
+        let (dir, mut s) = forge_fixture()?;
+        s.paths.local = dir.0.join("profile");
+        s.ui_zoom = 1.;
+        s.layout.bottom_open = false;
+        let size = (1024., 576.);
+        let spec = crate::AppSpec::without_init("Studio", size, crate::view);
+        let mut rt = crate::studio_input(spec, s).headless_runtime(size, Env::new(true, 1.));
+        rt.window_focus(true);
+        let settle = |rt: &mut Runtime<Studio>| {
+            rt.frame(0.016);
+            rt.settle_all();
+            rt.frame(0.016);
+        };
+        settle(&mut rt);
+        // The first shortcut opens the dock without stealing Arrange focus;
+        // the second zooms it and hands the keyboard to the active chain.
+        let devices = KeyEvent {
+            key: Key::Command('3'),
+            mods: Mods::CMD
+                | if cfg!(target_os = "macos") {
+                    Mods::LOGO
+                } else {
+                    Mods::CTRL
+                },
+        };
+        for expected in ["arrangement", "fx-track"] {
+            rt.key(devices.clone());
+            rt.key_up(devices.clone());
+            settle(&mut rt);
+            assert_eq!(rt.presented_focus_key(), Some(expected));
+        }
+        assert!(rt.state.page == crate::Page::Devices);
+        let before = rt.state.song.doc().clone();
+        let history = rt.state.song.ctl.undo_stack().undo_len();
+        let master = rect(&rt, "fx-master").unwrap();
+        let viewport = rect(&rt, LIBRARY_SCROLL).unwrap();
+        assert!(viewport[1] + viewport[3] <= 576. - 27.);
+        let check_tile = |rt: &mut Runtime<Studio>, key: &str| {
+            let tile = rt
+                .elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .unwrap();
+            let [x, y, w, h] = tile.rect;
+            assert!(w > 0. && h > 0. && tile.visible[2] >= w - 0.5 && tile.visible[3] >= h - 0.5);
+            assert!(y >= viewport[1] - 0.5 && y + h <= viewport[1] + viewport[3] + 0.5);
+            let hit =
+                rt.element_at_with(x + w / 2., y + h / 2., rune::Pick::new().interactive(true));
+            assert_eq!(hit.unwrap().key(), Some(key));
+        };
+        let first = "fx-add-gain_pan";
+        let last = "fx-add-formant";
+        assert!(rect(&rt, last).unwrap()[1] >= viewport[1] + viewport[3]);
+        check_tile(&mut rt, first);
+        let (x, y) = rt.find(first).unwrap();
+        rt.pointer_move(x, y);
+        rt.wheel(x, y, -300.);
+        settle(&mut rt);
+        check_tile(&mut rt, "fx-add-transient");
+        check_tile(&mut rt, last);
+        assert_eq!(rect(&rt, "fx-master"), Some(master));
+
+        // Tab into the library while the wheel has left the first tile off-screen.
+        for _ in 0..12 {
+            key_press(&mut rt, Key::Tab, false);
+            if rt.presented_focus_key() == Some(first) {
+                break;
+            }
+        }
+        settle(&mut rt);
+        assert_eq!(rt.presented_focus_key(), Some(first));
+        check_tile(&mut rt, first);
+        for (key, tile) in [
+            (Key::End, last),
+            (Key::Up, "fx-add-freq_shift"),
+            (Key::Down, last),
+            (Key::Left, "fx-add-transient"),
+            (Key::Tab, last),
+        ] {
+            key_press(&mut rt, key, false);
+            settle(&mut rt);
+            assert_eq!(rt.presented_focus_key(), Some(tile));
+            check_tile(&mut rt, tile);
+        }
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        key_press(&mut rt, Key::Enter, false);
+        settle(&mut rt);
+        let slots = rt.state.song.doc().tracks()[0].devices();
+        assert_eq!(slots.len(), 1, "{}", rt.state.notice);
+        assert_eq!(slots[0].kind(), &DeviceKind::Builtin(BuiltinKind::Formant));
+        assert_eq!(rt.state.fx.device, Some(slots[0].id()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history + 1);
+        assert!(rt.state.song.doc().master().devices().is_empty());
+        assert_eq!(rt.presented_focus_key(), Some(last));
+        check_tile(&mut rt, last);
+        key_press(&mut rt, Key::Tab, false);
+        settle(&mut rt);
+        assert!(
+            rt.presented_focus_key()
+                .is_some_and(|k| !k.starts_with("fx-add-"))
+        );
+        key_press(&mut rt, Key::Tab, true);
+        settle(&mut rt);
+        assert_eq!(rt.presented_focus_key(), Some(last));
+        check_tile(&mut rt, last);
+        key_press(&mut rt, Key::Home, false);
+        settle(&mut rt);
+        assert_eq!(rt.presented_focus_key(), Some(first));
+        check_tile(&mut rt, first);
+        Ok(())
+    }
+
+    #[test]
     fn chrome_title_and_hint_never_overlap_at_small_widths() -> anyhow::Result<()> {
         // 1024x700 is the small-laptop floor this page still serves: the hint
         // cannot fit beside the title and must drop rather than overlap it.
@@ -6656,9 +6848,7 @@ mod tests {
             ),
         ];
         for (_add, kind, expected) in devices {
-            // In the compact bottom-rack harness the insertion library is
-            // clipped long before the lower NL1 tiles, so compact layout tests
-            // insert through the same controller command the library invokes.
+            // Set up the pedal directly; the mounted library test covers scrolling.
             let track = rt.state.song.doc().tracks()[1].id();
             rt.state.run(move |c| {
                 c.insert_builtin(DeviceTarget::Track(track), 0, kind)?;

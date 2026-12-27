@@ -1,6 +1,7 @@
 //! Non-RT slice printing. The Rack consumes sixteen equal native-rate slots.
 //! Print ordinary audio, not a drum recipe that would depend on a missing bank.
 use super::DocumentController;
+mod bank;
 mod groove;
 pub mod playback;
 use anyhow::{Context, Result, ensure};

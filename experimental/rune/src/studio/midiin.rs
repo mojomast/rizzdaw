@@ -27,6 +27,10 @@ pub struct State {
     pub monitor: bool,
     monitor_track: Option<rizz_core::TrackId>,
     monitor_generation: u64,
+    // A callback delivered after menu dismissal can carry an older timestamp.
+    pub(super) resumed_at: Option<Instant>,
+    // Menu ownership can outlive the take (limit) or monitor (overflow).
+    pub(super) menu_gap: Option<Instant>,
     // Only gates accepted for this monitor epoch, never the recorder's full
     // sounding set (which can span blur, Stop, or a change of instrument).
     gates: Vec<MonitorEvent>,
@@ -103,6 +107,7 @@ pub(crate) fn toggle_monitor(s: &mut Studio) {
     s.midiin.input.cancel_monitor_input();
     s.midiin.monitor_track = Some(track);
     s.midiin.monitor_generation = s.midiin.input.generation();
+    s.midiin.resumed_at = None;
     s.midiin.monitor = true;
     #[cfg(feature = "manifold-experimental")]
     if s.song
@@ -123,9 +128,13 @@ fn panic_input(s: &mut Studio) {
 }
 
 pub(crate) fn reset_gates(s: &mut Studio) {
+    clear_replay(s);
+    s.midiin.input.cancel_monitor_input();
+}
+
+pub(super) fn clear_replay(s: &mut Studio) {
     s.midiin.gates.clear();
     s.midiin.expression = [None; 3];
-    s.midiin.input.cancel_monitor_input();
 }
 
 pub(crate) fn replay_expression(s: &Studio, events: &mut Vec<MonitorEvent>) {
@@ -182,22 +191,46 @@ fn route_input(s: &mut Studio, tx: &mut Tx) -> bool {
         s.midiin.input.clear_monitor_events();
         return false;
     }
-    let result = s.midiin.input.take_monitor_events().and_then(|events| {
-        if events.is_empty() {
-            return Ok(false);
-        }
-        if !crate::typing::begin(s, tx) {
-            return Ok(false);
-        }
-        if crate::typing::ready(s) {
-            s.song
-                .ctl
-                .monitor_inputs(&events)
-                .map_err(|e| e.to_string())?;
-        }
-        crate::typing::capture_original(s, crate::typing::Origin::Midi, &events);
-        for event in events {
-            match event {
+    let result = s
+        .midiin
+        .input
+        .take_timed_monitor_events()
+        .and_then(|mut events| {
+            if let Some(resumed) = s.midiin.resumed_at {
+                events.retain(|(at, _)| *at >= resumed);
+            }
+            if events.is_empty() {
+                return Ok(false);
+            }
+            if let Some(cutoff) = crate::typing::paused_take(s, tx) {
+                crate::performance_take::capture_gates(s, cutoff, events)
+                    .map_err(|err| err.to_string())?;
+                return Ok(true);
+            }
+            if !crate::typing::begin(s, tx) {
+                return Ok(false);
+            }
+            if crate::typing::ready(s) {
+                // Preserve monitor admission as one ordered, all-or-nothing batch.
+                let batch: Vec<_> = events.iter().map(|&(_, event)| event).collect();
+                s.song
+                    .ctl
+                    .monitor_inputs(&batch)
+                    .map_err(|e| e.to_string())?;
+            }
+            for (at, event) in events {
+                if matches!(
+                    event,
+                    MonitorEvent::NoteOn { .. } | MonitorEvent::NoteOff { .. }
+                ) {
+                    crate::typing::capture_original_at(
+                        s,
+                        crate::typing::Origin::Midi,
+                        at,
+                        std::slice::from_ref(&event),
+                    );
+                }
+                match event {
                 MonitorEvent::NoteOn { .. } => s.midiin.gates.push(event),
                 MonitorEvent::NoteOff { note_id, .. } => s.midiin.gates.retain(|gate| {
                     !matches!(gate, MonitorEvent::NoteOn { note_id: id, .. } if *id == note_id)
@@ -207,9 +240,9 @@ fn route_input(s: &mut Studio, tx: &mut Tx) -> bool {
                 MonitorEvent::Pressure { .. } => s.midiin.expression[2] = Some(event),
                 _ => {}
             }
-        }
-        Ok(true)
-    });
+            }
+            Ok(true)
+        });
     match result {
         Ok(changed) => changed,
         Err(message) => {
@@ -825,7 +858,12 @@ mod tests {
         let mut writer = studio.midiin.input.inject("Keys");
         toggle_monitor(&mut studio);
         let mut rt = Runtime::new(studio, crate::view, (1280., 720.), Env::new(true, 1.));
-        let mut send = |data: &[u8]| writer.receive(0, data, std::time::Instant::now());
+        let mut origin = None;
+        let mut send = |data: &[u8]| {
+            let now = Instant::now();
+            let elapsed = now.duration_since(*origin.get_or_insert(now));
+            writer.receive(elapsed.as_nanos().div_ceil(1000) as u64, data, now);
+        };
         send(&[0x90, 60, 100]);
         rt.state.stop_transport();
         rt.update(|s, tx| {
@@ -1036,10 +1074,17 @@ mod tests {
         let (_folder, mut s) = studio("late-stop")?;
         let mut writer = s.midiin.input.inject("Keys");
         s.position = 3840;
+        // The writer anchors the first timestamp. Reusing zero for the
+        // second take would correctly classify that attack as pre-Record.
+        let mut origin = None;
         for key in [60, 67] {
             start(&mut s);
-            writer.receive(0, &[0x90, key, 89], Instant::now());
+            let now = Instant::now();
+            let elapsed = now.duration_since(*origin.get_or_insert(now));
+            let micros = elapsed.as_nanos().div_ceil(1000) as u64;
+            writer.receive(micros, &[0x90, key, 89], now);
             stop(&mut s);
+            assert_eq!(s.midiin.pending_notes(), Some(1), "{}", s.notice);
             commit(&mut s);
         }
         // Both takes started at the same tick. The second commit must fail

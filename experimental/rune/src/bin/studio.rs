@@ -884,6 +884,21 @@ impl Studio {
         }
     }
 
+    fn stop_from_ui(&mut self, tx: &mut Tx, cutoff: std::time::Instant) {
+        let review = self.performance_take.recording().then(|| {
+            performance_take::finish_input_at(self, tx, cutoff);
+            std::mem::take(&mut self.notice)
+        });
+        self.stop_transport();
+        if let Some(review) = review {
+            if self.notice.is_empty() {
+                self.notice = review;
+            } else {
+                self.notice.push_str(&format!(" · {review}"));
+            }
+        }
+    }
+
     fn stop_transport(&mut self) {
         sampler::stop(self);
         typing::cancel(self);
