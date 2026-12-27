@@ -234,6 +234,88 @@ fn stop_dispatch(button: &str, menu: bool, prior_attack: bool) -> Result<()> {
 }
 
 #[test]
+fn stop_dispatch_escape_rejects_menu_tap_but_keeps_fresh_reattack() -> Result<()> {
+    for held in [false, true] {
+        let (_dir, mut rt) = sounds()?;
+        let mut writer = rt.state.midiin.input.inject("Escape boundary");
+        rt.update(|_, tx| tx.instant());
+        rt.frame(0.016);
+        click(&mut rt, "sounds-monitor");
+        start(&mut rt);
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let origin = Instant::now() - Duration::from_millis(500);
+        let pending = rt.state.performance_take.0.as_mut().unwrap();
+        pending.origin = origin;
+        pending.device_edge = origin;
+        let mut send = |at: Instant, data: [u8; 3]| {
+            writer.receive(at.duration_since(origin).as_micros() as u64, &data, at);
+        };
+        send(origin + Duration::from_millis(125), [0x90, 60, 85]);
+        if held {
+            rt.update(|s, tx| {
+                assert!(s.midiin.input.injected());
+                crate::midiin::poll(s, tx);
+            });
+            assert_eq!(take(&rt).open.len(), 1);
+        } else {
+            send(origin + Duration::from_millis(250), [0x80, 60, 0]);
+        }
+        let before_menu = Instant::now();
+        click(&mut rt, "menu-file");
+        let inside = Instant::now();
+        assert!(rt.state.menus.is_open());
+        if held {
+            send(inside, [0x80, 60, 0]);
+        }
+        send(inside, [0x90, 65, 105]);
+        send(Instant::now(), [0x80, 65, 0]);
+        rt.key(Key::Escape.into());
+        rt.key_up(Key::Escape.into());
+        rt.frame(0.016);
+        assert!(!rt.state.menus.is_open());
+        assert!(rt.state.performance_take.recording(), "{}", rt.state.notice);
+        // No ordinary poll between the menu and Stop. Reuse the menu pitch
+        // so a stale owner cannot eat a legitimate new attack.
+        send(Instant::now(), [0x90, 65, 93]);
+        send(Instant::now(), [0x80, 65, 0]);
+        click(&mut rt, "stop");
+        let review = take(&rt);
+        assert!(!review.recording && review.open.is_empty());
+        let notes = review.notes.clone();
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert_eq!(
+            (notes[0].key, notes[0].start, notes[0].velocity),
+            (60, 240, 85)
+        );
+        if held {
+            let end = notes[0].start + notes[0].duration;
+            assert!((review.tick(before_menu)..=review.tick(inside)).contains(&end));
+        } else {
+            assert_eq!(notes[0].duration, 240);
+        }
+        assert_eq!((notes[1].key, notes[1].velocity), (65, 93));
+        assert!(notes[1].start >= review.tick(inside));
+        rt.update(|s, tx| {
+            crate::midiin::poll(s, tx);
+            typing::poll(s, tx);
+            let mut replay = Vec::new();
+            crate::midiin::replay(s, &mut replay);
+            assert!(replay.is_empty());
+        });
+        click(&mut rt, "stop");
+        assert_eq!(take(&rt).notes, notes);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        click(&mut rt, "arrange-midi-keep");
+        assert_eq!(
+            Controller::midi_grid(rt.state.selected().unwrap())?.notes,
+            notes
+        );
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    }
+    Ok(())
+}
+
+#[test]
 fn stop_dispatch_interrupted_snapshot_preserves_prior_notes_and_reports_loss() -> Result<()> {
     for reconnect in [false, true] {
         let (_dir, mut rt) = sounds()?;
