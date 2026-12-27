@@ -235,6 +235,15 @@ fn stop_dispatch(button: &str, menu: bool, prior_attack: bool) -> Result<()> {
 
 #[test]
 fn stop_dispatch_escape_rejects_menu_tap_but_keeps_fresh_reattack() -> Result<()> {
+    escape_boundary(false)
+}
+
+#[test]
+fn stop_dispatch_menu_polls_preserve_pending_and_held_input() -> Result<()> {
+    escape_boundary(true)
+}
+
+fn escape_boundary(poll_menu: bool) -> Result<()> {
     for held in [false, true] {
         let (_dir, mut rt) = sounds()?;
         let mut writer = rt.state.midiin.input.inject("Escape boundary");
@@ -269,6 +278,20 @@ fn stop_dispatch_escape_rejects_menu_tap_but_keeps_fresh_reattack() -> Result<()
         }
         send(inside, [0x90, 65, 105]);
         send(Instant::now(), [0x80, 65, 0]);
+        if poll_menu {
+            for _ in 0..2 {
+                rt.update(|s, tx| {
+                    assert!(s.midiin.input.injected());
+                    crate::midiin::poll(s, tx);
+                    typing::poll(s, tx);
+                    poll(s, tx);
+                    assert!(s.performance_take.recording(), "{}", s.notice);
+                    assert_eq!(crate::midiin::key_state(s, 65), (false, false));
+                });
+                rt.frame(0.016);
+                assert_eq!(take(&rt).notes.len(), 1);
+            }
+        }
         let late = Instant::now().duration_since(origin).as_micros() as u64;
         rt.key(Key::Escape.into());
         rt.key_up(Key::Escape.into());
@@ -324,6 +347,15 @@ fn stop_dispatch_escape_rejects_menu_tap_but_keeps_fresh_reattack() -> Result<()
 
 #[test]
 fn stop_dispatch_escape_after_ready_typing_release_preserves_the_take() -> Result<()> {
+    ready_typing_release(false)
+}
+
+#[test]
+fn stop_dispatch_menu_polls_preserve_prepared_typing_release() -> Result<()> {
+    ready_typing_release(true)
+}
+
+fn ready_typing_release(poll_menu: bool) -> Result<()> {
     let (_dir, mut rt) = sounds()?;
     let mut writer = rt.state.midiin.input.inject("Typing boundary");
     rt.update(|_, tx| tx.instant());
@@ -348,6 +380,15 @@ fn stop_dispatch_escape_after_ready_typing_release_preserves_the_take() -> Resul
     let menu_at = Instant::now();
     writer.receive(0, &[0x90, 61, 79], menu_at);
     writer.receive(0, &[0x80, 61, 0], menu_at);
+    if poll_menu {
+        rt.update(|s, tx| {
+            assert!(s.midiin.input.injected());
+            crate::midiin::poll(s, tx);
+            typing::poll(s, tx);
+            poll(s, tx);
+            assert!(s.performance_take.recording(), "{}", s.notice);
+        });
+    }
     rt.key(Key::Escape.into());
     rt.key_up(Key::Escape.into());
     rt.frame(0.016);
