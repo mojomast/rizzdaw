@@ -405,6 +405,33 @@ impl Input {
         Ok(std::mem::take(&mut self.monitor.events))
     }
 
+    /// Final recording-only snapshot for an explicitly stopped instrument take.
+    /// Invoke on the UI thread after silencing output but before discarding the
+    /// input queue. The caller must verify monitor ownership and input focus.
+    /// Do not send this batch to the voice: a pending tap belongs to history,
+    /// not to the next audio callback. The independent MIDI recorder owns its
+    /// own stop and must not have its pending input consumed here.
+    pub fn take_stop_gates(
+        &mut self,
+        cutoff: Instant,
+    ) -> Result<Vec<(Instant, MonitorEvent)>, String> {
+        if self.recording() {
+            return Err("Finish the active MIDI recorder first".into());
+        }
+        if !self.drain() {
+            return Err(self.notice.clone());
+        }
+        let mut events = self.take_timed_monitor_events()?;
+        events.retain(|(at, event)| {
+            *at <= cutoff
+                && matches!(
+                    event,
+                    MonitorEvent::NoteOn { .. } | MonitorEvent::NoteOff { .. }
+                )
+        });
+        Ok(events)
+    }
+
     /// Discard projected events, expression ownership and pending loss at an
     /// audio cancellation boundary. Never consume packets owed to the take.
     pub fn clear_monitor_events(&mut self) {
@@ -828,6 +855,53 @@ mod tests {
             })
             .collect();
         assert_eq!(edges, [(0, true), (40, false), (40, true), (80, false)]);
+        assert!(input.take_monitor_events().unwrap().is_empty());
+    }
+
+    #[test]
+    fn stop_snapshot_keeps_a_queued_tap_once_and_excludes_later_input() {
+        let mut input = Input::new();
+        let mut writer = input.inject("stop snapshot");
+        let epoch = Instant::now();
+        ms(125, &[0x90, 60, 85], &mut writer, epoch, 125);
+        ms(150, &[0xb0, 64, 127], &mut writer, epoch, 150);
+        ms(180, &[0x80, 60, 0], &mut writer, epoch, 180);
+        ms(220, &[0xd0, 64], &mut writer, epoch, 220);
+        ms(250, &[0xb0, 64, 0], &mut writer, epoch, 250);
+        ms(251, &[0x90, 70, 81], &mut writer, epoch, 251);
+        let cutoff = epoch + Duration::from_millis(250);
+        let batch = input.take_stop_gates(cutoff).unwrap();
+        assert_eq!(batch.len(), 2);
+        assert_eq!(batch[0].0, epoch + Duration::from_millis(125));
+        assert_eq!(batch[1].0, cutoff);
+        assert!(matches!(batch[0].1, MonitorEvent::NoteOn { pitch: 60, .. }));
+        assert!(matches!(
+            batch[1].1,
+            MonitorEvent::NoteOff { pitch: 60, .. }
+        ));
+        assert!(input.take_stop_gates(cutoff).unwrap().is_empty());
+        assert!(input.take_monitor_events().unwrap().is_empty());
+    }
+
+    #[test]
+    fn stop_snapshot_refuses_other_recorder_and_never_returns_overflow_prefix() {
+        let (mut input, mut writer, epoch) = started();
+        ms(0, &[0x90, 60, 100], &mut writer, epoch, 0);
+        let stop = epoch + Duration::from_millis(250);
+        assert!(input.take_stop_gates(stop).is_err());
+        let (_, notes) = input.stop_take(stop).unwrap();
+        assert_eq!((notes.len(), notes[0].duration), (1, 480));
+        let mut writer = input.inject("overflow");
+        for pitch in 0..128 {
+            writer.receive(0, &[0x90, pitch, 85], epoch);
+        }
+        writer.receive(0, &[0xb0, 123, 0], epoch);
+        assert!(
+            input
+                .take_stop_gates(stop)
+                .unwrap_err()
+                .contains("overflow")
+        );
         assert!(input.take_monitor_events().unwrap().is_empty());
     }
 
