@@ -316,7 +316,10 @@ fn mounted_rotary_crossover() -> Result<()> {
         rt.cancel_pointer();
         rt.frame(0.016);
         assert_eq!(pos(rt), base);
-        assert!((before - after).abs() < 1e-6, "Forge {base} → {before} → {after}");
+        assert!(
+            (before - after).abs() < 1e-6,
+            "Forge {base} → {before} → {after}"
+        );
         assert!((before - base - 20. / 180.).abs() < 1e-6);
         click(rt, "forge-cancel");
         Ok(())

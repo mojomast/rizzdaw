@@ -99,8 +99,6 @@ mod edit;
 mod forge;
 #[path = "../studio/fx.rs"]
 mod fx;
-#[path = "../studio/precision.rs"]
-mod precision;
 #[path = "../studio/ideas.rs"]
 mod ideas;
 #[path = "../studio/macro_lanes.rs"]
@@ -124,6 +122,8 @@ mod performance_capture;
 mod performance_take;
 #[path = "../studio/plugins.rs"]
 mod plugins;
+#[path = "../studio/precision.rs"]
+mod precision;
 #[cfg(any(test, feature = "workspace-experimental"))]
 #[path = "../studio/presentation.rs"]
 mod presentation;

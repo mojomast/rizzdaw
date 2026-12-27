@@ -508,6 +508,30 @@ fn detected_cuts_reveal_the_reused_forge_clip_and_refused_retry_keeps_slice_open
 }
 
 #[test]
+fn held_pad_placement_cannot_follow_the_playhead_even_after_redraw() -> Result<()> {
+    let (dir, mut rt) = mounted::<960, 280>()?;
+    let before = rt.state.song.doc().clone();
+    let files = std::fs::read_dir(dir.path())?.count();
+    let revision = rt.state.song.ctl.document_revision();
+    for redraw in [false, true] {
+        rt.update(|s, _| s.position = 15_360);
+        rt.frame(0.016);
+        let (x, y) = rt.find("inline-sampler-print").unwrap();
+        rt.pointer_down(x, y);
+        rt.update(|s, _| s.position = 23_040);
+        if redraw {
+            rt.frame(0.016);
+        }
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        assert_eq!(std::fs::read_dir(dir.path())?.count(), files);
+    }
+    Ok(())
+}
+
+#[test]
 fn review_and_live_drags_block_midi_and_pad_placement_until_cancelled() -> Result<()> {
     let (dir, mut rt) = mounted::<960, 280>()?;
     rt.state.song.ctl.add_live_forge_track("Ballast")?;

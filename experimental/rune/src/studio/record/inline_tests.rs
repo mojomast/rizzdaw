@@ -375,7 +375,7 @@ fn held_cancel_survives_count_in_but_not_a_new_capture() -> Result<()> {
                 "Cancel",
                 72.,
                 false,
-                |s| s.notice = "cancelled".into(),
+                |s| s.notice.push_str("cancelled"),
             );
             stamp.scoped("rec-cancel", 72., 1., control)
         },
@@ -383,7 +383,10 @@ fn held_cancel_survives_count_in_but_not_a_new_capture() -> Result<()> {
         Env::new(true, 1.),
     );
     for replace in [true, false] {
-        rt.update(|s, _| s.position = 0);
+        rt.update(|s, _| {
+            s.position = 0;
+            s.notice.clear();
+        });
         rt.frame(0.016);
         let (x, y) = rt.find("rec-cancel").unwrap();
         rt.pointer_down(x, y);
@@ -396,7 +399,7 @@ fn held_cancel_survives_count_in_but_not_a_new_capture() -> Result<()> {
         rt.frame(0.016);
         rt.pointer_up(x, y);
         rt.frame(0.016);
-        assert_eq!(rt.state.notice == "cancelled", !replace);
+        assert_eq!(rt.state.notice, if replace { "" } else { "cancelled" });
     }
     Ok(())
 }
