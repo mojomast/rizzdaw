@@ -3415,7 +3415,7 @@ dependencies = [
 
 [[package]]
 name = "rizz-audio-io"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "cpal",
  "crossbeam-channel",
@@ -3427,7 +3427,7 @@ dependencies = [
 
 [[package]]
 name = "rizz-core"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "proptest",
  "serde",
@@ -3438,7 +3438,7 @@ dependencies = [
 
 [[package]]
 name = "rizz-dsp"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "proptest",
  "rizz-core",
@@ -3448,7 +3448,7 @@ dependencies = [
 
 [[package]]
 name = "rizz-engine"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "blake3",
  "hound",
@@ -3468,14 +3468,14 @@ dependencies = [
 
 [[package]]
 name = "rizz-fixtures"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "hound",
 ]
 
 [[package]]
 name = "rizz-media"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "blake3",
  "rizz-core",
@@ -3488,7 +3488,7 @@ dependencies = [
 
 [[package]]
 name = "rizz-persist"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "base64",
  "blake3",
@@ -3504,7 +3504,7 @@ dependencies = [
 
 [[package]]
 name = "rizz-plugin"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "rizz-core",
  "serde",
@@ -3514,7 +3514,7 @@ dependencies = [
 
 [[package]]
 name = "rizz-plugin-clap"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "clack-extensions",
  "clack-host",
@@ -3530,7 +3530,7 @@ dependencies = [
 
 [[package]]
 name = "rizz-score-wire"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -3538,7 +3538,7 @@ dependencies = [
 
 [[package]]
 name = "rizz-test-plugin"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "clack-extensions",
  "clack-plugin",
@@ -3547,7 +3547,7 @@ dependencies = [
 
 [[package]]
 name = "rizz-ui"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "eframe",
  "egui",
@@ -3565,7 +3565,7 @@ dependencies = [
 
 [[package]]
 name = "rizz-vm"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "rizz-core",
  "rizz-dsp",
@@ -3576,7 +3576,7 @@ dependencies = [
 
 [[package]]
 name = "rizzdaw"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "cpal",
  "directories",
@@ -3608,7 +3608,7 @@ dependencies = [
 
 [[package]]
 name = "rizzdaw-cli"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "blake3",
  "directories",
