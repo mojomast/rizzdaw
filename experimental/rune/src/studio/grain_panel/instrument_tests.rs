@@ -4430,6 +4430,89 @@ fn mounted_delete_undo_and_project_replacement_refuse_held_selected_clip_activat
 }
 
 #[test]
+fn header_play_stop_preserves_preparation_for_first_same_pad_attack() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = fixture_frames(folder.path(), |_| [16_384, -8_192])?;
+    s.paths.local = folder.path().join("profile");
+    // The panel-only Stop regression bypasses the header's pointer and
+    // focus handling. Exercise both real controls and both gesture edges.
+    let size = (1440., 900.);
+    let mut rt = crate::studio_input(crate::AppSpec::without_init("Studio", size, crate::view), s)
+        .headless_runtime(size, rune::Env::new(true, 1.));
+    rt.poll = Some(crate::poll);
+    rt.window_focus(true);
+    rt.frame(0.);
+    rt.click("grain-prepare");
+    pump_until(&mut rt, "prepare before transport", ready)?;
+    rt.click("grain-hold");
+    rt.frame(0.016);
+    assert!(rt.state.grain_panel.instrument.hold);
+    rt.click("grain-note-60");
+    rt.frame(0.016);
+    let snapshot = |rt: &rune::Runtime<Studio>| {
+        let state = &rt.state.grain_panel.instrument;
+        (
+            ready(&rt.state),
+            state.monitor_epoch,
+            state.gate.map(|gate| gate.0),
+        )
+    };
+    let initial = snapshot(&rt);
+    assert!(initial.0 && initial.2 == Some(60));
+    let mut trace = Vec::new();
+    for button in ["play", "stop"] {
+        let (x, y) = rt.find(button).context("missing transport button")?;
+        rt.pointer_down(x, y);
+        rt.frame(0.016);
+        trace.push((
+            button,
+            "down",
+            rt.presented_focus_key().map(str::to_owned),
+            snapshot(&rt),
+        ));
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        if button == "play" {
+            pump_until(&mut rt, "Play acknowledgement", |s| s.playing)?;
+        } else {
+            pump_until(&mut rt, "Stop acknowledgement", |s| !s.playing)?;
+        }
+        trace.push((
+            button,
+            "up",
+            rt.presented_focus_key().map(str::to_owned),
+            snapshot(&rt),
+        ));
+    }
+    let stopped = snapshot(&rt);
+    let (x, y) = rt.find("grain-note-60").context("missing C4 after Stop")?;
+    rt.pointer_down(x, y);
+    rt.frame(0.016);
+    let fresh = snapshot(&rt);
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    assert_eq!(
+        stopped,
+        (true, initial.1, None),
+        "transport edges: {trace:?}; fresh={fresh:?}"
+    );
+    assert_eq!(
+        fresh,
+        (true, initial.1, Some(60)),
+        "transport edges: {trace:?}"
+    );
+    assert_eq!(
+        snapshot(&rt),
+        fresh,
+        "pointer-up must not toggle Hold again"
+    );
+    rt.window_focus(false);
+    rt.frame(0.016);
+    assert!(!ready(&rt.state) && snapshot(&rt).2.is_none());
+    Ok(())
+}
+
+#[test]
 fn global_stop_in_place_clears_grain_gate_and_accepts_first_fresh_press() -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut rt = prepared_panel(folder.path())?;
