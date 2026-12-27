@@ -62,6 +62,11 @@ impl Openings {
         at: Instant,
         event: Input,
     ) {
+        // A delayed packet can predate opt-in or Clear. Check before arm():
+        // such a packet must not even replace the current capture owner.
+        if !state.accepts_time(at) {
+            return;
+        }
         let (key, attack) = match event {
             Input::NoteOn {
                 channel,
@@ -137,6 +142,7 @@ struct Attack {
 #[derive(Default)]
 pub(super) struct State {
     enabled: bool,
+    accept_from: Option<Instant>,
     serial: u64,
     owner: Option<(ProjectId, TrackId)>,
     generation: u64,
@@ -155,13 +161,26 @@ impl State {
     }
 
     pub(super) fn set_enabled(&mut self, enabled: bool) {
-        if !enabled {
+        if self.enabled != enabled {
+            self.enabled = enabled;
             self.clear();
         }
-        self.enabled = enabled;
     }
 
     pub(super) fn clear(&mut self) {
+        self.clear_at(Instant::now());
+    }
+
+    fn clear_at(&mut self, at: Instant) {
+        self.accept_from = self.enabled.then_some(at);
+        self.reset_history();
+    }
+
+    fn accepts_time(&self, at: Instant) -> bool {
+        self.accept_from.is_some_and(|first| at >= first)
+    }
+
+    fn reset_history(&mut self) {
         self.owner = None;
         self.generation = self.generation.wrapping_add(1);
         self.notes.clear();
@@ -177,7 +196,8 @@ impl State {
             return None;
         }
         if self.owner != Some((session, track)) {
-            self.clear();
+            // The first eligible packet can be older than this UI drain.
+            self.reset_history();
             self.owner = Some((session, track));
         }
         self.target(session, track)
@@ -268,7 +288,7 @@ impl State {
     }
 
     pub(super) fn push(&mut self, target: Target, at: Instant, text_focused: bool, event: Input) {
-        if self.target(target.session, target.track) != Some(target) {
+        if !self.accepts_time(at) || self.target(target.session, target.track) != Some(target) {
             return;
         }
         if text_focused {
@@ -552,6 +572,40 @@ mod tests {
     }
 
     #[test]
+    fn queued_device_attacks_before_opt_in_or_clear_cannot_enter_recent_notes() {
+        let mut state = State::default();
+        let mut projected = Openings::default();
+        let session = ProjectId::new();
+        let track = TrackId::new();
+        let queued = Instant::now() - Duration::from_millis(15);
+        state.set_enabled(true);
+        // Monitor input can already be queued when the user enables capture.
+        // Deliver it after the switch; neither an owner nor a gate may be created.
+        projected.accept(&mut state, session, track, queued, on(0, 0x2003c, 72));
+        assert!(state.owner.is_none() && state.notes.is_empty());
+        assert!(projected.0.is_empty());
+        let first = Instant::now();
+        projected.accept(&mut state, session, track, first, on(0, 0x2003c, 80));
+        assert_eq!(state.notes.len(), 1);
+        let queued_before_clear = first + Duration::from_millis(2);
+        state.clear_at(first + Duration::from_millis(5));
+        projected.accept(
+            &mut state,
+            session,
+            track,
+            queued_before_clear,
+            on(0, 0x2003d, 110),
+        );
+        assert!(state.owner.is_none() && state.notes.is_empty());
+        let fresh = first + Duration::from_millis(10);
+        projected.accept(&mut state, session, track, fresh, on(0, 0x2003c, 94));
+        let end = fresh + Duration::from_millis(125);
+        projected.accept(&mut state, session, track, end, off(0, 0x2003c));
+        let current = state.target(session, track).unwrap();
+        assert_eq!(state.preview(current, end, TEMPO), [expected(0, 240, 94)]);
+    }
+
+    #[test]
     fn projected_release_after_clear_never_arms_or_steals_a_new_target() {
         let (mut state, owner) = armed();
         let mut opens = Openings::default();
@@ -559,7 +613,9 @@ mod tests {
         opens.accept(&mut state, owner.session, owner.track, at, on(1, 12, 71));
         state.clear();
         let new = state.arm(owner.session, owner.track).unwrap();
+        let at = Instant::now();
         state.push(new, at, false, on(1, 12, 91));
+        assert_eq!(state.notes.len(), 1);
         opens.accept(&mut state, owner.session, owner.track, at, off(1, 12));
         assert!(state.preview(new, at, TEMPO).is_empty());
         state.clear();
