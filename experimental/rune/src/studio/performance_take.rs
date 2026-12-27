@@ -460,10 +460,19 @@ pub(super) fn resume_monitor(s: &mut Studio, resumed: Instant) -> Result<()> {
 /// Drain once, retaining only gates from before the menu took ownership.
 /// Close held notes there and leave the take clock running across the rest.
 pub(super) fn resume_after_menu(s: &mut Studio, tx: &rune::Tx, cutoff: Instant) {
+    resume_after_menu_with_clock(s, tx, cutoff, Instant::now);
+}
+
+fn resume_after_menu_with_clock(
+    s: &mut Studio,
+    tx: &rune::Tx,
+    cutoff: Instant,
+    now: impl FnOnce() -> Instant,
+) {
     if !s.performance_take.recording() || !s.midiin.monitor {
         return;
     }
-    let resumed = Instant::now();
+    let resumed = now();
     // Even a refused snapshot may already have consumed a pedal change.
     // Always release menu ownership, preserving the first interruption.
     let snapshot = capture_stop(s, tx, cutoff);

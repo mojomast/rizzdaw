@@ -470,6 +470,7 @@ fn menu_boundary_stop(access_button: Option<&str>) -> Result<()> {
     assert_eq!(take(&rt).notes[0].key, 60);
     assert!(rt.state.menus.input_cutoff().is_none());
     writer.receive(inside, &[0x90, 65, 99], Instant::now());
+    writer.receive(inside, &[0xb0, 64, 127], Instant::now());
     let fresh = Instant::now();
     writer.receive(
         fresh.duration_since(origin).as_micros() as u64,
@@ -482,7 +483,49 @@ fn menu_boundary_stop(access_button: Option<&str>) -> Result<()> {
         assert_eq!(crate::midiin::key_state(s, 65), (false, false));
         assert_eq!(crate::midiin::key_state(s, 67), (true, false));
     });
+    writer.receive(
+        origin.elapsed().as_micros() as u64,
+        &[0x80, 67, 0],
+        Instant::now(),
+    );
+    rt.update(|s, tx| {
+        crate::midiin::poll(s, tx);
+        assert_eq!(crate::midiin::key_state(s, 67), (false, false));
+    });
     assert_eq!(take(&rt).notes.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn stop_dispatch_first_attack_at_menu_resume_survives_before_helper_returns() -> Result<()> {
+    let (_dir, mut rt) = sounds()?;
+    let mut writer = rt.state.midiin.input.inject("Resume edge");
+    rt.update(|_, tx| tx.instant());
+    rt.frame(0.016);
+    click(&mut rt, "sounds-monitor");
+    start(&mut rt);
+    click(&mut rt, "menu-file");
+    let cutoff = rt.state.menus.input_cutoff().unwrap();
+    rt.update(|s, tx| {
+        s.menus.close();
+        // A real writer can enqueue between reading the UI clock and
+        // resetting controller state. First packet anchors to that exact edge.
+        super::resume_after_menu_with_clock(s, tx, cutoff, || {
+            let edge = Instant::now();
+            writer.receive(0, &[0x90, 66, 87], edge);
+            writer.receive(0, &[0x80, 66, 0], edge);
+            edge
+        });
+    });
+    assert_eq!(Some(take(&rt).device_edge), rt.state.midiin.resumed_at);
+    click(&mut rt, "stop");
+    assert!(rt.state.performance_take.active(), "{}", rt.state.notice);
+    let notes = &take(&rt).notes;
+    assert_eq!(notes.len(), 1);
+    assert_eq!(
+        (notes[0].key, notes[0].velocity, notes[0].duration),
+        (66, 87, 1)
+    );
     Ok(())
 }
 
@@ -635,15 +678,33 @@ fn stop_dispatch_menu_polls_do_not_follow_disconnect_or_track_change() -> Result
 
 #[test]
 fn stop_dispatch_menu_pedal_clears_after_projection_overflow() -> Result<()> {
-    interrupted_pedal(false)
+    interrupted_pedal(Interruption::DismissOverflow)
 }
 
 #[test]
 fn stop_dispatch_menu_pedal_clears_after_blur() -> Result<()> {
-    interrupted_pedal(true)
+    interrupted_pedal(Interruption::Blur)
 }
 
-fn interrupted_pedal(blur: bool) -> Result<()> {
+#[test]
+fn stop_dispatch_menu_pedal_clears_after_automatic_limit() -> Result<()> {
+    interrupted_pedal(Interruption::Limit)
+}
+
+#[test]
+fn stop_dispatch_menu_pedal_clears_after_poll_overflow_and_rearm() -> Result<()> {
+    interrupted_pedal(Interruption::PollOverflow)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Interruption {
+    Blur,
+    Limit,
+    DismissOverflow,
+    PollOverflow,
+}
+
+fn interrupted_pedal(reason: Interruption) -> Result<()> {
     let (_dir, mut rt) = sounds()?;
     let mut writer = rt.state.midiin.input.inject("Interrupted pedal");
     rt.update(|_, tx| tx.instant());
@@ -661,19 +722,34 @@ fn interrupted_pedal(blur: bool) -> Result<()> {
     click(&mut rt, "menu-file");
     let inside = origin.elapsed().as_micros() as u64;
     writer.receive(inside, &[0xb0, 64, 127], Instant::now());
-    if blur {
+    if matches!(reason, Interruption::Blur | Interruption::Limit) {
         rt.update(|s, tx| {
             crate::midiin::poll(s, tx);
             typing::poll(s, tx);
         });
-        rt.window_focus(false);
-        rt.frame(0.016);
-        rt.window_focus(true);
-        rt.frame(0.016);
+        if reason == Interruption::Limit {
+            rt.update(|s, tx| {
+                let take = s.performance_take.0.as_mut().unwrap();
+                take.origin -= take.remaining(take.origin);
+                assert!(poll(s, tx));
+                assert!(!s.performance_take.recording() && s.menus.is_open());
+            });
+        } else {
+            rt.window_focus(false);
+            rt.frame(0.016);
+            rt.window_focus(true);
+            rt.frame(0.016);
+        }
     } else {
         // Overflow the monitor projection, not the device queue.
         for _ in 0..129 {
             writer.receive(inside, &[0xe0, 0, 96], Instant::now());
+        }
+        if reason == Interruption::PollOverflow {
+            rt.update(|s, tx| {
+                crate::midiin::poll(s, tx);
+                assert!(!s.midiin.monitor && s.menus.is_open());
+            });
         }
     }
     if rt.state.menus.is_open() {
@@ -682,8 +758,15 @@ fn interrupted_pedal(blur: bool) -> Result<()> {
         rt.frame(0.016);
     }
     assert!(!take(&rt).recording);
-    if !blur {
+    if matches!(
+        reason,
+        Interruption::DismissOverflow | Interruption::PollOverflow
+    ) {
         assert!(rt.state.notice.contains("overflow"), "{}", rt.state.notice);
+    }
+    if reason == Interruption::PollOverflow {
+        rt.update(|s, _| crate::midiin::toggle_monitor(s));
+        assert!(crate::midiin::monitoring(&rt.state), "{}", rt.state.notice);
     }
     let mut send =
         |data: &[u8]| writer.receive(origin.elapsed().as_micros() as u64, data, Instant::now());
