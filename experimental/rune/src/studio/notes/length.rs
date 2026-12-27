@@ -242,7 +242,7 @@ pub(super) fn dismiss(s: &mut Studio, tx: &mut Tx) -> bool {
         Command::Invert => ("notes-invert-entry", "notes-grid"),
         Command::Retrograde { .. } => ("notes-retrograde-entry", "notes-grid"),
         Command::Accent => ("notes-accent-entry", "notes-grid"),
-        Command::Velocity(_) => ("notes-shape-entry", "notes-grid"),
+        Command::Velocity(mode) => (mode.field(), "notes-grid"),
         Command::Onsets => ("notes-onsets-entry", "notes-grid"),
         Command::LoopCopy { .. } => ("notes-apply-loop-copy", "notes-grid"),
         Command::Move(_) => ("notes-apply-move", "notes-grid"),
@@ -251,7 +251,7 @@ pub(super) fn dismiss(s: &mut Studio, tx: &mut Tx) -> bool {
         return false;
     }
     cancel(s);
-    tx.focus(back, false);
+    tx.focus(back, true);
     tx.instant();
     true
 }
@@ -687,6 +687,11 @@ fn open_pattern(s: &mut Studio, tx: &mut Tx, command: Command) {
             .unwrap_or(grid.bars * BAR);
         (first, last)
     });
+    let prefill = match command {
+        Command::Velocity(expression::Mode::Set) => expression::uniform(&grid.notes, &group),
+        Command::Staccato { .. } => Some(50),
+        _ => None,
+    };
     let target = Target {
         clip: Arc::downgrade(clip),
         revision: s.song.ctl.document_revision(),
@@ -712,7 +717,7 @@ fn open_pattern(s: &mut Studio, tx: &mut Tx, command: Command) {
                 ),
             )
         }
-        Command::Velocity(mode) => ("notes-shape-entry", format!("{} · Enter applies · Esc cancels", mode.hint())),
+        Command::Velocity(mode) => (mode.field(), format!("{} · Enter applies · Esc cancels", mode.hint())),
         Command::Accent => ("notes-accent-entry", "Accent every nth attack · e.g. 2 +10 · chords count once · includes selected trimmed notes".into()),
         Command::Strum => (
             "notes-strum-entry",
@@ -741,8 +746,8 @@ fn open_pattern(s: &mut Studio, tx: &mut Tx, command: Command) {
         ..Default::default()
     };
     tx.focus(field, false);
-    if matches!(command, Command::Staccato { .. }) {
-        let mut edit = TextEdit::new("50".to_owned());
+    if let Some(value) = prefill {
+        let mut edit = TextEdit::new(value.to_string());
         edit.anchor = 0;
         edit.focus = edit.text.len();
         s.notes.length.edit = edit;
@@ -868,6 +873,12 @@ pub(super) fn velocity_hint(s: &Studio, preview: Option<&[u8]>) -> Option<String
     let Command::Velocity(mode) = target.command else {
         return None;
     };
+    let example = match mode {
+        // The inline field stays beside Snap. Keep the clip title visible.
+        expression::Mode::Set => return None,
+        expression::Mode::Scale => "Scale · 80%",
+        expression::Mode::Ramp => "Ramp · 40 110 in",
+    };
     target.resolve(s)?;
     if let Some(levels) = preview {
         let mut selected = target.group.iter().map(|&i| levels[i]);
@@ -875,13 +886,7 @@ pub(super) fn velocity_hint(s: &Studio, preview: Option<&[u8]>) -> Option<String
         let (min, max) = selected.fold((first, first), |(a, b), v| (a.min(v), b.max(v)));
         return Some(format!("Vel {min}–{max} · {} selected", target.group.len()));
     }
-    Some(
-        match mode {
-            expression::Mode::Scale => "Scale · 80%",
-            expression::Mode::Ramp => "Ramp · 40 110 in",
-        }
-        .into(),
-    )
+    Some(example.into())
 }
 
 pub(super) fn preview_caption(s: &Studio, notes: &[MidiNote]) -> Option<(String, String)> {
@@ -1077,7 +1082,7 @@ fn apply_placement(s: &mut Studio, tx: &mut Tx) {
     let command = target.command;
     let source = target.resolve(s);
     cancel(s);
-    tx.focus("notes-grid", false);
+    tx.focus("notes-grid", tx.press_point().is_none());
     let Some(source) = source else {
         s.notice = "Selection or cursor changed · preview again".into();
         return;
@@ -1130,7 +1135,7 @@ fn submit(s: &mut Studio, tx: &mut Tx) {
             Ok(message) => {
                 cancel(s);
                 s.notice = message;
-                tx.focus("notes-grid", false);
+                tx.focus("notes-grid", true);
             }
             Err(message) => {
                 s.notice = message.into();
@@ -1151,7 +1156,7 @@ fn submit(s: &mut Studio, tx: &mut Tx) {
         if let Some(ticks) = parse_onsets(&s.notes.length.edit.text, end) {
             cancel(s);
             batch::select_onsets(s, &source, &grid.notes, ticks);
-            tx.focus("notes-grid", false);
+            tx.focus("notes-grid", true);
         } else {
             s.notice = format!("Enter start and exclusive end ticks · 0 ≤ start < end ≤ {end}");
             s.notes.length.error = true;
@@ -1179,7 +1184,7 @@ fn submit(s: &mut Studio, tx: &mut Tx) {
                 } else {
                     format!("Staccato {percent}% · {changed} notes shortened")
                 };
-                tx.focus("notes-grid", false);
+                tx.focus("notes-grid", true);
                 return;
             }
         } else {
@@ -1212,7 +1217,7 @@ fn submit(s: &mut Studio, tx: &mut Tx) {
                 } else {
                     format!("Inverted {changed} notes about {} ({pivot})", pitch(pivot))
                 };
-                tx.focus("notes-grid", false);
+                tx.focus("notes-grid", true);
                 return;
             }
         } else {
@@ -1254,7 +1259,7 @@ fn submit(s: &mut Studio, tx: &mut Tx) {
                             bounds.start, bounds.end
                         )
                     };
-                    tx.focus("notes-grid", false);
+                    tx.focus("notes-grid", true);
                     return;
                 }
             } else {
@@ -1288,13 +1293,13 @@ fn submit(s: &mut Studio, tx: &mut Tx) {
             if s.notice.is_empty() {
                 cancel(s);
                 s.notice = format!("Velocity · {count} notes changed");
-                tx.focus("notes-grid", false);
+                tx.focus("notes-grid", true);
                 return;
             }
         }
         s.notes.length.error = true;
         s.notes.length.message.clone_from(&s.notice);
-        tx.focus("notes-shape-entry", false);
+        tx.focus(mode.field(), false);
         return;
     }
     if let Command::Accent = target.command {
@@ -1311,7 +1316,7 @@ fn submit(s: &mut Studio, tx: &mut Tx) {
             if s.notice.is_empty() {
                 cancel(s);
                 s.notice = format!("Accent · {count} notes · velocity {delta:+}");
-                tx.focus("notes-grid", false);
+                tx.focus("notes-grid", true);
                 return;
             }
         } else {
@@ -1332,7 +1337,7 @@ fn submit(s: &mut Studio, tx: &mut Tx) {
             if s.notice.is_empty() {
                 cancel(s);
                 s.notice = format!("Strummed {interval:+} ticks per voice · releases fixed");
-                tx.focus("notes-grid", false);
+                tx.focus("notes-grid", true);
                 return;
             }
         } else {
@@ -1354,7 +1359,7 @@ fn submit(s: &mut Studio, tx: &mut Tx) {
             if s.notice.is_empty() {
                 cancel(s);
                 s.notice = format!("Ratchet · {count} strikes");
-                tx.focus("notes-grid", false);
+                tx.focus("notes-grid", true);
                 return;
             }
         } else {
@@ -1376,7 +1381,7 @@ fn submit(s: &mut Studio, tx: &mut Tx) {
             if s.notice.is_empty() {
                 cancel(s);
                 s.notice = format!("Repeated {count} times · {added} notes added");
-                tx.focus("notes-grid", false);
+                tx.focus("notes-grid", true);
                 return;
             }
         } else {
@@ -1402,17 +1407,29 @@ fn submit(s: &mut Studio, tx: &mut Tx) {
         ctl.set_note_lengths(&source, indices, duration)
     });
     s.notes.toolbar_cursor = Some("notes-length".into());
-    tx.focus("notes-toolbar", false);
+    tx.focus("notes-toolbar", true);
 }
 
-pub(super) fn field(s: &Studio, p: &Palette, repeat: bool) -> Option<El> {
+#[derive(PartialEq)]
+pub(super) enum Slot {
+    Header,
+    Length,
+    Velocity,
+}
+
+pub(super) fn field(s: &Studio, p: &Palette, slot: Slot) -> Option<El> {
     let entry = &s.notes.length;
     let target = entry.target.as_ref()?;
+    let location = match target.command {
+        Command::Length(_) => Slot::Length,
+        Command::Velocity(expression::Mode::Set) => Slot::Velocity,
+        _ => Slot::Header,
+    };
+    if location != slot {
+        return None;
+    }
     let count = target.group.len();
     if matches!(target.command, Command::Move(_) | Command::LoopCopy { .. }) {
-        if !repeat {
-            return None;
-        }
         target.resolve(s)?;
         let (id, caption) = if matches!(target.command, Command::LoopCopy { .. }) {
             ("notes-apply-loop-copy", "Copy")
@@ -1438,7 +1455,7 @@ pub(super) fn field(s: &Studio, p: &Palette, repeat: bool) -> Option<El> {
                     match event.key {
                         rune::Key::Escape => {
                             cancel(s);
-                            tx.focus("notes-grid", false);
+                            tx.focus("notes-grid", true);
                         }
                         rune::Key::Enter => apply_placement(s, tx),
                         _ => return false,
@@ -1449,25 +1466,25 @@ pub(super) fn field(s: &Studio, p: &Palette, repeat: bool) -> Option<El> {
     }
     let (key, label, help, back) = match target.command {
         #[cfg(feature = "workspace-experimental")]
-        Command::Compare if repeat => (
+        Command::Compare => (
             "notes-ghost-entry",
             "Ghost MIDI track number, zero for off".into(),
             "Enter another track number to compare its overlapping MIDI notes. Zero turns ghosts off. Escape cancels.",
             "notes-grid",
         ),
-        Command::Length(max) if !repeat => (
+        Command::Length(max) => (
             "notes-length-entry",
             format!("Length for {count} notes, 1 to {max} ticks"),
             "Enter sets every selected note to this duration. Escape cancels.",
             "notes-toolbar",
         ),
-        Command::Onsets if repeat => (
+        Command::Onsets => (
             "notes-onsets-entry",
             "Select note attacks by source tick range".into(),
             "Start and exclusive end, e.g. 0 3840 for the first bar. Includes trimmed attacks. Escape cancels.",
             "notes-grid",
         ),
-        Command::Repeat if repeat => (
+        Command::Repeat => (
             "notes-repeat-entry",
             format!(
                 "Repeat {count} selected notes: count, beat interval and optional velocity change"
@@ -1475,31 +1492,31 @@ pub(super) fn field(s: &Studio, p: &Palette, repeat: bool) -> Option<El> {
             "Type 3 1 for three copies a beat apart, or 3 1 -5 to soften each copy by five. Enter applies. Escape cancels.",
             "notes-grid",
         ),
-        Command::Accent if repeat => (
+        Command::Accent => (
             "notes-accent-entry",
             format!("Accent {count} selected notes by rhythmic step"),
             "Type 2 +10 to raise every second selected attack by ten, or 1 -5 to soften all. Chords count once. Enter applies. Escape cancels.",
             "notes-grid",
         ),
-        Command::Velocity(mode) if repeat => (
-            "notes-shape-entry",
+        Command::Velocity(mode) => (
+            mode.field(),
             format!("Velocity for {count} selected notes. {}", mode.hint()),
             mode.hint(),
             "notes-grid",
         ),
-        Command::Staccato { .. } if repeat => (
+        Command::Staccato { .. } => (
             "notes-staccato-entry",
             format!("Staccato gate for {count} selected notes, 1 to 99 percent"),
             "Keep a percentage of each playable length. Round down to whole ticks, minimum one. Attacks stay fixed. Enter applies. Escape cancels.",
             "notes-grid",
         ),
-        Command::Invert if repeat => (
+        Command::Invert => (
             "notes-invert-entry",
             format!("Invert {count} selected notes about a MIDI pivot or pitch name"),
             "Enter a MIDI number 0–127 or pitch name like C4. Enter applies. Escape cancels.",
             "notes-grid",
         ),
-        Command::Retrograde { .. } if repeat => (
+        Command::Retrograde { .. } => (
             "notes-retrograde-entry",
             format!(
                 "Retrograde {count} selected notes within half-open clip source ticks [from, to)"
@@ -1507,13 +1524,13 @@ pub(super) fn field(s: &Studio, p: &Palette, repeat: bool) -> Option<El> {
             "Enter start and exclusive end in clip source ticks, e.g. 960 3840. Uses note ends. Enter applies. Escape cancels.",
             "notes-grid",
         ),
-        Command::Strum if repeat => (
+        Command::Strum => (
             "notes-strum-entry",
             format!("Strum {count} voices by signed whole ticks"),
             "Lowest pitch stays put. Type +30 to delay higher notes or -15 to start them earlier. Enter applies. Escape cancels.",
             "notes-grid",
         ),
-        Command::Ratchet if repeat => (
+        Command::Ratchet => (
             "notes-ratchet-entry",
             "Subdivide one note: count and optional gate fraction".into(),
             "Type 3 for full strikes or 3 1/2 for half gates. Every release must land on a whole tick. Enter applies. Escape cancels.",
@@ -1533,7 +1550,9 @@ pub(super) fn field(s: &Studio, p: &Palette, repeat: bool) -> Option<El> {
             .label(label)
             .single_line()
             .size(
-                if matches!(
+                if slot == Slot::Velocity {
+                    42.
+                } else if matches!(
                     target.command,
                     Command::Velocity(_) | Command::Retrograde { .. }
                 ) {
@@ -1619,7 +1638,7 @@ pub(super) fn field(s: &Studio, p: &Palette, repeat: bool) -> Option<El> {
                     return false;
                 }
                 cancel(s);
-                tx.focus(back, false);
+                tx.focus(back, true);
                 true
             }),
     )

@@ -1,38 +1,58 @@
-//! Static target response of the built-in eight-band Equalizer. Schedule on a
-//! worker when the slot or engine rate changes. Publish the finished points
-//! to the view; never compute in a view or audio callback.
+//! Static target response of the built-in eight-band Equalizer. The workspace
+//! schedules this on its worker; the rack caches by settings and sample rate.
+//! No audio callbacks, spectrum estimates, or parameter writes.
 
+#[cfg(any(feature = "workspace-experimental", test))]
 use rizz_core::{BuiltinKind, DeviceKind, DeviceSlot};
 use rizz_dsp::equalizer;
 
-pub const POINTS: usize = 64;
+const INTERVALS: usize = 384;
 
-/// Worker only. Returns log-spaced `(Hz, dB)` pairs from 20 Hz through the
+/// Returns log-spaced `(Hz, dB)` pairs from 20 Hz through the
 /// lesser of 20 kHz and Nyquist. A bypassed slot has unity response. Returns
 /// `None` for a different device, an empty frequency range or non-finite output.
 /// The DSP owns parameter defaults, mode decoding, band bypass and solo mixing.
 #[must_use]
-pub fn compute(slot: &DeviceSlot, sample_rate: u32) -> Option<[(f32, f32); POINTS]> {
-    let top = (f64::from(sample_rate) * 0.5).min(20_000.0);
-    if top <= 20.0 || !matches!(slot.kind(), DeviceKind::Builtin(BuiltinKind::Equalizer)) {
+#[cfg(any(feature = "workspace-experimental", test))]
+pub fn compute(slot: &DeviceSlot, sample_rate: u32) -> Option<Vec<(f32, f32)>> {
+    if !matches!(slot.kind(), DeviceKind::Builtin(BuiltinKind::Equalizer)) {
         return None;
     }
+    let bands = equalizer::bands(|_, desc| slot.params().get(desc.key));
+    sample(&bands, slot.enabled(), sample_rate)
+}
 
-    let response = slot.enabled().then(|| {
-        let bands = equalizer::bands(|_, desc| slot.params().get(desc.key));
-        equalizer::Response::new(&bands, sample_rate)
-    });
-    let mut points = [(0.0, 0.0); POINTS];
-    for (i, point) in points.iter_mut().enumerate() {
-        let t = i as f64 / (POINTS - 1) as f64;
-        let hz = (20.0 * (top / 20.0).powf(t)) as f32;
-        let db = response.as_ref().map_or(0.0, |eq| eq.magnitude_db(hz));
-        if !db.is_finite() {
-            return None;
-        }
-        *point = (hz, db);
+pub(crate) fn sample(
+    bands: &[equalizer::Band; equalizer::BANDS],
+    enabled: bool,
+    sample_rate: u32,
+) -> Option<Vec<(f32, f32)>> {
+    let top = (f64::from(sample_rate) * 0.5).min(20_000.0);
+    if top <= 20.0 {
+        return None;
     }
-    Some(points)
+    let response = enabled.then(|| equalizer::Response::new(bands, sample_rate));
+    let mut grid = Vec::with_capacity(INTERVALS + 1 + bands.len());
+    for i in 0..=INTERVALS {
+        let t = i as f64 / INTERVALS as f64;
+        grid.push((20.0 * (top / 20.0).powf(t)) as f32);
+    }
+    // A narrow notch can disappear between bins. Include exact centres,
+    // respecting the processor's pre-warp limit at low render rates.
+    for b in bands.iter().filter(|b| b.enabled) {
+        let hz = b.hz.min(sample_rate as f32 * 0.49);
+        if (20.0..=top as f32).contains(&hz) {
+            grid.push(hz);
+        }
+    }
+    grid.sort_unstable_by(f32::total_cmp);
+    grid.dedup();
+    grid.into_iter()
+        .map(|hz| {
+            let db = response.as_ref().map_or(0.0, |eq| eq.magnitude_db(hz));
+            db.is_finite().then_some((hz, db))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -47,16 +67,34 @@ mod tests {
     #[test]
     fn neutral_curve_spans_three_decades_or_stops_at_nyquist() {
         let points = compute(&eq(), 48_000).unwrap();
-        assert_eq!(points.len(), 64);
+        assert!(points.len() >= 385);
         assert_eq!(points[0].0, 20.0);
-        assert_eq!(points[21].0, 200.0);
-        assert_eq!(points[42].0, 2_000.0);
-        assert_eq!(points[63].0, 20_000.0);
+        assert!(points.iter().any(|p| p.0 == 200.0));
+        assert!(points.iter().any(|p| p.0 == 2_000.0));
+        assert_eq!(points.last().unwrap().0, 20_000.0);
         assert!(points.iter().all(|&(_, db)| db.abs() < 1e-5));
 
         let low_rate = compute(&eq(), 22_050).unwrap();
-        assert_eq!(low_rate[63].0, 11_025.0);
+        assert_eq!(low_rate.last().unwrap().0, 11_025.0);
         assert!(low_rate.windows(2).all(|w| w[0].0 < w[1].0));
+    }
+
+    #[test]
+    fn coincident_bells_add_in_db_and_high_q_nulls_survive_between_bins() {
+        let params = ParamValues::new()
+            .with("band4_freq_hz", 1379.)
+            .with("band4_gain_db", 9.)
+            .with("band5_freq_hz", 1379.)
+            .with("band5_gain_db", -3.)
+            .with("band5_q", 18.);
+        let centre = |params| {
+            let curve = compute(&eq().with_params(params), 48_000).unwrap();
+            assert!(curve.windows(2).all(|p| p[0].0 < p[1].0));
+            curve.iter().find(|p| p.0 == 1379.).unwrap().1
+        };
+        assert!((centre(params.clone()) - 6.).abs() < 0.01);
+        assert!((centre(params.clone().with("band4_enabled", 0.)) + 3.).abs() < 0.01);
+        assert!(centre(params.with("band5_mode", 3.)) < -100.);
     }
 
     #[test]

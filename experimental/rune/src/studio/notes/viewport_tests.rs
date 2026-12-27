@@ -220,8 +220,7 @@ fn pitch_labels_use_octaves_until_rows_fit_a_full_line() -> anyhow::Result<()> {
     ] {
         let mut rt = studio_runtime_sized(w, h)?;
         rt.frame(0.);
-        // The step strip also shows C4 at wide sizes. Count only the
-        // actual piano keys, then check their text and vertical spacing.
+        // Count only piano keys, then check their text and vertical spacing.
         let mut labels: Vec<_> = rt
             .elements()
             .into_iter()
@@ -256,6 +255,160 @@ fn pitch_labels_use_octaves_until_rows_fit_a_full_line() -> anyhow::Result<()> {
             assert!(pair[0].rect[1] + pair[0].rect[3] <= pair[1].rect[1] + 0.01);
         }
     }
+    Ok(())
+}
+
+#[test]
+fn roll_disclosures_keep_the_grid_stable_until_edits_expand() -> anyhow::Result<()> {
+    use super::{BAR_OPTIONS, EDIT_MODE, GRID_OPTIONS, STEP_MODE, batch, current};
+
+    let mut rt = studio_runtime_sized(1440., 620.)?;
+    rt.frame(0.);
+    let before = rt.state.song.doc().clone();
+    let rect = |rt: &Runtime<Studio>, id: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(id))
+            .unwrap_or_else(|| panic!("missing {id}"))
+            .rect
+    };
+    let buttons = |rt: &Runtime<Studio>| {
+        let elements = rt.elements();
+        let live = elements.iter().filter(|e| !e.exiting);
+        assert_eq!(live.clone().filter(|e| e.focusable).count(), 2);
+        let mut mounted: Vec<_> = live
+            .filter(|e| e.role == "button")
+            .map(|e| e.key.clone().unwrap())
+            .collect();
+        let mut model: Vec<_> = toolbar_model(&rt.state).into_iter().map(|i| i.0).collect();
+        mounted.sort();
+        model.sort();
+        assert_eq!(mounted, model);
+        mounted
+    };
+    let initial = buttons(&rt);
+    assert!(initial.len() <= 30);
+    for id in [BAR_OPTIONS, GRID_OPTIONS, STEP_MODE] {
+        assert!(initial.iter().any(|key| key == id));
+    }
+    for id in [
+        EDIT_MODE,
+        "notes-step-insert",
+        "notes-grid-240",
+        "notes-new-bars-4",
+    ] {
+        assert!(!initial.iter().any(|key| key == id));
+    }
+    let grid = rect(&rt, "notes-grid");
+    let lane = rect(&rt, "notes-velocity-lane");
+    rt.click(&cell_key(&rt.state, 64, 240));
+    rt.frame(0.016);
+    let selected = buttons(&rt);
+    assert!(!selected.iter().any(|k| k == "notes-edit-1"));
+    assert_eq!(rect(&rt, "notes-grid"), grid);
+    let toggle = rect(&rt, EDIT_MODE);
+    rt.click(EDIT_MODE);
+    rt.frame(0.016);
+    let expanded = buttons(&rt);
+    assert!(expanded.len() >= selected.len() + 14);
+    assert!(expanded.iter().any(|k| k == "notes-edit-1"));
+    assert_eq!(rect(&rt, EDIT_MODE), toggle);
+    assert!((grid[3] - rect(&rt, "notes-grid")[3] - 36.).abs() < 1.);
+    let row = rect(&rt, "notes-edit-1");
+    let brush = rect(&rt, "notes-velocity-lane");
+    assert!(brush[1] + brush[3] <= row[1] && row[1] + row[3] <= toggle[1]);
+    rt.click(EDIT_MODE);
+    rt.frame(0.016);
+    assert_eq!(buttons(&rt), selected);
+    assert_eq!(rect(&rt, "notes-grid"), grid);
+    assert_eq!(rect(&rt, "notes-velocity-lane"), lane);
+    assert_eq!(batch::indices(&rt.state, current(&rt.state).unwrap()), [0]);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn roll_disclosures_step_preview_is_optional_and_retains_keyboard_pickup() -> anyhow::Result<()> {
+    use super::{EDIT_MODE, STEP_MODE, current, selected_note_index};
+    use rune::Key;
+
+    let mut rt = studio_runtime_sized(1024., 425.)?;
+    rt.window_focus(true);
+    rt.frame(0.);
+    rt.frame(0.016);
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let grid = rt.presented("notes-grid").unwrap().0;
+    rt.update(|_, tx| tx.focus("notes-grid", true));
+    rt.frame(0.016);
+    key(&mut rt, Key::Home);
+    key(&mut rt, Key::Text("p".into()));
+    assert_eq!(rt.state.notes.step_key, Some(64));
+    assert_eq!(rt.state.notes.new_velocity, Some(87));
+    let check = |rt: &Runtime<Studio>, open| {
+        for id in ["notes-step-insert", "notes-step-cursor", "notes-step-ghost"] {
+            let live = rt
+                .elements()
+                .iter()
+                .any(|e| !e.exiting && e.key.as_deref() == Some(id));
+            assert_eq!(live, open, "{id}");
+        }
+        assert_eq!(rt.presented("notes-grid").unwrap().0, grid);
+        assert_eq!(
+            selected_note_index(&rt.state, current(&rt.state).unwrap()),
+            Some(0)
+        );
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    };
+    check(&rt, false);
+    rt.click(STEP_MODE);
+    rt.frame(0.016);
+    rt.settle_all();
+    rt.frame(0.016);
+    check(&rt, true);
+    assert_eq!(rt.presented_focus_key(), Some("notes-toolbar"));
+    key(&mut rt, Key::Enter);
+    check(&rt, false);
+    key(&mut rt, Key::Right);
+    assert_eq!(rt.state.notes.toolbar_cursor.as_deref(), Some(EDIT_MODE));
+    key(&mut rt, Key::Left);
+    key(&mut rt, Key::Enter);
+    check(&rt, true);
+    key(&mut rt, Key::Down);
+    assert_eq!(rt.presented_focus_key(), Some("notes-grid"));
+    Ok(())
+}
+
+#[test]
+fn roll_disclosures_short_dock_paints_velocity_without_expanding_tools() -> anyhow::Result<()> {
+    use super::{Controller, current, selected_note_index};
+
+    let mut rt = studio_runtime_sized(640., 230.)?;
+    rt.window_focus(true);
+    rt.frame(0.);
+    rt.update(|_, tx| tx.focus("notes-grid", true));
+    rt.frame(0.016);
+    key(&mut rt, rune::Key::Home);
+    let before = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let mut expected = Controller::midi_grid(current(&rt.state).unwrap())?.notes;
+    assert_eq!((expected[0].start, expected[0].velocity), (240, 87));
+    let [left, top, width, height] = rt.presented("notes-velocity-lane").unwrap().0;
+    let x = left + width * 1.5 / 64.;
+    rt.pointer_down(x, top + height * 0.25);
+    rt.frame(0.016);
+    rt.pointer_move(x, top + height * 0.75);
+    rt.frame(0.016);
+    assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+    rt.pointer_up(x, top + height * 0.75);
+    rt.frame(0.016);
+    expected[0].velocity = 32;
+    let clip = current(&rt.state).unwrap();
+    assert_eq!(Controller::midi_grid(clip)?.notes, expected);
+    assert_eq!(selected_note_index(&rt.state, clip), Some(0));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    assert!(!rt.state.notes.edits_open);
     Ok(())
 }
 
@@ -306,7 +459,7 @@ fn toolbar_model_matches_rendered_tree_at_every_tier() -> anyhow::Result<()> {
         assert_eq!(
             rt.state.notes.toolbar_cursor.as_deref(),
             Some(if w < 850. {
-                "notes-new-bars-1"
+                super::BAR_OPTIONS
             } else {
                 "notes-export"
             })
@@ -330,7 +483,7 @@ fn slim_layout_geometry_has_no_collisions() -> anyhow::Result<()> {
         (740., 520., true),
         (860., 330., true),
         (740., 330., true),
-        (640., 230., false),
+        (640., 230., true),
         (640., 133., false),
     ] {
         let mut rt = studio_runtime_sized(w, h)?;

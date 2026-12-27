@@ -295,7 +295,7 @@ pub(super) fn shortcut(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> b
 
 pub(super) fn trigger(t: Tokens) -> El {
     route_text_button("mix-nav-open".into(), "Browse mixer channels (B)".into(),
-        "Bank  B", false, [70., 22.],
+        "Bank  B", false, [70., 24.],
         "Browse channels, returns and master. B opens from the mixer; arrows navigate and fold groups.".into(), t)
         .focusable(false).on_press(open)
 }

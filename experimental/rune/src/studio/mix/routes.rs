@@ -38,7 +38,7 @@ impl Owner {
                 == Some(MixerStrip::Track(self.track))
     }
 
-    fn open_badge(self, s: &mut Studio, tx: &mut Tx) {
+    fn open_strip(self, s: &mut Studio, row: MixerControlRow, tx: &mut Tx) {
         // A fold changes order without changing the document. Never install a
         // hidden cursor and let open() fall back to an unrelated selection.
         let strip = MixerStrip::Track(self.track);
@@ -49,7 +49,7 @@ impl Owner {
             return;
         }
         s.mix.cursor = Some(strip);
-        s.mix.control_row = MixerControlRow::Select;
+        s.mix.control_row = row;
         s.mix.control_column = 0;
         open(s, tx);
     }
@@ -151,10 +151,9 @@ pub(super) fn badge(
             owner.session, owner.revision
         ))
         .size(28., 24.)
-        .child(
-            t.interactive_roving(face)
-                .on_press(move |s: &mut Studio, tx: &mut Tx| owner.open_badge(s, tx)),
-        ),
+        .child(bank_child(t.interactive_roving(face)).on_press(
+            move |s: &mut Studio, tx: &mut Tx| owner.open_strip(s, MixerControlRow::Select, tx),
+        )),
     )
 }
 
@@ -169,6 +168,7 @@ pub(super) fn trigger(
     let name = identity(s, strip);
     let count = strip.sends.len();
     let index = selected_send(s, strip);
+    let connected = count > 0 || bank.incoming.contains_key(&strip.track);
     let summary = if let Some(&slot) = strip.sends.get(index) {
         let noun = if count == 1 { "send" } else { "sends" };
         let incoming = bank
@@ -187,33 +187,26 @@ pub(super) fn trigger(
     };
     let label = format!("Open sends and returns (R) · {name} · {summary}");
     let (action, name_x) = if width >= 258. {
-        ("Sends & returns   R", 140.)
+        ("Sends & returns · R", 132.)
     } else {
-        ("Sends   R", 78.)
+        ("Sends · R", 78.)
     };
     let stacked = width < 176.;
-    let mut button = el()
-        .key("mix-route-open")
-        .role("button")
+    let mut button = console::action_surface("mix-route-open", width, t)
         .label(label.clone())
         .help(label)
-        .size(width, 32.)
-        .radius(4.)
-        .fill(t.raised)
-        .border(1., t.accent.alpha(0.5))
-        .hover_fill(t.accent.alpha(0.16))
         .child(
             text(action)
                 .key("mix-route-action")
-                .font(LABEL)
-                .color(t.accent)
-                .absolute(7., 0.),
+                .font(CAPTION)
+                .color(t.text)
+                .absolute(8., 0.),
         )
         .child(
             text(name.clone())
                 .key("mix-route-channel")
-                .font(LABEL)
-                .color(t.text)
+                .font(CAPTION)
+                .color(t.secondary)
                 .w(width - if stacked { 14. } else { name_x + 7. })
                 .truncate_fade()
                 .help_when_truncated(name)
@@ -227,10 +220,10 @@ pub(super) fn trigger(
             text(summary)
                 .key("mix-route-summary")
                 .font(CAPTION)
-                .color(t.text)
-                .w(width - 14.)
+                .color(if connected { t.text } else { t.secondary })
+                .w(width - 16.)
                 .truncate_fade()
-                .absolute(7., 16.),
+                .absolute(8., 16.),
         );
     }
     t.interactive_roving(button)
@@ -240,6 +233,10 @@ pub(super) fn trigger(
                 open(s, tx);
             }
         })
+}
+
+pub(super) fn first_send(s: &mut Studio, strip: &RoutingStrip, tx: &mut Tx) {
+    Owner::new(s, strip).open_strip(s, MixerControlRow::SendControl, tx);
 }
 
 pub(super) fn open(s: &mut Studio, tx: &mut Tx) {
@@ -275,7 +272,7 @@ fn present(s: &mut Studio, mut owner: Owner, key: String, tx: &mut Tx) {
     s.mix.route_generation = s.mix.route_generation.wrapping_add(1);
     owner.generation = s.mix.route_generation;
     open_routing_popup(s, RoutingPopup::Routes(owner), tx);
-    tx.focus(key.clone(), false);
+    tx.focus(key.clone(), true);
     tx.scroll_into_view_in("mix-route-scroll", key);
 }
 
@@ -349,6 +346,7 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
         owner.session, owner.revision, owner.track, owner.generation
     ));
     let mut y = 0.;
+    let mut keys = Vec::new();
     if track_label(&strip.destinations, owner.track).is_some()
         || bank.incoming.contains_key(&owner.track)
     {
@@ -359,8 +357,10 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
     if !owner.picking {
         for (i, &slot) in strip.sends.iter().enumerate() {
             let label = format!("{}. {}", i + 1, destination(s, strip, slot));
+            let key = format!("mix-route-edit-{i}");
+            keys.push(key.clone());
             let face = el()
-                .key(format!("mix-route-edit-{i}"))
+                .key(key)
                 .role("button")
                 .label(format!("Edit send {label}"))
                 .help(format!(
@@ -375,7 +375,7 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
                 .child(
                     text(label)
                         .key(format!("mix-route-slot-{i}"))
-                        .font(CAPTION)
+                        .font(LABEL)
                         .color(t.text)
                         .w(inner - 12.)
                         .truncate_fade()
@@ -392,6 +392,7 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
         let index = strip.sends.len();
         if index < v2::MAX_SENDS {
             if !strip.destinations.is_empty() {
+                keys.push("mix-route-add".into());
                 body = body.child(
                     route_action(
                         "mix-route-add".into(),
@@ -432,9 +433,11 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
                     format!("New {effect} return")
                 };
                 let help = "Creates a 100% wet return now. Review the post-fader send at -12 dB next. Cancelling the send leaves the new return unconnected.";
+                let key = format!("mix-route-{key}");
+                keys.push(key.clone());
                 body = body.child(
                     route_action(
-                        format!("mix-route-{key}"),
+                        key,
                         format!("Create a new {effect} return, then review the send from {name}"),
                         &label,
                         [half, 24.],
@@ -459,6 +462,7 @@ pub(super) fn popup(s: &Studio, owner: Owner, w: f32, h: f32, t: Tokens) -> El {
         }
     }
     let height = (y + 40.).min((h - 12.).max(42.));
+    let body = picker_keys(body, "mix-route-scroll", keys);
     popup_frame(width, height, format!("Routes · {title}"), t)
         .child(
             text(title.clone())

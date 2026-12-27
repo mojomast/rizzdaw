@@ -8,10 +8,17 @@ use rune::{Anim, Color, Curve, Easing, El, Shape, TextStyle, canvas, el, text};
 
 #[path = "arrange_mix.rs"]
 pub(crate) mod arrange_mix;
+#[path = "art/channel.rs"]
+pub(crate) mod channel;
+#[path = "art/components.rs"]
+mod components;
 #[path = "art/envelopes.rs"]
 mod envelopes;
 #[path = "art/fade.rs"]
 mod fade;
+#[path = "art/home.rs"]
+mod home;
+pub(crate) use home::{AUTO_COLOUR, LaneHeight, lane_colour};
 #[path = "art/theme.rs"]
 pub(crate) mod theme;
 
@@ -85,10 +92,23 @@ pub struct Palette {
     style: Style,
 }
 
-/// Shared by the header and the non-modal menu's outside-press handler.
+// Give Settings a full label at the compact breakpoint. Only the project
+// name yields space; the header and the menu must agree on Stop's hit box.
+fn transport_shift(w: f32, u: f32) -> f32 {
+    if w < 1000. * u {
+        0.
+    } else {
+        (1056. - w / u).max(0.)
+    }
+}
+
 pub(super) fn stop_bounds(w: f32, u: f32) -> [f32; 4] {
-    let x = if w < 1000. * u { 251. } else { 601. };
-    [x * u, 44. * u, (x + 58.) * u, 72. * u]
+    let x = if w < 1000. * u {
+        252.
+    } else {
+        602. - transport_shift(w, u)
+    };
+    [x * u, 44. * u, (x + 32.) * u, 72. * u]
 }
 
 fn tint(track: &Track) -> Color {
@@ -406,6 +426,7 @@ fn arrangement_entries(s: &Studio) -> Vec<ctxmenu::Entry> {
                 Menu::separator(),
                 split,
             ];
+            entries.splice(4..4, crate::sampler::arrangement::entries(s));
             if let Some(p) = preview {
                 for (key, cut) in p.choices() {
                     if let Some(cut) = cut {
@@ -445,12 +466,6 @@ fn arrangement_entries(s: &Studio) -> Vec<ctxmenu::Entry> {
                     editable && multi,
                 ),
                 Menu::item("ctx-clip-loop", "Loop clip", "", editable),
-                Menu::item(
-                    "ctx-clip-slice",
-                    "Slice audio",
-                    "",
-                    !multi && s.page == crate::Page::Arrange,
-                ),
             ]);
             if let Some(ov) = overlap {
                 let length = ov.end - ov.start;
@@ -629,7 +644,8 @@ fn arrangement_execute(s: &mut Studio, _tx: &mut rune::Tx, key: &str, target: &c
         },
         "ctx-clip-consolidate" => super::bounce::consolidate(s),
         "ctx-clip-loop" => s.apply_action("loop-clip"),
-        "ctx-clip-slice" => crate::timeline_tools::show(s, crate::timeline_tools::Tool::Sampler),
+        ctxmenu::OPEN_SAMPLE => crate::sampler::arrangement::open_selected(s, _tx),
+        ctxmenu::SLICE_PADS => crate::sampler::arrangement::slice_to_pads(s, _tx),
         "ctx-clip-crossfade" => super::comp::crossfade(s),
         "ctx-clip-start-earlier" => s.apply_action("start-earlier"),
         "ctx-clip-start-later" => s.apply_action("start-later"),
@@ -681,6 +697,9 @@ fn open_clip_menu(
     clip: rizz_core::ClipId,
     anchor: [f32; 2],
 ) {
+    if !crate::sampler::arrangement::can_target(s, row, index, clip) {
+        return;
+    }
     if s.edit.group.len() > 1 && s.edit.group.contains(&clip) {
         s.track = row;
         s.clip = index;
@@ -730,34 +749,7 @@ impl Palette {
         active: bool,
         action: impl Fn(&mut Studio) + 'static,
     ) -> El {
-        let u = self.scale;
-        el().key(key.to_owned())
-            .size(width * u, 28. * u)
-            .center()
-            .radius(if self.style == Style::Minimal {
-                0.
-            } else {
-                4. * u
-            })
-            .role("button")
-            .label(name.to_owned())
-            .focusable(true)
-            .focus_ring(2., 1., self.accent)
-            .fill(if active { self.accent } else { self.grid })
-            .hover_motion(hover_enter(), hover_exit())
-            .hover_fill(if active {
-                self.ink
-            } else {
-                self.control_hover()
-            })
-            .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
-                let before = (s.first, s.zoom, s.left);
-                action(s);
-                if before != (s.first, s.zoom, s.left) {
-                    tx.instant();
-                }
-            })
-            .child(self.label(name, 12., 650., if active { self.bg } else { self.ink }))
+        self.text_button(key, name, width, active, true, action)
     }
 
     pub fn header(&self, s: &Studio, w: f32) -> El {
@@ -792,6 +784,7 @@ impl Palette {
         // Identity text hides, and the cluster slides
         // left into the freed space, ending ahead of w-158 at the floor.
         let narrow = w < 1000. * u;
+        let shift = transport_shift(w, u);
         if !narrow {
             let source = s.song.ctl.source();
             let file = source.file_name().unwrap_or_default().to_string_lossy();
@@ -807,7 +800,7 @@ impl Palette {
                 .child(
                     self.label(file, 16., 600., self.ink)
                         .key("transport-project-file")
-                        .size(198. * u, 21. * u)
+                        .size((198. - shift) * u, 21. * u)
                         .truncate_middle()
                         .help(help.clone())
                         .absolute(180. * u, if show_title { 40. * u } else { 48. * u }),
@@ -816,40 +809,98 @@ impl Palette {
                 head = head.child(
                     self.label(format!("Title: {title}"), 11., 500., self.dim)
                         .key("transport-project-title")
-                        .size(198. * u, 15. * u)
+                        .size((198. - shift) * u, 15. * u)
                         .truncate()
                         .help(help)
                         .absolute(180. * u, 61. * u),
                 );
             }
         }
-        let tempo_x = if narrow { 54. } else { 390. };
+        let tempo_x = if narrow { 54. } else { 390. - shift };
+        let (home_x, pos_x) = if narrow {
+            (180., 330.)
+        } else {
+            (530. - shift, 680. - shift)
+        };
+        let show_position = w >= 620. * u;
+        // On compact screens the beat marks sit under tempo, leaving both
+        // stereo channels directly below the position and master peak.
+        let stacked = w <= 1170. * u;
+        let (meter_x, meter_width) = if stacked {
+            (pos_x * u, 117. * u)
+        } else {
+            (810. * u, (w - 1110. * u).min(208. * u))
+        };
+        let group_end = if !stacked {
+            meter_x + meter_width + 8. * u
+        } else if show_position {
+            (pos_x + 125.) * u
+        } else {
+            (home_x + 146.) * u
+        };
+        // A single backing plate groups the clock, transport and live
+        // readouts. Keep every button in the menu's window coordinates.
+        let group_x = (tempo_x - 5.) * u;
         head = head.child(
-            self.label(
-                format!("{:.1} BPM    /    4/4", s.song.doc().tempo().get()),
-                13.,
-                650.,
-                self.accent,
-            )
-            .key("tempo-readout")
-            // The entry replaces the +/- buttons, not this label. A
-            // second down here must not blur (and discard) the draft.
-            .preserve_focus_on_press(s.edit.tempo_entry.is_some())
-            .on_press(|s: &mut Studio, tx: &mut rune::Tx| {
-                if let Some(entry) = &mut s.edit.tempo_entry {
-                    if entry.preedit().is_none() {
-                        entry.set_selection(0, entry.text.len());
-                    }
-                } else {
-                    super::edit::begin_tempo(s, tx);
-                }
-                // An already mounted input won't run on_mount again.
-                tx.focus("tempo-entry", false);
-            })
-            .help("Click to enter a tempo in beats per minute")
-            .absolute(tempo_x * u, 50. * u),
+            el().key("transport-group")
+                .size(group_end - group_x, 40. * u)
+                .absolute(group_x, 38. * u)
+                .radius(8. * u)
+                .fill(self.panel)
+                .border(
+                    1.,
+                    if s.performance_take.recording() || s.record.capturing() {
+                        self.record_ink()
+                    } else if s.playing {
+                        self.accent
+                    } else {
+                        self.grid
+                    },
+                )
+                .a11y_hidden(),
         );
-        let (play_x, pos_x) = if narrow { (180., 321.) } else { (530., 671.) };
+        let tempo_w = (home_x - tempo_x - 8.) * u;
+        head = head.child(
+            el().key("tempo-readout")
+                .size(tempo_w, 28. * u)
+                .radius(4. * u)
+                .hover_fill(self.control_hover())
+                .label(format!("{:.1} BPM · 4/4", s.song.doc().tempo().get()))
+                .child(
+                    self.label(
+                        format!("{:.1} BPM", s.song.doc().tempo().get()),
+                        14.,
+                        700.,
+                        self.accent,
+                    )
+                    .absolute(4. * u, 5. * u),
+                )
+                .child(
+                    el().size(1., 16. * u)
+                        .fill(self.grid)
+                        .absolute(tempo_w - 33. * u, 6. * u),
+                )
+                .child(
+                    self.label("4/4", 13., 650., self.ink)
+                        .absolute(tempo_w - 26. * u, 6. * u),
+                )
+                // The entry replaces the +/- buttons, not this label. A
+                // second down here must not blur (and discard) the draft.
+                .preserve_focus_on_press(s.edit.tempo_entry.is_some())
+                .on_press(|s: &mut Studio, tx: &mut rune::Tx| {
+                    if let Some(entry) = &mut s.edit.tempo_entry {
+                        if entry.preedit().is_none() {
+                            entry.set_selection(0, entry.text.len());
+                        }
+                    } else {
+                        super::edit::begin_tempo(s, tx);
+                    }
+                    // An already mounted input won't run on_mount again.
+                    tx.focus("tempo-entry", false);
+                })
+                .help("Click to enter a tempo in beats per minute")
+                .absolute(tempo_x * u, if stacked { 40. } else { 44. } * u),
+        );
         let [stop_x, stop_y, _, _] = stop_bounds(w, u);
         #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
         let preserve_grain_focus = s.preserve_grain_focus();
@@ -857,31 +908,53 @@ impl Palette {
         let preserve_grain_focus = false;
         head = head
             .child(
-                self.control(
+                self.transport_button("transport-home", "Return to start", "home", false, |s| {
+                    if s.performance_take.active()
+                        || s.record.active()
+                        || s.midiin.active()
+                        || s.automation.active()
+                    {
+                        s.notice = "Finish the take before moving to the start".into();
+                        return;
+                    }
+                    s.seek(0);
+                    if s.notice.is_empty() {
+                        s.left = 0.;
+                    }
+                })
+                .help("Return to bar 1 · Home")
+                .absolute(home_x * u, 44. * u),
+            )
+            .child(
+                self.transport_button_enabled(
                     "play",
                     if s.playing { "Pause" } else { "Play" },
-                    66.,
+                    "play",
                     s.playing,
+                    !s.performance_take.active() || s.playing,
                     Studio::toggle,
                 )
                 .preserve_focus_on_press(preserve_grain_focus)
-                .absolute(play_x * u, 44. * u),
+                .help("Play / Pause · Space")
+                .absolute((home_x + 36.) * u, 44. * u),
             )
             .child(
-                self.control("stop", "Stop", 58., false, |_| {})
+                self.transport_button("stop", "Stop", "stop", false, |_| {})
                     .on_press(|s: &mut Studio, tx: &mut rune::Tx| {
                         s.stop_from_ui(tx, std::time::Instant::now())
                     })
                     .preserve_focus_on_press(s.performance_take.recording() || preserve_grain_focus)
                     .press_on_down()
                     .absolute(stop_x, stop_y),
-            );
-        if !narrow || w >= 620. * u {
+            )
+            .child(self.record_button(s).absolute((home_x + 108.) * u, 44. * u));
+        if show_position {
             s.beat_spacing.set(30. * u);
             s.sync_beat_marker();
             let mut beats = el()
+                .key("transport-beats")
                 .size(120. * u, 4. * u)
-                .absolute(pos_x * u, 69. * u)
+                .absolute(if stacked { tempo_x } else { pos_x } * u, 69. * u)
                 .a11y_hidden();
             for i in 0..4 {
                 beats = beats.child(
@@ -891,32 +964,143 @@ impl Palette {
                         .absolute(30. * i as f32 * u, 0.),
                 );
             }
-            head = head.child(
-                beats.child(
-                    el().size(27. * u, 4. * u)
-                        .radius(2. * u)
+            let marker = el().size(27. * u, 4. * u).radius(2. * u);
+            let (marker, position) = if let Some(take) =
+                s.performance_take.progress().filter(|p| p.recording)
+            {
+                let (bar, beat) = take.take_bar_beat();
+                (
+                        marker
+                            .key("transport-take-beat")
+                            .absolute((beat - 1) as f32 * 30. * u, 0.)
+                            .fill(self.record_ink()),
+                        self.label(
+                            format!("Take {bar:02}.{beat} · REC"),
+                            12.,
+                            700.,
+                            self.record_ink(),
+                        )
+                        .help(format!(
+                            "Take bar {bar}, beat {beat}. Timed by the app, independent of playback. Starts at {}",
+                            crate::record::location(take.start)
+                        )),
+                    )
+            } else if s.performance_take.active() {
+                let beat = s.position.max(0) / rizz_core::PPQ;
+                (
+                    marker
                         .absolute(0., 0.)
                         .fill(self.accent)
                         .live_offset(&s.beat_marker),
-                ),
-            );
-            head = head.child(
-                self.label("001.1    /    – dB", 13., 700., self.ink)
+                    self.label(
+                        format!("Project {:03}.{}", beat / 4 + 1, beat % 4 + 1),
+                        13.,
+                        700.,
+                        self.ink,
+                    )
+                    .help("Project playhead · the review strip shows the recorded take"),
+                )
+            } else {
+                (
+                    marker
+                        .absolute(0., 0.)
+                        .fill(self.accent)
+                        .live_offset(&s.beat_marker),
+                    self.label("001.1    /    – dB", 13., 700., self.ink)
+                        .live_text(&s.readout)
+                        .help("Bar and beat / stereo master peak. The four marks follow the beat."),
+                )
+            };
+            head = head.child(beats.child(marker)).child(
+                position
                     .key("transport-position")
-                    .size(125. * u, 20. * u)
-                    .live_text(&s.readout)
-                    .help("Bar and beat / stereo master peak. The four marks follow the beat.")
-                    .absolute(pos_x * u, 45. * u),
+                    .size(125. * u, 18. * u)
+                    .absolute(pos_x * u, if stacked { 40. } else { 45. } * u),
             );
         }
-        let meter_width = (w - 980. * u).clamp(0., 230. * u);
-        s.meter_width.set(meter_width);
-        if meter_width > 60. * u {
+        if w >= 1000. * u || (narrow && w >= 770. * u) {
+            let tight = !narrow && w < 1100. * u;
+            let button_w = if tight { 78. } else { 112. };
+            let label = if tight { "Settings" } else { "Audio settings" };
+            let offline = s.lost || s.null;
+            let face = match (offline, tight) {
+                (true, true) => "Audio…",
+                (true, false) => "Set up audio",
+                _ => label,
+            };
+            let mut output = self
+                .control(
+                    "transport-output",
+                    if offline { "" } else { face },
+                    button_w,
+                    false,
+                    |s| s.switch(crate::Page::Settings),
+                )
+                .label(label)
+                .press_on_return()
+                .absolute(w - (166. + button_w) * u, 44. * u);
+            if offline {
+                let ink = if s.lost {
+                    self.tokens.danger
+                } else {
+                    self.tokens.warning
+                };
+                output = output
+                    .px(0.)
+                    .border(1., ink)
+                    .child(
+                        rune::row()
+                            .size(button_w * u, 28. * u)
+                            .absolute(0., 0.)
+                            .center()
+                            .gap(5. * u)
+                            .child(self.offline_speaker(ink))
+                            .child(
+                                self.label(face, 13., 600., self.ink)
+                                    .key("transport-setup-label"),
+                            ),
+                    )
+                    .help(if s.lost {
+                        "Output lost · open Settings → Retry output"
+                    } else {
+                        "Output off · open Settings → Retry output"
+                    });
+            } else {
+                output = output.help("Audio settings · choose the output device");
+            }
+            head = head.child(output);
+        }
+        s.meter_width
+            .set(if show_position { meter_width } else { 0. });
+        if show_position {
+            let scale = meter_width >= 150. * u;
+            if scale {
+                for (label, db, inset) in [
+                    ("−60", 60., 0.),
+                    ("−36", 36., 9.),
+                    ("−12", 12., 9.),
+                    ("0", 0., 6.),
+                ] {
+                    head = head.child(
+                        self.label(label, 10., 600., self.dim)
+                            .absolute(meter_x - inset * u + meter_width * (1. - db / 60.), 61. * u)
+                            .a11y_hidden(),
+                    );
+                }
+            }
+            let top = if stacked {
+                60.
+            } else if scale {
+                45.
+            } else {
+                50.
+            };
             for (side, level) in s.master.iter().enumerate() {
-                let y = (50. + 9. * side as f32) * u;
+                let y = (top + 8. * side as f32) * u;
                 let mut meter = el()
+                    .key(["transport-meter-l", "transport-meter-r"][side])
                     .size(meter_width, 5. * u)
-                    .absolute(800. * u, y)
+                    .absolute(meter_x, y)
                     .fill(self.grid)
                     .clip_soft(1.);
                 if s.playing || crate::forge::monitor_live(s) {
@@ -935,7 +1119,7 @@ impl Palette {
                 for db in [12., 6., 3.] {
                     head = head.child(
                         el().size(1., 5. * u)
-                            .absolute(800. * u + meter_width * (1. - db / 60.), y)
+                            .absolute(meter_x + meter_width * (1. - db / 60.), y)
                             .fill(self.bg),
                     );
                 }
@@ -954,13 +1138,18 @@ impl Palette {
         let timeline = matches!(s.page, super::Page::Arrange | super::Page::Edit);
         if timeline {
             let arrange = s.page == super::Page::Arrange;
+            let overview = s.zoom > 1 && !s.settings.hide_overview;
+            let height_button = arrange && w >= 900. * u;
+            // Yield the bar count before covering either interactive target.
+            let tight = height_button && overview && w < 980. * u;
+            let height_x = if tight { 324. } else { 444. } * u;
             if arrange && w >= 640. * u {
                 strip = strip.child(
                     self.control(
                         "record-here",
-                        "Record here",
+                        "Audio take",
                         88.,
-                        true,
+                        s.record.active(),
                         crate::record::open_here,
                     )
                     // The Record page already has a navigation stop and Alt+4.
@@ -973,35 +1162,53 @@ impl Palette {
             strip = strip
                 .child(
                     self.control("tracks-up", "Up", 46., false, |s| s.scroll(-1))
+                        .label("Scroll tracks up")
+                        .help("Scroll up one track")
                         .absolute(116. * u, 4. * u),
                 )
                 .child(
                     self.control("tracks-down", "Down", 56., false, |s| s.scroll(1))
+                        .label("Scroll tracks down")
+                        .help("Scroll down one track")
                         .absolute(168. * u, 4. * u),
                 );
-            if w >= (if arrange { 780. } else { 700. }) * u {
+            if height_button {
+                strip = strip.child(s.lane_height.button(self).absolute(height_x, 4. * u));
+            }
+            if !tight && w >= (if arrange { 780. } else { 700. }) * u {
                 strip = strip.child(
                     self.label(
-                        format!("{} bars   /   {}x", (s.song.end / BAR) as u32, s.zoom),
+                        format!(
+                            "{} {}   /   {}×",
+                            (s.song.end / BAR) as u32,
+                            if (s.song.end / BAR) as u32 == 1 {
+                                "bar"
+                            } else {
+                                "bars"
+                            },
+                            s.zoom
+                        ),
                         12.,
                         550.,
                         self.dim,
                     )
+                    .w(if arrange && !height_button { 86. } else { 108. } * u)
+                    .truncate()
                     .absolute(if arrange { 330. } else { 252. } * u, 10. * u),
                 );
             }
             strip = strip
                 .child(
-                    self.control("zoom-out", "Zoom out", 87., false, |s| {
+                    self.text_button("zoom-out", "Zoom out", 87., false, s.zoom != 1, |s| {
                         s.zoom_at(false, None)
                     })
-                    .disabled(s.zoom == 1)
                     .absolute(w - 320. * u, 4. * u),
                 )
                 .child(
-                    self.control("zoom-in", "Zoom in", 80., false, |s| s.zoom_at(true, None))
-                        .disabled(s.zoom == 256)
-                        .absolute(w - 228. * u, 4. * u),
+                    self.text_button("zoom-in", "Zoom in", 80., false, s.zoom != 256, |s| {
+                        s.zoom_at(true, None)
+                    })
+                    .absolute(w - 228. * u, 4. * u),
                 )
                 .child(
                     self.control(
@@ -1017,6 +1224,17 @@ impl Palette {
                     )
                     .absolute(w - 143. * u, 4. * u),
                 );
+            if overview {
+                let start = if height_button {
+                    height_x + 136. * u
+                } else {
+                    420. * u
+                };
+                let width = w - 328. * u - start;
+                if width >= 72. * u {
+                    strip = strip.child(self.navigator(s, width).absolute(start, 4. * u));
+                }
+            }
         } else {
             if let Some(track) = s.song.doc().tracks().get(s.track) {
                 let frozen = rizz_engine::freeze::is_frozen(track);
@@ -1063,12 +1281,6 @@ impl Palette {
                 .label("Return to arrangement; while dragging a browser file, hover here then drop on a track")
                 .absolute(w - 143. * u, 4. * u),
             );
-        }
-        if timeline && s.zoom > 1 && !s.settings.hide_overview {
-            let width = w - 748. * u;
-            if width >= 72. * u {
-                strip = strip.child(self.navigator(s, width).absolute(420. * u, 4. * u));
-            }
         }
         head.child(strip)
     }
@@ -1218,9 +1430,14 @@ impl Palette {
         let left = s.left;
         let ppt = width / len;
         let ruler = 30. * u;
-        let rh = ((h - ruler) / tracks.len().max(1) as f32).clamp(38. * u, 100. * u);
+        let rh = s.lane_height.points(h - ruler, tracks.len(), u);
         let count = ((h - ruler) / rh + 0.001).floor().max(1.) as usize;
-        let first = s.first.min(tracks.len().saturating_sub(count));
+        let mut first = s.first.min(tracks.len().saturating_sub(count));
+        let take = s.performance_take.progress();
+        if let Some(owner) = take.and_then(|take| tracks.iter().position(|t| t.id() == take.track))
+        {
+            first = first.min(owner).max((owner + 1).saturating_sub(count));
+        }
         s.visible_rows.set(count);
         let drop_metrics = ArrangementDropMetrics {
             sidebar: x,
@@ -1239,9 +1456,14 @@ impl Palette {
             .label("Arrangement: arrows select clips and tracks; Enter seeks to selection; Ctrl+Left and Ctrl+Right seek between clip edges")
             .focusable(true)
             .on_mount(|_: &mut Studio, tx| {
-                // Opening a Compose tool from a standalone page mounts Arrange
-                // in the same commit that already focused the requested tab.
-                if !tx.focus_within("compose-tabs") {
+                // Returning from a full page can mount the timeline in the
+                // same commit as an explicitly focused dock control.
+                if !tx.focus_within("compose-tabs")
+                    && !matches!(
+                        tx.focused(),
+                        Some("compose-forge" | "sounds-user-bank" | "notes-grid" | "sampler-midi-target")
+                    )
+                {
                     tx.focus("arrangement", false);
                 }
             })
@@ -1384,12 +1606,13 @@ impl Palette {
             .fill(self.bg)
             .accepts_payload(|s: &Studio, payload| {
                 matches!(s.page, super::Page::Arrange | super::Page::Edit)
+                    && !s.performance_take.active()
                     && (payload.is::<super::browser::BrowserFileDrag>()
                         || payload.is::<super::sampler::PadDrag>()
                         || payload.is::<super::browser::BrowserForgeDrag>())
             })
             .on_payload_hover(move |s: &mut Studio, hover, _tx: &mut rune::Tx| {
-                if hover.left() {
+                if hover.left() || s.performance_take.active() {
                     s.edit.file_drop = None;
                     #[cfg(feature = "workspace-experimental")]
                     clear_file_drop_overlay(s);
@@ -1611,6 +1834,7 @@ impl Palette {
         // retain audio, a handler or a shape across changes to the document.
         let mut waveforms = std::collections::HashMap::new();
         let mix = arrange_mix::Mix::new(&song.ctl);
+        s.lane_meters.begin_frame();
         for (row, (i, t)) in tracks
             .iter()
             .enumerate()
@@ -1619,7 +1843,7 @@ impl Palette {
             .enumerate()
         {
             let y = ruler + row as f32 * rh;
-            let color = tint(t);
+            let color = lane_colour(t, i);
             let chosen = i == s.track;
             let strips = envelopes::Strips::new(t, drop_metrics, u);
             // The envelope renderer deliberately lifts track colours for dark
@@ -1631,19 +1855,49 @@ impl Palette {
             };
             let header_h = rh - strips.label_height();
             let show_mix = header_h >= 38. * u;
+            let tall = header_h >= 53. * u;
+            let show_fx = show_mix && self.style != Style::Minimal;
+            let show_pan = tall && show_fx;
+            // Keep the name above the controls even in a 38-point row. FX
+            // moves up beside it only when pan needs the lower row. With
+            // automation labels there may only be room for one line.
+            let switches_x = x - if s.page == crate::Page::Arrange {
+                79.
+            } else {
+                53.
+            } * u;
+            let mid = header_h * 0.5;
+            let (name_y, controls_y, control_h) = if tall {
+                (mid - 22. * u, mid + u, 24. * u)
+            } else if show_mix {
+                (mid - 19. * u, mid - 2. * u, 20. * u)
+            } else {
+                (mid - 8. * u, mid - 10. * u, 20. * u)
+            };
+            let name_end = if !show_mix {
+                switches_x - 4. * u
+            } else if show_pan {
+                x - 42. * u
+            } else {
+                x - 4. * u
+            };
+            let track_id = t.id();
+            let session = s.session_id;
             let mut header = el()
                 .key(format!("track-{}", t.id()))
                 .absolute(0., y)
                 .size(x - 1., rh - 1.)
                 .role("button")
-                .label(t.name().to_owned())
+                .label(if chosen {
+                    format!("Selected track {:02} · {}", i + 1, t.name())
+                } else {
+                    format!("Track {:02} · {}", i + 1, t.name())
+                })
                 .focusable(false)
                 .focus_selected(chosen)
                 .focus_ring(2., -2., gutter.accent)
-                .fill(if chosen && gutter.theme.is_some() {
-                    gutter.tokens.raised
-                } else if chosen {
-                    gutter.panel.mix(color, 0.06)
+                .fill(if chosen {
+                    gutter.panel.mix(gutter.accent, 0.06)
                 } else {
                     gutter.panel
                 })
@@ -1666,48 +1920,146 @@ impl Palette {
                     );
                 })
                 .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
+                    if s.session_id != session
+                        || !s
+                            .song
+                            .doc()
+                            .tracks()
+                            .get(i)
+                            .is_some_and(|track| track.id() == track_id)
+                    {
+                        return;
+                    }
                     s.select_track(i);
+                    if tx.press_clicks() == 2
+                        && !s.performance_take.active()
+                        && !s.record.active()
+                        && !s.midiin.active()
+                        && !s.automation.active()
+                        && !crate::forge::pending(s)
+                    {
+                        s.switch(crate::Page::Tracks);
+                        if s.page == crate::Page::Tracks {
+                            crate::tracks::begin_rename(s, track_id);
+                        }
+                        return;
+                    }
                     tx.instant();
                     tx.focus("arrangement", false);
                 })
+                .help(format!(
+                    "{} · Select track · Double-click to rename or choose a colour",
+                    t.name()
+                ))
                 .child(el().size(3. * u, rh - 1.).fill(color).absolute(0., 0.))
                 .child(
-                    self.label(
-                        format!("{:02}", i + 1),
-                        11.,
-                        600.,
-                        if gutter.theme.is_some() {
-                            gutter.accent
-                        } else {
-                            color
-                        },
-                    )
-                    .absolute(12. * u, header_h * 0.5 - 7. * u),
+                    el().key(format!("lane-number-{track_id}"))
+                        .size(18. * u, 16. * u)
+                        .radius(4. * u)
+                        .center()
+                        .fill(if chosen { gutter.accent } else { gutter.bg })
+                        .absolute(10. * u, name_y)
+                        .child(gutter.label(
+                            format!("{:02}", i + 1),
+                            if i >= 99 { 9. } else { 11. },
+                            700.,
+                            if chosen {
+                                gutter.bg
+                            } else if gutter.theme.is_some() {
+                                gutter.accent
+                            } else {
+                                lift(color, 0.28)
+                            },
+                        )),
                 )
-                .child(mix.name(gutter, t).absolute(
-                    39. * u,
-                    header_h * 0.5 - if show_mix { 17. } else { 8. } * u,
-                ));
-            if show_mix {
-                header = header.child(
-                    self.label(
-                        format!("{:+.1} dB", t.volume_db().get()),
-                        11.,
-                        550.,
-                        if chosen { gutter.ink } else { gutter.dim },
-                    )
-                    .absolute(39. * u, header_h * 0.5 + 3. * u),
+                .child(
+                    mix.name(gutter, t)
+                        .size(name_end - 32. * u, 16. * u)
+                        .truncate()
+                        .absolute(32. * u, name_y),
                 );
+            if header_h >= 22. * u {
+                header = gutter.channel_switches(header, s, t, [switches_x, controls_y, control_h]);
             }
-            if show_mix && self.style != Style::Minimal && !t.devices().is_empty() {
+            if show_mix {
+                let left = if show_fx && !show_pan { 30. } else { 11. } * u;
+                let end = switches_x
+                    - if show_pan {
+                        45.
+                    } else if show_fx {
+                        32.
+                    } else {
+                        2.
+                    } * u;
                 header = header.child(
-                    self.label(
-                        format!("{:02} FX", t.devices().len()),
-                        10.,
-                        600.,
-                        gutter.dim,
-                    )
-                    .absolute(x - 51. * u, header_h * 0.5 + 3. * u),
+                    gutter
+                        .channel_value(s, t, false, [end - left, control_h])
+                        .absolute(left, controls_y),
+                );
+                if show_pan {
+                    header = header.child(
+                        gutter
+                            .channel_value(s, t, true, [39. * u, control_h])
+                            .absolute(switches_x - 42. * u, controls_y),
+                    );
+                }
+                header = header.child(gutter.lane_meter(s, track_id, header_h));
+            }
+            if show_fx {
+                let (fx_x, fx_y, fx_w) = if show_pan {
+                    (x - 38. * u, name_y - 2. * u, 34. * u)
+                } else {
+                    (switches_x - 30. * u, controls_y, 28. * u)
+                };
+                header = header.child(
+                    el().center()
+                        .radius(3. * u)
+                        .fill(gutter.bg)
+                        .hover_fill(gutter.control_hover())
+                        .child(gutter.label(
+                            if t.devices().is_empty() {
+                                "FX".to_owned()
+                            } else if t.devices().len() > 9 {
+                                "FX 9+".to_owned()
+                            } else {
+                                format!("FX {}", t.devices().len())
+                            },
+                            10.,
+                            700.,
+                            if t.devices().is_empty() {
+                                gutter.dim
+                            } else {
+                                gutter.accent
+                            },
+                        ))
+                        .key(format!("lane-fx-{}", t.id()))
+                        .role("button")
+                        .label(format!(
+                            "Effects for {} · {} devices",
+                            t.name(),
+                            t.devices().len()
+                        ))
+                        .help(format!("Select {} and open the device rack", t.name()))
+                        .focusable(true)
+                        .press_on_return()
+                        .focus_ring(2., -2., gutter.accent)
+                        .size(fx_w, 20. * u)
+                        .on_press(move |s: &mut Studio, _: &mut rune::Tx| {
+                            if s.session_id == session
+                                && s.song
+                                    .doc()
+                                    .tracks()
+                                    .get(i)
+                                    .is_some_and(|t| t.id() == track_id)
+                                && !s.performance_take.active()
+                                && !s.record.active()
+                                && !crate::forge::pending(s)
+                            {
+                                s.select_track(i);
+                                crate::bottom::select(s, crate::layout::BottomTab::Devices);
+                            }
+                        })
+                        .absolute(fx_x, fx_y),
                 );
             }
             body = body.child(header).child(
@@ -2348,6 +2700,39 @@ impl Palette {
                         .a11y_hidden(),
                 );
             }
+            if let Some(progress) = take.filter(|take| take.track == track_id) {
+                let start = (progress.start as f32 - left) * ppt;
+                let end = start + progress.ticks as f32 * ppt;
+                let a = start.max(0.);
+                let b = end.min(width);
+                if b > a && header_h > 8. * u {
+                    let height = header_h - 6. * u;
+                    let color = if progress.recording {
+                        self.record_ink()
+                    } else {
+                        self.accent
+                    };
+                    let mut shape = Shape::new().rect([0., 0., b - a, height], color.alpha(0.24));
+                    s.performance_take
+                        .for_each_gate(progress.ticks, |key, on, off| {
+                            let l = (start + on as f32 * ppt).max(a);
+                            let r = (start + off as f32 * ppt).max(l + u).min(b);
+                            if r > l {
+                                let row = (84. - key as f32).clamp(0., 48.) / 48.;
+                                shape = std::mem::take(&mut shape)
+                                    .rect([l - a, row * (height - 3. * u), r - l, 3. * u], color);
+                            }
+                        });
+                    body = body.child(
+                        canvas(shape.view_box(b - a, height))
+                            .key("arrange-midi-footprint")
+                            .size(b - a, height)
+                            .absolute(x + a, y + 3. * u)
+                            .border(1., color)
+                            .a11y_hidden(),
+                    );
+                }
+            }
             body = strips.draw(body, gutter, t, y);
         }
         for (n, &[gx, gy, gw, gh]) in s.edit.ghost.iter().flatten().enumerate() {
@@ -2525,6 +2910,15 @@ impl Palette {
             return panel;
         };
         let Some(c) = t.clips().get(s.clip) else {
+            if s.page == crate::Page::Arrange
+                && s.song
+                    .doc()
+                    .tracks()
+                    .iter()
+                    .all(|track| track.clips().is_empty())
+            {
+                return self.first_sound(s, panel, w, h);
+            }
             return panel.child(
                 self.label(format!("{}   /   No clips", t.name()), 16., 600., self.ink)
                     .absolute(20., 20.),
@@ -2548,8 +2942,8 @@ impl Palette {
         pitches.sort_unstable();
         pitches.dedup();
         let x = 267. * u;
-        let compact = h < 165. * u;
-        let show_fades = h >= 190. * u;
+        let compact = h < 190. * u;
+        let show_fades = h >= 154. * u;
         panel = panel.child(el().size(3. * u, h).fill(color).absolute(0., 0.));
         let name_y = if compact { 9. } else { 20. } * u;
         let clip = c.id();
@@ -2652,7 +3046,9 @@ impl Palette {
             // in explicitly labeled source units, distinct from the musical
             // bars above. It yields when the panel is too short for it to sit
             // clear of the rows.
-            let rows_bottom = if show_fades {
+            let rows_bottom = if show_fades && compact {
+                152.
+            } else if show_fades {
                 173.
             } else if compact {
                 118.
@@ -2842,7 +3238,9 @@ impl Palette {
             panel = panel.child(rowctl.absolute(161. * u, y));
         }
         if show_fades {
-            panel = panel.child(fade::row(self, s, c).absolute(14. * u, 145. * u));
+            panel = panel.child(
+                fade::row(self, s, c).absolute(14. * u, if compact { 124. } else { 145. } * u),
+            );
         }
         let area = w - x - 16. * u;
         let height = h - 30. * u;
@@ -3751,6 +4149,270 @@ mod tests {
             (1100., 620.),
             Env::new(true, 1.),
         ))
+    }
+
+    #[test]
+    fn compact_lane_height_and_mix_drags_preserve_selection_and_cancel() -> anyhow::Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut song = Score::load(&path, true)?;
+        song.ctl.add_track("Fifth")?;
+        song.ctl.add_track("Sixth")?;
+        song.reindex();
+        let mut rt = Runtime::new(
+            Studio::new(song),
+            crate::view,
+            (1024., 576.),
+            Env::new(true, 1.),
+        );
+        rt.window_focus(true);
+        rt.frame(0.);
+        let before = rt.state.song.doc().clone();
+        let selected = rt.state.track;
+        let id = before.tracks()[selected].id();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let volume = format!("lane-Volume-{id}");
+        let pan = format!("lane-Pan-{id}");
+        assert!(rt.find(&pan).is_none());
+        rt.click("lane-height");
+        rt.frame(0.25);
+        rt.settle_all();
+        assert!(rt.find(&pan).is_some());
+        for name in [&volume, &pan] {
+            let (x, y) = rt.find(name).unwrap();
+            rt.pointer_down(x, y);
+            rt.frame(0.016);
+            rt.pointer_move(x + 14., y);
+            rt.frame(0.016);
+            rt.cancel_pointer();
+            rt.frame(0.016);
+            assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+            assert_eq!(rt.state.track, selected);
+        }
+        let (x, y) = rt.find(&volume).unwrap();
+        rt.pointer_down(x, y);
+        rt.frame(0.016);
+        rt.pointer_move(x - 12., y);
+        rt.frame(0.016);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        rt.pointer_up(x - 12., y);
+        rt.frame(0.016);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+        let db = |doc: &rizz_core::Document| doc.track(id).unwrap().volume_db().get();
+        assert_eq!(db(rt.state.song.doc()), db(&before) - 3.);
+        assert!(rt.state.song.ctl.undo()?);
+        rt.click("lane-height");
+        rt.frame(0.25);
+        assert_eq!(rt.state.visible_rows.get(), 4);
+        assert_eq!(rt.state.track, selected);
+        Ok(())
+    }
+
+    #[test]
+    fn compact_lane_switches_address_their_own_track_and_keep_fades() -> anyhow::Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut song = Score::load(&path, true)?;
+        song.ctl.add_track("Fifth")?;
+        song.ctl.add_track("Sixth")?;
+        song.reindex();
+        let mut rt = Runtime::new(
+            Studio::new(song),
+            crate::view,
+            (1024., 576.),
+            Env::new(true, 1.),
+        );
+        rt.window_focus(true);
+        rt.frame(0.);
+        let id = rt.state.song.doc().tracks()[1].id();
+        let selected = rt.state.track;
+        let before = rt.state.song.doc().tracks()[1].mute();
+        for key in ["M", "S", "R"] {
+            assert!(rt.find(&format!("lane-{key}-{id}")).is_some());
+        }
+        let bounds = |part: &str| rt.presented(&format!("lane-{part}-{id}")).unwrap().0;
+        let [x, y, w, h] = rt.presented(&format!("track-{id}")).unwrap().0;
+        let mut edge = x;
+        for part in ["number", "Volume", "fx", "M", "S", "R"] {
+            let [l, t, a, b] = bounds(part);
+            assert!(
+                l >= edge && l + a <= x + w && t >= y && t + b <= y + h,
+                "{part} outside header"
+            );
+            edge = l + a;
+        }
+        let arm = format!("lane-R-{id}");
+        assert!(rt.elements().iter().any(|e| {
+            e.key.as_deref() == Some(&arm)
+                && e.label
+                    .as_deref()
+                    .is_some_and(|name| name.contains("Set up audio input"))
+        }));
+        assert!(rt.find("inspector-fade-in").is_some());
+        rt.click(&format!("lane-M-{id}"));
+        rt.frame(0.016);
+        assert_eq!(rt.state.track, selected);
+        assert_ne!(rt.state.song.doc().tracks()[1].mute(), before);
+        rt.click(&format!("lane-R-{id}"));
+        rt.frame(0.016);
+        assert_eq!(rt.state.track, 1);
+        assert!(rt.state.timeline.recording && !rt.state.record.active());
+        Ok(())
+    }
+
+    #[test]
+    fn arrangement_names_clear_the_mix_row_and_solo_lights_its_own_switch() -> anyhow::Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        for (window, compact) in [((1024., 576.), true), ((1440., 900.), false)] {
+            let mut song = Score::load(&path, true)?;
+            song.ctl.add_track("Fifth")?;
+            let id = song.ctl.add_track("Copper Kite Lead")?;
+            song.reindex();
+            let mut state = Studio::new(song);
+            state.style = Style::Precision;
+            state.first = state.song.doc().tracks().len() - 1;
+            let mut rt = Runtime::new(state, crate::view, window, Env::new(true, 1.));
+            rt.window_focus(true);
+            rt.frame(0.);
+            let elements = rt.elements();
+            let part = |key: &str| {
+                let key = format!("lane-{key}-{id}");
+                elements
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(key.as_str()))
+                    .unwrap()
+            };
+            let [x, y, width, height] = elements
+                .iter()
+                .find(|e| e.text.as_deref() == Some("Copper Kite Lead"))
+                .unwrap()
+                .rect;
+            let [_, row, _, target] = part("Volume").rect;
+            assert!(width >= if compact { 150. } else { 116. });
+            assert!(y + height <= row && target >= if compact { 20. } else { 24. });
+            if !compact {
+                assert!(x + width <= part("fx").rect[0]);
+            }
+            let secondary = if compact { "fx" } else { "Pan" };
+            let mut edge = 0.;
+            for key in ["Volume", secondary, "M", "S", "R"] {
+                let [left, top, w, h] = part(key).rect;
+                assert!(
+                    left >= edge && top == row && h == target,
+                    "{key} at {window:?}"
+                );
+                edge = left + w;
+            }
+            let selected = rt.state.track;
+            let solo = format!("lane-S-{id}");
+            rt.click(&solo);
+            rt.frame(0.016);
+            rt.settle_all();
+            assert_eq!(rt.state.track, selected);
+            assert!(rt.state.song.doc().track(id).unwrap().solo());
+            let lit = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(solo.as_str()))
+                .unwrap();
+            assert_ne!(lit.fill, part("S").fill);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn transport_settings_and_stop_fit_at_compact_breakpoints() -> anyhow::Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        for w in [
+            770., 900., 979., 980., 999., 1000., 1024., 1056., 1100., 1171., 1440.,
+        ] {
+            let mut state = Studio::new(Score::load(&path, true)?);
+            state.zoom = 2;
+            state.settings.hide_overview = false;
+            let mut rt = Runtime::new(
+                state,
+                |s: &Studio, cx: &mut Cx<Studio>| {
+                    let (width, height) = cx.window_size();
+                    Palette::new(s.style, width, height, 1.).header(s, width)
+                },
+                (w, 620.),
+                Env::new(true, 1.),
+            );
+            rt.frame(0.);
+            let rect = |key: &str| rt.presented(key).unwrap().0;
+            let [x, _, width, _] = rect("transport-output");
+            let pos = rect("transport-position");
+            assert!(pos[0] + pos[2] <= x && x + width <= w - 158., "{w}");
+            let [left, _, span, _] = rect("transport-group");
+            assert!(left <= rect("tempo-readout")[0] && left + span <= x, "{w}");
+            assert!(pos[0] + pos[2] <= left + span);
+            if w >= 900. {
+                let mut edge = 0.;
+                for key in ["record-here", "lane-height", "song-overview", "zoom-out"] {
+                    let [l, _, size, _] = rect(key);
+                    assert!(l >= edge, "{key} at {w}");
+                    edge = l + size;
+                }
+            }
+            let stop = rect("stop");
+            assert_eq!(stop, [stop_bounds(w, 1.)[0], 44., 32., 28.]);
+            assert!(rect("play")[0] + rect("play")[2] <= stop[0]);
+            assert!(rt.elements().iter().any(|e| {
+                e.key.as_deref() == Some("transport-output")
+                    && matches!(e.label.as_deref(), Some("Settings" | "Audio settings"))
+            }));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn compact_transport_projects_stereo_peaks_and_keeps_offline_setup() -> anyhow::Result<()> {
+        use rizz_core::engine_api::{MeterFrame, MeterTarget};
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut rt = Runtime::new(
+            Studio::new(Score::load(&path, true)?),
+            |s: &Studio, _: &mut Cx<Studio>| {
+                Palette::new(s.style, 1024., 576., 1.).header(s, 1024.)
+            },
+            (1024., 576.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        let rect = |key: &str| rt.presented(key).unwrap().0;
+        assert_eq!(rect("transport-output"), [780., 44., 78., 28.]);
+        let icon = rect("transport-offline");
+        let caption = rect("transport-setup-label");
+        assert!(icon[0] + icon[2] + 4. <= caption[0] && caption[0] + caption[2] <= 858.);
+        assert_eq!(rect("stop"), [570., 44., 32., 28.]);
+        assert_eq!(rect("transport-meter-l"), [648., 60., 117., 5.]);
+        assert_eq!(rect("transport-meter-r"), [648., 68., 117., 5.]);
+        let beats = rect("transport-beats");
+        assert!(beats[0] + beats[2] <= rect("transport-home")[0]);
+        // The silent driver can still report engine peaks. It must never
+        // present those measurements as a working speaker connection.
+        rt.update(|s, tx| {
+            let mut info = s.song.ctl.telemetry();
+            info.status.playing = true;
+            info.master = Some(MeterFrame {
+                target: MeterTarget::Master,
+                peak_l: 0.1,
+                peak_r: 0.01,
+                rms_l: 0.,
+                rms_r: 0.,
+            });
+            crate::publish_transport(s, info, false, tx);
+        });
+        rt.frame(0.016);
+        assert!((rt.state.master[0].get()[0] + 39.).abs() < 0.001);
+        assert!((rt.state.master[1].get()[0] + 78.).abs() < 0.001);
+        assert!(rt.find("transport-offline").is_some());
+        rt.click("transport-output");
+        rt.frame(0.016);
+        assert!(rt.state.page == crate::Page::Settings);
+        Ok(())
     }
 
     #[test]

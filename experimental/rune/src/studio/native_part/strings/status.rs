@@ -200,11 +200,46 @@ impl NativePartHost for Studio {
     }
 }
 
-pub(super) fn compact(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El> {
-    let mut model = current(s)?.model.clone();
-    // Current and proposed articulation are already distinguished alongside.
-    model.articulation = None;
-    Some(native_part::view(s, cx, s.direction().tokens(), &model, width).focusable(false))
+pub(super) fn compact(s: &Studio, t: super::Tokens, width: f32) -> Option<El> {
+    let model = &current(s)?.model;
+    if model.identity != PartIdentity::Editable {
+        return None;
+    }
+    let key = format!("wui-np-{}", model.key);
+    let extent = model
+        .extent_beats
+        .map_or_else(String::new, |b| format!(" · {b:.1} beats"));
+    let score = format!("{} notes{extent}", model.note_count?);
+    let label = format!("{}: editable, source present, {score}", model.label);
+    Some(
+        rune::el()
+            .key(key.clone())
+            .role("group")
+            .label(label.clone())
+            .help(label)
+            .size(width, 16.)
+            .child(
+                rune::el()
+                    .key(format!("{key}-hdr"))
+                    .size(60., 16.)
+                    .child(
+                        text("editable")
+                            .key(format!("{key}-identity"))
+                            .font(super::BODY)
+                            .color(t.accent),
+                    )
+                    .absolute(4., 0.),
+            )
+            .child(
+                text(score)
+                    .key(format!("{key}-notes"))
+                    .font(super::BODY)
+                    .color(t.secondary)
+                    .w(width - 68.)
+                    .truncate_fade()
+                    .absolute(68., 0.),
+            ),
+    )
 }
 
 fn track_label(s: &Studio, id: rizz_core::TrackId) -> Option<String> {
@@ -239,7 +274,7 @@ pub(super) fn draft_owner_hint(s: &Studio, viewing: Option<rizz_core::TrackId>) 
     }
 }
 
-pub(super) fn summary(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El> {
+pub(super) fn summary(s: &Studio, cx: &mut Cx<Studio>, t: super::Tokens, width: f32) -> Option<El> {
     let b = current(s)?;
     let mut model = b.model.clone();
     let hint: Option<String> = if let Some(job) = &s.native.job {
@@ -269,7 +304,6 @@ pub(super) fn summary(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El>
     } else {
         return None;
     };
-    let t = s.direction().tokens();
     // A held press must not follow the same part across an undo/redo.
     let mut body = col()
         .key(format!("strings-status-{}-{}", model.key, model.revision))
@@ -280,7 +314,7 @@ pub(super) fn summary(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El>
         body = body.child(
             text("Play the printed audio through track FX · Restore notes to edit the score")
                 .key("strings-printed-route")
-                .font(crate::design::LABEL)
+                .font(super::BODY)
                 .color(t.secondary)
                 .w(width)
                 .wrap(),
@@ -290,7 +324,7 @@ pub(super) fn summary(s: &Studio, cx: &mut Cx<Studio>, width: f32) -> Option<El>
         body = body.child(
             text(hint)
                 .key("strings-status-hint")
-                .font(crate::design::LABEL)
+                .font(super::BODY)
                 .color(t.secondary)
                 .w(width)
                 .wrap(),

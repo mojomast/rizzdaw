@@ -309,7 +309,8 @@ impl Capture {
         }
     }
 
-    /// One-based selection among all WAVs returned by a failed writer batch.
+    /// One-based selection in recording order. Batch failures start at the
+    /// latest finalized WAV; per-file errors start at the offending WAV.
     pub fn recovery_file(&self) -> Option<(usize, usize)> {
         match &self.0 {
             Stage::Unimportable {
@@ -516,8 +517,9 @@ impl Capture {
         };
         let (target, cancel, plan, tick, bpm) = (*target, *cancel, *plan, *tick, *bpm);
         self.0 = Stage::Idle;
-        let mut failed = |paths: Vec<PathBuf>, selected: usize, reason: String| {
+        let mut failed = |paths: Vec<PathBuf>, bad_pass: Option<usize>, reason: String| {
             if !paths.is_empty() {
+                let selected = bad_pass.unwrap_or(paths.len() - 1);
                 self.0 = Stage::Unimportable {
                     target,
                     tick,
@@ -532,22 +534,22 @@ impl Capture {
             Err(e) if cancel && e.paths.is_empty() && e.reason == "Recording cancelled" => {
                 return Ok(());
             }
-            Err(e) => return failed(e.paths, 0, e.reason),
+            Err(e) => return failed(e.paths, None, e.reason),
             Ok(_) if cancel => return Ok(()),
             Ok(batch) => batch,
         };
         let paths = batch.iter().map(|file| file.path.clone()).collect();
         if batch.len() != usize::from(plan.passes) {
-            return failed(paths, 0, "Incomplete pass set".into());
+            return failed(paths, None, "Incomplete pass set".into());
         }
         let mut files = Vec::new();
         for (i, file) in batch.into_iter().enumerate() {
             if file.tick != tick {
-                return failed(paths, i, "Unexpected take position".into());
+                return failed(paths, Some(i), "Unexpected take position".into());
             }
             let hash = match fingerprint(&file.path) {
                 Ok(hash) => hash,
-                Err(error) => return failed(paths, i, format!("{error:#}")),
+                Err(error) => return failed(paths, Some(i), format!("{error:#}")),
             };
             files.push(Verified { file, hash });
         }
@@ -946,13 +948,13 @@ mod tests {
         assert!(take.poll().is_err());
         assert_eq!(take.import_error(), Some("Input interrupted"));
         assert!(take.phase() == Phase::Unimportable);
-        for (i, path) in paths.iter().enumerate() {
+        for i in [1, 0] {
             assert_eq!(take.recovery_file(), Some((i + 1, 2)));
-            assert_eq!(take.path(), Some(path.as_path()));
+            assert_eq!(take.path(), Some(paths[i].as_path()));
             assert!(take.commit(&mut ctl).is_err());
             take.next_recovery_file();
         }
-        assert_eq!(take.path(), Some(paths[0].as_path()));
+        assert_eq!(take.path(), Some(paths[1].as_path()));
         take.cancel();
         assert!(take.phase() == Phase::Idle);
         assert!(!ctl.undo_stack().is_dirty());
@@ -969,7 +971,7 @@ mod tests {
             &mut ctl,
             Settings {
                 length: Length::Bars(1),
-                passes: 2,
+                passes: 3,
                 ..Default::default()
             },
         )?;
@@ -978,7 +980,12 @@ mod tests {
         take.stop();
         assert!(take.poll().is_err());
         assert_eq!(take.path(), Some(bad.as_path()));
-        assert_eq!(take.recovery_file(), Some((2, 2)));
+        assert_eq!(take.recovery_file(), Some((2, 3)));
+        take.next_recovery_file();
+        assert_eq!(
+            take.path(),
+            Some(canonical_path(&folder.0)?.join("Take-2.wav").as_path())
+        );
         take.next_recovery_file();
         assert_eq!(
             take.path(),

@@ -17,6 +17,7 @@ fn project_runtime(bars: i64) -> anyhow::Result<(rizzdaw_cli::Staging, Runtime<S
     studio.select_clip(0, index);
     let clip = studio.song.doc().tracks()[0].clips()[index].clone();
     studio.song.ctl.set_midi_key(&clip, 6, Scale::Minor)?;
+    studio.notes.step_open = true;
     let mut rt = Runtime::new(
         studio,
         |s, _: &mut Cx<Studio>| {

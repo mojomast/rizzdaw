@@ -21,6 +21,11 @@ pub(super) fn can_create(s: &mut Studio) -> bool {
         s.notice = "Wait for the Grains print before adding a track".into();
         return false;
     }
+    #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+    if s.grain_preview_edited() {
+        s.notice = "Grains · print or discard your preview before adding a track".into();
+        return false;
+    }
     if s.automation.active() {
         s.notice = "Finish or discard the automation pass first".into();
         return false;
@@ -125,6 +130,21 @@ fn guarded<F: Fn(&mut Controller) -> anyhow::Result<()> + 'static>(
                 .min(s.track)
                 .max((s.track + 1).saturating_sub(s.visible_rows.get()));
         }
+    }
+}
+
+pub(super) fn begin_rename(s: &mut Studio, id: TrackId) {
+    if let Some(t) = s.song.doc().tracks().get(s.track).filter(|t| t.id() == id)
+        && s.song.ctl.track_locked(id).is_ok_and(|locked| !locked)
+        && !rizz_engine::freeze::is_frozen(t)
+    {
+        let mut name = TextEdit::new(t.name());
+        name.set_selection(0, t.name().len());
+        s.tracks = State {
+            target: Some(id),
+            snapshot: Arc::downgrade(s.song.doc()),
+            name,
+        };
     }
 }
 
@@ -299,7 +319,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .child(
                 el().size(7. * u, 28. * u)
                     .radius(3. * u)
-                    .fill(tint(t.color()))
+                    .fill(crate::art::lane_colour(t, i))
                     .absolute(22. * u, y),
             )
             .child(
@@ -463,22 +483,18 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     } else {
         panel = panel.child(
             p.control("tracks-rename", "Rename…", 130., false, move |s| {
-                if let Some(t) = s.song.doc().tracks().get(s.track).filter(|t| t.id() == id) {
-                    let mut name = TextEdit::new(t.name());
-                    name.set_selection(0, t.name().len());
-                    s.tracks = State {
-                        target: Some(id),
-                        snapshot: Arc::downgrade(s.song.doc()),
-                        name,
-                    };
-                }
+                begin_rename(s, id);
             })
             .absolute(460. * u, 150. * u),
         );
     }
     panel = panel.child(
         p.label(
-            format!("TRACK COLOR    /    {}", t.color()),
+            if t.color() == crate::art::AUTO_COLOUR {
+                "TRACK COLOR    /    Auto by track number".into()
+            } else {
+                format!("TRACK COLOR    /    {}", t.color())
+            },
             13.,
             700.,
             p.dim,
@@ -486,7 +502,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .absolute(460. * u, 211. * u),
     );
     let colors = [
-        Rgb::new(84, 196, 180),
+        crate::art::AUTO_COLOUR,
+        Rgb::new(82, 201, 184),
         Rgb::new(112, 202, 114),
         Rgb::new(217, 213, 92),
         Rgb::new(250, 175, 75),
@@ -497,20 +514,31 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         Rgb::new(100, 209, 236),
         Rgb::new(169, 182, 194),
     ];
+    let step = ((w / u - 472.) / colors.len() as f32).clamp(32., 56.);
     for (i, rgb) in colors.into_iter().enumerate() {
         let selected = rgb == t.color();
+        let auto = rgb == crate::art::AUTO_COLOUR;
         panel = panel.child(
             p.control(
                 &format!("tracks-color-{i}"),
-                "",
-                52.,
+                if auto { "Auto" } else { "" },
+                step - 4.,
                 selected,
                 guarded(s, move |c| c.set_track_color(id, rgb)),
             )
-            .label(format!("Track color {rgb}"))
-            .fill(tint(rgb))
-            .border(if selected { 3. * u } else { 0. }, p.accent)
-            .absolute((460. + 61. * i as f32) * u, 242. * u),
+            .label(if auto {
+                "Automatic track color".to_owned()
+            } else {
+                format!("Track color {rgb}")
+            })
+            .press_on_return()
+            .fill(if auto {
+                if selected { p.accent } else { p.bg }
+            } else {
+                tint(rgb)
+            })
+            .border(if selected { 3. * u } else { 0. }, p.ink)
+            .absolute((460. + step * i as f32) * u, 242. * u),
         );
     }
     panel = panel.child(

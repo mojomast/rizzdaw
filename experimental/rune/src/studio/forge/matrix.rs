@@ -223,6 +223,11 @@ impl Row {
         dock: &Dock,
     ) -> El {
         let value = route[field].as_str().unwrap_or("None");
+        let caption = if field == "dest" {
+            super::editor::routing::target_name(value).to_owned()
+        } else {
+            super::editor::routing::source_name(value)
+        };
         let slot = self.slot;
         let key = format!("forge-matrix-{slot}-{field}");
         let change = move |s: &mut Studio, back| {
@@ -231,15 +236,15 @@ impl Row {
         let face = fx::button(
             self.t,
             key.clone(),
-            &format!("{label}: {value}"),
+            &format!("{label}: {caption}"),
             width,
             false,
             self.enabled,
             move |s| change(s, false),
         )
-        .label(format!("Matrix slot {slot} {label}: {value}"))
+        .label(format!("Matrix slot {slot} {label}: {caption}"))
         .help(format!(
-            "{} Click or Enter advances; right-click reverses. {} step both ways. PgUp/PgDn moves between occupied slots.",
+            "{} Click or Enter advances; right-click reverses. {} step both ways. PgUp/PgDn moves between occupied slots. ID: {value}",
             match field {
                 "via" => "Scale the source by an optional second signal.",
                 "dest" => V1::get(value).map_or("Control to modulate.", |d| d.help),
@@ -492,7 +497,7 @@ pub(super) fn view(
         .gap(MATRIX_SECTION_SPACING);
     body = body.child(
         text(format!(
-            "{} · Draft audition: first 8 s max, no local M2",
+            "{} · Audition: first 8 s, excludes local modulation",
             view.title
         ))
         .font(CAPTION)

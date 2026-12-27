@@ -9,12 +9,19 @@
 //! than below a menu-bar trigger.
 use super::super::{Palette, Studio};
 use rune::{Align, El, Key, Side, Transition, Tx, el};
-use std::{cell::Cell, path::PathBuf};
+use std::{
+    cell::Cell,
+    path::PathBuf,
+    sync::{Arc, Weak},
+};
 
 const ROW: f32 = 28.;
 const SEP: f32 = 9.;
 const PAD: f32 = 6.;
 const WIDTH: f32 = 252.;
+
+pub(crate) const OPEN_SAMPLE: &str = "ctx-clip-sampler";
+pub(crate) const SLICE_PADS: &str = "ctx-clip-slice-pads";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
@@ -27,7 +34,7 @@ pub enum Surface {
 /// their own path because opening a folder row can navigate the listing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
-    Clip(Option<std::sync::Arc<crate::art::SplitRead>>),
+    Clip(Option<Arc<crate::art::SplitRead>>),
     Track,
     Empty {
         lane: Option<usize>,
@@ -45,12 +52,88 @@ pub enum Target {
 pub struct Open {
     pub surface: Surface,
     pub target: Target,
+    sample: Result<SampleRead, &'static str>,
     anchor: [f32; 2],
     return_focus: String,
 }
 
+// A split preview doesn't exist when the playhead is outside the clip. Bind
+// the sampler independently and don't keep a replaced document or PCM alive.
+#[derive(Clone, Debug)]
+struct SampleRead {
+    session: rizz_core::ProjectId,
+    document: Weak<rizz_core::Document>,
+    revision: u64,
+    clip: rizz_core::ClipId,
+    range: Option<crate::time_selection::Span>,
+    pcm: Weak<rizz_media::DecodedBuffer>,
+}
+
+impl SampleRead {
+    fn capture(s: &Studio) -> Result<Self, &'static str> {
+        let clip = s.selected().ok_or("Select one audio clip")?;
+        if !single_clip(s, clip.id()) {
+            return Err("Select one audio clip");
+        }
+        // Reject even malformed recipes: their backing media isn't the sound
+        // the musician selected. No file reads or audio jobs on menu open.
+        if let Some(raw) = clip.passthrough().as_json() {
+            let fields: serde_json::Value =
+                serde_json::from_str(raw).map_err(|_| "Check the clip metadata")?;
+            if fields.get("org.rizzdaw.pattern").is_some()
+                || fields.get("org.rizzdaw.rack").is_some()
+            {
+                return Err("Select audio or print the pattern");
+            }
+        }
+        let range = crate::timeline_tools::selection(s);
+        if range.is_some_and(|r| r.start < clip.start().get() || r.end > clip.end().get()) {
+            return Err("Select a range inside the clip");
+        }
+        let ctl = &s.song.ctl;
+        let track = s.song.doc().tracks().get(s.track).ok_or("Select a track")?;
+        if ctl.track_locked(track.id()).unwrap_or(true) {
+            return Err("Unlock the track first");
+        }
+        if rizz_engine::freeze::is_frozen(track) {
+            return Err("Thaw the track first");
+        }
+        let pcm = ctl
+            .native_audio(clip.media())
+            .ok_or("Relink the audio first")?;
+        // Shares the sampler's lock, freeze, format, trim and native bounds checks.
+        ctl.sampler_bank_draft(clip.id(), range.map(|r| r.start..r.end))
+            .map_err(|_| "Check clip lock, length or format")?;
+        Ok(Self {
+            session: s.session_id,
+            document: Arc::downgrade(s.song.doc()),
+            revision: ctl.document_revision(),
+            clip: clip.id(),
+            range,
+            pcm: Arc::downgrade(&pcm),
+        })
+    }
+
+    fn current(&self, s: &Studio) -> bool {
+        s.page == crate::Page::Arrange
+            && self.session == s.session_id
+            && self.document.ptr_eq(&Arc::downgrade(s.song.doc()))
+            && self.revision == s.song.ctl.document_revision()
+            && self.range == crate::timeline_tools::selection(s)
+            && single_clip(s, self.clip)
+            && s.selected()
+                .filter(|c| c.id() == self.clip)
+                .and_then(|c| s.song.ctl.native_audio(c.media()))
+                .is_some_and(|pcm| self.pcm.ptr_eq(&Arc::downgrade(&pcm)))
+    }
+}
+
+fn single_clip(s: &Studio, clip: rizz_core::ClipId) -> bool {
+    s.edit.group.is_empty() || (s.edit.group.len() == 1 && s.edit.group.contains(&clip))
+}
+
 pub struct State {
-    open: Option<Open>,
+    open: Option<Arc<Open>>,
     hot: usize,
     scroll: f32,
     viewport: Cell<f32>,
@@ -74,6 +157,18 @@ impl State {
     pub fn open_target(&self) -> Option<&Target> {
         self.open.as_ref().map(|open| &open.target)
     }
+    pub(crate) fn sample_status(&self, s: &Studio) -> Result<(), &'static str> {
+        let Some(open) = &self.open else {
+            // Commands and post-dismissal activation recheck the native source.
+            return SampleRead::capture(s).map(drop);
+        };
+        let source = open.sample.as_ref().map_err(|&reason| reason)?;
+        if source.current(s) {
+            Ok(())
+        } else {
+            Err("Selection changed · reopen menu")
+        }
+    }
 }
 
 pub fn close(s: &mut Studio) {
@@ -86,9 +181,13 @@ pub fn close(s: &mut Studio) {
 /// row that opened it, matching the menu bar's focus-restoration contract.
 pub fn dismiss(s: &mut Studio, tx: &mut Tx, ring: bool) {
     if let Some(open) = s.edit.context.open.take() {
-        tx.return_focus(open.return_focus, ring);
+        tx.return_focus(open.return_focus.clone(), ring);
         tx.instant();
     }
+}
+
+pub(crate) fn blocked(s: &Studio) -> bool {
+    s.prompt.is_some() || s.commands.is_open() || s.dock.modal() || s.link.open
 }
 
 /// Open a context menu at surface-local `anchor`. Opening is deliberately
@@ -102,17 +201,22 @@ pub fn open(
     return_focus: impl Into<String>,
     tx: &mut Tx,
 ) -> bool {
-    if s.prompt.is_some() || s.commands.is_open() || s.dock.modal() || s.link.open {
+    if blocked(s) {
         return false;
     }
     s.menus.close();
+    let sample = match (surface, &target) {
+        (Surface::Arrange, Target::Clip(_)) => SampleRead::capture(s),
+        _ => Err("Select one audio clip"),
+    };
     s.edit.context = State {
-        open: Some(Open {
+        open: Some(Arc::new(Open {
             surface,
             target,
+            sample,
             anchor,
             return_focus: return_focus.into(),
-        }),
+        })),
         ..Default::default()
     };
     tx.instant();
@@ -241,16 +345,36 @@ fn focus_item(s: &mut Studio, tx: &mut Tx, entries: Entries, target: usize) {
     tx.instant();
 }
 
-fn activate(s: &mut Studio, tx: &mut Tx, key: &'static str, execute: Execute) {
-    let Some(target) = s.edit.context.open.as_ref().map(|open| open.target.clone()) else {
+fn activate(s: &mut Studio, tx: &mut Tx, key: &'static str, execute: Execute, owner: &Arc<Open>) {
+    // A second right-click can replace the menu before a mounted row fires.
+    if !s
+        .edit
+        .context
+        .open
+        .as_ref()
+        .is_some_and(|open| Arc::ptr_eq(open, owner))
+    {
         return;
-    };
+    }
+    if matches!(key, OPEN_SAMPLE | SLICE_PADS)
+        && let Err(reason) = s.edit.context.sample_status(s)
+    {
+        s.notice = reason.into();
+        dismiss(s, tx, true);
+        return;
+    }
     close(s);
     tx.instant();
-    execute(s, tx, key, &target);
+    execute(s, tx, key, &owner.target);
 }
 
-fn activate_hot(s: &mut Studio, tx: &mut Tx, entries: Entries, execute: Execute) {
+fn activate_hot(
+    s: &mut Studio,
+    tx: &mut Tx,
+    entries: Entries,
+    execute: Execute,
+    owner: &Arc<Open>,
+) {
     let list = entries(s);
     let keys = item_keys(&list);
     if let Some(key) = keys.get(s.edit.context.hot).copied() {
@@ -259,7 +383,7 @@ fn activate_hot(s: &mut Studio, tx: &mut Tx, entries: Entries, execute: Execute)
             Entry::Separator => false,
         });
         if enabled {
-            activate(s, tx, key, execute);
+            activate(s, tx, key, execute, owner);
         }
     }
 }
@@ -322,6 +446,7 @@ pub fn overlay(
         .size(1., 1.)
         .a11y_hidden();
 
+    let owner = open.clone();
     let mut popup = el()
         .key("ctx-menu-popup")
         .role("menu")
@@ -366,8 +491,8 @@ pub fn overlay(
                 return false;
             }
             match ev.key {
-                Key::Enter => activate_hot(s, tx, entries, execute),
-                Key::Text(ref key) if key == " " => activate_hot(s, tx, entries, execute),
+                Key::Enter => activate_hot(s, tx, entries, execute, &owner),
+                Key::Text(ref key) if key == " " => activate_hot(s, tx, entries, execute, &owner),
                 Key::Down => step_focus(s, tx, entries, 1),
                 Key::Up => step_focus(s, tx, entries, -1),
                 Key::Home => focus_item(s, tx, entries, 0),
@@ -444,7 +569,9 @@ pub fn overlay(
             row = row.checked(on);
         }
         if item.enabled {
-            row = row.on_press(move |s: &mut Studio, tx: &mut Tx| activate(s, tx, key, execute));
+            let owner = open.clone();
+            row = row
+                .on_press(move |s: &mut Studio, tx: &mut Tx| activate(s, tx, key, execute, &owner));
         }
         let ink = if item.enabled { p.ink } else { p.dim };
         // As in the menu bar, the check column is reserved even for action

@@ -1,9 +1,16 @@
 //! Slice timing as an ordinary editable MIDI take, on the document thread.
-use super::{DocumentController, MAX_FRAMES};
+//! Preview is an explicit, isolated A5 render. No kit is inferred from a
+//! pattern, saved with it, or installed on its destination track.
+use super::{
+    DocumentController, MAX_FRAMES,
+    bank::{SliceBank, admission::BankDraft},
+};
 use crate::controller::MidiNote;
 use anyhow::{Context, Result, ensure};
 use rizz_core::{ClipId, ConstantTempoMap, Samples, Ticks, TimeMap, TrackId, time::TICKS_PER_BAR};
 use std::ops::Range;
+
+mod preview;
 
 impl DocumentController {
     /// `at` is the absolute arrangement tick of frame zero. Supply half-open
@@ -21,7 +28,63 @@ impl DocumentController {
         frames: usize,
         slices: &[Range<usize>; 16],
     ) -> Result<Vec<MidiNote>> {
-        self.groove_with_span(at, rate, frames, slices)
+        self.groove_with_span(at, rate, frames, (60..=75).zip(slices.iter().cloned()))
+            .map(|(notes, _)| notes)
+    }
+
+    /// For cuts made directly in resident frames.
+    pub fn sampler_bank_groove_notes(&self, at: i64, bank: &SliceBank) -> Result<Vec<MidiNote>> {
+        self.bank_groove_with_span(at, bank).map(|(notes, _)| notes)
+    }
+
+    fn bank_groove_with_span(&self, at: i64, bank: &SliceBank) -> Result<(Vec<MidiNote>, i64)> {
+        ensure!(
+            bank.rate() == self.render_rate(),
+            "Rebuild the sampler bank"
+        );
+        self.groove_with_span(at, bank.rate(), bank.frames(), bank.pads())
+    }
+
+    /// Place resident pad triggers in one undo step. The take keeps its
+    /// destination instrument; this operation adds no source audio or routing.
+    pub fn record_sampler_bank_groove(
+        &mut self,
+        target: TrackId,
+        at: i64,
+        bank: &SliceBank,
+    ) -> Result<ClipId> {
+        let (notes, span) = self.bank_groove_with_span(at, bank)?;
+        self.record_midi_span(target, at, notes, span)
+    }
+
+    /// Use the draft and bank returned by its latest successful `admit`.
+    /// A5 validates both PCM endpoints and the sparse projection. Keep the
+    /// native cuts for MIDI so a rounded resident edge cannot move a tick.
+    /// This note projection alone does not encode a trailing rest.
+    pub fn sampler_native_bank_groove_notes(
+        &self,
+        at: i64,
+        bank: &SliceBank,
+        draft: &BankDraft,
+    ) -> Result<Vec<MidiNote>> {
+        let (resident, projected) = draft.project(self)?;
+        ensure!(
+            bank.rate() == self.render_rate()
+                && bank.frames() == resident.len()
+                && bank.ranges() == projected
+                && draft
+                    .slices()
+                    .all(|(key, slice)| bank.slice_id(key) == Some(slice.id)),
+            "Sampler bank no longer matches the draft · rebuild the bank"
+        );
+        // Equal ranges and stable IDs can survive deselection and re-admission.
+        draft.check_admitted(self, bank)?;
+        let source = draft.source();
+        let origin = source.region.start;
+        let native = draft
+            .slices()
+            .map(|(key, slice)| (key, slice.range.start - origin..slice.range.end - origin));
+        self.groove_with_span(at, source.native_rate, source.region.len(), native)
             .map(|(notes, _)| notes)
     }
 
@@ -30,7 +93,7 @@ impl DocumentController {
         at: i64,
         rate: u32,
         frames: usize,
-        slices: &[Range<usize>; 16],
+        pads: impl IntoIterator<Item = (u8, Range<usize>)>,
     ) -> Result<(Vec<MidiNote>, i64)> {
         ensure!(at >= 0, "Place the groove at or after the song start");
         ensure!(
@@ -66,13 +129,22 @@ impl DocumentController {
                 frame <= last && absolute <= limit,
                 "Trim the groove to 16 editable bars"
             );
+            // Native time may still be representable when the destination
+            // sample clock has saturated. Match the MIDI placement limit.
+            let scheduled = engine.ticks_to_samples(Ticks(absolute));
+            ensure!(
+                absolute >= at
+                    && scheduled.get() < i64::MAX / 2
+                    && engine.samples_to_ticks(scheduled) == Ticks(absolute),
+                "Groove edge cannot be represented on the engine clock"
+            );
             Ok(absolute)
         };
 
-        let mut notes = Vec::with_capacity(slices.len());
+        let mut notes = Vec::with_capacity(16);
         let (mut previous_frame, mut previous_tick) = (0, at);
-        for (i, slice) in slices.iter().enumerate() {
-            let pad = i + 1;
+        for (key, slice) in pads {
+            let pad = key - 60 + 1;
             ensure!(
                 slice.start >= previous_frame && !slice.is_empty() && slice.end <= frames,
                 "Pad {pad} needs an ordered, non-overlapping slice inside the source"
@@ -92,7 +164,7 @@ impl DocumentController {
             notes.push(MidiNote {
                 start: on - at,
                 duration: off - on,
-                key: 60 + i as u8,
+                key,
                 velocity: 127,
             });
             (previous_frame, previous_tick) = (slice.end, off);
@@ -112,13 +184,16 @@ impl DocumentController {
         frames: usize,
         slices: &[Range<usize>; 16],
     ) -> Result<ClipId> {
-        let (notes, span) = self.groove_with_span(at, rate, frames, slices)?;
+        let (notes, span) =
+            self.groove_with_span(at, rate, frames, (60..=75).zip(slices.iter().cloned()))?;
         self.record_midi_span(target, at, notes, span)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    mod reconstruction;
+
     use super::*;
     use rizz_core::edit::TrimEdge;
     use std::{fs::File, sync::Arc};

@@ -4,7 +4,7 @@
 //! Without either, the selected Direction and accent remain untouched.
 
 use super::Palette;
-use rizzdaw_rune::design::{Accent, Tokens, accent_override};
+use rizzdaw_rune::design::{Accent, CommandStyle, Tokens, accent_override};
 use rune::Color;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -40,10 +40,10 @@ impl Theme {
     fn tokens(self, base: Tokens, accent: Option<Accent>) -> Tokens {
         let (surfaces, ink, signals, status) = match self {
             Self::StudioDark => (
-                [0x0b0d12, 0x12151c, 0x1a1e27, 0x353e50],
-                [0xe6e9ef, 0xb3bfd4, 0x76e1da],
+                [0x081013, 0x142329, 0x1e313a, 0x313d48],
+                [0xeff8f8, 0xb5c9d1, 0x5fe3d1],
                 [0x78dbe6, 0xd0afff, 0xff99b6],
-                [0x3ddc97, 0xffb547, 0xff8598],
+                [0x3ddc97, 0xffb547, 0xff8178],
             ),
             Self::Midnight => (
                 [0x080c20, 0x101833, 0x1a2548, 0x303d61],
@@ -131,6 +131,22 @@ fn effective(preview: Option<Theme>, saved: u8) -> Option<Theme> {
     })
 }
 
+/// Text commands and canvas marks share the same surface and keyboard cues.
+/// A disabled control has no pointer feedback or focus target.
+pub(super) struct ButtonLook {
+    pub ink: Color,
+    pub fill: Color,
+    pub border: Color,
+    pub feedback: Option<ButtonFeedback>,
+}
+
+pub(super) struct ButtonFeedback {
+    pub hover_fill: Color,
+    pub hover_border: Color,
+    pub press_border: Color,
+    pub focus: Color,
+}
+
 impl Palette {
     /// Only opt in at an owned surface boundary. Editors with their own colour
     /// systems keep the original palette, even inside a themed Compose frame.
@@ -167,13 +183,131 @@ impl Palette {
         }
     }
 
+    /// Scaled spacing for tight tool clusters and separated action groups.
+    pub(crate) fn toolbar_gap(&self, compact: bool) -> f32 {
+        self.scale * if compact { 4. } else { 8. }
+    }
+
     pub(super) fn control_hover(&self) -> Color {
-        let weight = if self.theme == Some(Theme::HighContrast) {
-            0.06
+        if matches!(self.theme, Some(Theme::LightStudio | Theme::HighContrast)) {
+            self.grid
         } else {
-            0.1
+            self.tokens.raised.mix(self.accent, 0.05)
+        }
+    }
+
+    /// Quiet controls can sit on the editor canvas or a toolbar. Keep the
+    /// parent visible until hover; a selected tab also gets a persistent rule.
+    pub(super) fn command_look(
+        &self,
+        style: CommandStyle,
+        active: bool,
+        enabled: bool,
+    ) -> ButtonLook {
+        let tab = style == CommandStyle::Tab;
+        if !enabled || style == CommandStyle::Secondary || (active && !tab) {
+            return self.button_look(active, enabled, None);
+        }
+        let high_contrast = self.theme == Some(Theme::HighContrast);
+        let fill = if active {
+            self.panel.mix(self.accent, 0.035)
+        } else {
+            Color::TRANSPARENT
         };
-        self.grid.mix(self.ink, weight)
+        ButtonLook {
+            ink: if active {
+                self.accent
+            } else if tab {
+                self.dim
+            } else {
+                self.dim.mix(self.ink, 0.45)
+            },
+            fill,
+            border: if high_contrast { self.dim } else { fill },
+            feedback: Some(ButtonFeedback {
+                hover_fill: self.control_hover(),
+                hover_border: if high_contrast {
+                    self.accent
+                } else {
+                    self.grid
+                },
+                press_border: self.ink,
+                focus: if active { self.ink } else { self.accent },
+            }),
+        }
+    }
+
+    /// A signal (play or record) keeps its own hue at rest and inverts when
+    /// lit. Other commands reserve the solid accent for the primary choice.
+    pub(super) fn button_look(
+        &self,
+        active: bool,
+        enabled: bool,
+        signal: Option<Color>,
+    ) -> ButtonLook {
+        let high_contrast = self.theme == Some(Theme::HighContrast);
+        let light = self.theme == Some(Theme::LightStudio);
+        if !enabled {
+            // Use opaque ink so the caption stays legible on any parent.
+            return ButtonLook {
+                ink: self.dim.mix(self.panel, if light { 0.075 } else { 0.5 }),
+                fill: self.panel,
+                border: if high_contrast { self.grid } else { self.panel },
+                feedback: None,
+            };
+        }
+        let accent = signal.unwrap_or(self.accent);
+        if active {
+            return ButtonLook {
+                ink: self.bg,
+                fill: accent,
+                border: accent,
+                feedback: Some(ButtonFeedback {
+                    hover_fill: accent.mix(self.ink, 0.28),
+                    hover_border: self.ink,
+                    press_border: self.bg,
+                    focus: self.ink,
+                }),
+            };
+        }
+        // Separate a row of secondary commands by surface value. Reserve a
+        // stronger outline for the pointer, transport signals and high contrast.
+        let raised = self.tokens.raised;
+        let (fill, border) = if high_contrast {
+            (raised, self.dim)
+        } else if signal.is_some() {
+            (raised.mix(accent, 0.045), raised.mix(accent, 0.23))
+        } else {
+            (raised, raised.mix(self.grid, 0.28))
+        };
+        ButtonLook {
+            ink: signal.unwrap_or(self.ink),
+            fill,
+            border,
+            feedback: Some(ButtonFeedback {
+                hover_fill: if signal.is_some() && !light && !high_contrast {
+                    raised.mix(accent, 0.1)
+                } else {
+                    self.control_hover()
+                },
+                hover_border: if light || high_contrast {
+                    accent
+                } else {
+                    raised.mix(accent, 0.6)
+                },
+                press_border: self.ink,
+                focus: accent,
+            }),
+        }
+    }
+
+    /// Recording stays distinct from the selectable accent. Alternate papers
+    /// already have a contrast-tested red in their status palette.
+    pub(super) fn record_ink(&self) -> Color {
+        match self.theme {
+            Some(Theme::LightStudio | Theme::HighContrast) => self.tokens.danger,
+            _ => Color::srgb(0xff766c),
+        }
     }
 
     pub(super) fn note_alpha_floor(&self) -> f32 {
@@ -233,6 +367,128 @@ mod tests {
     }
 
     #[test]
+    fn flat_commands_and_selected_tabs_keep_contrast_on_parent_surfaces() {
+        let check = |p: &Palette| {
+            let floor = if p.theme == Some(Theme::HighContrast) {
+                7.
+            } else {
+                4.5
+            };
+            let secondary = p.command_look(CommandStyle::Secondary, false, true);
+            assert_eq!(secondary.fill, p.tokens.raised);
+            for style in [CommandStyle::Tab, CommandStyle::Tertiary] {
+                let idle = p.command_look(style, false, true);
+                let selected = p.command_look(style, true, true);
+                let disabled = p.command_look(style, true, false);
+                assert_eq!(idle.fill, Color::TRANSPARENT);
+                assert_ne!(idle.ink, disabled.ink);
+                assert!(disabled.feedback.is_none());
+                assert!(contrast(disabled.ink, disabled.fill) >= floor);
+                if style == CommandStyle::Tab {
+                    assert_eq!(selected.ink, p.accent);
+                    assert_ne!(selected.fill, p.accent);
+                } else {
+                    assert_eq!(selected.fill, p.accent);
+                }
+                for look in [idle, selected] {
+                    let cues = look.feedback.unwrap();
+                    assert_ne!(look.fill, cues.hover_fill);
+                    assert_ne!(look.border, cues.hover_border);
+                    assert_ne!(cues.hover_border, cues.press_border);
+                    for paper in [p.bg, p.panel, p.tokens.raised] {
+                        let rest = if look.fill == Color::TRANSPARENT {
+                            paper
+                        } else {
+                            look.fill
+                        };
+                        for fill in [rest, cues.hover_fill] {
+                            assert!(
+                                contrast(look.ink, fill) >= floor,
+                                "{:?} {style:?}: {} on {}",
+                                p.theme,
+                                look.ink.hex(),
+                                fill.hex()
+                            );
+                            assert!(contrast(cues.press_border, fill) >= 3.);
+                        }
+                        assert!(contrast(cues.focus, paper) >= 3.);
+                    }
+                }
+            }
+        };
+        for style in [Style::Precision, Style::Instrument, Style::Minimal] {
+            let base = Palette::new(style, 1024., 576., 1.);
+            check(&base);
+            for (_, theme) in THEMES {
+                for accent in std::iter::once(None).chain(Accent::ALL.map(Some)) {
+                    check(&base.with_theme(Some(theme), accent));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn command_and_transport_states_keep_contrast_and_focus() {
+        let check = |p: &Palette| {
+            let floor = if p.theme == Some(Theme::HighContrast) {
+                7.
+            } else {
+                4.5
+            };
+            let quiet = p.button_look(false, true, None);
+            let primary = p.button_look(true, true, None);
+            assert!(contrast(quiet.fill, p.panel) < contrast(primary.fill, p.panel));
+            for signal in [None, Some(p.accent), Some(p.record_ink())] {
+                for active in [false, true] {
+                    let disabled = p.button_look(active, false, signal);
+                    assert!(disabled.feedback.is_none());
+                    assert_eq!(disabled.fill, p.panel);
+                    assert!(contrast(disabled.ink, disabled.fill) >= floor);
+                    assert!(
+                        contrast(disabled.ink, disabled.fill) < contrast(quiet.ink, quiet.fill)
+                    );
+
+                    let look = p.button_look(active, true, signal);
+                    let cues = look.feedback.unwrap();
+                    // Only the unlit, coloured transport marks use the
+                    // graphical contrast floor. Inverted marks keep text contrast.
+                    let minimum = if signal.is_some() && !active {
+                        3.
+                    } else {
+                        floor
+                    };
+                    for fill in [look.fill, cues.hover_fill] {
+                        let ratio = contrast(look.ink, fill);
+                        assert!(
+                            ratio >= minimum,
+                            "{:?}: {} on {}: {ratio}",
+                            p.theme,
+                            look.ink.hex(),
+                            fill.hex()
+                        );
+                        assert!(contrast(cues.press_border, fill) >= 3.);
+                    }
+                    assert_ne!(look.fill, cues.hover_fill);
+                    assert_ne!(look.border, cues.hover_border);
+                    assert_ne!(cues.hover_border, cues.press_border);
+                    for surround in [p.bg, p.panel, p.tokens.raised] {
+                        assert!(contrast(cues.focus, surround) >= 3.);
+                    }
+                }
+            }
+        };
+        for style in [Style::Precision, Style::Instrument, Style::Minimal] {
+            check(&Palette::new(style, 1024., 576., 1.));
+        }
+        let base = Palette::new(Style::Precision, 1440., 900., 1.);
+        for (_, theme) in THEMES {
+            for accent in std::iter::once(None).chain(Accent::ALL.map(Some)) {
+                check(&base.with_theme(Some(theme), accent));
+            }
+        }
+    }
+
+    #[test]
     fn readable_labels_signals_and_states_with_every_accent() {
         let base = Palette::new(Style::Precision, 1440., 860., 1.);
         for (name, theme) in THEMES {
@@ -262,6 +518,11 @@ mod tests {
                     }
                 }
                 check(p.ink, p.control_hover());
+                for ink in [p.record_ink(), p.accent] {
+                    assert!(contrast(ink, t.raised) >= 3.);
+                    assert!(contrast(ink, p.control_hover()) >= 3.);
+                    check(p.bg, ink);
+                }
                 check(p.bg, p.accent); // active button and drop flag
                 check(p.bg, p.ink); // active hover
                 let quiet = p.grid.mix(p.signal(true, p.bg), p.note_alpha_floor());

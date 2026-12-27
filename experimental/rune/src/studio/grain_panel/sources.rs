@@ -89,6 +89,7 @@ fn import_blocked(s: &Studio) -> bool {
     s.prompt.is_some()
         || s.record.active()
         || s.midiin.active()
+        || s.performance_take.active()
         || s.automation.active()
         || crate::forge::pending(s)
         || s.song.ctl.undo_stack().in_gesture()
@@ -140,14 +141,228 @@ fn import_new_track(s: &mut Studio, tx: &mut Tx) {
     });
 }
 
-fn example(t: Tokens) -> El {
+#[derive(Clone, Copy, PartialEq)]
+enum Destination {
+    Sources,
+    Demo,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Replacement {
+    session: rizz_core::ProjectId,
+    revision: u64,
+    destination: Destination,
+}
+
+pub(super) fn edited(s: &Studio) -> bool {
+    #[cfg(feature = "manifold-experimental")]
+    return s.grain_preview_edited();
+    #[cfg(not(feature = "manifold-experimental"))]
+    s.grain_panel.capture.as_ref().is_some_and(|c| {
+        matches!(&c.origin, Origin::Clip { crop, .. } if crop.current != crop.bounds
+            || c.preview.position != c.original.position || c.preview.spray != c.original.spray
+            || s.grain_panel.entry.is_some() || s.grain_panel.ui.drag.is_some())
+    })
+}
+
+fn replacing_blocked(s: &Studio) -> bool {
+    // A texture entry cancels on blur, before a button press is dispatched.
+    #[cfg(feature = "manifold-experimental")]
+    if super::print_pending(s) || s.grain_panel.texture_edit.is_some() {
+        return true;
+    }
+    s.prompt.is_some() || s.song.ctl.browser_import_active() || s.grain_panel.loader.waiting()
+}
+
+impl Replacement {
+    fn current(self, s: &Studio) -> bool {
+        self.session == s.session_id && super::editor::current(s, self.revision)
+    }
+
+    fn apply(self, s: &mut Studio) {
+        match self.destination {
+            Destination::Sources => load(s),
+            Destination::Demo => reference(s),
+        }
+    }
+
+    fn request(self, s: &mut Studio) {
+        if !self.current(s) || replacing_blocked(s) || s.grain_panel.replacement.is_some() {
+            return;
+        }
+        if !edited(s) {
+            return self.apply(s);
+        }
+        // Retire only the audition. A panel interrupt would erase draft entries.
+        #[cfg(feature = "manifold-experimental")]
+        s.retire_grain_audition();
+        s.grain_panel.replacement = Some(self);
+    }
+
+    pub(super) fn keep(self, s: &mut Studio, tx: &mut Tx) {
+        if s.grain_panel.replacement == Some(self) {
+            s.grain_panel.replacement = None;
+            tx.focus_when_shown(
+                match self.destination {
+                    Destination::Sources => "grain-sources",
+                    Destination::Demo => "grain-reference",
+                },
+                true,
+            );
+        }
+    }
+
+    fn discard(self, s: &mut Studio) {
+        if s.grain_panel.replacement != Some(self)
+            || !self.current(s)
+            || !crate::workspace::mounted(s, crate::workspace::Panel::Grains)
+            || replacing_blocked(s)
+            || !edited(s)
+        {
+            return;
+        }
+        #[cfg(feature = "manifold-experimental")]
+        s.grain_panel.instrument.discard_performance();
+        self.apply(s);
+    }
+
+    pub(super) fn view(self, s: &Studio, t: Tokens, w: f32, h: f32) -> El {
+        let question = match self.destination {
+            Destination::Sources => "Discard preview edits and choose another source?",
+            Destination::Demo => "Discard preview edits and open the silent demo?",
+        };
+        #[cfg(feature = "manifold-experimental")]
+        let detail = "Use Print WAV to keep a take before switching. Saving the song won’t keep these edits.";
+        #[cfg(not(feature = "manifold-experimental"))]
+        let detail = "Switching clears the crop, position and spray for this preview.";
+        let keep = button_tx(
+            t,
+            "grain-source-keep",
+            "Keep editing",
+            "Keep editing this preview",
+            124.,
+            move |s, tx| self.keep(s, tx),
+        )
+        .press_on_return()
+        .on_mount(|_: &mut Studio, tx| tx.focus("grain-source-keep", true));
+        let discard = button(
+            t,
+            "grain-source-discard",
+            "Discard edits",
+            question,
+            124.,
+            move |s| self.discard(s),
+        )
+        .press_on_return()
+        .disabled(replacing_blocked(s));
+        let width = (w - 24.).clamp(256., 524.);
+        col()
+            .key("grain-source-confirm")
+            .size(w, h)
+            .fill(t.panel)
+            .padding(12.)
+            .gap(8.)
+            .scroll(ScrollSpec::default())
+            .on_key_preview(move |s: &mut Studio, ev, tx| {
+                if ev.key != rune::Key::Escape {
+                    return false;
+                }
+                self.keep(s, tx);
+                tx.instant();
+                true
+            })
+            .child(text(question).font(SECTION).color(t.text).w(width).wrap())
+            .child(
+                text(detail)
+                    .font(CAPTION)
+                    .color(t.secondary)
+                    .w(width)
+                    .wrap(),
+            )
+            .child(row().gap(8.).child(keep).child(discard))
+    }
+}
+
+pub(super) fn paused(s: &Studio, t: Tokens, w: f32, h: f32, track: usize) -> El {
+    let session = s.session_id;
+    let revision = s.grain_panel.revision;
+    let blocked = |s: &Studio| replacing_blocked(s) || s.performance_take.active();
+    let owner = move |s: &Studio| {
+        if session != s.session_id
+            || revision != s.grain_panel.revision
+            || !crate::workspace::mounted(s, crate::workspace::Panel::Grains)
+            || blocked(s)
+        {
+            return None;
+        }
+        project::paused_source(s)
+    };
+    let resume = button_tx(
+        t,
+        "grain-return",
+        "Return to clip",
+        "Select the source clip and resume editing",
+        136.,
+        move |s, tx| {
+            if let Some((ti, ci)) = owner(s) {
+                super::interrupt(s);
+                s.select_clip(ti, ci);
+                s.reveal_track();
+                tx.focus_when_shown("grain-sources", true);
+            }
+        },
+    )
+    .press_on_return()
+    .disabled(blocked(s));
+    let discard = button_tx(
+        t,
+        "grain-discard-paused",
+        "Discard edits",
+        "Discard this preview and choose audio",
+        124.,
+        move |s, tx| {
+            if owner(s).is_some() {
+                #[cfg(feature = "manifold-experimental")]
+                s.grain_panel.instrument.discard_performance();
+                load(s);
+                tx.focus_when_shown("grain-reference", true);
+            }
+        },
+    )
+    .press_on_return()
+    .disabled(blocked(s));
+    let title = format!(
+        "Preview paused · {:02} {}",
+        track + 1,
+        s.song.doc().tracks()[track].name()
+    );
+    let width = (w - 24.).max(268.);
+    col()
+        .key("grain-paused")
+        .size(w, h)
+        .fill(t.panel)
+        .padding(12.)
+        .gap(8.)
+        .scroll(ScrollSpec::default())
+        .child(text(title).font(SECTION).color(t.text).w(width).wrap())
+        .child(
+            text("Your edits stay with the original clip. Return to edit or print them.")
+                .font(CAPTION)
+                .color(t.secondary)
+                .w(width)
+                .wrap(),
+        )
+        .child(row().gap(8.).child(resume).child(discard))
+}
+
+fn example(t: Tokens, action: impl Fn(&mut Studio) + 'static) -> El {
     button(
         t,
         "grain-reference",
         "Silent demo",
         "Show the silent F19 waveform example",
         124.,
-        reference,
+        action,
     )
     .help("Static snapshot only. Replaces the current crop and texture without playing audio.")
     .press_on_return()
@@ -179,7 +394,12 @@ fn selected(s: &Studio, t: Tokens, reason: Option<&'static str>) -> El {
         help,
         124.,
         move |s| {
-            if id.is_some() && id == s.selected().map(|c| c.id()) && blocked(s).is_none() {
+            // A stale chooser or demo button cannot supersede a clip editor.
+            if id.is_some()
+                && id == s.selected().map(|c| c.id())
+                && blocked(s).is_none()
+                && !edited(s)
+            {
                 request_clip(s);
             }
         },
@@ -190,8 +410,16 @@ fn selected(s: &Studio, t: Tokens, reason: Option<&'static str>) -> El {
 }
 
 pub(super) fn bar(s: &Studio, t: Tokens, c: &Capture) -> El {
+    let replace = move |destination| Replacement {
+        session: s.session_id,
+        revision: c.preview.data_revision,
+        destination,
+    };
+    let sources = replace(Destination::Sources);
+    let demo = replace(Destination::Demo);
+    let busy = replacing_blocked(s);
     row()
-        .gap(6.)
+        .gap(8.)
         .child(
             button(
                 t,
@@ -199,14 +427,15 @@ pub(super) fn bar(s: &Studio, t: Tokens, c: &Capture) -> El {
                 "Sources…",
                 "Close this preview and choose another source",
                 124.,
-                load,
+                move |s| sources.request(s),
             )
             .help("Discard this crop and texture to choose project audio or import a file.")
-            .press_on_return(),
+            .press_on_return()
+            .disabled(busy),
         )
         .child(match c.origin {
             Origin::Reference { .. } => selected(s, t, blocked(s)),
-            Origin::Clip { .. } => example(t),
+            Origin::Clip { .. } => example(t, move |s| demo.request(s)).disabled(busy),
         })
 }
 
@@ -242,7 +471,10 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
             .w(width)
             .wrap()
     };
-    let guidance = if new_track {
+    let take_blocks_import = new_track && s.performance_take.active();
+    let guidance = if take_blocks_import {
+        "Keep or discard the MIDI take before importing onto a new track."
+    } else if new_track {
         "WAV, FLAC or MP3 → new track at playhead. After import, choose Load selected."
     } else {
         "WAV, FLAC or MP3 → selected track at playhead. After import, choose Load selected."
@@ -283,7 +515,9 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
     )
     .press_on_return()
     .help(guidance)
-    .disabled(s.grain_panel.loader.waiting() || s.song.ctl.browser_import_active());
+    .disabled(
+        take_blocks_import || s.grain_panel.loader.waiting() || s.song.ctl.browser_import_active(),
+    );
     let import = if reason.is_some() {
         import.fill(t.accent.alpha(0.24))
     } else {
@@ -332,7 +566,7 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
         .is_ok()
     }) {
         body = body.child(button(t, "grain-recall", "Recall recipe", "Verify the original grain source and restore the print settings", 124., move |s| {
-            if s.session_id == session && s.song.ctl.document_revision() == revision && s.selected().map(|c| c.id()) == selected_id {
+            if s.session_id == session && s.song.ctl.document_revision() == revision && s.selected().map(|c| c.id()) == selected_id && !edited(s) {
                 project::recall(s);
             }
         }).press_on_return().disabled(s.grain_panel.loader.waiting() || s.grain_panel.instrument.busy() || s.song.ctl.browser_import_active())
@@ -426,6 +660,7 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
         let pick = button(t, &key, &face, &face, width, move |s| {
             if session == s.session_id
                 && revision == s.song.ctl.document_revision()
+                && !edited(s)
                 && s.song
                     .doc()
                     .tracks()
@@ -452,14 +687,19 @@ pub(super) fn chooser(s: &Studio, t: Tokens, w: f32, h: f32) -> El {
         .help(format!("Select in Arrange and verify · {face}"));
         body = body.child(pick);
     }
+    let demo = example(t, |s| {
+        if s.grain_panel.capture.is_none() {
+            reference(s);
+        }
+    });
     let demo = if width >= 480. {
         row()
             .gap(8.)
             .center_y()
-            .child(example(t))
+            .child(demo)
             .child(note("F19 waveform only · no sound or printing").w(width - 132.))
     } else {
-        example(t)
+        demo
     };
     col()
         .key("grain-panel")
@@ -481,16 +721,125 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    fn check_import(
+    #[test]
+    fn mounted_grain_source_replacement_requires_a_decision_for_each_destination()
+    -> anyhow::Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut s = Studio::new(crate::Score::load(&path, true)?);
+        assert!(s.null);
+        s.switch(crate::Page::Arrange);
+        s.layout = Default::default();
+        s.select_clip(0, 0);
+        let clip = s.selected().unwrap().id();
+        let doc = s.song.doc().clone();
+        let depth = s.song.ctl.undo_stack().undo_len();
+        let mut rt = Runtime::new(s, crate::view, (1600., 920.), Env::new(true, 1.));
+        rt.frame(0.);
+        rt.update(crate::commands::open_grains);
+        rt.frame(0.016);
+        assert!(workspace::mounted(&rt.state, Panel::Grains));
+        let load_selected = |rt: &mut Runtime<Studio>| {
+            rt.click("grain-selected-clip");
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while rt.state.grain_panel.loader.waiting() {
+                rt.update(|s, tx| {
+                    workspace::sync(s, tx);
+                });
+                assert!(Instant::now() < deadline, "{}", rt.state.notice);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            rt.frame(0.016);
+            assert!(rt.find("grain-sources").is_some());
+            assert!(matches!(
+                rt.state.grain_panel.capture.as_ref().unwrap().origin,
+                Origin::Clip { .. }
+            ));
+            assert!(!edited(&rt.state));
+        };
+        load_selected(&mut rt);
+        rt.click("grain-start-more");
+        rt.frame(0.016);
+        let preview = rt
+            .state
+            .grain_panel
+            .capture
+            .as_ref()
+            .unwrap()
+            .preview
+            .clone();
+        assert!(preview.crop_start > 0.);
+        for trigger in ["grain-sources", "grain-reference"] {
+            rt.click(trigger);
+            rt.frame(0.016);
+            rt.frame(0.016);
+            assert_eq!(rt.presented_focus_key(), Some("grain-source-keep"));
+            assert!(rt.find("grain-source-discard").is_some());
+            assert!(rt.state.prompt.is_none() && !rt.state.grain_panel.loader.waiting());
+            if trigger == "grain-sources" {
+                rt.click("grain-source-keep");
+            } else {
+                let escape = rune::KeyEvent::from(rune::Key::Escape);
+                rt.key(escape.clone());
+                rt.key_up(escape);
+            }
+            rt.frame(0.016);
+            assert!(
+                rt.state.grain_panel.replacement.is_none(),
+                "still deciding {trigger}"
+            );
+            assert_eq!(
+                rt.state.grain_panel.capture.as_ref().unwrap().preview,
+                preview
+            );
+        }
+
+        rt.click("grain-reference");
+        rt.frame(0.016);
+        rt.click("grain-source-discard");
+        rt.frame(0.016);
+        assert!(rt.find("wui-cloud-f19-surface").is_some());
+        load_selected(&mut rt);
+        // A phrase alone needs a decision, even with an untouched waveform.
+        #[cfg(feature = "manifold-experimental")]
+        rt.click("grain-use-phrase");
+        #[cfg(not(feature = "manifold-experimental"))]
+        rt.click("grain-spray-more");
+        rt.frame(0.016);
+        rt.click("grain-sources");
+        rt.frame(0.016);
+        let stale = rt.state.grain_panel.replacement.unwrap();
+        rt.update(|s, tx| {
+            super::super::interrupt(s);
+            stale.discard(s);
+            tx.instant();
+        });
+        rt.frame(0.016);
+        assert!(edited(&rt.state));
+        assert!(rt.state.grain_panel.replacement.is_none());
+        rt.click("grain-sources");
+        rt.frame(0.016);
+        rt.click("grain-source-discard");
+        rt.frame(0.016);
+        assert!(rt.find("grain-route").is_some());
+        assert!(rt.state.grain_panel.capture.is_none());
+        load_selected(&mut rt);
+        assert_eq!(rt.state.selected().unwrap().id(), clip);
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        Ok(())
+    }
+
+    fn import_panel(
+        root: &Path,
         add: impl FnOnce(&mut crate::Score) -> anyhow::Result<rizz_core::TrackId>,
-    ) -> anyhow::Result<()> {
-        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
-        let path = crate::Controller::create(&dir.path().join("Instrument.rizz"))?;
+    ) -> anyhow::Result<Runtime<Studio>> {
+        let path = crate::Controller::create(&root.join("Instrument.rizz"))?;
         let mut song = crate::Score::load(&path, true)?;
         let instrument = add(&mut song)?;
         song.reindex();
-        let before = song.doc().clone();
-        let index = before
+        let index = song
+            .doc()
             .tracks()
             .iter()
             .position(|t| t.id() == instrument)
@@ -508,9 +857,55 @@ mod tests {
             (760., 320.),
             Env::new(true, 1.),
         );
+        rt.frame(0.);
+        Ok(rt)
+    }
+
+    #[test]
+    fn grain_new_track_import_rechecks_direct_midi_take_on_chooser_return() -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let mut rt = import_panel(dir.path(), |song| song.ctl.add_live_forge_track("Ballast"))?;
+        let before = rt.state.song.doc().clone();
+        let depth = rt.state.song.ctl.undo_stack().undo_len();
+        let lane = rt.state.track;
+        rt.click("grain-import");
+        assert!(rt.file_dialog().is_some());
+        // Hold the chooser answer until Record owns the unchanged destination.
+        rt.update(|s, tx| {
+            crate::performance_take::record(s);
+            tx.instant();
+        });
+        assert!(rt.state.performance_take.recording(), "{}", rt.state.notice);
         let audio =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow/break.wav");
-        rt.frame(0.);
+        rt.resolve_file_dialog(Some(audio)).unwrap();
+        rt.frame(0.016);
+        assert!(rt.state.notice.starts_with("Import cancelled"));
+        assert!(rt.elements().iter().any(|e| !e.exiting
+            && e.key.as_deref() == Some("grain-import")
+            && e.disabled
+            && e.help.as_deref().is_some_and(|h| h.contains("MIDI take"))));
+        // Invoke the callback directly as if an enabled press were still held.
+        rt.update(import_new_track);
+        assert!(rt.state.notice.contains("take"));
+        assert!(rt.file_dialog().is_none());
+        assert!(!rt.state.song.ctl.browser_import_active());
+        assert!(rt.state.performance_take.recording());
+        assert_eq!(rt.state.track, lane);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
+    }
+
+    fn check_import(
+        add: impl FnOnce(&mut crate::Score) -> anyhow::Result<rizz_core::TrackId>,
+    ) -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let mut rt = import_panel(dir.path(), add)?;
+        let before = rt.state.song.doc().clone();
+        let index = rt.state.track;
+        let audio =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/afterglow/break.wav");
         rt.click("grain-import");
         assert!(rt.file_dialog().is_some());
         rt.resolve_file_dialog(None).unwrap();

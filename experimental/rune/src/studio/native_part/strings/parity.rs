@@ -23,6 +23,10 @@ fn compose(s: Studio) -> Runtime<Studio> {
 }
 
 fn split(dir: &Staging) -> Result<Runtime<Studio>> {
+    split_at(dir, (1120., 360.))
+}
+
+fn split_studio(dir: &Staging) -> Result<Studio> {
     let mut s = studio(dir)?;
     s.switch(crate::Page::Arrange);
     s.layout.bottom_open = true;
@@ -30,19 +34,226 @@ fn split(dir: &Staging) -> Result<Runtime<Studio>> {
     s.layout.float_editor = false;
     crate::workspace::open(&mut s);
     native_part::open_editor(&mut s);
+    Ok(s)
+}
+
+fn split_at(dir: &Staging, size: (f32, f32)) -> Result<Runtime<Studio>> {
     let mut rt = Runtime::new(
-        s,
-        |s: &Studio, cx| {
-            let p = crate::Palette::new(s.style, 1120., 768., 1.);
-            crate::workspace::view(s, cx, &p, 1120., 360.)
+        split_studio(dir)?,
+        |s: &Studio, cx: &mut Cx<Studio>| {
+            let (w, h) = cx.window_size();
+            let p = crate::Palette::new(s.style, w, 768., 1.);
+            crate::workspace::view(s, cx, &p, w, h)
         },
-        (1120., 360.),
+        size,
         Env::new(true, 1.),
     );
     rt.frame(0.);
     rt.settle_all();
     rt.frame(0.016);
     Ok(rt)
+}
+
+#[test]
+fn mounted_strings_split_fits_controls_and_accepts_pointer_edits_without_scrolling() -> Result<()> {
+    // Measured Compose slots (including the tab bar) at 1024×576 and 1440×900.
+    for size in [(1024., 265.875), (1440., 486.203_13)] {
+        let dir = Staging::new(&std::env::temp_dir())?;
+        let mut rt = split_at(&dir, size)?;
+        let before = rt.state.song.doc().clone();
+        let history = rt.state.song.ctl.undo_stack().undo_len();
+        let key = format!("wui-strings-{}", current(&rt.state).unwrap().0.key);
+        let [left, top, width, height] = rt.presented("compose-pane-strings").unwrap().0;
+        let inside = |rt: &Runtime<Studio>, id: &str| {
+            let [x, y, w, h] = rt.presented(id).unwrap_or_else(|| panic!("missing {id}")).0;
+            assert!(
+                w > 0.
+                    && h > 0.
+                    && x >= left
+                    && y >= top
+                    && x + w <= (left + width).min(size.0) + 0.1
+                    && y + h <= (top + height).min(size.1) + 0.1,
+                "{id} clipped at {size:?}: {x} {y} {w} {h}"
+            );
+            [x, y, w, h]
+        };
+        let tap = |rt: &mut Runtime<Studio>, x, y| {
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.016);
+        };
+        for (name, ..) in strip::STRING_PARAMS {
+            inside(&rt, &format!("{key}-param-{name}"));
+        }
+        for id in [
+            "strings-keys",
+            "strings-keys-map",
+            "strings-keybed",
+            "strings-decay",
+            "strings-filter",
+            "strings-cancel",
+            "strings-apply",
+            "strings-print",
+            "strings-print-reason",
+        ] {
+            inside(&rt, id);
+        }
+        assert!(label(&rt, "strings-print-reason").contains("Add notes"));
+        let bed = inside(&rt, "strings-keybed");
+        assert!(bed[3] >= 35.);
+        let strip = inside(&rt, &format!("{key}-strip"));
+        assert!(strip[3] >= 24. && strip[1] + strip[3] <= bed[1]);
+        let tree = rt.accessibility_tree();
+        let (_, preview) = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.author_id() == Some("strings-keys"))
+            .unwrap();
+        let help = preview.description().expect("preview bindings");
+        assert!(help.contains("Shift+Tab"));
+        let mut last_right = bed[0];
+        for (i, (letter, note)) in "AWSEDFTGYHUJK".chars().zip(PREVIEW_NOTES).enumerate() {
+            let id = format!("strings-letter-{}", 60 + i);
+            let [lx, ly, lw, lh] = inside(&rt, &id);
+            assert_eq!(label(&rt, &id), letter.to_string());
+            let pitch = format!("strings-pitch-{}", 60 + i);
+            assert_eq!(label(&rt, &pitch), note);
+            assert!(help.contains(&format!("{letter}: {note}")));
+            let [x, y, w, h] = inside(&rt, &pitch);
+            let [left, top, width, height] = inside(&rt, &format!("strings-key-{}", 60 + i));
+            assert!(x >= left && x + w <= left + width + 0.1, "{pitch}");
+            assert!(y >= top && y + h <= top + height + 0.1, "{pitch}");
+            assert!(ly >= top && ly + lh <= y + 0.1, "{id}");
+            assert!((lx + lw * 0.5 - left - width * 0.5).abs() < 1., "{id}");
+            assert!((x + w * 0.5 - left - width * 0.5).abs() < 1., "{pitch}");
+            if bed[3] < 64. {
+                assert!(left >= last_right, "{pitch} overlaps the previous key");
+                last_right = left + width;
+            }
+        }
+        assert!(label(&rt, "strings-keys-map").contains("Shift+Tab"));
+        let [x, y, w, h] = inside(&rt, "strings-key-61");
+        tap(&mut rt, x + w * 0.5, y + h * 0.5);
+        assert_eq!(rt.presented_focus_key(), Some("strings-keys"));
+        inside(&rt, "strings-keys-map");
+        assert!(label(&rt, "strings-keys-map").contains("Hold A for C4"));
+        let [x, y, _, _] = inside(&rt, &format!("{key}-param-level"));
+        tap(&mut rt, x + 32., y + 10.);
+        assert!(label(&rt, "strings-keys-map").contains("Shift+Tab"));
+        assert!(
+            !draft_pending(&rt.state),
+            "clicking the caption changed level"
+        );
+        let [x, y, w, h] = inside(&rt, &format!("{key}-param-brightness"));
+        tap(&mut rt, x + w - 18., y + h - 4.);
+        assert!(current(&rt.state).unwrap().2.draft[1] > 0.72);
+        let [x, y, w, h] = inside(&rt, "strings-pressure");
+        tap(&mut rt, x + w * 0.5, y + h * 0.5);
+        assert_eq!(label(&rt, "strings-bow-pressure"), "Bow 50 %");
+        assert_eq!(label(&rt, "strings-position"), "Pick 22 %");
+        assert_eq!(inside(&rt, "strings-keybed"), bed);
+        assert_eq!(inside(&rt, &format!("{key}-strip")), strip);
+        let [x, y, w, h] = strip;
+        tap(&mut rt, x + w * 0.75, y + h * 0.5);
+        let draft = current(&rt.state).unwrap().2.draft;
+        assert!((draft[4] - 0.5).abs() < 0.01 && (draft[2] - 0.725).abs() < 0.002);
+        assert!(label(&rt, "strings-print-reason").contains("Apply or cancel"));
+        assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+        let [x, y, w, h] = inside(&rt, "strings-print");
+        tap(&mut rt, x + w * 0.5, y + h * 0.5);
+        assert!(rt.state.native.job.is_none());
+        let [x, y, w, h] = inside(&rt, "strings-apply");
+        tap(&mut rt, x + w * 0.5, y + h * 0.5);
+        assert_eq!(current(&rt.state).unwrap().0.saved, draft);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history + 1);
+        click(&mut rt, &format!("{key}-presets"));
+        let [x, y, w, h] = inside(&rt, "strings-preset-4");
+        tap(&mut rt, x + w * 0.5, y + h * 0.5);
+        assert!(draft_pending(&rt.state));
+        click(&mut rt, "strings-cancel");
+        assert_eq!(current(&rt.state).unwrap().2.draft, draft);
+    }
+    Ok(())
+}
+
+#[test]
+fn mounted_strings_keyboard_only_preview_preserves_score_and_draft() -> Result<()> {
+    use crate::typing;
+
+    // Plain Tab on Arrangement toggles the dock. Walk backwards from the
+    // window's initial focus using the same route advertised by the preview.
+    fn tab_to(rt: &mut Runtime<Studio>, target: &str, shift: bool) {
+        for _ in 0..64 {
+            let mut tab = KeyEvent::from(Key::Tab);
+            tab.mods.shift = shift;
+            rt.key(tab.clone());
+            rt.key_up(tab);
+            rt.frame(0.016);
+            if rt.presented_focus_key() == Some(target) {
+                return;
+            }
+        }
+        panic!(
+            "Tab traversal missed {target}, ended on {:?}",
+            rt.presented_focus_key()
+        );
+    }
+
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut s = split_studio(&dir)?;
+    assert!(s.null);
+    s.paths.local = dir.path().join("profile");
+    s.ui_zoom = 1.;
+    let before = s.song.doc().clone();
+    let history = s.song.ctl.undo_stack().undo_len();
+    let size = (1024., 576.);
+    let spec = rune::AppSpec::without_init("Studio", size, crate::view);
+    let mut rt = crate::studio_input(spec, s).headless_runtime(size, Env::new(true, 1.));
+    rt.poll = Some(|s, _, tx| typing::poll(s, tx));
+    rt.window_focus(true);
+    rt.frame(0.);
+    rt.settle_all();
+    rt.frame(0.016);
+
+    let w = KeyEvent::from(Key::Text("w".into()));
+    tab_to(&mut rt, "part-score", true);
+    rt.key(w.clone());
+    rt.frame(0.016);
+    assert!(!typing::held_pitch(&rt.state, 61));
+    rt.key_up(w.clone());
+    assert!(label(&rt, "strings-keys-map").contains("Shift+Tab"));
+    tab_to(&mut rt, "strings-keys", true);
+    assert!(label(&rt, "strings-keys-map").contains("Hold A for C4"));
+    rt.key(w.clone());
+    rt.frame(0.016);
+    assert!(typing::held_pitch(&rt.state, 61));
+    assert!(label(&rt, "strings-keys-map").contains("held W"));
+    rt.key_up(w.clone());
+    rt.frame(0.016);
+    assert!(!typing::held_pitch(&rt.state, 61));
+    assert!(!draft_pending(&rt.state));
+
+    tab_to(&mut rt, "strings-pressure", true);
+    assert!(label(&rt, "strings-keys-map").contains("Shift+Tab"));
+    let right = KeyEvent::from(Key::Right);
+    rt.key(right.clone());
+    rt.key_up(right);
+    rt.frame(0.016);
+    let draft = current(&rt.state).unwrap().2.draft;
+    assert!(draft_pending(&rt.state) && draft[4] > 0.);
+    tab_to(&mut rt, "strings-keys", false);
+    rt.key(w.clone());
+    rt.frame(0.016);
+    assert!(typing::held_pitch(&rt.state, 61));
+    tab_to(&mut rt, "strings-cancel", true);
+    assert!(!typing::held_pitch(&rt.state, 61));
+    rt.key_up(w);
+    rt.frame(0.016);
+    assert!(rt.find("part-score").is_none());
+    assert_eq!(current(&rt.state).unwrap().2.draft, draft);
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), history);
+    Ok(())
 }
 
 #[test]
@@ -59,7 +270,7 @@ fn mounted_split_strings_plays_applied_keys_only_with_preview_focus() -> Result<
     let [left, top, width, height] = rt.presented("compose-pane-strings").unwrap().0;
     let [x, y, w, h] = rt.presented("strings-keys").unwrap().0;
     assert!(x >= left && x + w <= left + width && y >= top && y + h <= top + height);
-    assert!(label(&rt, "strings-keys-map").contains("A W S E D F T G Y H U J K"));
+    assert!(label(&rt, "strings-keys-map").contains("Hold a letter"));
     assert!(label(&rt, "strings-route").contains("track FX"));
     click(&mut rt, "strings-keys");
     rt.update(|s, tx| {
@@ -207,6 +418,187 @@ fn compact_strings_presets_fit_default_split_and_keyboard_stages_last() -> Resul
         Some("Velvet Bow")
     );
     assert!(draft_pending(&rt.state));
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn maximized_edit_score_rechecks_the_draft_and_opens_one_keyboard_grid() -> Result<()> {
+    use crate::workspace::{self, Panel};
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut rt = split_at(&dir, (1024., 425.))?;
+    let before = rt.state.song.doc().clone();
+    let owner = rt.state.track;
+    assert!(rt.find("strings-edit-score").is_none());
+    click(&mut rt, "compose-left");
+    rt.settle_all();
+    assert!(workspace::maximized(&rt.state));
+    assert_eq!(label(&rt, "strings-state"), "Applied");
+    let revision = current(&rt.state).unwrap().0.revision;
+    let values = [3.5, 0.31, 0.6, 0.25, 0.44, 0.86, 0.5];
+    rt.update(|s, tx| {
+        draft(s, values);
+        edit_score(s, revision, tx);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert_eq!(label(&rt, "strings-state"), "Draft");
+    assert_eq!(label(&rt, "strings-applied-state"), "Applied");
+    assert_eq!(label(&rt, "strings-draft-attack"), "Pluck + bow");
+    assert_eq!(label(&rt, "strings-applied-attack"), "Pluck · no bow");
+    for key in ["strings-edit-score", "strings-print"] {
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some(key) && e.disabled)
+        );
+    }
+    assert!(rt.find("part-print").is_none());
+    assert_eq!(current(&rt.state).unwrap().2.draft, values);
+    click(&mut rt, "strings-cancel");
+    rt.update(|s, tx| {
+        edit_score(s, revision, tx);
+        tx.focus("strings-edit-score", true);
+    });
+    rt.frame(0.016);
+    assert!(workspace::mounted(&rt.state, Panel::Strings));
+    let enter = KeyEvent::from(Key::Enter);
+    rt.key(enter.clone());
+    rt.key_up(enter);
+    rt.frame(0.016);
+    rt.settle_all();
+    assert!(workspace::mounted(&rt.state, Panel::Notes));
+    assert_eq!(rt.presented_focus_key(), Some("part-score"));
+    assert!(rt.find("part-print").is_some());
+    assert!(rt.find("strings-print").is_none());
+    // The expanded 1024×576 score shows the entire playable octave across
+    // all sixteen steps. Scrolling the expression lanes keeps both rows of
+    // controls in place.
+    let viewport = rt.presented("part-score-viewport").unwrap().0;
+    let preview = rt.presented("part-keys").unwrap().0;
+    assert!(preview[1] + preview[3] <= viewport[1]);
+    for row in 0..13 {
+        for step in [0, 15] {
+            let id = format!("part-{row}-{step}");
+            let [x, y, w, h] = rt.presented(&id).unwrap().0;
+            assert!(
+                x >= viewport[0] && x + w <= viewport[0] + viewport[2] + 0.1,
+                "{id}"
+            );
+            assert!(
+                h >= 20. && y >= viewport[1] && y + h <= viewport[1] + viewport[3] + 0.1,
+                "{id}"
+            );
+        }
+    }
+    for _ in 0..14 {
+        let down = KeyEvent::from(Key::Down);
+        rt.key(down.clone());
+        rt.key_up(down);
+        rt.frame(0.016);
+    }
+    rt.settle_all();
+    let last = rt
+        .elements()
+        .into_iter()
+        .find(|el| el.key.as_deref() == Some("part-14-0"))
+        .unwrap();
+    assert!(last.visible[3] >= last.rect[3] - 0.5);
+    assert_eq!(rt.presented("part-keys").unwrap().0, preview);
+    assert_eq!(rt.presented_focus_key(), Some("part-score"));
+    assert_eq!(rt.state.track, owner);
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+const PREVIEW_NOTES: [&str; 13] = [
+    "C4", "C♯4", "D4", "D♯4", "E4", "F4", "F♯4", "G4", "G♯4", "A4", "A♯4", "B4", "C5",
+];
+
+#[test]
+fn compact_score_range_follows_scrolling_independently_of_the_cursor() -> Result<()> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut rt = split_at(&dir, (1024., 265.875))?;
+    let before = rt.state.song.doc().clone();
+    let cursor = rt.state.native.cursor;
+    assert_eq!(label(&rt, "part-score-range"), "G♯4–C5 · 1–5/15");
+    rt.poll = Some(|s, _, tx| native_part::poll(s, tx));
+    rt.update(|_, tx| tx.scroll_into_view("part-14-0"));
+    rt.frame(0.016);
+    rt.settle_all();
+    rt.frame(0.016);
+    assert_eq!(label(&rt, "part-score-range"), "C4–D4 + 2 lanes · 11–15/15");
+    assert_eq!(rt.state.native.cursor, cursor);
+    click(&mut rt, "part-up");
+    assert_eq!(label(&rt, "part-score-range"), "C5–D5 + 2 lanes · 11–15/15");
+    assert_eq!(label(&rt, "strings-pitch-60"), "C4");
+    rt.update(|_, tx| tx.focus("part-score", true));
+    rt.frame(0.016);
+    for (key, row) in [(Key::PageDown, 5), (Key::PageUp, 0)] {
+        let event = KeyEvent::from(key);
+        rt.key(event.clone());
+        rt.key_up(event);
+        rt.frame(0.016);
+        assert_eq!(rt.state.native.cursor, (row, 0));
+    }
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn damping_and_excitation_follow_manual_draft_then_cancel_together() -> Result<()> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut rt = split_at(&dir, (1440., 486.203_13))?;
+    let before = rt.state.song.doc().clone();
+    let values = [3.5, 0.315, 0.6, 0.25, 0.01, 0.86, 0.5];
+    rt.update(|s, tx| {
+        draft(s, values);
+        tx.instant();
+    });
+    rt.frame(0.016);
+    assert_eq!(label(&rt, "strings-decay"), "Decay 3.5 s");
+    assert_eq!(label(&rt, "strings-filter"), "Damping filter · 31.5 % open");
+    assert_eq!(label(&rt, "strings-position"), "Pick 60 %");
+    assert_eq!(label(&rt, "strings-bow-pressure"), "Bow 1 %");
+    assert_eq!(label(&rt, "strings-draft-attack"), "Pluck + bow");
+    assert_eq!(label(&rt, "strings-applied-attack"), "Pluck · no bow");
+    click(&mut rt, "strings-cancel");
+    assert_eq!(label(&rt, "strings-decay"), "Decay 2.5 s");
+    assert_eq!(label(&rt, "strings-filter"), "Damping filter · 72 % open");
+    assert_eq!(
+        label(&rt, "strings-excitation-readout"),
+        "Pick 22 % · Bow 0 %"
+    );
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn strings_preview_bindings_match_the_score_only_in_the_playable_octave() -> Result<()> {
+    let dir = Staging::new(&std::env::temp_dir())?;
+    let mut rt = split(&dir)?;
+    let before = rt.state.song.doc().clone();
+    let help = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("strings-keys"))
+        .and_then(|e| e.help)
+        .unwrap();
+    for (i, (letter, note)) in "AWSEDFTGYHUJK".chars().zip(PREVIEW_NOTES).enumerate() {
+        assert!(help.contains(&format!("{letter}: {note}")));
+        assert_eq!(label(&rt, &format!("part-row-label-{}", 12 - i)), note);
+        assert_eq!(
+            label(&rt, &format!("part-row-binding-{}", 12 - i)),
+            letter.to_string()
+        );
+    }
+    click(&mut rt, "part-up");
+    assert_eq!(label(&rt, "part-row-label-0"), "C6");
+    assert!(rt.find("part-row-binding-0").is_none());
+    assert_eq!(label(&rt, "part-row-label-12"), "C5");
+    assert_eq!(label(&rt, "part-row-binding-12"), "K");
+    assert_eq!(label(&rt, "part-row-label-13"), "Bright · %");
+    assert_eq!(label(&rt, "strings-pitch-60"), "C4");
     assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
     Ok(())
 }
@@ -1042,11 +1434,7 @@ fn saved_vs_proposed_pick_bow_silent_bow_apply_discard_and_reopened_sound() -> R
 
     // Initial clean state: saved == proposed, no arrows.
     let initial = label(&rt, "strings-excitation-readout");
-    assert!(
-        initial.contains("Pick 0.220") && initial.contains("Bow 0.000"),
-        "{initial}"
-    );
-    assert!(!initial.contains("->"), "{initial}");
+    assert_eq!(initial, "Pick 22 % · Bow 0 %");
 
     // 1. Drag excitation strip (pickPosition) and bow pressure slider -> saved vs proposed exposed.
     let [sx, sy, sw, sh] = rt.presented(&strip_key).unwrap().0;
@@ -1059,34 +1447,34 @@ fn saved_vs_proposed_pick_bow_silent_bow_apply_discard_and_reopened_sound() -> R
     rt.frame(0.016);
 
     let dragged = label(&rt, "strings-excitation-readout");
-    assert!(dragged.contains("Pick 0.220 ->"), "{dragged}");
-    assert!(dragged.contains("Bow 0.000 ->"), "{dragged}");
+    assert_eq!(dragged, "Pick 22 % → 72.5 % · Bow 0 % → 55 %");
     let strip_label = rt
         .elements()
         .into_iter()
         .find(|e| e.key.as_deref() == Some(strip_key.as_str()))
         .and_then(|e| e.label)
         .unwrap_or_default();
-    assert!(strip_label.contains("Pick 0.220 ->"), "{strip_label}");
-    assert!(
-        rt.elements().iter().any(|e| e
-            .text
-            .as_deref()
-            .is_some_and(|t| t.contains("(saved 0.000)"))),
-        "bow pressure slider must display saved pressure alongside proposed pressure"
-    );
+    assert!(strip_label.contains(&dragged), "{strip_label}");
+    let tree = rt.accessibility_tree();
+    for (id, percent, saved) in [
+        (strip_key.as_str(), 72.5, "applied value: 22 %"),
+        ("strings-pressure", 55., "applied pressure: 0 %"),
+    ] {
+        let (_, node) = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.author_id() == Some(id))
+            .unwrap();
+        assert!((node.numeric_value().unwrap() - percent).abs() < 0.001);
+        assert!(node.description().unwrap().contains(saved), "{id}");
+    }
 
     // Discard restores exact saved pick and bow pressure without mutating the document.
     let before_discard = rt.state.song.doc().clone();
     click(&mut rt, "strings-cancel");
     assert!(std::sync::Arc::ptr_eq(&before_discard, rt.state.song.doc()));
     let after_discard = label(&rt, "strings-excitation-readout");
-    assert!(
-        after_discard.contains("Pick 0.220")
-            && after_discard.contains("Bow 0.000")
-            && !after_discard.contains("->"),
-        "{after_discard}"
-    );
+    assert_eq!(after_discard, initial);
 
     // 2. Stage a Bow factory preset -> saved Pluck vs proposed Bow + excitation diff, then Apply.
     click(&mut rt, &presets_key);
@@ -1100,7 +1488,7 @@ fn saved_vs_proposed_pick_bow_silent_bow_apply_discard_and_reopened_sound() -> R
     click(&mut rt, &format!("strings-preset-{bow_preset}"));
     assert!(label(&rt, "strings-applied-attack").contains("Pluck"));
     assert!(label(&rt, "strings-draft-attack").contains("Bow"));
-    assert!(label(&rt, "strings-excitation-readout").contains("Bow 0.000 ->"));
+    assert!(label(&rt, "strings-excitation-readout").contains("Bow 0 % →"));
     click(&mut rt, "strings-apply");
     let (_, applied_bow) = selected(&rt.state).unwrap();
     assert_eq!(applied_bow.attack(), Attack::Bow);
@@ -1116,7 +1504,7 @@ fn saved_vs_proposed_pick_bow_silent_bow_apply_discard_and_reopened_sound() -> R
     rt.frame(0.016);
     let silent_proposed = label(&rt, "strings-excitation-readout");
     assert!(
-        silent_proposed.contains("-> 0.000") && silent_proposed.contains("silent Bow"),
+        silent_proposed.contains("→ 0 %") && silent_proposed.contains("silent Bow"),
         "{silent_proposed}"
     );
     assert!(label(&rt, "strings-draft-attack").contains("Bow · silent at zero pressure"));
@@ -1125,7 +1513,7 @@ fn saved_vs_proposed_pick_bow_silent_bow_apply_discard_and_reopened_sound() -> R
     click(&mut rt, "strings-apply");
     let silent_applied = label(&rt, "strings-excitation-readout");
     assert!(
-        silent_applied.contains("Bow 0.000") && silent_applied.contains("silent Bow"),
+        silent_applied.contains("Bow 0 %") && silent_applied.contains("silent Bow"),
         "{silent_applied}"
     );
     let (_, silent_part) = selected(&rt.state).unwrap();
@@ -1882,9 +2270,9 @@ fn draft_pick_bow_and_applied_articulation_across_save_undo_redo_and_cold_reopen
     assert_eq!(label(&rt, "strings-draft-attack"), "Pluck · no bow");
     let pluck_readout = label(&rt, "strings-excitation-readout");
     assert!(
-        pluck_readout.contains("Pick 0.220")
-            && pluck_readout.contains("Bow 0.000")
-            && !pluck_readout.contains("->"),
+        pluck_readout.contains("Pick 22 %")
+            && pluck_readout.contains("Bow 0 %")
+            && !pluck_readout.contains('→'),
         "{pluck_readout}"
     );
     let (l_pluck, r_pluck) = render_stereo(&mut rt.state.song.ctl, track, instance)?;
@@ -1923,7 +2311,7 @@ fn draft_pick_bow_and_applied_articulation_across_save_undo_redo_and_cold_reopen
     assert_eq!(label(&rt, "strings-draft-attack"), "Pluck + bow");
     let hybrid_draft = label(&rt, "strings-excitation-readout");
     assert!(
-        hybrid_draft.contains("Pick 0.220 ->") && hybrid_draft.contains("Bow 0.000 ->"),
+        hybrid_draft.contains("Pick 22 % →") && hybrid_draft.contains("Bow 0 % →"),
         "{hybrid_draft}"
     );
     click(&mut rt, "strings-apply");
@@ -1933,7 +2321,7 @@ fn draft_pick_bow_and_applied_articulation_across_save_undo_redo_and_cold_reopen
     assert!(hybrid_part.base().bow_pressure > 0.3);
     assert_eq!(label(&rt, "strings-applied-attack"), "Pluck + bow");
     assert_eq!(label(&rt, "strings-draft-attack"), "Pluck + bow");
-    assert!(!label(&rt, "strings-excitation-readout").contains("->"));
+    assert!(!label(&rt, "strings-excitation-readout").contains('→'));
     let (l_hybrid, r_hybrid) = render_stereo(&mut rt.state.song.ctl, track, instance)?;
     let (hl_peak, hl_rms) = channel_stats(&l_hybrid);
     let (hr_peak, hr_rms) = channel_stats(&r_hybrid);
@@ -1984,7 +2372,7 @@ fn draft_pick_bow_and_applied_articulation_across_save_undo_redo_and_cold_reopen
     rt.pointer_up(px + pw * 0.62, py + ph * 0.5);
     rt.frame(0.016);
     assert!(draft_pending(&rt.state));
-    assert!(label(&rt, "strings-excitation-readout").contains("->"));
+    assert!(label(&rt, "strings-excitation-readout").contains('→'));
     click(&mut rt, "strings-apply");
     let (_, bow_part) = selected(&rt.state).unwrap();
     assert_eq!(bow_part.attack(), Attack::Bow);
@@ -2029,7 +2417,7 @@ fn draft_pick_bow_and_applied_articulation_across_save_undo_redo_and_cold_reopen
     rt.pointer_up(px + pw * 0.18, py + ph * 0.5);
     rt.frame(0.016);
     assert!(draft_pending(&rt.state));
-    assert!(label(&rt, "strings-excitation-readout").contains("->"));
+    assert!(label(&rt, "strings-excitation-readout").contains('→'));
     assert!(label(&rt, "strings-route").contains("Apply to hear the draft"));
 
     let draft_save_path = dir.path().join("StringsI19DraftSave.rizz");
@@ -2044,7 +2432,7 @@ fn draft_pick_bow_and_applied_articulation_across_save_undo_redo_and_cold_reopen
         draft_pending(&rt.state),
         "saving must not silently discard the live pending draft"
     );
-    assert!(label(&rt, "strings-excitation-readout").contains("->"));
+    assert!(label(&rt, "strings-excitation-readout").contains('→'));
 
     {
         let mut reopened = Studio::new(crate::Score::load(&draft_save_path, true)?);
@@ -2070,9 +2458,9 @@ fn draft_pick_bow_and_applied_articulation_across_save_undo_redo_and_cold_reopen
         );
         let reopened_readout = label(&reopened_rt, "strings-excitation-readout");
         assert!(
-            reopened_readout.contains(&format!("Pick {:.3}", bow_part.base().pick_position))
-                && reopened_readout.contains(&format!("Bow {:.3}", bow_part.base().bow_pressure))
-                && !reopened_readout.contains("->"),
+            reopened_readout.contains("Pick 66.2 %")
+                && reopened_readout.contains("Bow 62 %")
+                && !reopened_readout.contains('→'),
             "{reopened_readout}"
         );
         assert!(label(&reopened_rt, "strings-route").contains("Print for playback + track FX"));
@@ -2096,7 +2484,7 @@ fn draft_pick_bow_and_applied_articulation_across_save_undo_redo_and_cold_reopen
     assert!(!draft_pending(&rt.state));
     assert_eq!(selected(&rt.state).unwrap().1, factory_bow_part);
     assert!(rt.state.song.ctl.undo_stack().can_redo());
-    assert!(!label(&rt, "strings-excitation-readout").contains("->"));
+    assert!(!label(&rt, "strings-excitation-readout").contains('→'));
 
     // 5. Undo back through Hybrid (Pluck + bow) to initial Pluck, verifying UI and both channels
     //    via non-destructive saved snapshots so the redo stack stays intact.
@@ -2109,7 +2497,7 @@ fn draft_pick_bow_and_applied_articulation_across_save_undo_redo_and_cold_reopen
     assert_eq!(selected(&rt.state).unwrap().1, hybrid_part);
     assert_eq!(label(&rt, "strings-applied-attack"), "Pluck + bow");
     assert_eq!(label(&rt, "strings-draft-attack"), "Pluck + bow");
-    assert!(!label(&rt, "strings-excitation-readout").contains("->"));
+    assert!(!label(&rt, "strings-excitation-readout").contains('→'));
     let redo_depth = rt.state.song.ctl.undo_stack().redo_len();
     let undo_hybrid_path = dir.path().join("StringsI19UndoHybrid.rizz");
     assert!(
@@ -2135,9 +2523,9 @@ fn draft_pick_bow_and_applied_articulation_across_save_undo_redo_and_cold_reopen
     assert_eq!(label(&rt, "strings-draft-attack"), "Pluck · no bow");
     let undo_pluck_readout = label(&rt, "strings-excitation-readout");
     assert!(
-        undo_pluck_readout.contains("Pick 0.220")
-            && undo_pluck_readout.contains("Bow 0.000")
-            && !undo_pluck_readout.contains("->"),
+        undo_pluck_readout.contains("Pick 22 %")
+            && undo_pluck_readout.contains("Bow 0 %")
+            && !undo_pluck_readout.contains('→'),
         "{undo_pluck_readout}"
     );
     let undo_pluck_path = dir.path().join("StringsI19UndoPluck.rizz");
@@ -2172,9 +2560,9 @@ fn draft_pick_bow_and_applied_articulation_across_save_undo_redo_and_cold_reopen
     );
     let redo_readout = label(&rt, "strings-excitation-readout");
     assert!(
-        redo_readout.contains(&format!("Pick {:.3}", bow_part.base().pick_position))
-            && redo_readout.contains(&format!("Bow {:.3}", bow_part.base().bow_pressure))
-            && !redo_readout.contains("->"),
+        redo_readout.contains("Pick 66.2 %")
+            && redo_readout.contains("Bow 62 %")
+            && !redo_readout.contains('→'),
         "{redo_readout}"
     );
     let (l_redo_bow, r_redo_bow) = render_stereo(&mut rt.state.song.ctl, track, instance)?;

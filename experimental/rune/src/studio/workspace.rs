@@ -87,6 +87,11 @@ impl Panel {
                 if let Some(hint) = crate::native_part::score_companion_hint(s) {
                     return instrument_notice::companion(s, hint, w, h);
                 }
+                if w >= 420. * p.scale
+                    && let Some(score) = crate::native_part::companion_grid(s, p, w, h)
+                {
+                    return score;
+                }
                 return Self::Notes.render(s, cx, p, w, h);
             }
             if source != crate::fx::Source::Forge {
@@ -490,6 +495,15 @@ pub fn route_editor(s: &mut Studio, page: crate::Page) -> bool {
 pub(super) fn activate_editor(s: &mut Studio, panel: Panel) {
     show(s, panel, false);
     s.pending = s.pending.max(1);
+}
+
+#[cfg(feature = "manifold-experimental")]
+pub(super) fn expand_strings_score(s: &mut Studio) {
+    if crate::native_part::score_companion(s)
+        && crate::native_part::score_companion_hint(s).is_none()
+    {
+        show(s, Panel::Notes, true);
+    }
 }
 
 /// The main poll is the only owner of visual jobs. Leave inactive editors

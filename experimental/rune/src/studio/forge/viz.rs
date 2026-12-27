@@ -71,9 +71,9 @@ impl Cache {
     }
 }
 
-/// Join finished frame workers. True means a table landed and the view must
-/// repaint; editors call this from the studio poll chain.
-pub(super) fn reap(cache: &mut Cache) -> bool {
+/// Join finished frame workers before scheduling replacements. A table may
+/// have changed again while its bake was running; keep any still-useful bank.
+fn reap(cache: &mut Cache, draft: &Draft) -> bool {
     let mut landed = false;
     for i in 0..2 {
         if cache.workers[i]
@@ -81,7 +81,11 @@ pub(super) fn reap(cache: &mut Cache) -> bool {
             .is_some_and(JoinHandle::is_finished)
             && let Some(job) = cache.workers[i].take()
         {
-            cache.frames[i] = job.join().ok();
+            if let Ok(frames) = job.join()
+                && frames.matches_table(draft, i + 1)
+            {
+                cache.frames[i] = Some(frames);
+            }
             landed = true;
         }
     }
@@ -92,9 +96,19 @@ pub(super) fn reap(cache: &mut Cache) -> bool {
 /// is bounded to the visible group so a knob drag never pays for hidden pages.
 pub(super) fn maintain(cache: &mut Cache, draft: &Draft, group: &str) -> bool {
     let before = cache.stamp();
-    let landed = reap(cache);
+    let landed = reap(cache, draft);
     maintain_inner(cache, draft, group);
     landed || before != cache.stamp()
+}
+
+/// Both sources are visible in Play. Reap once before checking either
+/// recipe, so a late completion cannot leave the first bank unscheduled.
+pub(super) fn maintain_sources(cache: &mut Cache, draft: &Draft) -> bool {
+    let landed = reap(cache, draft);
+    for group in ["osc1", "osc2"] {
+        maintain_inner(cache, draft, group);
+    }
+    landed
 }
 
 fn maintain_inner(cache: &mut Cache, draft: &Draft, group: &str) {
@@ -419,7 +433,10 @@ pub(super) fn strip(
     let (plot_el, caption): (El, String) = match group {
         "osc1" | "osc2" => {
             let i = if group == "osc1" { 0 } else { 1 };
-            let Some(frames) = cache.frames[i].as_ref() else {
+            let Some(frames) = cache.frames[i]
+                .as_ref()
+                .filter(|f| f.matches_table(draft, i + 1))
+            else {
                 return Some(
                     col()
                         .key(format!("forge-viz-{group}"))
@@ -509,12 +526,31 @@ mod tests {
             },
             json!({"version": 1, "set": {
                 "filter1.mode": "low", "filter1.cutoff": 0.5,
-                "osc1.table": "Basic", "env1.attack": 0.01,
+                "osc1.table": "Basic", "osc2.table": "Basic", "env1.attack": 0.01,
                 "lfo1.shape": "sine", "lfo1.sync": "free", "lfo1.origin": "free",
                 "lfo1.bipolar": true,
             }}),
         )
         .expect("valid patch")
+    }
+
+    #[test]
+    fn play_reaps_both_sources_and_stops_invalidating_when_ready() {
+        let d = draft();
+        let mut cache = Cache::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        assert!(!maintain_sources(&mut cache, &d));
+        assert!(cache.waiting());
+        let mut changed = false;
+        while cache.waiting() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(4));
+            changed |= maintain_sources(&mut cache, &d);
+        }
+        assert!(changed);
+        assert!(cache.frames.iter().all(Option::is_some));
+        assert!(!maintain_sources(&mut cache, &d));
+        assert!(!cache.waiting());
     }
 
     #[test]

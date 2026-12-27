@@ -5,6 +5,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "journey/beat.rs"]
+mod beat;
+
 struct CopyFolder(PathBuf);
 impl Drop for CopyFolder {
     fn drop(&mut self) {

@@ -28,6 +28,8 @@ fn path_select_all_capture_owns_field_button_and_stale_arrange_focus() -> anyhow
         .headless_runtime(size, Env::new(true, 1.));
     rt.window_focus(true);
     settle(&mut rt);
+    rt.click("project-path-toggle");
+    settle(&mut rt);
     rt.click("project-save-path");
     settle(&mut rt);
     let event = KeyEvent {

@@ -8,8 +8,9 @@
 //! Self-contained behind `EqHost`.
 
 use crate::design::{CAPTION, Tokens};
+use crate::fx::eq_plot::{Handle, Plot};
 use rune::tok::space::{S1, S2};
-use rune::{Cx, El, Key, Phase, Shape, canvas, col, row, text, text_input};
+use rune::{Cx, El, Key, Phase, col, row, text, text_input};
 
 pub const EQ_MIN_HZ: f32 = 20.0;
 
@@ -24,6 +25,7 @@ pub struct EqBand {
     pub max_gain_db: f32,
     pub min_q: f32,
     pub max_q: f32,
+    pub editable: bool,
     /// UIW15: when false (high-pass/low-pass style bands) the band has no
     /// gain parameter at all — the vertical axis is honestly locked, the
     /// handle renders pinned at 0 dB with the locked treatment, and no
@@ -38,6 +40,22 @@ pub struct EqBand {
 }
 
 impl EqBand {
+    fn handle(&self, drag: Option<&EqDrag>) -> Handle {
+        let mut h = Handle {
+            hz: self.freq_hz,
+            db: self.gain_db,
+            q: self.q,
+            gain: self.gain_capable,
+            editable: self.editable,
+        };
+        if let Some(d) = drag.filter(|d| d.band == self.key) {
+            h.hz = d.freq;
+            h.db = d.gain;
+            h.q = d.q;
+        }
+        h
+    }
+
     /// Effective frequency bounds for this band: the tighter of the
     /// band's own bounds and the model-wide range.
     pub fn freq_bounds(&self, model: &EqModel) -> (f32, f32) {
@@ -66,6 +84,7 @@ pub struct EqModel {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EqUi {
     pub drag: Option<EqDrag>,
+    pub selected: Option<String>,
     pub gesture_seq: u64,
     pub entry: Option<String>,
     entry_edit: rune::TextEdit,
@@ -174,6 +193,7 @@ pub trait EqHost {
     fn eq_ui(&self) -> &EqUi;
     fn eq_ui_mut(&mut self) -> &mut EqUi;
     fn eq_model(&self, key: &str) -> Option<&EqModel>;
+    fn eq_preview(&self, drag: &EqDrag) -> Option<&[(f32, f32)]>;
     fn emit_eq(&mut self, intent: EqIntent);
 }
 
@@ -227,15 +247,17 @@ pub fn reduce<S: EqHost>(s: &mut S, action: EqAction) -> Vec<EqIntent> {
         } => {
             // Band keys carry the model key as their `model:band` prefix;
             // find_band resolves both sides.
-            let found = find_band(s, &band);
-            if found.is_none() {
+            let Some((model_rev, b)) = find_band(s, &band) else {
                 return vec![];
-            }
-            let (model_rev, b) = found.unwrap();
+            };
             if model_rev != revision {
                 return vec![];
             }
             let ui = s.eq_ui_mut();
+            ui.selected = Some(band.clone());
+            if !b.editable {
+                return vec![];
+            }
             ui.gesture_seq += 1;
             let id = ui.gesture_seq;
             ui.drag = Some(EqDrag {
@@ -260,39 +282,24 @@ pub fn reduce<S: EqHost>(s: &mut S, action: EqAction) -> Vec<EqIntent> {
             freq_hz,
             vertical,
         } => {
-            // All host reads happen before the interaction-state borrow.
-            let found = find_band(s, &band);
-            let revision_now = found.as_ref().map(|(r, _)| *r);
-            let gain_capable = found.as_ref().map(|(_, b)| b.gain_capable).unwrap_or(true);
-            let q_bounds = found
-                .as_ref()
-                .map(|(_, b)| (b.min_q, b.max_q))
-                .unwrap_or((0.0, f32::MAX));
-            let freq_clamped = match found.as_ref() {
-                Some((_, bdef)) => {
-                    let model_key = band.split(':').next().unwrap_or(&band);
-                    match s.eq_model(model_key) {
-                        Some(model) => clamp_freq_band(model, bdef, freq_hz),
-                        None => freq_hz,
-                    }
-                }
-                None => freq_hz,
+            let Some(d) = s.eq_ui().drag.as_ref().filter(|d| d.band == band) else {
+                return vec![];
             };
-            let ui = s.eq_ui_mut();
-            let stale = match ui.drag.as_ref() {
-                Some(d) if d.band == band => revision_now != Some(d.revision),
-                _ => return vec![],
+            let Some((_, b)) = find_band(s, &band).filter(|(r, b)| *r == d.revision && b.editable)
+            else {
+                s.eq_ui_mut().drag = None;
+                return vec![];
             };
-            if stale {
-                ui.drag = None;
+            if !freq_hz.is_finite() || !vertical.is_finite() {
                 return vec![];
             }
-            let drag = ui.drag.as_mut().expect("checked above");
+            let freq_clamped = clamp_freq_band_direct(s, &band, freq_hz);
+            let drag = s.eq_ui_mut().drag.as_mut().expect("checked above");
             drag.freq = freq_clamped;
             if drag.q_mode {
-                drag.q = clampf(vertical, q_bounds.0, q_bounds.1);
-            } else if gain_capable {
-                drag.gain = vertical;
+                drag.q = vertical.clamp(b.min_q, b.max_q);
+            } else if b.gain_capable {
+                drag.gain = vertical.clamp(b.min_gain_db, b.max_gain_db);
             }
             // UIW15: when the band has no gain parameter the vertical
             // write is simply never stored — the drag ends with the exact
@@ -310,7 +317,7 @@ pub fn reduce<S: EqHost>(s: &mut S, action: EqAction) -> Vec<EqIntent> {
             let Some((rev, b)) = find_band(s, &band) else {
                 return vec![];
             };
-            if rev != drag.revision {
+            if rev != drag.revision || !b.editable {
                 return vec![];
             }
             let id = drag.gesture_id;
@@ -352,12 +359,11 @@ pub fn reduce<S: EqHost>(s: &mut S, action: EqAction) -> Vec<EqIntent> {
             out
         }
         EqAction::Cancel { band } => {
-            if s.eq_ui().drag.as_ref().is_some_and(|d| d.band == band) {
-                s.eq_ui_mut().drag = None;
-                // The host saw a Begin — it must see the End that closes it,
-                // with no values in between: cancellation never writes.
-                let id = s.eq_ui().drag.as_ref().map(|d| d.gesture_id);
-                let _ = id;
+            if let Some(drag) = s.eq_ui_mut().drag.take_if(|d| d.band == band) {
+                return vec![EqIntent::EndGesture {
+                    band,
+                    gesture_id: drag.gesture_id,
+                }];
             }
             vec![]
         }
@@ -370,7 +376,7 @@ pub fn reduce<S: EqHost>(s: &mut S, action: EqAction) -> Vec<EqIntent> {
             let Some((rev, b)) = find_band(s, &band) else {
                 return vec![];
             };
-            if rev != revision {
+            if rev != revision || !b.editable || !value.is_finite() {
                 return vec![];
             }
             let ui = s.eq_ui_mut();
@@ -401,10 +407,13 @@ pub fn reduce<S: EqHost>(s: &mut S, action: EqAction) -> Vec<EqIntent> {
             seq_intents(&band, id, vec![intent])
         }
         EqAction::BeginEntry { band, seed } => {
-            let revision = find_band(s, &band).map(|(r, _)| r);
+            let Some((revision, _)) = find_band(s, &band).filter(|(_, b)| b.editable) else {
+                return vec![];
+            };
             let ui = s.eq_ui_mut();
+            ui.selected = Some(band.clone());
             ui.entry = Some(band);
-            ui.entry_revision = revision;
+            ui.entry_revision = Some(revision);
             ui.entry_error = None;
             ui.entry_edit.replace_text(&seed);
             vec![]
@@ -416,12 +425,12 @@ pub fn reduce<S: EqHost>(s: &mut S, action: EqAction) -> Vec<EqIntent> {
             };
             let text = s.eq_ui().entry_edit.text.clone();
             let captured = s.eq_ui().entry_revision;
-            let Some((rev_now, _b)) = find_band(s, &band) else {
+            let Some((rev_now, b)) = find_band(s, &band) else {
                 return vec![];
             };
             // UIW16 invalidation: target changed underneath the edit —
             // close honestly, write nothing.
-            if captured != Some(rev_now) {
+            if captured != Some(rev_now) || !b.editable {
                 let ui = s.eq_ui_mut();
                 ui.entry = None;
                 ui.entry_revision = None;
@@ -430,11 +439,15 @@ pub fn reduce<S: EqHost>(s: &mut S, action: EqAction) -> Vec<EqIntent> {
             }
             // Exact entry sets the frequency in Hz (the musician-facing
             // primary); gain/Q use keyboard or drag.
-            let trimmed = text.trim().trim_end_matches(['H', 'z']).trim_end().to_owned();
+            let trimmed = text.trim();
+            let trimmed = trimmed.strip_suffix("Hz").unwrap_or(trimmed).trim_end();
             let value: Result<f32, _> = trimmed.parse();
-            let nyq = find_model(s, &band).map(nyquist).unwrap_or(0.0);
+            let Some(model) = find_model(s, &band) else {
+                return vec![];
+            };
+            let (lo, hi) = b.freq_bounds(model);
             match value {
-                Ok(v) if v.is_finite() && v >= EQ_MIN_HZ && v <= nyq => {
+                Ok(v) if v.is_finite() && (lo..=hi).contains(&v) => {
                     let ui = s.eq_ui_mut();
                     ui.entry = None;
                     ui.entry_revision = None;
@@ -453,7 +466,7 @@ pub fn reduce<S: EqHost>(s: &mut S, action: EqAction) -> Vec<EqIntent> {
                 }
                 _ => {
                     let msg = match value {
-                        Ok(v) => format!("{v} out of range {EQ_MIN_HZ}..={nyq}"),
+                        Ok(v) => format!("{v} out of range {lo}..={hi}"),
                         Err(_) => format!("\"{trimmed}\" is not a frequency in Hz"),
                     };
                     s.eq_ui_mut().entry_error = Some(msg);
@@ -501,26 +514,6 @@ pub fn dispatch_eq<S: EqHost>(s: &mut S, action: EqAction) {
     }
 }
 
-// --- geometry: log-frequency axis ----------------------------------------
-
-/// x fraction of a frequency on the log axis [EQ_MIN_HZ, nyquist].
-pub fn freq_to_x(model: &EqModel, hz: f32) -> f32 {
-    let lo = EQ_MIN_HZ.ln();
-    let hi = nyquist(model).max(EQ_MIN_HZ * 2.0).ln();
-    ((hz.max(EQ_MIN_HZ).ln() - lo) / (hi - lo)).clamp(0.0, 1.0)
-}
-
-/// Exact inverse of `freq_to_x`.
-pub fn x_to_freq(model: &EqModel, x: f32) -> f32 {
-    let lo = EQ_MIN_HZ.ln();
-    let hi = nyquist(model).max(EQ_MIN_HZ * 2.0).ln();
-    (lo + x.clamp(0.0, 1.0) * (hi - lo)).exp()
-}
-
-pub const EQ_WIDTH: f32 = 480.0;
-pub const EQ_HEIGHT: f32 = 200.0;
-pub const EQ_GAIN_SPAN_DB: f32 = 24.0; // ±12 dB display window
-
 /// Responsive canvas size (UIW14). The frequency/gain mappings are
 /// normalized 0..1 and therefore resolution-independent — the size only
 /// scales rendering and pointer hit geometry, never the parameter math.
@@ -544,50 +537,6 @@ impl Default for EqSize {
     fn default() -> Self {
         Self::MINIMUM
     }
-}
-
-fn gain_to_y(db: f32) -> f32 {
-    // +12 dB at top, -12 at bottom.
-    (0.5 - db / EQ_GAIN_SPAN_DB).clamp(0.0, 1.0)
-}
-
-fn y_to_gain(y: f32) -> f32 {
-    (0.5 - y.clamp(0.0, 1.0)) * EQ_GAIN_SPAN_DB
-}
-
-fn eq_shape(model: &EqModel, drag: Option<&EqDrag>, t: Tokens, size: EqSize) -> Shape {
-    let mut shape = Shape::new();
-    // Response curve: exactly the supplied (hz, db) bins, log-mapped.
-    if model.response.len() >= 2 {
-        let pts: Vec<[f32; 2]> = model
-            .response
-            .iter()
-            .map(|&(hz, db)| {
-                [
-                    freq_to_x(model, hz) * size.width,
-                    gain_to_y(db) * size.height,
-                ]
-            })
-            .collect();
-        shape = shape.stroke(pts, 1.5, t.accent);
-    }
-    // Center line and ±6/±12 grid.
-    for db in [-12.0, -6.0, 0.0, 6.0, 12.0] {
-        let y = gain_to_y(db) * size.height;
-        let c = if db == 0.0 { t.stroke } else { t.panel };
-        shape = shape.rect([0.0, y - 0.5, size.width, 1.0], c);
-    }
-    // Band handles at their exact positions, dragged bands at preview.
-    for band in &model.bands {
-        let (hz, db) = match drag.filter(|d| d.band == band.key) {
-            Some(d) => (d.freq, if d.q_mode { band.gain_db } else { d.gain }),
-            None => (band.freq_hz, band.gain_db),
-        };
-        let x = freq_to_x(model, hz) * size.width;
-        let y = gain_to_y(db) * size.height;
-        shape = shape.rect([x - 3.0, y - 3.0, 6.0, 6.0], t.accent);
-    }
-    shape
 }
 
 pub fn view<S: EqHost + 'static>(s: &S, cx: &mut Cx<S>, t: Tokens, model: &EqModel) -> El {
@@ -614,7 +563,7 @@ pub fn view_sized<S: EqHost + 'static>(
                     .color(t.secondary),
             );
     }
-    if model.sample_rate <= 0.0 || !model.sample_rate.is_finite() {
+    if model.sample_rate <= 2. * EQ_MIN_HZ || !model.sample_rate.is_finite() {
         return col()
             .key(format!("{key}-invalid"))
             .role("alert")
@@ -627,7 +576,15 @@ pub fn view_sized<S: EqHost + 'static>(
     }
     let state = s.eq_ui();
     let drag = state.drag.as_ref();
-    let shape = eq_shape(model, drag, t, size);
+    let plot = Plot::new(size.width, size.height, model.sample_rate);
+    let handles: Vec<_> = model.bands.iter().map(|b| b.handle(drag)).collect();
+    let selected = model
+        .bands
+        .iter()
+        .position(|b| state.selected.as_ref() == Some(&b.key));
+    let response = drag
+        .and_then(|d| s.eq_preview(d))
+        .unwrap_or(&model.response);
     let revision = model.revision;
     let mkey = model.key.clone();
 
@@ -637,96 +594,60 @@ pub fn view_sized<S: EqHost + 'static>(
         .label("Equalizer")
         .gap(S1);
 
-    let nyq = nyquist(model);
-    let surface = canvas(shape.view_box(size.width, size.height))
-        .key(format!("{key}-surface"))
-        .w(size.width)
-        .h(size.height)
-        .on_drag(move |s: &mut S, d: &mut rune::Drag, _tx| match d.phase {
-            Phase::Down => {
-                // Hit-test the nearest band handle within 10pt; otherwise
-                // the press is inert (no phantom band creation).
-                let fx = d.x / size.width;
-                let fy = d.y / size.height;
-                let mut best: Option<(String, f32)> = None;
-                if let Some(model) = s.eq_model(&mkey) {
-                    for band in &model.bands {
-                        let bx = freq_to_x(model, band.freq_hz) * size.width;
-                        let by = gain_to_y(band.gain_db) * size.height;
-                        let dist = ((bx - d.x).powi(2) + (by - d.y).powi(2)).sqrt();
-                        if dist <= 10.0 && best.as_ref().is_none_or(|(_, bd)| dist < *bd) {
-                            best = Some((band.key.clone(), dist));
-                        }
+    let surface = plot
+        .draw(
+            &format!("{key}-surface"),
+            response,
+            &handles,
+            selected,
+            t.text,
+            t.accent,
+        )
+        .label("Equalizer static response")
+        .on_drag(move |s: &mut S, d: &mut rune::Drag, tx| {
+            tx.instant();
+            match d.phase {
+                Phase::Down => {
+                    if let Some(i) = plot.hit(&handles, selected, d.x, d.y)
+                        && let Some(model) = s.eq_model(&mkey).filter(|m| m.revision == revision)
+                        && let Some(b) = model.bands.get(i)
+                    {
+                        let band = b.key.clone();
+                        d.set_data_xy([d.x, d.y]);
+                        tx.focus(format!("wui-eq-{mkey}-band-{band}"), false);
+                        dispatch_eq(
+                            s,
+                            EqAction::Begin {
+                                band,
+                                revision,
+                                q_mode: d.press_mods().shift,
+                            },
+                        );
                     }
                 }
-                if let Some((band, _)) = best {
-                    // Grab-offset contract (RW6): the press position is
-                    // scratch-pinned for the whole gesture and NO Update is
-                    // dispatched at Down — a click without motion emits
-                    // nothing but the Begin/End bracket, never a jump to
-                    // the click coordinates. Shift at press time selects
-                    // the real Q mode (vertical travel adjusts Q).
-                    d.set_data_xy([fx, fy]);
-                    dispatch_eq(
-                        s,
-                        EqAction::Begin {
-                            band: band.clone(),
-                            revision,
-                            q_mode: d.press_mods().shift,
-                        },
-                    );
-                }
-            }
-            Phase::Move => {
-                let fx = (d.x / size.width).clamp(0.0, 1.0);
-                let fy = (d.y / size.height).clamp(0.0, 1.0);
-                let [press_fx, press_fy] = d.data_xy();
-                if let Some(model) = s.eq_model(&mkey) {
-                    let drag_state = s.eq_ui().drag.clone();
-                    if let Some(drag) = drag_state {
-                        // Frequency: exact log-domain ratio from the grab
-                        // point — dragging back to the press position
-                        // restores the exact start frequency.
-                        let press_hz = x_to_freq(model, press_fx);
-                        let now_hz = x_to_freq(model, fx);
-                        let hz = clamp_freq(model, drag.start_freq * (now_hz / press_hz));
-                        let press_v = y_to_gain(press_fy);
-                        let now_v = y_to_gain(fy);
-                        let band_key = drag.band.clone();
-                        let band_def = model.bands.iter().find(|b| {
-                            format!("{}:{}", model.key, b.key) == band_key || b.key == band_key
-                        });
-                        let vertical = if drag.q_mode {
-                            // Real Q mode: vertical travel scales Q by
-                            // exact powers of two — half the canvas height
-                            // upward doubles twice (×4). Downward divides.
-                            let octaves = -(fy - press_fy) * 4.0;
-                            let q = drag.start_q * 2.0_f32.powf(octaves);
-                            match band_def {
-                                Some(b) => q.clamp(b.min_q, b.max_q),
-                                None => q.max(0.01),
-                            }
-                        } else {
-                            // Gain: exact linear delta from the grab point,
-                            // clamped to the band's contract range.
-                            let delta = now_v - press_v;
-                            let g = drag.start_gain + delta;
-                            match band_def {
-                                Some(b) => g.clamp(b.min_gain_db, b.max_gain_db),
-                                None => g,
-                            }
+                Phase::Move => {
+                    if let Some(drag) = s.eq_ui().drag.as_ref()
+                        && let Some(model) = s.eq_model(&mkey)
+                        && let Some(b) = model.bands.iter().find(|b| b.key == drag.band)
+                    {
+                        let [x, y] = d.data_xy();
+                        let next = plot.moved(b.handle(None), d.x - x, d.y - y, drag.q_mode);
+                        let update = EqAction::Update {
+                            band: drag.band.clone(),
+                            freq_hz: next.hz,
+                            vertical: if drag.q_mode { next.q } else { next.db },
                         };
-                        dispatch_eq(s, EqAction::Update { band: drag.band, freq_hz: hz, vertical });
+                        dispatch_eq(s, update);
                     }
                 }
-            }
-            Phase::Up => {
-                let band = s.eq_ui().drag.as_ref().map(|d| d.band.clone());
-                if let Some(band) = band {
-                    if d.cancelled() {
-                        dispatch_eq(s, EqAction::Cancel { band });
-                    } else {
-                        dispatch_eq(s, EqAction::End { band });
+                Phase::Up => {
+                    let band = s.eq_ui().drag.as_ref().map(|d| d.band.clone());
+                    if let Some(band) = band {
+                        if d.cancelled() {
+                            dispatch_eq(s, EqAction::Cancel { band });
+                        } else {
+                            dispatch_eq(s, EqAction::End { band });
+                        }
                     }
                 }
             }
@@ -735,7 +656,7 @@ pub fn view_sized<S: EqHost + 'static>(
 
     // Numeric alternative: one focusable row per band with exact entry
     // plus keyboard nudges. Arrows move frequency in exact octaves/12
-    // semitone steps, up/down gain in 0.5 dB, Q with shift.
+    // semitone steps, up/down gain in 0.5 dB, Q with Page Up/Down.
     // Responsive readout wrapping (UIW14/RW6): bands flow into rows of
     // `per_row` columns chosen from the canvas width — at 950pt four per
     // row (4×2 for eight bands), at minimum width two per row — so no
@@ -744,7 +665,7 @@ pub fn view_sized<S: EqHost + 'static>(
     let mut bands_row = col().key(format!("{key}-bands")).gap(S1);
     let mut current_row = row().gap(S2);
     let mut in_row = 0usize;
-    for band in &model.bands {
+    for (i, band) in model.bands.iter().enumerate() {
         if in_row == per_row {
             bands_row = bands_row.child(current_row);
             current_row = row().gap(S2);
@@ -754,18 +675,36 @@ pub fn view_sized<S: EqHost + 'static>(
         let bkey = band.key.clone();
         let bkey2 = band.key.clone();
         let entering = state.entry.as_deref() == Some(band.key.as_str());
-        let freq = match drag.filter(|d| d.band == band.key) {
-            Some(d) => d.freq,
-            None => band.freq_hz,
+        let focus_key = band.key.clone();
+        let h = band.handle(drag);
+        let freq = h.hz;
+        let (lo, hi) = band.freq_bounds(model);
+        let gain = if h.gain {
+            format!("{:+.1}", h.db)
+        } else {
+            "—".into()
         };
-        let label = format!("{} {:.1} Hz {:+.1} dB Q{:.2}", band.label, freq, band.gain_db, band.q);
+        let label = format!("{} {freq:.1} Hz {gain} dB Q{:.2}", band.label, h.q);
+        let color = if selected == Some(i) {
+            t.accent
+        } else if h.editable {
+            t.text
+        } else {
+            t.secondary
+        };
         let mut band_col = col()
             .key(format!("{key}-band-{}", band.key))
             .role("slider")
             .label(format!("{} frequency", band.label))
-            .a11y_value(format!("{freq:.1} Hz"))
-            .range_value(freq as f64, EQ_MIN_HZ as f64, nyq as f64)
+            .a11y_value(label.clone())
+            .range_value(freq as f64, lo as f64, hi as f64)
             .focusable(true)
+            .on_focus_change(move |s: &mut S, focused, tx| {
+                if focused && find_band(s, &focus_key).is_some_and(|(r, _)| r == revision) {
+                    s.eq_ui_mut().selected = Some(focus_key.clone());
+                    tx.instant();
+                }
+            })
             .on_key_preview(move |s: &mut S, ev, tx| {
                 if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo {
                     return false;
@@ -859,7 +798,7 @@ pub fn view_sized<S: EqHost + 'static>(
                     _ => false,
                 }
             })
-            .child(text(label).font(CAPTION).color(t.text));
+            .child(text(label).font(CAPTION).color(color));
         if entering {
             let ui = s.eq_ui();
             let field = text_input(ui.entry_edit(), CAPTION)

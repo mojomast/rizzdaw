@@ -10,6 +10,26 @@ const WIDTH: f32 = 264.;
 const HEIGHT: f32 = 158.;
 const FRESH: Duration = Duration::from_millis(120);
 
+/// Only give back extra strip width if the trim card can actually fit.
+/// Preserve dense scrolling and leave short meter overviews untouched.
+pub(in crate::mix) fn fit_card(
+    pitch: f32,
+    minimum: f32,
+    slots: usize,
+    room: f32,
+    height: f32,
+) -> f32 {
+    if slots == 0 || height < HEIGHT + 16. {
+        return pitch;
+    }
+    let fit = ((room - WIDTH - 16.) / slots as f32).floor();
+    if fit >= minimum {
+        pitch.min(fit)
+    } else {
+        pitch
+    }
+}
+
 fn free(s: &Studio) -> bool {
     s.mix.detail.open
         && s.mix.entry.is_none()

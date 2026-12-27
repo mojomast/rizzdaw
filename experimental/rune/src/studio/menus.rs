@@ -687,21 +687,22 @@ fn entries(s: &Studio, menu: Menu) -> Vec<Entry> {
             list
         }
         Menu::Edit => {
-            let undo = s.song.ctl.undo_stack().can_undo();
-            let redo = s.song.ctl.undo_stack().can_redo();
+            let editable = !s.performance_take.active();
+            let undo = editable && s.song.ctl.undo_stack().can_undo();
+            let redo = editable && s.song.ctl.undo_stack().can_redo();
             let mut list = vec![
                 item("edit-undo", "Undo", "Ctrl+Z", undo),
                 item("edit-redo", "Redo", "Ctrl+Y", redo),
                 Sep,
-                item("menu-cut", "Cut", "Ctrl+X", true),
+                item("menu-cut", "Cut", "Ctrl+X", editable),
                 item("menu-copy", "Copy", "Ctrl+C", true),
-                item("menu-paste", "Paste at playhead", "Ctrl+V", true),
-                item("menu-duplicate", "Duplicate", "Ctrl+D", true),
-                item("menu-delete", "Delete", "Delete", true),
+                item("menu-paste", "Paste at playhead", "Ctrl+V", editable),
+                item("menu-duplicate", "Duplicate", "Ctrl+D", editable),
+                item("menu-delete", "Delete", "Delete", editable),
                 item("menu-select-all", "Select all", "Ctrl+A", true),
                 Sep,
-                item("menu-split", "Split at playhead", "S", true),
-                item("menu-consolidate", "Consolidate clips", "Ctrl+J", true),
+                item("menu-split", "Split at playhead", "S", editable),
+                item("menu-consolidate", "Consolidate clips", "Ctrl+J", editable),
                 Sep,
             ];
             append_track_actions(&mut list);
@@ -789,6 +790,14 @@ fn entries(s: &Studio, menu: Menu) -> Vec<Entry> {
                 ),
             ]);
             list
+        }
+        Menu::Transport if s.performance_take.recording() => {
+            vec![item(
+                "menu-play-stop",
+                "Stop and review MIDI",
+                "Space",
+                true,
+            )]
         }
         Menu::Transport => vec![
             item(
@@ -906,6 +915,13 @@ fn execute(s: &mut Studio, tx: &mut Tx, key: &str) {
     // Return to the trigger unless the action explicitly focuses an editor.
     if let Some(menu @ (Menu::Transport | Menu::AddTrack)) = s.menus.open {
         tx.return_focus(trigger_key(menu), tx.focus_visible());
+    }
+    if matches!(key, "menu-play-stop" | "menu-play-pause") && s.performance_take.recording() {
+        let cutoff = s.menus.input_until;
+        s.menus.close();
+        tx.instant();
+        crate::performance_take::finish_input_at(s, tx, cutoff);
+        return;
     }
     release_input(s, tx);
     tx.instant();
@@ -1554,7 +1570,7 @@ pub fn bar(s: &Studio, p: &Palette, w: f32) -> El {
         ("Undo", true, s.song.ctl.undo_stack().can_undo()),
     ] {
         right -= 64. * u;
-        let button = if enabled {
+        let button = if enabled && !s.performance_take.active() {
             p.control(name, name, 58., false, move |s| {
                 if undo { s.undo() } else { s.redo() }
             })
@@ -1563,15 +1579,18 @@ pub fn bar(s: &Studio, p: &Palette, w: f32) -> El {
                 .size(58. * u, 28. * u)
                 .center()
                 .aria_disabled(true)
-                .label(format!(
-                    "{name} (nothing to {})",
-                    if undo { "undo" } else { "redo" }
-                ))
+                .label(if s.performance_take.active() {
+                    format!("{name} unavailable · Keep or discard the MIDI take first")
+                } else {
+                    format!("{name} (nothing to {})", if undo { "undo" } else { "redo" })
+                })
                 .child(p.label(name, 12., 500., p.dim))
         };
         let button = tooltip_keys(
             button,
-            if undo {
+            if s.performance_take.active() {
+                "Keep or discard the MIDI take first"
+            } else if undo {
                 "Undo the last edit"
             } else {
                 "Redo the last undone edit"

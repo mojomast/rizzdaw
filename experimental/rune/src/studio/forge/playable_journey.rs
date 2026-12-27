@@ -665,6 +665,299 @@ fn keybed_attacks(s: &Studio) -> Vec<(u8, i32)> {
         .collect()
 }
 
+/// UX05 E: Compose pins the draft to its instrument while the arrangement
+/// selection follows the musician. Open must never add or retarget a track.
+#[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+#[test]
+fn ctrl_k_dirty_forge_cutoff_visits_strings_and_returns_for_apply_undo_and_cancel()
+-> anyhow::Result<()> {
+    use crate::workspace::{self, Panel};
+    use rune::{AppSpec, Key};
+    use std::sync::Arc;
+
+    fn palette(rt: &mut Runtime<Studio>, query: &str, finish: Key) {
+        let shortcut = rune::KeyEvent::from(Key::Command('k'));
+        rt.key(shortcut.clone());
+        rt.key_up(shortcut);
+        rt.frame(0.016);
+        assert_eq!(rt.presented_focus_key(), Some("command-search"));
+        key(rt, Key::Text(query.into()));
+        assert!(
+            rt.elements().iter().any(|e| {
+                e.key.as_deref().is_some_and(|k| k.starts_with("command-"))
+                    && e.label
+                        .as_deref()
+                        .is_some_and(|name| name.starts_with(query))
+            }),
+            "{query}"
+        );
+        key(rt, finish);
+        rt.settle_all();
+        assert!(!rt.state.commands.is_open());
+    }
+
+    fn select(rt: &mut Runtime<Studio>, id: rizz_core::TrackId) {
+        // Hit the number inside the header, clear of its mixer controls.
+        let (x, y) = element_center(rt, &format!("lane-number-{id}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        rt.settle_all();
+        assert_eq!(rt.state.song.doc().tracks()[rt.state.track].id(), id);
+    }
+
+    let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let path = Controller::create(&dir.path().join("Palette.rizz"))?;
+    let mut s = Studio::new(Score::load(&path, true)?);
+    s.paths.local = dir.path().join("profile");
+    s.browser = crate::browser::State::new(&s.paths.local);
+    s.null_explicit = true;
+    s.ui_zoom = 1.;
+    let size = (2560., 1440.);
+    let spec = AppSpec::without_init("Studio", size, view);
+    let mut rt = crate::studio_input(spec, s).headless_runtime(size, Env::new(true, 1.));
+    rt.poll = Some(poll);
+    rt.window_focus(true);
+    rt.frame(0.);
+    palette(&mut rt, "Open Compose", Key::Enter);
+    palette(&mut rt, "Add Strings", Key::Enter);
+    let strings = rt.state.song.doc().tracks()[rt.state.track].id();
+    palette(&mut rt, "Add Forge", Key::Enter);
+    let doc = rt.state.song.doc().clone();
+    let owner = &doc.tracks()[rt.state.track];
+    let slot = owner.native_instrument().unwrap();
+    let clip = rt.state.selected().unwrap().id();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    assert_ne!(owner.id(), strings);
+    assert!(rt.state.null && !rt.state.playing);
+
+    // First apply from the deep editor. After Undo, cancel a playable edit
+    // with a real redo entry at risk.
+    for (control, readout, action) in [
+        (
+            "forge-cutoff",
+            "forge-readout-filter1.cutoff",
+            "forge-apply",
+        ),
+        (
+            "forge-play-filter1.cutoff",
+            "forge-play-readout-filter1.cutoff",
+            "forge-cancel",
+        ),
+    ] {
+        let revision = rt.state.song.ctl.document_revision();
+        let redo = rt.state.song.ctl.undo_stack().redo_len();
+        if action == "forge-cancel" {
+            assert_eq!(redo, 1);
+            rt.click("forge-play");
+            rt.settle_all();
+            assert!(super::keybed::eligible(&rt.state));
+        }
+        let (x, y) = rt.find(control).unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_move(x, y - 18.);
+        rt.frame(0.016);
+        rt.pointer_up(x, y - 18.);
+        rt.frame(0.016);
+        rt.settle_all();
+        assert!((cutoff_wire(&rt) - 0.83).abs() < 1e-6);
+        assert_eq!(cutoff_text(&rt, readout), "6.181 kHz");
+        let draft = super::monitor_draft(&rt.state).unwrap();
+        let request = draft.request().unwrap();
+        assert_eq!(
+            (request.target.track, request.target.slot),
+            (owner.id(), slot.id)
+        );
+        let patch = draft.patch().clone();
+        let edit = draft.edit_revision();
+        let unchanged = |s: &Studio| {
+            let draft = super::monitor_draft(s).expect("current, bound Forge draft");
+            assert_eq!(draft.request().as_ref(), Some(&request));
+            assert_eq!(draft.patch(), &patch);
+            assert_eq!(draft.edit_revision(), edit);
+            assert!(Arc::ptr_eq(&doc, s.song.doc()));
+            assert_eq!(s.song.ctl.document_revision(), revision);
+            assert_eq!(s.song.ctl.undo_stack().undo_len(), depth);
+            assert_eq!(s.song.ctl.undo_stack().redo_len(), redo);
+            assert!(!s.playing && !s.song.ctl.forge_edit_active());
+        };
+        unchanged(&rt.state);
+        palette(&mut rt, "Add Strings", Key::Enter);
+        assert!(rt.state.notice.contains("Forge"), "{}", rt.state.notice);
+        unchanged(&rt.state);
+        assert_eq!(rt.state.selected().unwrap().id(), clip);
+        select(&mut rt, strings);
+        let selection = |s: &Studio| (s.track, s.clip, s.anchor, s.edit.group.clone());
+        let selected = selection(&rt.state);
+        palette(&mut rt, "Open Strings", Key::Enter);
+        assert_eq!(rt.presented_focus_key(), Some("wui-tab-strings"));
+        assert!(rt.find("strings-pressure").is_some());
+        assert_eq!(selection(&rt.state), selected);
+        assert!(!super::keybed::eligible(&rt.state));
+        unchanged(&rt.state);
+
+        // Unmount Forge entirely. Escape must leave Strings maximized.
+        rt.click("compose-left");
+        rt.settle_all();
+        palette(&mut rt, "Open Forge", Key::Escape);
+        assert!(workspace::mounted(&rt.state, Panel::Strings));
+        assert!(rt.find("forge-editor").is_none());
+        assert_eq!(selection(&rt.state), selected);
+        unchanged(&rt.state);
+        palette(&mut rt, "Open Forge", Key::Enter);
+        assert!(workspace::mounted(&rt.state, Panel::Forge));
+        assert_eq!(cutoff_text(&rt, readout), "6.181 kHz");
+        assert_eq!(selection(&rt.state), selected);
+        assert!(!super::keybed::eligible(&rt.state));
+        unchanged(&rt.state);
+
+        // Returning to the owning phrase re-enables the same playable
+        // session. Leave Strings selected again to exercise Cancel there.
+        if action == "forge-cancel" {
+            select(&mut rt, owner.id());
+            assert_eq!(rt.state.selected().unwrap().id(), clip);
+            assert!(super::keybed::eligible(&rt.state));
+            unchanged(&rt.state);
+            select(&mut rt, strings);
+            assert!(!super::keybed::eligible(&rt.state));
+            unchanged(&rt.state);
+        }
+        rt.click(action);
+        rt.frame(0.016);
+        rt.settle_all();
+        assert!(!super::pending(&rt.state) && !super::editing(&rt.state));
+        assert_eq!(rt.presented_focus_key(), Some("compose-forge"));
+        assert_eq!(selection(&rt.state), selected);
+        assert_eq!(rt.state.song.doc().track(strings), doc.track(strings));
+        if action == "forge-apply" {
+            let applied = rt.state.song.doc().track(owner.id()).unwrap();
+            let instrument = applied.native_instrument().unwrap();
+            assert_eq!(instrument.id, slot.id);
+            assert_eq!(applied.clips(), owner.clips());
+            assert_eq!(
+                patch_scalar(&instrument.patch_json, "filter1.cutoff"),
+                Some(patch["set"]["filter1.cutoff"].clone())
+            );
+            assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+            palette(&mut rt, "Undo", Key::Enter);
+        } else {
+            assert_eq!(rt.state.song.ctl.document_revision(), revision);
+            assert_eq!(rt.state.song.ctl.undo_stack().redo_len(), redo);
+        }
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+        assert_eq!(selection(&rt.state), selected);
+        select(&mut rt, owner.id());
+        assert_eq!(rt.state.selected().unwrap().id(), clip);
+        assert_eq!(cutoff_text(&rt, "forge-cutoff-readout"), "3.10 kHz");
+    }
+    Ok(())
+}
+
+/// UX05 F: inspect the loaded sound without replacing the draft that
+/// supplied the held note's live controls and will be committed by Apply.
+#[test]
+fn playable_held_cutoff_compare_restore_apply_and_undo() -> anyhow::Result<()> {
+    use rizz_engine::forge_studio::LiveBases;
+    use std::sync::Arc;
+
+    let (_folder, mut rt) = monitored_project()?;
+    rt.settle_all();
+    let doc = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    let track = &doc.tracks()[0];
+    let slot = track.native_instrument().unwrap();
+    let loaded: serde_json::Value = serde_json::from_str(&slot.patch_json)?;
+    let readout = "forge-play-readout-filter1.cutoff";
+    let before = cutoff_text(&rt, readout);
+    let cutoff = cutoff_wire(&rt);
+    let peak = |s: &Studio| {
+        let meter = s.frame.as_ref()?.tracks.get(&track.id())?;
+        Some(meter.peak_l.max(meter.peak_r))
+    };
+
+    // Pointer ownership leaves the dock's cutoff control keyboard-accessible.
+    let (x, y) = element_center(&rt, "forge-keybed-key-60");
+    rt.pointer_down(x, y);
+    rt.frame(0.016);
+    await_deadline(&mut rt, "held C4 on the monitored track", |s| {
+        crate::typing::ready(s) && peak(s).is_some_and(|p| p > 0.001)
+    });
+    let held = keybed_attacks(&rt.state);
+    assert!(matches!(held.as_slice(), [(60, id)] if *id >= 0x30000));
+    key(&mut rt, rune::Key::Up);
+    assert!((cutoff_wire(&rt) - cutoff - 0.01).abs() < 1e-6);
+    let after = cutoff_text(&rt, readout);
+    assert_ne!(before, after);
+    assert!(crate::typing::ready(&rt.state));
+    assert_eq!(keybed_attacks(&rt.state), held);
+    let draft = super::monitor_draft(&rt.state).unwrap();
+    let target = draft.target();
+    assert_eq!((target.track, target.slot), (track.id(), slot.id));
+    let revision = draft.edit_revision();
+    let edited = draft.preview().patch().clone();
+    let bases = LiveBases::between(&loaded, &edited).unwrap();
+    assert_ne!(bases, LiveBases::default());
+
+    // Check release before Deep edit retires the playable monitor.
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    assert!(keybed_attacks(&rt.state).is_empty());
+    await_deadline(&mut rt, "C4 release on the monitored track", |s| {
+        crate::typing::ready(s) && peak(s).is_some_and(|p| p < 0.00001)
+    });
+    rt.click("forge-play-deep");
+    rt.frame(0.016);
+    rt.settle_all();
+    for (button, inspecting, expected) in [
+        ("forge-compare", true, &loaded),
+        ("forge-compare-restore", false, &edited),
+    ] {
+        rt.click(button);
+        rt.frame(0.016);
+        rt.settle_all();
+        let e = rt.state.forge.editor.as_ref().unwrap();
+        assert_eq!(e.compare.comparing(), inspecting);
+        let preview = e.compare.clone().preview(&e.draft).unwrap();
+        assert_eq!(preview.patch(), expected);
+        if inspecting {
+            assert_eq!(
+                cutoff_text(&rt, "forge-compare-row-filter1.cutoff"),
+                format!("filter1.cutoff: loaded {before} · draft {after}")
+            );
+        }
+        let voice = super::monitor_draft(&rt.state).unwrap();
+        assert_eq!(voice.target(), target);
+        assert_eq!(voice.edit_revision(), revision);
+        assert_eq!(voice.preview().patch(), &edited);
+        assert_eq!(
+            LiveBases::between(voice.original(), voice.patch()),
+            Some(bases)
+        );
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    }
+
+    rt.click("forge-apply");
+    rt.frame(0.016);
+    assert!(rt.state.forge.editor.is_none(), "{}", rt.state.notice);
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+    let applied = rt.state.song.doc().track(target.track).unwrap();
+    let instrument = applied.native_instrument().unwrap();
+    assert_eq!(instrument.id, target.slot);
+    assert_eq!(
+        patch_scalar(&instrument.patch_json, "filter1.cutoff"),
+        Some(edited["set"]["filter1.cutoff"].clone())
+    );
+    rt.click("menu-edit");
+    rt.frame(0.016);
+    rt.click("edit-undo");
+    rt.frame(0.016);
+    assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    Ok(())
+}
+
 #[test]
 fn keybed_cold_mixed_chord_replays_only_survivors_and_releases_independently() -> anyhow::Result<()>
 {
@@ -834,6 +1127,32 @@ fn add_track_closes_clean_forge_but_preserves_a_dirty_draft() -> anyhow::Result<
 /// The milestone chain: select a Forge track, open the playable surface,
 /// edit bound state, audition, Cancel without document history, Apply as one
 /// undoable operation, Undo and Redo, save and reopen with the sound intact.
+#[test]
+fn instrument_modes_preserve_the_edited_draft_and_history() -> anyhow::Result<()> {
+    let (_cleanup, source) = forge_project("modes", &[rizz_dsp::forge::presets::ALL[0].name])?;
+    let mut rt = runtime(&source)?;
+    open_playable(&mut rt);
+    let revision = rt.state.song.ctl.document_revision();
+    key(&mut rt, rune::Key::Up);
+    let value = cutoff_wire(&rt);
+    let target = rt.state.forge.editor.as_ref().unwrap().draft.target();
+    for (mode, visible) in [
+        ("instrument-shape", "forge-shape-env1-trace"),
+        ("instrument-design", "forge-sound-page"),
+        ("instrument-play", "forge-play-filter1.cutoff"),
+    ] {
+        assert!(rt.find(mode).is_some(), "{mode}");
+        rt.click(mode);
+        rt.frame(0.016);
+        let editor = rt.state.forge.editor.as_ref().unwrap();
+        assert!(editor.dirty() && editor.draft.target() == target);
+        assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        assert_eq!(cutoff_wire(&rt), value);
+        assert!(rt.find(visible).is_some(), "{visible}");
+    }
+    Ok(())
+}
+
 #[test]
 fn playable_instrument_milestone_chain() -> anyhow::Result<()> {
     let preset = rizz_dsp::forge::presets::ALL[0].name;

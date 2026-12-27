@@ -426,6 +426,8 @@ impl DocumentController {
 
 #[cfg(test)]
 mod tests {
+    mod variation;
+
     use super::*;
     use serde_json::json;
     use std::{fs, path::PathBuf};

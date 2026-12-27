@@ -11,6 +11,15 @@ fn docked(s: &Studio) -> bool {
     s.forge_docked() && s.forge.editor.is_some()
 }
 
+/// The dock has a single keyboard stop. A detent can deliberately retarget
+/// within it, but trackpad scrolling must stay on the selected control.
+pub(super) fn wheel_target(s: &Studio, tx: &Tx, key: &str, precise: bool) -> bool {
+    tx.focused() == Some(key)
+        || (docked(s)
+            && tx.focused() == Some(ROOT)
+            && (!precise || s.forge.dock_cursor.as_deref() == Some(key)))
+}
+
 pub(super) fn focus(s: &mut Studio, tx: &mut Tx, key: impl Into<String>) {
     s.forge.controls.wheel = None;
     let key = key.into();

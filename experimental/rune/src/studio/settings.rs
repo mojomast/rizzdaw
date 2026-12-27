@@ -542,7 +542,7 @@ fn output_choices(s: &Studio, p: &Palette, rate: bool) -> El {
                 detail.clone()
             })
             .help(format!(
-                "{detail}. Choose Apply hardware output to use this setting."
+                "{detail}. Choose Apply output to use this setting."
             ))
             .press_on_return()
             .absolute((84. + i as f32 * 60.) * u, 0.),
@@ -580,9 +580,9 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     };
     let name: String = name.chars().take(45).collect();
     let live = if s.lost {
-        "Audio output offline".into()
+        "Output disconnected · reconnect the device and choose Retry output".into()
     } else if s.null {
-        "Silent driver — no sound will play".into()
+        "Output off · choose a device below to hear playback".into()
     } else {
         format!(
             "{}    /    {} Hz",
@@ -603,9 +603,11 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             p.label("Output & display", 22., 700., p.accent)
                 .absolute(30. * u, 24. * u),
         )
-        .child(p.label(live, 15., 600., p.dim).absolute(30. * u, 66. * u))
+        .child(p.label(live, 15., 600., if s.null || s.lost { p.accent } else { p.dim })
+            .key("output-current")
+            .absolute(30. * u, 66. * u))
         .child(
-            p.label("REQUESTED OUTPUT", 12., 700., p.accent)
+            p.label("PLAYBACK DEVICE", 12., 700., p.accent)
                 .absolute(30. * u, 118. * u),
         )
         .child(
@@ -625,27 +627,28 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .child(output_choices(s, p, true).absolute(30. * u, 180. * u))
         .child(output_choices(s, p, false).absolute(30. * u, 212. * u))
         .child(
-            p.control("output-apply", "Apply hardware output", 215., true, |s| {
+            p.control("output-apply", "Apply output", 215., true, |s| {
                 apply(s, false)
             })
             .absolute(30. * u, 246. * u),
         )
         .child(
-            p.control("output-silent", "Use silent driver", 170., false, |s| {
+            p.control("output-silent", "Turn output off", 170., false, |s| {
                 apply(s, true)
             })
+            .help("Work without sound for this session. Your saved device choice stays the same.")
             .absolute(255. * u, 246. * u),
         )
         .child(
             tooltip(
                 p.control("output-retry", "Retry output", 140., false, retry),
-                "Try the audio device again — useful after plugging headphones back in or closing another audio app",
+                "Reconnect to your saved device or the system default. Use Apply output for new settings.",
             )
             .absolute(435. * u, 246. * u),
         )
         .child(
             p.label(
-                "Pick the output, rate and buffer, then Apply. Playback must be stopped.",
+                "Stop playback, choose a device, then select Apply output.",
                 13.,
                 500.,
                 p.dim,
@@ -655,9 +658,9 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .child(
             p.label(
                 if s.lost || s.null {
-                    "No sound? Check that the right device is selected, that it is not in use by another app,"
+                    "Retry output uses your saved settings or the system default."
                 } else {
-                    "Crackling or glitches usually mean the buffer is too small — try 512 samples or more."
+                    "Hearing crackles? Try a buffer of 512 samples or more."
                 },
                 13.,
                 500.,
@@ -735,7 +738,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         // single sentence ran past the panel edge at 1024×640.
         panel = panel.child(
             p.label(
-                "then press Retry output. Editing and WAV export keep working even while audio is offline.",
+                "You can still edit and export WAV files with output off.",
                 13.,
                 500.,
                 p.dim,
@@ -853,6 +856,12 @@ mod picker_tests {
     #[test]
     fn direct_output_choices_stage_without_changing_driver() -> anyhow::Result<()> {
         let mut rt = settings_runtime()?;
+        assert!(rt.elements().iter().any(|e| {
+            e.key.as_deref() == Some("output-current")
+                && e.text
+                    .as_deref()
+                    .is_some_and(|text| text.starts_with("Output off"))
+        }));
         let before = (rt.state.null, rt.state.song.ctl.render_rate());
         for key in [
             "output-rate-96000",

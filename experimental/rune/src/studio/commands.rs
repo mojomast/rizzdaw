@@ -148,6 +148,8 @@ pub(super) const ADD_RETURN: &str = "Add empty Return bus";
 pub(super) const ADD_STRINGS: &str = "Add Strings track · Pluck/Bow";
 pub(super) const OPEN_NOTES: &str = "Open MIDI notes";
 pub(super) const OPEN_SAMPLER: &str = "Open Sampler · slice";
+#[cfg(feature = "workspace-experimental")]
+pub(super) const OPEN_FORGE: &str = "Open Forge";
 #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
 pub(super) const OPEN_STRINGS: &str = "Open Strings · Bow pressure";
 #[cfg(feature = "workspace-experimental")]
@@ -212,6 +214,8 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     ("Arrange", "", Navigate(Page::Arrange, &[Primary(1)])),
     #[cfg(feature = "workspace-experimental")]
     ("Open Compose workspace", "", Run(|s, _| open_compose(s))),
+    #[cfg(feature = "workspace-experimental")]
+    (OPEN_FORGE, "", Run(open_forge)),
     #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
     (OPEN_STRINGS, "", Run(open_strings)),
     ("Mixer", "Ctrl+2", Show(Page::Mixer)),
@@ -244,6 +248,16 @@ const COMMANDS: &[(&str, &str, Action)] = &[
     ),
     ("Routing", "", Show(Page::Routing)),
     (OPEN_SAMPLER, "", Navigate(Page::Sampler, &[Alt(3)])),
+    (
+        "Open in sampler",
+        "",
+        Run(crate::sampler::arrangement::open_selected),
+    ),
+    (
+        "Slice to pads",
+        "",
+        Run(crate::sampler::arrangement::slice_to_pads),
+    ),
     (
         "Slice audio in Arrangement",
         "",
@@ -490,6 +504,24 @@ fn focus_tab(s: &Studio, tx: &mut Tx, panel: crate::workspace::Panel) {
     // same tab, not a previously focused control behind the palette.
     if crate::workspace::mounted(s, panel) {
         tx.focus(format!("wui-tab-{}", panel.key()), tx.focus_visible());
+    }
+}
+
+#[cfg(feature = "workspace-experimental")]
+pub(super) fn open_forge(s: &mut Studio, tx: &mut Tx) {
+    use crate::workspace::{self, Panel};
+    open_compose(s);
+    if !workspace::active(s) || s.automation.active() {
+        return;
+    }
+    // Forge is the pinned sound pane. Let it resolve the bound editor or
+    // selected source, just as Find panel does, without picking another track.
+    workspace::activate_editor(s, Panel::Forge);
+    if workspace::mounted(s, Panel::Forge) {
+        tx.focus_when_shown("compose-forge", true);
+        if !crate::forge::editing(s) && crate::fx::source(s) != crate::fx::Source::Forge {
+            s.notice = "Forge controls are available on Forge tracks in Arrange".into();
+        }
     }
 }
 

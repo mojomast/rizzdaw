@@ -70,10 +70,27 @@ impl Selection {
         self.recipe = Some(recipe);
     }
 
-    pub(super) fn current(&self, s: &Studio) -> bool {
+    fn same_document(&self, s: &Studio) -> bool {
         self.session == s.session_id
             && self.revision == s.song.ctl.document_revision()
             && self.path == s.song.ctl.source()
+    }
+
+    // Only for returning to an edited preview. Workers, playback and print
+    // must still own the actual selection via current().
+    fn locate(&self, s: &Studio) -> Option<(usize, usize)> {
+        self.same_document(s).then_some(())?;
+        let tracks = s.song.doc().tracks();
+        let ti = tracks.iter().position(|t| t.id() == self.track)?;
+        let ci = tracks[ti]
+            .clips()
+            .iter()
+            .position(|c| c.id() == self.clip && c.media() == self.media)?;
+        Some((ti, ci))
+    }
+
+    pub(super) fn current(&self, s: &Studio) -> bool {
+        self.same_document(s)
             && s.song.doc().tracks().get(s.track).is_some_and(|track| {
                 track.id() == self.track
                     && track
@@ -253,8 +270,29 @@ fn decode(
     })
 }
 
+pub(super) fn paused_source(s: &Studio) -> Option<(usize, usize)> {
+    let panel = &s.grain_panel;
+    let capture = panel.capture.as_ref()?;
+    let Origin::Clip { selection, .. } = &capture.origin else {
+        return None;
+    };
+    if selection.current(s) || panel.loader.waiting() || !super::sources::edited(s) {
+        return None;
+    }
+    selection.locate(s)
+}
+
 pub(super) fn poll(s: &mut Studio) -> bool {
     super::sources::clamp(s);
+    if paused_source(s).is_some() {
+        if s.grain_panel.paused {
+            return false;
+        }
+        super::interrupt(s);
+        s.grain_panel.paused = true;
+        return true;
+    }
+    let resumed = std::mem::take(&mut s.grain_panel.paused);
     let state = &s.grain_panel;
     if state.capture.as_ref().is_some_and(|c| !c.current(s))
         || state
@@ -270,7 +308,7 @@ pub(super) fn poll(s: &mut Studio) -> bool {
         return true;
     }
     let Some(selection) = &state.loader.requested else {
-        return false;
+        return resumed;
     };
     // A superseded print or monitor preparation still owns the decode budget.
     #[cfg(feature = "manifold-experimental")]
@@ -507,6 +545,66 @@ mod tests {
         assert_eq!(s.cloud_model("f19").unwrap().voices.len(), 9);
         assert!(Arc::ptr_eq(&before, s.song.doc()));
         assert_eq!(history, s.song.ctl.undo_stack().undo_len());
+        Ok(())
+    }
+
+    #[test]
+    fn verified_wave_drag_previews_commits_and_cancels_without_editing_the_song()
+    -> anyhow::Result<()> {
+        use rune::{Cx, Env, Key, KeyEvent, Runtime};
+        let mut s = fixture()?;
+        request(&mut s);
+        settle(&mut s);
+        let doc = s.song.doc().clone();
+        let original = s.grain_panel.capture.as_ref().unwrap().preview.clone();
+        let id = format!("wui-cloud-{}-surface", original.key);
+        let mut rt = Runtime::new(
+            s,
+            |s, cx: &mut Cx<Studio>| super::super::view(s, cx, 1024., 368.),
+            (1024., 368.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        let [x, y, w, h] = rt.presented(&id).unwrap().0;
+        assert!(w > 640. && h > 110.);
+        let model = |rt: &Runtime<Studio>| rt.state.cloud_model(&original.key).unwrap().clone();
+        let mid = y + h * 0.5;
+        for (from, to) in [(x + 2., 0.25), (x + w - 2., 0.75), (x + w * 0.5, 0.375)] {
+            let before = model(&rt);
+            rt.pointer_down(from, mid);
+            rt.pointer_move(x + to * w, mid);
+            rt.frame(0.016);
+            assert_eq!(model(&rt), before);
+            rt.pointer_up(x + to * w, mid);
+            rt.frame(0.016);
+            assert_eq!(model(&rt).data_revision, before.data_revision + 1);
+        }
+        let cropped = model(&rt);
+        assert!((cropped.crop_start - 0.25).abs() < 0.001);
+        assert!((cropped.crop_end - 0.75).abs() < 0.001);
+        assert!((cropped.position - 0.25).abs() < 0.001);
+        let [sx, sy, sw, sh] = rt.presented("grain-spray-slider").unwrap().0;
+        let (px, py) = (sx + sw * 0.5, sy + sh * 0.5);
+        rt.pointer_down(px, py);
+        rt.frame(0.016);
+        assert_eq!(model(&rt), cropped);
+        let [_, _, width, _] = rt.presented("grain-spray-range").unwrap().0;
+        assert!((width - 0.1 * w).abs() < 1.);
+        let esc = KeyEvent::from(Key::Escape);
+        rt.key(esc.clone());
+        rt.key_up(esc);
+        rt.pointer_up(px, py);
+        rt.frame(0.016);
+        assert_eq!(model(&rt), cropped);
+        assert!(rt.state.cloud_ui().drag.is_none());
+        rt.pointer_down(px, py);
+        rt.pointer_up(px, py);
+        rt.frame(0.016);
+        assert!((model(&rt).spray - 0.5).abs() < 0.001);
+        rt.click("grain-advanced");
+        rt.frame(0.016);
+        assert!(rt.state.grain_panel.advanced);
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
         Ok(())
     }
 

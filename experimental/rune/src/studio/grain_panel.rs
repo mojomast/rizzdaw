@@ -1,7 +1,7 @@
 //! The F19 example is a static snapshot. Only verified project audio can
 //! feed the optional dry monitor and phrase printer.
 use crate::Studio;
-use crate::design::{CAPTION, LABEL, NUMBER, SECTION, Tokens};
+use crate::design::{CAPTION, SECTION, Tokens};
 use crate::workspace_ui::cloud::{
     self, CloudAction, CloudHost, CloudIntent, CloudModel, CloudSize, CloudTarget, CloudUi,
     GrainVoice,
@@ -29,13 +29,17 @@ mod sources;
 #[cfg(feature = "manifold-experimental")]
 #[path = "grain_panel/texture.rs"]
 mod texture;
+#[path = "grain_panel/waveform.rs"]
+mod waveform;
 pub(crate) use project::request as request_clip;
 const KEY: &str = "f19";
+const BODY: rune::TextStyle = rune::TextStyle::new(14., 550.).lh(16.);
 
 #[derive(Default)]
 pub(crate) struct State {
     ui: CloudUi,
     capture: Option<Capture>,
+    paused: bool,
     loader: project::Loader,
     #[cfg(feature = "manifold-experimental")]
     instrument: instrument::State,
@@ -46,7 +50,9 @@ pub(crate) struct State {
     #[cfg(feature = "manifold-experimental")]
     presets: Option<presets::Picker>,
     sources: sources::State,
+    replacement: Option<sources::Replacement>,
     entry: Option<editor::Entry>,
+    advanced: bool,
     revision: u64,
 }
 
@@ -56,7 +62,7 @@ impl State {
         if self.texture_edit.is_some() || self.presets.is_some() {
             return true;
         }
-        self.entry.is_some()
+        self.entry.is_some() || self.replacement.is_some()
     }
 }
 
@@ -281,13 +287,25 @@ pub(crate) fn window_focus(s: &mut Studio, focused: bool) {
 #[cfg(not(feature = "manifold-experimental"))]
 pub(crate) fn window_focus(_: &mut Studio, _: bool) {}
 
+/// Escape returns to the edited preview before closing its workspace.
+pub(crate) fn dismiss_replacement(s: &mut Studio, tx: &mut Tx) -> bool {
+    let Some(decision) = s.grain_panel.replacement else {
+        return false;
+    };
+    decision.keep(s, tx);
+    tx.instant();
+    true
+}
+
 /// Call on hide/focus loss. An in-flight read may finish; its result cannot land.
 pub(crate) fn interrupt(s: &mut Studio) {
     #[cfg(feature = "manifold-experimental")]
     instrument::interrupt(s);
     let state = &mut s.grain_panel;
+    state.paused = false;
     state.ui.drag = None;
     state.entry = None;
+    state.replacement = None;
     #[cfg(feature = "manifold-experimental")]
     {
         state.texture_edit = None;
@@ -593,7 +611,7 @@ fn button_tx(
         })
         .child(
             text(face.to_owned())
-                .font(LABEL)
+                .font(BODY)
                 .color(t.text)
                 .max_w(width - 6.)
                 .truncate(),
@@ -602,33 +620,12 @@ fn button_tx(
 
 fn controls(s: &Studio, c: &Capture, m: &CloudModel, t: Tokens, width: f32) -> El {
     let revision = m.data_revision;
-    let frames = m.frame_count as f32;
-    let mut rows = col().gap(6.).w(width);
+    let mut rows = col().gap(4.).w(width);
     for (i, (target, key, label, value)) in [
-        (
-            CloudTarget::Position,
-            "position",
-            "Position",
-            format!("{:.2}%", m.position * 100.),
-        ),
-        (
-            CloudTarget::Spray,
-            "spray",
-            "Spray",
-            format!("{:.2}%", m.spray * 100.),
-        ),
-        (
-            CloudTarget::CropStart,
-            "start",
-            "Start",
-            format!("{:.0} fr", m.crop_start * frames),
-        ),
-        (
-            CloudTarget::CropEnd,
-            "end",
-            "End excl.",
-            format!("{:.0} fr", m.crop_end * frames),
-        ),
+        (CloudTarget::Position, "position", "Position", m.position),
+        (CloudTarget::Spray, "spray", "Spray", m.spray),
+        (CloudTarget::CropStart, "start", "Start", m.crop_start),
+        (CloudTarget::CropEnd, "end", "End", m.crop_end),
     ]
     .into_iter()
     .enumerate()
@@ -641,49 +638,58 @@ fn controls(s: &Studio, c: &Capture, m: &CloudModel, t: Tokens, width: f32) -> E
             } else {
                 frames::Edge::End
             };
-            rows = rows.child(editor::field(s, crop, m, t, width, edge));
+            rows = rows.child(editor::field(s, crop, m, t, width, edge, c.sample_rate));
             continue;
         }
         let mut line = row()
             .size(width, 28.)
             .gap(4.)
             .center_y()
-            .child(text(label).font(LABEL).color(t.secondary).w(width - 160.))
-            .child(
-                text(value)
-                    .key(format!("grain-value-{key}"))
-                    .font(NUMBER)
-                    .color(t.accent)
-                    .w(84.),
-            );
+            .child(text(label).font(BODY).color(t.secondary).w(width - 172.))
+            .child(if i < 2 {
+                waveform::strip(m, t, target, key, label)
+            } else {
+                text(waveform::time(
+                    (f64::from(value) * m.frame_count as f64).round() as u64,
+                    c.sample_rate,
+                ))
+                .key(format!("grain-value-{key}"))
+                .font(BODY)
+                .color(t.accent)
+                .w(96.)
+            });
         if let Some(hints) = &c.hints {
             line = line.help(hints.help[i].clone());
         } else {
             line = line.help(match target {
                 CloudTarget::Position => "Grain center within the crop. Drag on the waveform or step by 1%.",
-                _ => "Spray scatters grain starts around Position. At 0% each grain starts in the same place.",
+                CloudTarget::Spray => "Drag to spread grain starts around Position. The turquoise band shows the spray range within the crop.",
+                _ => "Trim the preview by one percent. End is exclusive.",
             });
         }
         for (sign, face, delta) in [("less", "−", -0.01), ("more", "+", 0.01)] {
             let cloud_key = m.key.clone();
-            line = line.child(button(
-                t,
-                &format!("grain-{key}-{sign}"),
-                face,
-                &format!("{label} {sign} by one percent"),
-                32.,
-                move |s| {
-                    cloud::dispatch_cloud(
-                        s,
-                        CloudAction::Nudge {
-                            cloud: cloud_key.clone(),
-                            target,
-                            delta,
-                            revision,
-                        },
-                    );
-                },
-            ));
+            line = line.child(
+                button(
+                    t,
+                    &format!("grain-{key}-{sign}"),
+                    face,
+                    &format!("{label} {sign} by one percent"),
+                    32.,
+                    move |s| {
+                        cloud::dispatch_cloud(
+                            s,
+                            CloudAction::Nudge {
+                                cloud: cloud_key.clone(),
+                                target,
+                                delta,
+                                revision,
+                            },
+                        );
+                    },
+                )
+                .press_on_return(),
+            );
         }
         rows = rows.child(line);
     }
@@ -693,8 +699,14 @@ fn controls(s: &Studio, c: &Capture, m: &CloudModel, t: Tokens, width: f32) -> E
 pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
     let t = s.direction().tokens();
     let Some(c) = s.grain_panel.capture.as_ref().filter(|c| c.current(s)) else {
+        if let Some((track, _)) = project::paused_source(s) {
+            return sources::paused(s, t, w, h, track);
+        }
         return sources::chooser(s, t, w, h);
     };
+    if let Some(replacement) = s.grain_panel.replacement {
+        return replacement.view(s, t, w, h);
+    }
     #[cfg(feature = "manifold-experimental")]
     if let Some(picker) = &s.grain_panel.presets {
         return presets::view(picker, t, w, h);
@@ -738,68 +750,95 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
     let inner = width - 24.;
     let playable =
         cfg!(feature = "manifold-experimental") && matches!(c.origin, Origin::Clip { .. });
-    // Keep audition and print above the fold even in a short split. At
-    // 760 × 320 the compact wave and texture share the space below them.
-    let compact = playable && inner >= 736. && h < 502.;
-    // Share the source line with the dry status only in the shortest splits.
-    // Leave the pitch slider and both print buttons reachable at 760 × 320.
-    let short = compact && h < 352.;
-    let size = if !compact && inner >= 480. && ((inner >= 736. && h >= 312.) || h >= 482.) {
+    let side = inner >= 736.;
+    let responsive = side && matches!(c.origin, Origin::Clip { .. });
+    let body_w = if responsive {
+        inner.min(1280.)
+    } else if side {
+        inner.min(812.)
+    } else {
+        inner.min(480.)
+    };
+    let left = (width - body_w) * 0.5;
+    let control_w = if responsive {
+        (body_w * 0.28).clamp(244., 320.)
+    } else if side {
+        body_w - 492.
+    } else {
+        body_w
+    };
+    let source_w = if side {
+        body_w - control_w - 12.
+    } else {
+        body_w
+    };
+    let controls_x = if side { left + source_w + 12. } else { left };
+    let short = side && h < 368.;
+    let top = if !side {
+        80.
+    } else if short {
+        56.
+    } else {
+        64.
+    };
+    let size = if inner >= 480. && (side || h >= 482.) {
         CloudSize::Standard
     } else {
         CloudSize::Compact
     };
-    let (wave_w, wave_h) = size.dimensions();
-    let source_w = if compact { 480. } else { wave_w };
-    let side = inner >= source_w + 256.;
-    let control_w = if side {
-        (inner - source_w - 16.).min(320.)
-    } else {
-        inner.min(480.)
-    };
-    let wave_row = wave_h + if size == CloudSize::Standard { 28. } else { 0. };
-    let body_w = if side {
-        source_w + 16. + control_w
-    } else {
-        control_w.max(wave_w)
-    };
-    let left = (width - body_w) * 0.5;
-    let wave_y = if short { 52. } else { 74. };
+    // The 760 × 320 minimum reserves 480 × 152 for keys and print.
+    // Narrow single-column splits keep them first so Tab can reveal them.
     #[cfg(feature = "manifold-experimental")]
-    let instrument_y = wave_y;
-    #[cfg(feature = "manifold-experimental")]
-    let instrument_w = if side { source_w } else { body_w };
-    #[cfg(feature = "manifold-experimental")]
-    let wave_y = if playable {
-        wave_y + instrument::height(instrument_w) + 6.
+    let instrument_h = if playable {
+        instrument::height(source_w) + 8.
     } else {
-        wave_y
+        0.
     };
-    let controls_x = if side { left + source_w + 16. } else { left };
-    let controls_y = if side { 74. } else { wave_y + wave_row + 10. };
-    let controls_h = if matches!(c.origin, Origin::Clip { .. }) {
-        222.
+    #[cfg(not(feature = "manifold-experimental"))]
+    let instrument_h = 0.;
+    let wave_y = if side { top } else { top + instrument_h };
+    let handles = if responsive {
+        !playable || h >= 502.
     } else {
-        170.
+        size == CloudSize::Standard
     };
-    let height = (controls_y + controls_h).max(wave_y + wave_row + if short { 0. } else { 10. });
+    let handle_h = if handles { 28. } else { 0. };
+    let (wave_w, wave_h) = if responsive {
+        let bottom = if short { 0. } else { 12. };
+        (
+            source_w,
+            (h - top - instrument_h - handle_h - bottom).clamp(104., 440.),
+        )
+    } else {
+        size.dimensions()
+    };
+    let wave_bottom = wave_y + wave_h + handle_h;
+    let controls_y = if side { top } else { wave_bottom + 36. };
+    let footer_y = controls_y + 128.;
+    let controls_bottom = footer_y + if short { 28. } else { 52. };
+    let height = controls_bottom.max(wave_bottom + if side { instrument_h } else { 0. });
     #[cfg(feature = "manifold-experimental")]
-    let (texture_x, texture_y, texture_w) = if compact {
-        (left + wave_w + 12., wave_y, source_w - wave_w - 12.)
-    } else {
-        (left, height, body_w)
-    };
+    let instrument_y = if side { wave_bottom + 8. } else { top };
+    #[cfg(feature = "manifold-experimental")]
+    let texture_y = controls_bottom
+        + if short {
+            4.
+        } else if h >= 432. {
+            44.
+        } else {
+            8.
+        };
     #[cfg(feature = "manifold-experimental")]
     let height = if playable {
-        height.max(texture_y + texture::height(texture_w))
+        height.max(texture_y + texture::height(control_w))
     } else {
         height
     };
     #[cfg(feature = "manifold-experimental")]
-    let (preset_x, preset_y, height) = if playable && body_w < 664. {
-        (left, height + 6., height + 40.)
+    let (preset_x, preset_y, height) = if playable && !side {
+        (left, height + 12., height + 40.)
     } else {
-        (left + 266., 0., height)
+        (left + body_w - 276., 0., height)
     };
     let (subtitle, count, detail) = match &c.origin {
         Origin::Reference {
@@ -812,32 +851,30 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
                 "Snapshot"
             };
             (
-                format!(
-                    "Silent F19 snapshot · Sources for project audio · {} Hz · {} frames",
-                    c.sample_rate, m.frame_count
-                ),
+                "Silent demo · Choose Sources for project audio".into(),
                 format!("{} grains captured · {status}", c.original.voices.len()),
-                format!("Voice {occurrence} · render frame {frame_index}"),
+                format!("Silent F19 snapshot · Voice {occurrence} · render frame {frame_index}"),
             )
         }
         Origin::Clip { name, crop, .. } => (
             format!(
-                "Verified · {name} · pre-gain · {} Hz · {} native frames · Source {}..{}",
-                c.sample_rate, m.frame_count, crop.bounds.start, crop.bounds.end
+                "{name}  ·  Verified  ·  {}",
+                waveform::time(m.frame_count, c.sample_rate)
             ),
-            if playable && s.null {
-                "Dry audition · Null output (silent)"
+            if playable && s.lost {
+                "Audio output unavailable"
+            } else if playable && s.null {
+                "Silent output · Dry keys"
             } else if playable {
                 "Dry audition · Keys don’t record"
             } else {
-                "Pre-gain audio · Drag to set position"
+                "Preview only · Before gain"
             }
             .into(),
-            if playable {
-                "Print the phrase for Arrange playback".into()
-            } else {
-                format!("Source {}..{}", crop.bounds.start, crop.bounds.end)
-            },
+            format!(
+                "{name} · Verified before gain · {} Hz · Source frames {} to {} (exclusive)",
+                c.sample_rate, crop.bounds.start, crop.bounds.end
+            ),
         ),
     };
     let revision = m.data_revision;
@@ -849,24 +886,44 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
         .fill(t.panel)
         .child(sources::bar(s, t, c).absolute(left, 0.))
         .child(
-            text(subtitle.clone())
+            text(subtitle)
                 .key("grain-source-status")
-                .help(subtitle)
-                .font(CAPTION)
-                .color(t.secondary)
-                .w(if short { body_w - 244. } else { body_w })
+                .help(detail)
+                .font(SECTION)
+                .color(t.text)
+                .w(if short && responsive {
+                    source_w - 236.
+                } else {
+                    source_w
+                })
                 .truncate()
-                .absolute(left, 30.),
+                .absolute(left, if short { 32. } else { 36. }),
         )
         .child(
             text(count)
                 .key("grain-capture-status")
-                .font(LABEL)
-                .color(t.text)
+                .font(BODY)
+                .color(t.secondary)
+                .w(control_w)
+                .truncate()
                 .absolute(
-                    if short { left + body_w - 236. } else { left },
-                    if short { 30. } else { 50. },
+                    controls_x,
+                    if !side {
+                        60.
+                    } else if short {
+                        34.
+                    } else {
+                        38.
+                    },
                 ),
+        )
+        .child(
+            if responsive {
+                waveform::view(s, m, t, c.sample_rate, wave_w, wave_h, handles)
+            } else {
+                cloud::view(s, cx, t, m, size).fill(t.background)
+            }
+            .absolute(left, wave_y),
         );
     #[cfg(feature = "manifold-experimental")]
     if let Origin::Clip { texture, .. } = &c.origin {
@@ -877,19 +934,19 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
                     tx.instant();
                 }
             })
-            .child(
-                instrument::view(s, t, instrument_w, revision, shown).absolute(left, instrument_y),
-            )
+            .child(instrument::view(s, t, source_w, revision, shown).absolute(left, instrument_y))
             .child(presets::bar(s, t, revision).absolute(preset_x, preset_y))
-            .child(texture::view(s, t, texture_w, revision, shown).absolute(texture_x, texture_y));
+            .child(texture::view(s, t, control_w, revision, shown).absolute(controls_x, texture_y));
+        if h >= 432. {
+            panel = panel.child(
+                text("Texture")
+                    .font(SECTION)
+                    .color(t.text)
+                    .absolute(controls_x, texture_y - 28.),
+            );
+        }
     }
     panel = panel
-        .child(
-            el().size(wave_w, wave_h)
-                .fill(t.background)
-                .absolute(left, wave_y),
-        )
-        .child(cloud::view(s, cx, t, m, size).absolute(left, wave_y))
         .child(controls(s, c, m, t, control_w).absolute(controls_x, controls_y))
         .child(
             button(
@@ -901,58 +958,68 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
                 } else {
                     "Reset this source preview"
                 },
-                70.,
+                68.,
                 move |s| {
                     if editor::current(s, revision) {
                         reset(s);
                     }
                 },
             )
-            .absolute(controls_x + control_w - 70., controls_y + 136.),
+            .press_on_return()
+            .absolute(controls_x + control_w - 68., footer_y),
         );
     if let Origin::Clip { crop, .. } = &c.origin {
-        panel = panel.child(
-            editor::footer(s, crop, m, t, control_w, c.sample_rate)
-                .absolute(controls_x, controls_y + 136.),
-        );
+        let length = editor::shown(crop, m).frames();
+        let duration = if s.grain_panel.advanced {
+            format!(
+                "{length} fr · {:.3} ms",
+                length as f64 * 1000. / f64::from(c.sample_rate)
+            )
+        } else {
+            format!("Crop  ·  {}", waveform::time(length, c.sample_rate))
+        };
+        panel = panel
+            .child(editor::footer(s, crop, m, t).absolute(controls_x, footer_y))
+            .child(
+                text(duration.clone())
+                    .key("grain-crop-length")
+                    .help(duration)
+                    .font(BODY)
+                    .color(t.accent)
+                    .w(if side { body_w - 552. } else { body_w })
+                    .truncate()
+                    .absolute(
+                        if side { left + 268. } else { left },
+                        if side { 6. } else { wave_bottom + 8. },
+                    ),
+            );
+        if !short {
+            panel = panel
+                .child(editor::hint(s, crop, t, control_w).absolute(controls_x, footer_y + 36.));
+        } else {
+            panel =
+                panel.child(editor::hint(s, crop, t, 228.).absolute(left + source_w - 228., 34.));
+        }
     } else {
         panel = panel.child(
             text("Position within crop")
                 .font(CAPTION)
                 .color(t.secondary)
-                .absolute(controls_x, controls_y + 142.),
+                .absolute(controls_x, footer_y + 6.),
         );
     }
-    if body_w >= 360. {
+    if body_w >= 480. && matches!(c.origin, Origin::Reference { .. }) {
         panel = panel.child(
-            text(if playable { "Grains" } else { "Preview only" })
-                .font(LABEL)
-                .color(t.accent)
-                .absolute(left + body_w - 88., 7.),
-        );
-    }
-    if body_w >= 480. && (!playable || body_w < 664.) {
-        panel = panel.child(
-            text(if playable {
-                "Audition"
-            } else {
+            text(
                 c.hints
                     .as_ref()
-                    .map_or("Grain preview", |hints| hints.title.as_str())
-            })
+                    .map_or("Grain preview", |hints| hints.title.as_str()),
+            )
             .font(SECTION)
             .color(t.text)
-            .w(body_w - 364.)
+            .w(body_w - 268.)
             .truncate()
-            .absolute(left + 266., 4.),
-        );
-    }
-    if body_w >= 480. && !short {
-        panel = panel.child(
-            text(detail)
-                .font(CAPTION)
-                .color(t.secondary)
-                .absolute(left + if playable { 244. } else { body_w - 188. }, 50.),
+            .absolute(left + 268., 4.),
         );
     }
     if width > w {

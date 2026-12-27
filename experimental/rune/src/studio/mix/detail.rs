@@ -9,7 +9,7 @@ use rizz_core::engine_api::MeterTarget;
 
 #[path = "detail/strip.rs"]
 mod strip;
-pub(super) use strip::strip_card;
+pub(super) use strip::{fit_card, strip_card};
 #[path = "detail/narrow.rs"]
 mod narrow;
 pub(super) use narrow::{overview, pair};
@@ -53,7 +53,7 @@ pub(super) fn trigger(t: Tokens, open: bool) -> El {
         "Selected strip meter detail (D)".into(),
         "Meters  D",
         open,
-        [70., 22.],
+        [70., 24.],
         "Stereo peak and RMS in dBFS. In compact mixers, Select and Peak show channel pairs. Move to another control or press D to return to faders.".into(),
         t,
     )

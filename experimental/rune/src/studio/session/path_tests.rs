@@ -70,6 +70,13 @@ fn studio_footer_is_one_stop_with_two_named_manual_path_actions() -> anyhow::Res
     s.layout.bottom_open = true;
     let mut rt = Runtime::new(s, crate::view, (911., 512.), Env::new(true, 1.5));
     settle(&mut rt);
+    assert!(rt.find(BAR).is_none() && rt.find(OPEN).is_none() && rt.find(SAVE).is_none());
+    rt.update(|_, tx| tx.focus("resize-bottom", true));
+    settle(&mut rt);
+    press(&mut rt, Key::Tab, false);
+    assert_eq!(rt.presented_focus_key(), Some("project-path-toggle"));
+    press(&mut rt, Key::Enter, false);
+    selected(&rt, OPEN);
     let elements = rt.elements();
     for (key, label, stop) in [
         (BAR, "Project paths", true),
@@ -110,6 +117,10 @@ fn studio_footer_is_one_stop_with_two_named_manual_path_actions() -> anyhow::Res
     }
     press(&mut rt, Key::Tab, true);
     assert_eq!(rt.presented_focus_key(), Some("resize-bottom"));
+    rt.click("project-path-toggle");
+    settle(&mut rt);
+    assert!(rt.find(BAR).is_none());
+    assert_eq!(rt.presented_focus_key(), Some("project-path-toggle"));
     assert_eq!(rt.state.song.ctl.source(), source);
     Ok(())
 }

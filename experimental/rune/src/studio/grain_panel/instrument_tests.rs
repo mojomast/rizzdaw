@@ -3,6 +3,9 @@ use super::*;
 use crate::workspace_ui::{Host, Intent};
 use std::fs;
 
+#[path = "grain_flow.rs"]
+mod grain_flow;
+
 #[test]
 fn phrase_preserves_rests_and_rounds_absolute_beat_edges() -> Result<()> {
     let phrase = notes("- 60 64 - 67", 48_000, 120.)?;
@@ -1634,6 +1637,169 @@ fn assert_print_blocked(rt: &mut rune::Runtime<Studio>, owner: &str) -> Result<(
     assert!(!rt.state.grain_panel.instrument.busy());
     assert!(!rt.state.song.ctl.browser_import_active());
     assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    Ok(())
+}
+
+#[test]
+fn paused_preview_restores_crop_phrase_and_donor_but_never_a_stale_worker() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    let track = s.song.ctl.add_live_forge_track("Ballast")?;
+    let clip = s.song.ctl.record_midi(
+        track,
+        0,
+        vec![rizzdaw_rune::controller::MidiNote {
+            start: 240,
+            duration: 480,
+            key: 64,
+            velocity: 85,
+        }],
+    )?;
+    s.song.reindex();
+    let mut rt = reload_grain_panel(s)?;
+    let doc = rt.state.song.doc().clone();
+    let lane = doc.tracks().iter().position(|t| t.id() == track).unwrap();
+    let span = |s: &Studio| match &s.grain_panel.capture.as_ref().unwrap().origin {
+        Origin::Clip { crop, .. } => crop.current,
+        _ => unreachable!(),
+    };
+    let original = span(&rt.state);
+    rt.click("grain-start-more");
+    rt.frame(0.016);
+    let crop = span(&rt.state);
+    assert_ne!(original, crop);
+    rt.click("grain-donor-next");
+    rt.frame(0.016);
+    rt.state.grain_panel.instrument.phrase.text = "64 - 67".into();
+    assert_eq!(donor::target(&rt.state), Some((track, clip)));
+    let revision = rt.state.grain_panel.revision;
+    start(&mut rt.state, revision, false)?;
+    let job = rt.state.grain_panel.instrument.job.take().unwrap();
+    rt.update(|s, tx| {
+        s.select_track(lane);
+        workspace::sync(s, tx);
+        assert!(!project::poll(s));
+    });
+    rt.frame(0.016);
+    assert!(rt.find("grain-return").is_some());
+    assert!(donor::target(&rt.state).is_none());
+    assert!(super::super::save_as_blocker(&rt.state).is_some());
+    start(&mut rt.state, revision, true)?;
+    assert!(!rt.state.grain_panel.instrument.busy());
+    rt.click("grain-return");
+    rt.frame(0.016);
+    finish(&mut rt.state, job)?;
+    assert!(rt.state.grain_panel.instrument.ready.is_none());
+    assert_eq!(span(&rt.state), crop);
+    assert_eq!(rt.state.grain_panel.instrument.phrase.text, "64 - 67");
+    assert_eq!(donor::target(&rt.state), Some((track, clip)));
+    assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+    rt.state.select_track(lane);
+    assert!(project::poll(&mut rt.state));
+    rt.state.song.ctl.add_track("Revision change")?;
+    assert!(project::poll(&mut rt.state));
+    assert!(rt.state.grain_panel.capture.is_none());
+    Ok(())
+}
+
+#[test]
+fn grain_print_preserves_direct_midi_review_at_both_async_handoffs() -> Result<()> {
+    use crate::performance_take;
+
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    let track = s.song.ctl.add_live_forge_track("Ballast")?;
+    let clip = s.song.ctl.record_midi(
+        track,
+        0,
+        vec![rizzdaw_rune::controller::MidiNote {
+            start: 0,
+            duration: 960,
+            key: 60,
+            velocity: 96,
+        }],
+    )?;
+    s.song.reindex();
+    let before = s.song.doc().clone();
+    let revision = s.song.ctl.document_revision();
+    let depth = s.song.ctl.undo_stack().undo_len();
+    s.select_track(
+        before
+            .tracks()
+            .iter()
+            .position(|t| t.id() == track)
+            .unwrap(),
+    );
+    s.position = 3840;
+    performance_take::record(&mut s);
+    assert!(s.performance_take.recording(), "{}", s.notice);
+    performance_take::accept(
+        &mut s,
+        track,
+        Instant::now(),
+        &[Input::NoteOn {
+            sample: 0,
+            channel: 0,
+            pitch: 64,
+            note_id: 1,
+            velocity: 0.75,
+        }],
+    );
+    performance_take::stop(&mut s);
+    let generation = s.performance_take.generation();
+    let mut rt = reload_grain_panel(s)?;
+    rt.click("grain-donor-next");
+    rt.frame(0.016);
+    assert_eq!(donor::target(&rt.state), Some((track, clip)));
+    assert_print_blocked(&mut rt, "MIDI take")?;
+
+    // Inject the same real review immediately before each UI collection.
+    // This remains deterministic even when Record itself refuses a busy printer.
+    for decoding in [false, true] {
+        let review = std::mem::take(&mut rt.state.performance_take);
+        let job = print_job(&mut rt.state)?;
+        assert!(job.stamp.current(&rt.state));
+        if decoding {
+            finish(&mut rt.state, job)?;
+            assert!(rt.state.song.ctl.grain_import_active());
+            rt.state.performance_take = review;
+            rt.update(|s, tx| {
+                browser::poll(s, tx);
+            });
+        } else {
+            rt.state.performance_take = review;
+            finish(&mut rt.state, job)?;
+        }
+        let notice = &rt.state.notice;
+        assert!(
+            notice.contains("import skipped") && notice.contains("MIDI take"),
+            "{notice}"
+        );
+        assert!(rt.state.grain_panel.importing_print.is_none());
+        assert!(!rt.state.song.ctl.browser_import_active());
+        assert!(!super::super::print_pending(&rt.state));
+        let take = rt.state.performance_take.progress().unwrap();
+        assert!(!take.recording);
+        assert_eq!((take.track, take.start, take.notes), (track, 3840, 1));
+        assert_eq!(rt.state.performance_take.generation(), generation);
+        assert_eq!((rt.state.track, rt.state.clip), (0, 0));
+        assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+        assert_eq!(rt.state.song.ctl.document_revision(), revision);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    }
+    let dir = folder
+        .path()
+        .join(format!("Rune Media {}", before.meta().id));
+    let mut prints = 0;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with("Grain ")
+            && entry.path().extension().is_some_and(|ext| ext == "wav")
+        {
+            prints += 1;
+        }
+    }
+    assert_eq!(prints, 2, "Both skipped imports must retain the WAV");
     Ok(())
 }
 

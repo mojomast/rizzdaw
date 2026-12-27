@@ -50,6 +50,8 @@ pub(super) mod ruler;
 #[cfg(test)]
 #[path = "notes/scale_tests.rs"]
 mod scale_tests;
+#[path = "notes/surface.rs"]
+mod surface;
 #[path = "notes/targets.rs"]
 mod targets;
 #[cfg(feature = "workspace-experimental")]
@@ -79,24 +81,31 @@ struct NotesTiers {
     invert: bool,
     /// w < 850: file, grid-step and edit-row controls yield to Snap and append.
     slim: bool,
-    /// Default rows: three octaves at full height, two when compact, one
-    /// when cramped — the viewport contract yields rows to the panel before
-    /// it ever lets them overlap or escape.
+    /// Default rows: three octaves at full height, two when compact. Short
+    /// docks start at one octave and can fit a wider recorded phrase.
     rows: u8,
+    opening: Option<OpeningPitch>,
     /// Left edge of the optional pair of pitch zoom buttons.
     pitch_controls: Option<f32>,
+    /// Note selectors share the division chooser's space or, in a short
+    /// dock, the pitch zoom slot.
+    note_controls: Option<f32>,
+    velocity_entry: bool,
     key_controls: bool,
     scale_lock: bool,
     scale_fold: bool,
     octave_controls: bool,
     direct_step: bool,
+    can_step: bool,
+    step: bool,
+    edits: bool,
 }
 
 impl NotesTiers {
     fn selection_velocity(self) -> bool {
         // The slim row has no timing buttons and can fit the same velocity
         // actions (including keyboard roving) as the expanded editor.
-        !self.cramped && (!self.narrow || (cfg!(feature = "workspace-experimental") && self.slim))
+        self.edits && (!self.narrow || (cfg!(feature = "workspace-experimental") && self.slim))
     }
 }
 
@@ -115,6 +124,56 @@ struct Viewport {
 /// Three octaves of rows in the canonical viewport.
 const ROWS: u8 = 36;
 
+/// Remember the instrument phrase's original extent, so edits do not move
+/// the keys under the pointer. Keep can fill an empty starter in place.
+#[derive(Clone, Copy)]
+struct OpeningPitch {
+    clip: ClipId,
+    bass: u8,
+    top: u8,
+}
+
+impl OpeningPitch {
+    fn for_roll(s: &Studio, clip: ClipId, notes: &[MidiNote]) -> Option<Self> {
+        let first = notes.first()?;
+        if let Some(saved) = s.notes.tiers.get().opening.filter(|p| p.clip == clip) {
+            return Some(saved);
+        }
+        if s.layout.float_editor
+            || s.notes.fold
+            || s.notes.window.is_some_and(|vp| vp.clip == clip)
+            || !rizzdaw_rune::controller::forge::live_midi(s.song.doc().tracks().get(s.track)?)
+        {
+            return None;
+        }
+        let mut bass = first.key;
+        let mut top = first.key;
+        for note in notes {
+            bass = bass.min(note.key);
+            top = top.max(note.key);
+        }
+        Some(Self { clip, bass, top })
+    }
+
+    fn rows(self) -> u8 {
+        // Two spare keys on each side and at least one octave for entry.
+        (self.top - self.bass + 5).max(12)
+    }
+
+    fn low(self, rows: u8, first: u8) -> u8 {
+        let span = self.top - self.bass + 1;
+        if span > rows {
+            // Keep the opening attack visible without wasting rows beyond
+            // either end of a phrase wider than the panel can show.
+            first
+                .saturating_sub(rows / 2)
+                .clamp(self.bass, self.top + 1 - rows)
+        } else {
+            self.bass.saturating_sub((rows - span) / 2)
+        }
+    }
+}
+
 /// A full-height grid can fit one extra octave while retaining at least
 /// two points per row. Compact tiers already use all the available space.
 fn row_limit(tiers: NotesTiers) -> u8 {
@@ -127,7 +186,14 @@ fn row_limit(tiers: NotesTiers) -> u8 {
 fn visible_rows(s: &Studio) -> u8 {
     let tiers = s.notes.tiers.get();
     let default = if tiers.rows == 0 { ROWS } else { tiers.rows };
-    s.notes.pitch_rows.unwrap_or(default).min(row_limit(tiers))
+    s.notes
+        .pitch_rows
+        .or_else(|| {
+            let fit = tiers.opening?;
+            (fit.clip == current(s)?.id()).then(|| fit.rows())
+        })
+        .unwrap_or(default)
+        .min(row_limit(tiers))
 }
 const ZOOMS: [i64; 4] = [1, 2, 4, 8];
 
@@ -221,11 +287,12 @@ impl Viewport {
 }
 
 /// Resolve the visible viewport for the current clip: the stored window when
-/// it belongs to this clip, else a canonical default centred on the first
-/// note. Always clamped against the clip's real length so shrunken clips
+/// it belongs to this clip, else the opening pitch fit or the first note's
+/// octave. Always clamped against the clip's real length so shrunken clips
 /// never strand the view outside the music.
 fn viewport(s: &Studio, clip: &Arc<Clip>, grid: &rizzdaw_rune::controller::Grid) -> Viewport {
     let id = clip.id();
+    let rows = visible_rows(s);
     let mut vp = s
         .notes
         .window
@@ -236,17 +303,18 @@ fn viewport(s: &Studio, clip: &Arc<Clip>, grid: &rizzdaw_rune::controller::Grid)
                 clip: id,
                 bar: first.map_or(0, |n| n.start / BAR),
                 inset: 0,
-                low: first.map_or(60, |n| n.key / 12 * 12),
+                low: first.map_or(60, |n| {
+                    s.notes
+                        .tiers
+                        .get()
+                        .opening
+                        .filter(|p| p.clip == id)
+                        .map_or(n.key / 12 * 12, |p| p.low(rows, n.key))
+                }),
                 zoom: 4,
             }
         })
-        .clamped_for(
-            grid.bars,
-            visible_rows(s),
-            grid.root,
-            grid.scale,
-            s.notes.fold,
-        );
+        .clamped_for(grid.bars, rows, grid.root, grid.scale, s.notes.fold);
     // Grid changes and adjacent recipes may choose a different division.
     vp.inset -= vp.inset % grid.step;
     vp
@@ -376,6 +444,12 @@ pub struct State {
     selected: Option<(Weak<Clip>, usize)>,
     batch: batch::Batch,
     new_velocity: Option<u8>,
+    // Disclosures are local to the roll. Closing step entry leaves its
+    // cursor, voicing, advance and gate intact for the next phrase.
+    step_open: bool,
+    edits_open: bool,
+    grid_open: bool,
+    bars_open: bool,
     fine: bool,
     /// Session view state: snap drawn/moved/entered pitches to the clip key.
     lock: bool,
@@ -518,6 +592,18 @@ struct Stroke {
 impl Stroke {
     fn matches(&self, clip: &Arc<Clip>, view: (i64, u8, i64)) -> bool {
         self.view == view && self.source.upgrade().is_some_and(|c| Arc::ptr_eq(&c, clip))
+    }
+
+    // A sustain entering from the left can be trimmed with its selection,
+    // but has no visible attack for the column brush to paint.
+    fn level(&self, index: usize, column: Option<usize>, velocity: u8) -> u8 {
+        #[cfg(feature = "workspace-experimental")]
+        if let Some(trim) = &self.trim {
+            return trim.preview(index, velocity);
+        }
+        #[cfg(not(feature = "workspace-experimental"))]
+        let _ = index;
+        column.and_then(|col| self.values[col]).unwrap_or(velocity)
     }
 }
 
@@ -1027,6 +1113,10 @@ fn choose_note(s: &mut Studio, tx: &mut rune::Tx, index: usize) -> bool {
     };
     reveal_note(s, &clip, start, key);
     select(s, index);
+    // Arrow navigation can follow a pointer selection with its ring hidden.
+    if !tx.focus_visible() {
+        tx.focus("notes-grid", true);
+    }
     tx.instant();
     true
 }
@@ -1739,6 +1829,21 @@ fn pitch(key: u8) -> String {
     format!("{}{}", pitch_class(key), (key / 12) as i8 - 1)
 }
 
+fn selection_caption(note: &MidiNote, show_beat: bool) -> String {
+    let values = format!("{} · Vel {}", pitch(note.key), note.velocity);
+    if !show_beat {
+        return values;
+    }
+    let bar = note.start / BAR + 1;
+    let beat = note.start % BAR / (BAR / 4) + 1;
+    let tick = note.start % (BAR / 4);
+    if tick == 0 {
+        format!("{values} · {bar}.{beat}")
+    } else {
+        format!("{values} · {bar}.{beat} +{tick}t")
+    }
+}
+
 fn clip_key(s: &Studio) -> Option<(u8, Scale)> {
     let clip = current(s)?;
     let grid = Controller::midi_grid(clip).ok()?;
@@ -1817,7 +1922,18 @@ fn cycle_key(s: &mut Studio, source: &Arc<Clip>, root: u8, scale: Scale, tonic: 
 // sync. `toolbar_model` is the one ordered map shared by construction, the key
 // handler and tests — spatial order, top row first, rows left to right.
 
-const GRID_STEPS: [i64; 6] = [960, 480, 320, 240, 160, 120];
+const GRID_STEPS: [(i64, &str); 6] = [
+    (960, "1/4"),
+    (480, "1/8"),
+    (320, "1/8T"),
+    (240, "1/16"),
+    (160, "1/16T"),
+    (120, "1/32"),
+];
+const GRID_OPTIONS: &str = "notes-grid-options";
+const BAR_OPTIONS: &str = "notes-bar-options";
+const STEP_MODE: &str = "notes-step-mode";
+const EDIT_MODE: &str = "notes-edit-mode";
 // WI-STEPGRID-82. The advance is independent of the six Snap settings.
 const ADVANCES: [(i64, &str); 10] = [
     (1440, "1/4D"),
@@ -1860,6 +1976,7 @@ const NEW_LENGTHS: [(&str, i64); 4] = [
 ];
 const PATTERN_DELTAS: [i8; 3] = [0, -1, 1];
 const VELOCITY_DELTAS: [i8; 4] = [-10, -1, 1, 10];
+const SET_VELOCITY: &str = "notes-set-velocity";
 const SHAPES: [(&str, expression::Mode); 2] = [
     ("notes-scale-velocity", expression::Mode::Scale),
     ("notes-ramp-velocity", expression::Mode::Ramp),
@@ -2013,7 +2130,11 @@ fn toolbar_model(s: &Studio) -> Vec<(String, bool)> {
         }
     }
     items.push(("notes-new".to_owned(), true));
-    items.extend(NEW_LENGTHS.map(|(key, _)| (key.to_owned(), true)));
+    if s.notes.bars_open {
+        items.extend(NEW_LENGTHS.map(|(key, _)| (key.to_owned(), true)));
+    } else {
+        items.push((BAR_OPTIONS.into(), true));
+    }
     let Some((clip, grid)) = pattern else {
         return items;
     };
@@ -2039,8 +2160,16 @@ fn toolbar_model(s: &Studio) -> Vec<(String, bool)> {
         items.push((key.to_owned(), enabled));
     }
     if !tiers.slim {
-        for step in GRID_STEPS {
-            items.push((format!("notes-grid-{step}"), true));
+        items.push((GRID_OPTIONS.into(), true));
+        if s.notes.grid_open {
+            for (step, _) in GRID_STEPS {
+                items.push((format!("notes-grid-{step}"), true));
+            }
+        }
+    }
+    if tiers.note_controls.is_some() {
+        for j in 0..2 {
+            items.push((format!("notes-choose-{j}"), !grid.notes.is_empty()));
         }
     }
     if !tiers.narrow {
@@ -2071,25 +2200,25 @@ fn toolbar_model(s: &Studio) -> Vec<(String, bool)> {
         items.extend(SNAP_ACTIONS.map(|(key, _)| (key.to_owned(), true)));
         #[cfg(feature = "workspace-experimental")]
         items.push((tools::BUTTON.into(), tools::ready(s)));
+        if !tiers.velocity_entry {
+            let ready = s.notes.drag.is_none()
+                && s.notes.create.is_none()
+                && s.notes.stroke.is_none()
+                && s.song.ctl.ensure_midi_batch_ready().is_ok();
+            items.push((SET_VELOCITY.into(), ready));
+        }
     }
     #[cfg(feature = "workspace-experimental")]
     if !tiers.cramped {
         items.push((comparison::BUTTON.into(), true));
     }
-    let nav = neighbors(
-        grid.notes
-            .iter()
-            .enumerate()
-            .map(|(i, n)| (n.start, n.key, i))
-            .collect(),
-        selected,
-    );
-    if !tiers.narrow && !tiers.cramped {
-        for (j, target) in nav.iter().enumerate() {
-            items.push((format!("notes-choose-{j}"), target.is_some()));
-        }
+    if tiers.can_step {
+        items.push((STEP_MODE.into(), true));
     }
-    if !tiers.narrow && !tiers.cramped {
+    if !tiers.cramped && (selected.is_some() || tiers.edits) {
+        items.push((EDIT_MODE.into(), true));
+    }
+    if tiers.step {
         let key = step_root(s);
         let duration = s.notes.step_duration.unwrap_or(480);
         let tick = step_tick(s, clip);
@@ -2137,17 +2266,18 @@ fn toolbar_model(s: &Studio) -> Vec<(String, bool)> {
             items.push((format!("notes-new-velocity-{delta}"), v != velocity));
         }
     }
-    if let Some(i) = selected
+    if tiers.edits
+        && let Some(i) = selected
         && let Some(&n) = grid.notes.get(i)
     {
         let group = batch::indices(s, clip);
         let mut window = s.song.ctl.midi_window(clip);
         window.end = window.end.min(grid.bars * BAR);
-        if !tiers.narrow && !tiers.cramped {
+        if !tiers.narrow {
             items.push(("notes-fine".to_owned(), true));
         }
         let step = if s.notes.fine { 1 } else { grid.step };
-        if !tiers.cramped && !tiers.slim {
+        if !tiers.slim {
             for (j, action) in EDIT_ACTIONS.into_iter().enumerate() {
                 let delta = edit_delta(action, step);
                 let end = grid.bars * BAR;
@@ -2185,7 +2315,7 @@ fn toolbar_model(s: &Studio) -> Vec<(String, bool)> {
             }
         }
     }
-    if !tiers.cramped {
+    if tiers.edits {
         items.push(("notes-remove".to_owned(), selected.is_some()));
     }
     items
@@ -2201,6 +2331,7 @@ fn toolbar_cursor_index(s: &Studio, items: &[(String, bool)]) -> Option<usize> {
                 || matches!(
                     key.as_str(),
                     "notes-step-insert"
+                        | "notes-remove"
                         | "notes-octave-down"
                         | "notes-octave-up"
                         | "notes-step-key-down"
@@ -2210,8 +2341,11 @@ fn toolbar_cursor_index(s: &Studio, items: &[(String, bool)]) -> Option<usize> {
                         | "notes-step-dur-down"
                         | "notes-clip-prev"
                         | "notes-clip-next"
+                        | "notes-choose-0"
+                        | "notes-choose-1"
                         | "notes-length"
                         | "notes-transforms"
+                        | SET_VELOCITY
                         | "notes-staccato"
                         | "notes-progression"
                         | "notes-invert"
@@ -2236,38 +2370,12 @@ fn toolbar_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     let items = toolbar_model(s);
-    if s.notes.toolbar_cursor.as_deref().is_some_and(|old| {
-        old.starts_with("notes-pick-") && !items.iter().any(|(key, _)| key == old)
-    }) && matches!(&event.key, rune::Key::Enter | rune::Key::Text(_))
-    {
-        return true;
-    }
-    if let Some(
-        old @ ("notes-edge"
-        | "notes-ghost-track"
-        | "notes-scale-velocity"
-        | "notes-ramp-velocity"
-        | "notes-transforms"
-        | "notes-length"
-        | "notes-staccato"
-        | "notes-invert"
-        | "notes-step-back"
-        | "notes-step-insert"
-        | "notes-chord"
-        | "notes-step-gate"
-        | "notes-inversion"
-        | "notes-octave-down"
-        | "notes-octave-up"
-        | "notes-scale"
-        | "notes-scale-root"
-        | "notes-scale-lock"
-        | "notes-scale-fold"
-        | "notes-step-dur-up"
-        | "notes-step-dur-down"
-        | "notes-progression"),
-    ) = s.notes.toolbar_cursor.as_deref()
+    // A resize or lost selection may retire a whole group between key
+    // events. Never redirect its activation to the first enabled button.
+    if let Some(old) = s.notes.toolbar_cursor.as_deref()
         && !items.iter().any(|(key, _)| key == old)
-        && matches!(&event.key, rune::Key::Enter | rune::Key::Text(_))
+        && (event.key == rune::Key::Enter
+            || matches!(&event.key, rune::Key::Text(key) if key == " "))
     {
         return true;
     }
@@ -2289,6 +2397,17 @@ fn toolbar_key(s: &mut Studio, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         from
     };
     match event.key {
+        rune::Key::Up if items.iter().any(|(id, on)| id == SET_VELOCITY && *on) => {
+            s.notes.toolbar_cursor = Some(SET_VELOCITY.into());
+            tx.focus("notes-toolbar", true);
+            tx.instant();
+            true
+        }
+        rune::Key::Down if items.iter().any(|(id, _)| id == "notes-clip-next") => {
+            tx.focus("notes-grid", true);
+            tx.instant();
+            true
+        }
         rune::Key::Left | rune::Key::Right => {
             let next = step(cursor, event.key == rune::Key::Right);
             s.notes.toolbar_cursor = Some(items[next].0.clone());
@@ -2420,10 +2539,34 @@ fn position_step(
 fn activate_toolbar(s: &mut Studio, tx: &mut Tx, key: &str) -> bool {
     if let Some(&(_, bars)) = NEW_LENGTHS.iter().find(|(id, _)| *id == key) {
         s.notes.new_bars = Some(bars);
+        s.notes.bars_open = false;
+        s.notes.toolbar_cursor = Some(BAR_OPTIONS.into());
         tx.instant();
         return true;
     }
     match key {
+        BAR_OPTIONS => {
+            s.notes.bars_open = true;
+            s.notes.toolbar_cursor =
+                Some(format!("notes-new-bars-{}", s.notes.new_bars.unwrap_or(1)));
+            tx.instant();
+            true
+        }
+        GRID_OPTIONS | EDIT_MODE | STEP_MODE => {
+            if !tx.key_repeat()
+                && s.notes.drag.is_none()
+                && s.notes.create.is_none()
+                && s.notes.stroke.is_none()
+            {
+                match key {
+                    GRID_OPTIONS => s.notes.grid_open = !s.notes.grid_open,
+                    EDIT_MODE => s.notes.edits_open = !s.notes.edits_open,
+                    _ => s.notes.step_open = !s.notes.step_open,
+                }
+                tx.instant();
+            }
+            true
+        }
         "notes-import" => {
             import(s, tx);
             true
@@ -2542,6 +2685,11 @@ fn activate_toolbar(s: &mut Studio, tx: &mut Tx, key: &str) -> bool {
 }
 
 fn activate_toolbar_parameterized(s: &mut Studio, tx: &mut Tx, key: &str) -> bool {
+    if key == SET_VELOCITY {
+        length::velocity_entry(s, tx, expression::Mode::Set);
+        tx.instant();
+        return true;
+    }
     #[cfg(feature = "workspace-experimental")]
     if key == tools::BUTTON {
         tools::open(s, tx);
@@ -2807,18 +2955,67 @@ fn apply_viewport(
     true
 }
 
+// Keep the Palette control's hit target and pressed state. Only the current
+// value or a hidden-attack cue gets a separate filled face within a group.
+fn grouped(control: El, p: &Palette, highlighted: bool) -> El {
+    if highlighted {
+        control
+    } else {
+        control
+            .fill(rune::Color::TRANSPARENT)
+            .border(0., rune::Color::TRANSPARENT)
+            .hover_fill(p.accent.alpha(0.15))
+    }
+}
+
+fn control_group(p: &Palette, x: f32, y: f32, width: f32) -> El {
+    let u = p.scale;
+    el().fill(p.panel)
+        .radius(5. * u)
+        .size(width * u, 28. * u)
+        .absolute(x, y)
+}
+
 /// Wire one toolbar control as a roving item: never itself a keyboard stop,
 /// publishes its key as the cursor when pressed, and carries the composite's
 /// focus ring when it is the active descendant.
 fn toolbar_wire(el: El, key: &str, active: bool, accent: rune::Color) -> El {
+    // The bar chooser replaces itself; its handler sets the new cursor.
+    let replaced = key == BAR_OPTIONS || key.starts_with("notes-new-bars-");
     let owned = key.to_owned();
     let mut el = el.focusable(false).chain_on_press(move |s: &mut Studio| {
-        s.notes.toolbar_cursor = Some(owned.clone());
+        if !replaced {
+            s.notes.toolbar_cursor = Some(owned.clone());
+        }
     });
     if active {
         el = el.focus_ring_for("notes-toolbar", 2., 1., accent);
     }
     el
+}
+
+fn disclosure(
+    p: &Palette,
+    key: &'static str,
+    face: &str,
+    help: &str,
+    width: f32,
+    open: bool,
+    cursor: Option<&str>,
+) -> El {
+    let control = p
+        .control(key, face, width, open, |_| {})
+        .label(format!(
+            "{help}. {}",
+            if open { "Expanded" } else { "Collapsed" }
+        ))
+        .help(help.to_owned())
+        .focus_selected(open)
+        .on_press(move |s: &mut Studio, tx: &mut Tx| {
+            activate_toolbar(s, tx, key);
+            tx.focus("notes-toolbar", false);
+        });
+    toolbar_wire(control, key, cursor == Some(key), p.accent)
 }
 
 /// The compact Compose cue uses the empty space above the piano keys.
@@ -2869,11 +3066,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let title = format!(
         "{:02}    {}    /    {}",
         s.track + 1,
-        track.name().chars().take(18).collect::<String>(),
-        current(s).map_or_else(
-            || "No clip".to_owned(),
-            |c| c.name().chars().take(20).collect()
-        )
+        track.name(),
+        current(s).map_or("No clip", |c| c.name())
     );
     // Reserve the selection area even before selection, so the title stays
     // put. In slim mode Snap sits directly beside the right-anchored append.
@@ -2890,7 +3084,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     });
     #[cfg(not(feature = "workspace-experimental"))]
     let comparison: Option<(String, String)> = None;
-    let repeat_field = length::field(s, p, true);
+    let repeat_field = length::field(s, p, length::Slot::Header);
+    let velocity_field = length::field(s, p, length::Slot::Velocity);
     let repeating = repeat_field.is_some();
     // When editing a group, give the two shape actions first claim on the
     // title slot. The pinned entry replaces them; Snap never moves.
@@ -2929,10 +3124,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let scale_lock = key_controls && w >= 1338. * u;
     let scale_fold = key_controls && w >= 1396. * u;
     let octave_controls = w >= 1420. * u;
-    let direct_step = w >= 1700. * u && !cramped;
+    let can_step = !cramped && w >= 1024. * u;
+    let step = can_step && s.notes.step_open;
+    let edits = !cramped && s.notes.edits_open;
+    let direct_step = step && w >= 1700. * u;
     let step_extra = if direct_step { 280. } else { 0. };
-    let selection_x = if narrow {
-        16.
+    let selection_x = if !step {
+        if can_step { 204. } else { 108. }
     } else if octave_controls {
         // Clear the octave buttons (912..1004) and the progression button
         // (1012..1092) so the selected-note summary never paints beneath it.
@@ -2958,10 +3156,15 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     // widths. Use the passive title there; paste and typed previews win.
     let use_title = (cramped || summary_w < 160. * u) && shape && preview.is_none();
     let title_start = if clip_nav { 88. } else { 16. } * u;
+    let title_width = (title_end - title_start - shape_span - 8. * u).max(0.);
     let hint_width = title_end - title_start - 92. * u;
+    // In the short dock a group can have neither a step strip nor a
+    // summary slot. Keep the count with its interval or chord in that case.
+    let group_count = use_title && harmony.is_some() && !show_summary && title_width >= 80. * u;
     let headline = if let Some(text) = preview {
         p.label(text.clone(), 12., 650., p.accent)
             .key("notes-paste-preview")
+            .truncate()
             .label(format!(
                 "{text}. Shift Left or Right to review destinations. {title}"
             ))
@@ -2969,39 +3172,56 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         let detail = format!("{title}. {}", reading.detail);
         p.label(&reading.face, 12., 650., p.accent)
             .key("notes-harmony")
+            .truncate()
             .label(detail.clone())
             .help(detail)
     } else if !show_summary && let Some((_, Ok(grid))) = &roll {
-        p.label(
-            format!("{} notes · {title}", grid.notes.len()),
-            12.,
-            650.,
-            p.accent,
-        )
-        .key("notes-compact-count")
+        let caption = format!("{} notes · {title}", grid.notes.len());
+        p.label(&caption, 12., 650., p.ink)
+            .key("notes-compact-count")
+            .truncate_middle()
+            .help_when_truncated(caption)
     } else {
-        p.label(title, 14., 650., p.accent)
+        p.label(&title, 14., 650., p.ink)
+            .key("notes-clip-title")
+            .truncate_middle()
+            .help_when_truncated(title)
     };
-    if let Some(field) = repeat_field {
-        let field = if let Some((_, detail)) = &comparison {
-            field.label(detail.clone()).help(detail.clone())
+    let mount_title = |panel: El, stacked: bool| {
+        if let Some(field) = repeat_field {
+            let field = if let Some((_, detail)) = &comparison {
+                field.label(detail.clone()).help(detail.clone())
+            } else {
+                field
+            };
+            return panel.child(field.absolute(title_start, 14. * u));
+        }
+        let end = if stacked { snap_x } else { title_end };
+        let room = end - title_start - shape_span;
+        if shape && room < 40. * u {
+            panel
         } else {
-            field
-        };
-        panel = panel.child(field.absolute(title_start, 14. * u));
-    } else if !shape || title_end - title_start - shape_span >= 40. * u {
-        panel = panel.child(
-            headline
-                .size(
-                    (title_end - title_start - shape_span - 8. * u).max(0.),
-                    20. * u,
-                )
-                .truncate()
-                .absolute(title_start + shape_span, 16. * u),
-        );
-    }
+            let y = if stacked || group_count { 5. } else { 16. };
+            let x = title_start + shape_span;
+            let panel = if group_count {
+                panel.child(surface::selection_count(
+                    p,
+                    x,
+                    title_width,
+                    format!("{} selected", group.len()),
+                ))
+            } else {
+                panel
+            };
+            panel.child(
+                headline
+                    .size((room - 8. * u).max(0.), 20. * u)
+                    .absolute(x, y * u),
+            )
+        }
+    };
     if rizz_engine::freeze::is_frozen(track) {
-        return panel.child(
+        return mount_title(panel, false).child(
             p.label(
                 "Frozen track   /   Unfreeze before editing notes",
                 14.,
@@ -3018,6 +3238,15 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     // panel bounds, so nothing escapes the panel and the rows keep a
     // positive, usable height at any size.
     let compact = h < 340. * u;
+    let opening = roll.as_ref().and_then(|(clip, recipe)| {
+        OpeningPitch::for_roll(s, clip.id(), &recipe.as_ref().ok()?.notes)
+    });
+    // A short dock has no bottom strip or velocity lane. Budget four points
+    // per key after the ruler and bottom margin, including both endpoints
+    // of an octave. Keep the ordinary twelve-row view for empty rolls.
+    let ruler_bottom = 102. * u;
+    let short_bottom = h - 8. * u;
+    let ruled_rows = ((short_bottom - ruler_bottom) / (4. * u)) as u8;
     let pitch_x = if slim {
         480.
     } else if narrow {
@@ -3029,22 +3258,35 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         summary: show_summary,
         shape,
         // Length spans 690..752; velocity starts at w-344, Remove at w-106.
-        length: !cramped && (w >= 1100. * u || (narrow && w >= 860. * u)),
+        length: edits && (w >= 1100. * u || (narrow && w >= 860. * u)),
         // Reserve 84 points after Length and at least 102 for the release.
-        staccato: !cramped && w >= 1360. * u,
+        staccato: edits && w >= 1360. * u,
         // Reserve 70 points after Staccato while keeping >= 102 for the release.
-        invert: !cramped && w >= 1432. * u,
+        invert: edits && w >= 1432. * u,
         cramped,
         narrow,
         slim,
         pitch_controls: (!cramped && w >= pitch_x + 124. * u).then_some(pitch_x),
+        note_controls: if cramped {
+            (w >= pitch_x + 124. * u).then_some(pitch_x)
+        } else {
+            (!slim && !s.notes.grid_open).then_some(614. * u)
+        },
+        velocity_entry: velocity_field.is_some(),
         // The combined pitch controls finish at 1168 logical points.
         key_controls,
         scale_lock,
         scale_fold,
         octave_controls,
         direct_step,
-        rows: if cramped {
+        can_step,
+        step,
+        edits,
+        opening,
+        rows: if cramped && opening.is_some() {
+            // visible_rows applies the opening fit or the user's zoom within this limit.
+            ruled_rows.clamp(12, 24)
+        } else if cramped {
             12
         } else if compact {
             24
@@ -3055,11 +3297,24 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     s.notes.tiers.set(tiers);
     // All toolbar controls are roving items of one composite keyboard stop.
     let items = toolbar_model(s);
+    // At 1024 the inline title has only 64 points. Put passive information
+    // below it inside the same 48-point band. A live edge action needs the
+    // full button height, as do shape controls and pinned entry fields.
+    let edge = items.iter().any(|(key, _)| key == "notes-edge");
+    let stacked = clip_nav
+        && show_summary
+        && !edge
+        && !shape
+        && !repeating
+        && summary_x - title_start < 232. * u;
+    panel = mount_title(panel, stacked);
+    let summary_x = if stacked { title_start } else { summary_x };
+    let summary_y = if stacked { 25. } else { 17. } * u;
     let cursor_key = toolbar_cursor_index(s, &items).map(|i| items[i].0.clone());
     let mut toolbar = el()
         .key("notes-toolbar")
         .role("toolbar")
-        .label("Note editor toolbar. Left and Right move between controls; Enter activates. Shift Home reveals the first trimmed note.")
+        .label("Note editor toolbar. Left and Right move between controls; Enter activates. Up jumps to selected velocity; Down returns to the roll. Shift Home reveals the first trimmed note.")
         .focusable(true)
         .on_key(toolbar_key)
         .size(w, h)
@@ -3071,6 +3326,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     // technology sees the grouping. The container takes no pointer hits
     // itself, so its empty regions fall through to the grid below.
     if clip_nav {
+        toolbar = toolbar.child(control_group(p, 8. * u, 10. * u, 68.));
         for (key, icon, label, x, forward) in [
             ("notes-clip-prev", "‹", "Previous editable clip", 8., false),
             ("notes-clip-next", "›", "Next editable clip", 44., true),
@@ -3078,9 +3334,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             let enabled = items.iter().any(|(name, on)| name == key && *on);
             toolbar = toolbar.child(
                 toolbar_wire(
-                    p.control(key, icon, 32., false, move |s| navigation::jump(s, forward))
-                        .label(label)
-                        .disabled(!enabled),
+                    grouped(
+                        p.control(key, icon, 32., false, move |s| navigation::jump(s, forward)),
+                        p,
+                        false,
+                    )
+                    .label(label)
+                    .disabled(!enabled),
                     key,
                     cursor_key.as_deref() == Some(key),
                     p.accent,
@@ -3092,7 +3352,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     if !tiers.slim {
         toolbar = toolbar.child(
             toolbar_wire(
-                p.control("notes-import", "Import .mid", 94., false, |_| {})
+                grouped(p.control("notes-import", "Import", 60., false, |_| {}), p, false)
+                    .label("Import .mid")
                     .help(format!(
                         "Append MIDI notes at project tempo (4/4), without snapping. Up to {} bars including rests and {} notes. File tempo and controllers are ignored.",
                         rizz_engine::music::MAX_PATTERN_BARS, rizz_engine::music::pattern::MAX_NOTES
@@ -3102,62 +3363,91 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 cursor_key.as_deref() == Some("notes-import"),
                 p.accent,
             )
-            .absolute(w - 500. * u, 10. * u),
+            .absolute(w - 408. * u, 10. * u),
         );
     }
     toolbar = toolbar.child(
         toolbar_wire(
-            p.control("notes-new", "+ MIDI at end", 102., false, |_| {})
-                .label(format!(
-                    "Append a {}-bar MIDI clip at the track end",
-                    s.notes.new_bars.unwrap_or(1)
-                ))
-                .on_press(move |s: &mut Studio, tx: &mut Tx| {
-                    if s.song
-                        .doc()
-                        .tracks()
-                        .get(s.track)
-                        .is_some_and(|t| t.id() == tid)
-                    {
-                        activate_toolbar(s, tx, "notes-new");
-                    }
-                }),
+            p.control(
+                "notes-new",
+                "+ MIDI",
+                if slim { 68. } else { 76. },
+                false,
+                |_| {},
+            )
+            .help("Append a MIDI clip at the track end using the selected bar count")
+            .label(format!(
+                "Append a {}-bar MIDI clip at the track end",
+                s.notes.new_bars.unwrap_or(1)
+            ))
+            .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                if s.song
+                    .doc()
+                    .tracks()
+                    .get(s.track)
+                    .is_some_and(|t| t.id() == tid)
+                {
+                    activate_toolbar(s, tx, "notes-new");
+                }
+            }),
             "notes-new",
             cursor_key.as_deref() == Some("notes-new"),
             p.accent,
         )
-        .absolute(w - 300. * u, 10. * u),
+        .absolute(w - if slim { 214. } else { 276. } * u, 10. * u),
     );
-    panel = panel.child(
-        p.label("New bars", 11., 600., p.dim)
-            .key("notes-new-length")
-            .absolute(w - 194. * u, 17. * u),
-    );
-    for (i, (key, bars)) in NEW_LENGTHS.into_iter().enumerate() {
-        let active = s.notes.new_bars.unwrap_or(1) == bars;
+    if !s.notes.bars_open {
+        let bars = s.notes.new_bars.unwrap_or(1);
+        let unit = if bars == 1 { "bar" } else { "bars" };
+        let face = format!("Length  {bars} {unit}  ›");
+        let width = if slim { 124. } else { 178. };
         toolbar = toolbar.child(
-            toolbar_wire(
-                p.control(key, &bars.to_string(), 28., active, |_| {})
-                    .help("Length for + MIDI at end only. Existing clips and imports keep their own length.")
-                    .label(format!(
-                        "New MIDI clip length: {bars} {}",
-                        if bars == 1 { "bar" } else { "bars" }
-                    ))
-                    .focus_selected(active)
-                    .on_press(move |s: &mut Studio, tx: &mut Tx| {
-                        activate_toolbar(s, tx, key);
-                    }),
-                key,
-                cursor_key.as_deref() == Some(key),
-                p.accent,
+            disclosure(
+                p,
+                BAR_OPTIONS,
+                &face,
+                &format!("New MIDI clip length: {bars} {unit}. Choose 1, 4, 8 or 16 bars"),
+                width,
+                false,
+                cursor_key.as_deref(),
             )
-            .absolute(w - (140. - i as f32 * 32.) * u, 10. * u),
+            .absolute(w - (width + 16.) * u, 10. * u),
         );
+    } else {
+        if !slim {
+            panel = panel.child(
+                p.label("New bars", 11., 600., p.dim)
+                    .key("notes-new-length")
+                    .absolute(w - 194. * u, 17. * u),
+            );
+        }
+        toolbar = toolbar.child(control_group(p, w - 140. * u, 10. * u, 124.));
+        for (i, (key, bars)) in NEW_LENGTHS.into_iter().enumerate() {
+            let active = s.notes.new_bars.unwrap_or(1) == bars;
+            toolbar = toolbar.child(
+                toolbar_wire(
+                    grouped(p.control(key, &bars.to_string(), 28., active, |_| {}), p, active)
+                        .help("Length for + MIDI at end only. Existing clips and imports keep their own length.")
+                        .label(format!(
+                            "New MIDI clip length: {bars} {}",
+                            if bars == 1 { "bar" } else { "bars" }
+                        ))
+                        .focus_selected(active)
+                        .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                            activate_toolbar(s, tx, key);
+                        }),
+                    key,
+                    cursor_key.as_deref() == Some(key),
+                    p.accent,
+                )
+                .absolute(w - (140. - i as f32 * 32.) * u, 10. * u),
+            );
+        }
     }
     let Some((clip, recipe)) = roll else {
         return panel.child(toolbar).child(
             p.label(
-                "Choose a length in bars, then press + MIDI at end",
+                "Choose a length in bars, then press + MIDI to append a clip",
                 15.,
                 600.,
                 p.dim,
@@ -3193,6 +3483,14 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let bottom_key = pitches.first().copied().unwrap_or(low);
     let top_key = pitches.last().copied().unwrap_or(bottom_key);
     let selected = selected_note_index(s, clip);
+    let primary_note = selected.and_then(|i| grid.notes.get(i));
+    // Keep the dock's beat readout in the header even with Step closed.
+    let header_note = primary_note.filter(|_| {
+        show_summary
+            && !repeating
+            && !s.notes.batch.multiple()
+            && (cramped || (!step && !narrow) || summary_w < 104. * u)
+    });
     let ghosts = if repeating {
         length::preview(s, &grid)
     } else {
@@ -3204,14 +3502,20 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     if !tiers.slim {
         toolbar = toolbar.child(
             toolbar_wire(
-                p.control("notes-export", "Export .mid", 94., false, |_| {})
-                    .on_press(export)
-                    .disabled(grid.notes.is_empty()),
+                grouped(
+                    p.control("notes-export", "Export", 60., false, |_| {}),
+                    p,
+                    false,
+                )
+                .label("Export .mid")
+                .help("Export the full MIDI pattern to a new .mid file")
+                .on_press(export)
+                .disabled(grid.notes.is_empty()),
                 "notes-export",
                 cursor_key.as_deref() == Some("notes-export"),
                 p.accent,
             )
-            .absolute(w - 400. * u, 10. * u),
+            .absolute(w - 344. * u, 10. * u),
         );
     }
     if show_summary {
@@ -3227,20 +3531,65 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         };
         let available = right - summary_x - 4. * u;
         let count = format!("{} notes{selection}", grid.notes.len());
-        let label = if available >= 330. * u {
-            format!(
-                "{} · {count} · {} {} · {} ticks / step",
-                grid.tone,
-                grid.bars,
-                if grid.bars == 1 { "bar" } else { "bars" },
-                grid.step
-            )
-        } else if selected.is_some() && available < 210. * u {
-            format!("{} / {} selected", s.notes.batch.count(), grid.notes.len())
+        let edge_x = if edge && header_note.is_some() {
+            (summary_x + 168. * u).min(right - 68. * u)
         } else {
-            count
+            summary_x
         };
-        if items.iter().any(|(key, _)| key == "notes-edge") {
+        if let Some(note) = header_note {
+            // A trimmed clip keeps a separate, keyboard-reachable action
+            // at the right edge, which can leave less than 164 points.
+            let width = if edge {
+                edge_x - summary_x - 4. * u
+            } else {
+                available
+            };
+            // In a two-line title the second line shares the pitch and
+            // selection count. Keep both clear of the Snap controls.
+            let beside = stacked && width < 300. * u;
+            let face_w = if beside {
+                (width - 90. * u).max(0.)
+            } else {
+                width
+            };
+            let mut face = selection_caption(note, face_w >= 164. * u);
+            // Wrap the count before it can displace the exact beat offset.
+            // Both lines fit above the navigation row, even with Edges.
+            let count_below = !stacked && width < 300. * u;
+            if beside {
+                panel = panel.child(
+                    surface::selection_count(
+                        p,
+                        summary_x + face_w + 4. * u,
+                        86. * u,
+                        format!("{}/{} selected", s.notes.batch.count(), grid.notes.len()),
+                    )
+                    .help(&count),
+                );
+            } else if count_below {
+                let caption = if width >= 164. * u {
+                    count.clone()
+                } else {
+                    format!("{} / {} selected", s.notes.batch.count(), grid.notes.len())
+                };
+                panel = panel.child(surface::selection_count(p, summary_x, width, caption));
+            } else {
+                face.push_str(&format!(" · {count}"));
+            }
+            panel = panel.child(
+                p.label(face, 12., 650., p.accent)
+                    .key("notes-selection-summary")
+                    .help(format!(
+                        "{count} · Tick {} · Length {}",
+                        note.start, note.duration
+                    ))
+                    .size(face_w, 18. * u)
+                    .truncate()
+                    .absolute(summary_x, if count_below { 7. * u } else { summary_y }),
+            );
+        }
+        if edge {
+            let available = right - edge_x - 4. * u;
             let report = edges(s, clip, &grid.notes);
             let total = grid.notes.len();
             let played = total - report.hidden;
@@ -3249,11 +3598,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     "{played}/{total} play · {} hidden · {} shortened",
                     report.hidden, report.shortened
                 )
-            } else {
+            } else if available >= 164. * u {
                 format!(
                     "{played}/{total} play · {} edges",
                     report.hidden + report.shortened
                 )
+            } else {
+                "Edges".to_owned()
             };
             let source = Arc::downgrade(clip);
             let button = p.control("notes-edge", &caption, available / u, false, move |s| {
@@ -3269,7 +3620,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     cursor_key.as_deref() == Some("notes-edge"),
                     p.accent,
                 )
-                .absolute(summary_x, 10. * u),
+                .absolute(edge_x, 10. * u),
             );
         } else if hint_width < 90. * u
             && let Some((short, full)) = &comparison
@@ -3297,12 +3648,26 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     .truncate()
                     .absolute(summary_x, 17. * u),
             );
-        } else {
+        } else if header_note.is_none() {
+            let label = if available >= 330. * u {
+                format!(
+                    "{} · {count} · {} {} · {} ticks / step",
+                    grid.tone,
+                    grid.bars,
+                    if grid.bars == 1 { "bar" } else { "bars" },
+                    grid.step
+                )
+            } else if selected.is_some() && available < 210. * u {
+                format!("{} / {} selected", s.notes.batch.count(), grid.notes.len())
+            } else {
+                count
+            };
             panel = panel.child(
-                p.label(label, 12., 600., p.accent)
+                p.label(label, 12., 600., p.dim)
+                    .key("notes-clip-summary")
                     .size(available, 18. * u)
                     .truncate()
-                    .absolute(summary_x, 17. * u),
+                    .absolute(summary_x, summary_y),
             );
         }
     }
@@ -3339,11 +3704,16 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 );
             }
         }
-        // Share the existing Snap footprint even in the narrowest tier.
-        let width = if tiers.slim { 72. } else { 82. };
+        // The first pair always starts at the same position. Keep the
+        // selection separate from the file and new-clip actions to its right.
+        #[cfg(not(feature = "workspace-experimental"))]
+        let widths = if slim { [72., 72.] } else { [82., 82.] };
         #[cfg(feature = "workspace-experimental")]
-        let width = {
-            let width = width - 26.;
+        let widths = if slim { [62., 42.] } else { [70., 46.] };
+        let pair_width = widths[0] + 4. + widths[1];
+        toolbar = toolbar.child(control_group(p, snap_x, 10. * u, pair_width));
+        #[cfg(feature = "workspace-experimental")]
+        {
             let button = tools::button(s, p, clip, primary);
             toolbar = toolbar.child(
                 toolbar_wire(
@@ -3352,24 +3722,27 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     cursor_key.as_deref() == Some(tools::BUTTON),
                     p.accent,
                 )
-                .absolute(snap_x + 2. * (width + 4.) * u, 10. * u),
+                .absolute(snap_x + (pair_width + 4.) * u, 10. * u),
             );
-            width
-        };
+        }
         for (j, (key, strength)) in SNAP_ACTIONS.into_iter().enumerate() {
             let source = clip.clone();
-            let face = if cfg!(feature = "workspace-experimental") {
+            let face = if cfg!(feature = "workspace-experimental") && j == 1 {
                 format!("{strength}%")
             } else {
                 format!("Snap {strength}%")
             };
             toolbar = toolbar.child(
                 toolbar_wire(
-                    p.control(key, &face, width, false, move |s| {
-                        if selected_note_index(s, &source) == Some(primary) {
-                            batch::snap(s, &source, strength);
-                        }
-                    })
+                    grouped(
+                        p.control(key, &face, widths[j], false, move |s| {
+                            if selected_note_index(s, &source) == Some(primary) {
+                                batch::snap(s, &source, strength);
+                            }
+                        }),
+                        p,
+                        false,
+                    )
                     .label(format!(
                         "Snap selected notes {strength}% toward the nearest grid step"
                     ))
@@ -3378,9 +3751,65 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     cursor_key.as_deref() == Some(key),
                     p.accent,
                 )
-                .absolute(snap_x + j as f32 * (width + 4.) * u, 10. * u),
+                .absolute(snap_x + j as f32 * (widths[0] + 4.) * u, 10. * u),
             );
         }
+        let x = w - if slim { 292. } else { 500. } * u;
+        let width = if slim { 72. } else { 84. };
+        if let Some(field) = velocity_field {
+            panel = panel
+                .child(
+                    p.label("Vel", 12., 650., p.accent)
+                        .absolute(x + 3. * u, 17. * u),
+                )
+                .child(field.absolute(x + (width - 44.) * u, 13. * u));
+        } else {
+            let source = clip.clone();
+            let expected = batch::indices(s, clip);
+            let revision = s.song.ctl.document_revision();
+            let value = expression::uniform(&grid.notes, &expected)
+                .map_or_else(|| "mixed".into(), |v| v.to_string());
+            let enabled = items.iter().any(|(key, on)| key == SET_VELOCITY && *on);
+            let button = p
+                .control(SET_VELOCITY, &format!("Vel {value}"), width, false, |_| {})
+                .label(format!("Set velocity, currently {value}, {} selected", expected.len()))
+                .help("Type velocity 1–127 for the selection. Toolbar: Up then Enter. Enter applies, Escape cancels.")
+                .fill(p.accent.alpha(0.13))
+                .border(1., p.accent.alpha(0.5))
+                .disabled(!enabled)
+                .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                    if enabled
+                        && s.song.ctl.document_revision() == revision
+                        && current(s).is_some_and(|c| Arc::ptr_eq(c, &source))
+                        && selected_note_index(s, &source) == Some(primary)
+                        && batch::indices(s, &source) == expected
+                    {
+                        activate_toolbar(s, tx, SET_VELOCITY);
+                    }
+                });
+            toolbar = toolbar.child(
+                toolbar_wire(
+                    button,
+                    SET_VELOCITY,
+                    cursor_key.as_deref() == Some(SET_VELOCITY),
+                    p.accent,
+                )
+                .absolute(x, 10. * u),
+            );
+        }
+    } else if !slim {
+        let hint = if grid.notes.is_empty() {
+            "Click to draw"
+        } else {
+            "Select to edit"
+        };
+        panel = panel.child(
+            p.label(hint, 12., 600., p.dim)
+                .key("notes-edit-hint")
+                .help("Click an attack or use the arrow keys to select a note. Shift-click to add notes.")
+                .size(84. * u, 18. * u)
+                .absolute(w - 500. * u, 17. * u)
+        );
     }
     // Viewport navigation: scrolling moves one bar or octave per press and
     // zoom steps the visible bar count through the canonical powers of two.
@@ -3402,6 +3831,10 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     }
     let down_low = roll_scale::scroll_low(root, mode, vp.low, rows, fold, -12);
     let up_low = roll_scale::scroll_low(root, mode, vp.low, rows, fold, 12);
+    toolbar = toolbar
+        .child(control_group(p, 16. * u, 48. * u, 184.))
+        .child(control_group(p, 206. * u, 48. * u, 188.))
+        .child(control_group(p, 400. * u, 48. * u, 68.));
     for (key, name, width, x, enabled, count, direction) in [
         (
             "notes-prev-bar",
@@ -3457,11 +3890,15 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         };
         toolbar = toolbar.child(
             toolbar_wire(
-                p.control(key, &caption, width, count > 0, move |s| {
-                    if enabled {
-                        scroll_viewport(s, key);
-                    }
-                })
+                grouped(
+                    p.control(key, &caption, width, count > 0, move |s| {
+                        if enabled {
+                            scroll_viewport(s, key);
+                        }
+                    }),
+                    p,
+                    count > 0,
+                )
                 .label(match key {
                     "notes-zoom-out" => "Zoom out: show more bars".to_owned(),
                     "notes-zoom-in" => "Zoom in: show fewer bars".to_owned(),
@@ -3504,34 +3941,51 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 600.,
                 p.dim,
             )
+            .key("notes-pitch-range")
             .absolute(270. * u, 55. * u),
         );
 
     if !tiers.slim {
-        panel = panel.child(
-            p.label("Grid", 12., 600., p.dim)
-                .absolute(502. * u, 55. * u),
+        let open = s.notes.grid_open;
+        let division = GRID_STEPS
+            .iter()
+            .find(|(step, _)| *step == grid.step)
+            .map_or_else(|| format!("{}t", grid.step), |(_, name)| name.to_string());
+        let face = if open {
+            "Grid ‹".into()
+        } else {
+            format!("Grid  {division}  ›")
+        };
+        toolbar = toolbar.child(
+            disclosure(
+                p,
+                GRID_OPTIONS,
+                &face,
+                &format!(
+                    "Grid {division}. Choose straight or triplet divisions without moving notes"
+                ),
+                if open { 56. } else { 116. },
+                open,
+                cursor_key.as_deref(),
+            )
+            .absolute(480. * u, 48. * u),
         );
-        for (j, (step, name)) in [
-            (960, "1/4"),
-            (480, "1/8"),
-            (320, "1/8T"),
-            (240, "1/16"),
-            (160, "1/16T"),
-            (120, "1/32"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+    }
+    if !tiers.slim && s.notes.grid_open {
+        toolbar = toolbar.child(control_group(p, 542. * u, 48. * u, 308.));
+        for (j, (step, name)) in GRID_STEPS.into_iter().enumerate() {
             let source = clip.clone();
             let key = format!("notes-grid-{step}");
             toolbar = toolbar.child(
                 toolbar_wire(
-                    p.control(&key, name, 48., grid.step == step, move |s| {
+                    grouped(p.control(&key, name, 48., grid.step == step, move |s| {
                         batch::edit_selection(s, &source, |ctl, _| {
                             ctl.set_midi_step(&source, step)
                         });
-                    }).help("Set the editing grid. Notes keep their timing until you use Snap or Quantize all."),
+                    }), p, grid.step == step)
+                    .focus_selected(grid.step == step)
+                    .label(format!("Grid {name}, {step} ticks"))
+                    .help("Set the editing grid. Notes keep their timing until you use Snap or Quantize all."),
                     &key,
                     cursor_key.as_deref() == Some(key.as_str()),
                     p.accent,
@@ -3541,6 +3995,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         }
     }
     if !tiers.narrow {
+        toolbar = toolbar.child(control_group(p, 854. * u, 48. * u, 194.));
         for (name, delta, x, width) in [
             ("Quantize all", 0, 854., 86.),
             ("All −1", -1, 944., 50.),
@@ -3548,23 +4003,24 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         ] {
             let source = clip.clone();
             let key = format!("notes-pattern-{delta}");
+            let control = p.control(&key, name, width, false, move |s| {
+                if delta == 0 {
+                    batch::edit_selection(s, &source, |ctl, _| ctl.quantize_midi(&source));
+                } else {
+                    pattern_transpose(s, &source, delta);
+                }
+            });
+            let hint = if delta == 0 {
+                "Quantize all fully playable attacks to the nearest grid line that fits their duration".to_owned()
+            } else {
+                format!("Transpose all notes {delta:+} semitone")
+            };
             toolbar = toolbar.child(
                 toolbar_wire(
-                    p.control(&key, name, width, false, move |s| {
-                        if delta == 0 {
-                            batch::edit_selection(s, &source, |ctl, _| {
-                                ctl.quantize_midi(&source)
-                            });
-                        } else {
-                            pattern_transpose(s, &source, delta);
-                        }
-                    })
-                    .label(if delta == 0 {
-                        "Quantize all fully playable attacks to the nearest grid line that fits their duration".to_owned()
-                    } else {
-                        format!("Transpose all notes {delta:+} semitone")
-                    })
-                    .disabled(grid.notes.is_empty()),
+                    grouped(control, p, false)
+                        .label(hint.clone())
+                        .help(hint)
+                        .disabled(grid.notes.is_empty()),
                     &key,
                     cursor_key.as_deref() == Some(key.as_str()),
                     p.accent,
@@ -3575,6 +4031,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     }
 
     if let Some(x) = tiers.pitch_controls {
+        toolbar = toolbar.child(control_group(p, x, 48. * u, 108.));
         for (key, name, dx, enabled, hint) in [
             (
                 "notes-pitch-out",
@@ -3601,7 +4058,11 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 .disabled(!enabled);
             toolbar = toolbar.child(
                 toolbar_wire(
-                    rizzdaw_rune::design::tooltip_keys(button, hint, ["Alt", "Wheel"]),
+                    rizzdaw_rune::design::tooltip_keys(
+                        grouped(button, p, false),
+                        hint,
+                        ["Alt", "Wheel"],
+                    ),
                     key,
                     cursor_key.as_deref() == Some(key),
                     p.accent,
@@ -3613,6 +4074,14 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
 
     if tiers.key_controls {
         let (root, scale) = (grid.root, grid.scale);
+        let width = if tiers.scale_fold {
+            210.
+        } else if tiers.scale_lock {
+            152.
+        } else {
+            94.
+        };
+        toolbar = toolbar.child(control_group(p, 1176. * u, 48. * u, width));
         let face = match scale {
             Scale::Chromatic => "Key off",
             Scale::Major => "Maj",
@@ -3626,7 +4095,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         ] {
             let source = clip.clone();
             let control = p
-                .control(key, name, width, scale != Scale::Chromatic, move |s| {
+                .control(key, name, width, false, move |s| {
                     cycle_key(s, &source, root, scale, tonic);
                 })
                 .label(if tonic {
@@ -3635,8 +4104,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     format!("Scale {scale:?} · cycle highlights, keep all pitches editable")
                 });
             toolbar = toolbar.child(
-                toolbar_wire(control, key, cursor_key.as_deref() == Some(key), p.accent)
-                    .absolute(x * u, 48. * u),
+                toolbar_wire(
+                    grouped(control, p, false),
+                    key,
+                    cursor_key.as_deref() == Some(key),
+                    p.accent,
+                )
+                .absolute(x * u, 48. * u),
             );
         }
         if tiers.scale_lock {
@@ -3662,7 +4136,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 .help(help);
             toolbar = toolbar.child(
                 toolbar_wire(
-                    control,
+                    grouped(control, p, locked),
                     "notes-scale-lock",
                     cursor_key.as_deref() == Some("notes-scale-lock"),
                     p.accent,
@@ -3691,7 +4165,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 .help(help);
             toolbar = toolbar.child(
                 toolbar_wire(
-                    control,
+                    grouped(control, p, folded),
                     "notes-scale-fold",
                     cursor_key.as_deref() == Some("notes-scale-fold"),
                     p.accent,
@@ -3709,31 +4183,38 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let vis_cols = cols * zoom.min(grid.bars);
     let mut playable = s.song.ctl.midi_window(clip);
     playable.end = playable.end.min(grid.bars * BAR);
-    // The nav ends at 76. Leave a gap and a 22pt ruler band unless cramped.
+    // The nav ends at 76. Only give up the ruler below one usable octave.
     // Work up from the strip's upper row, dropping the lane before the
     // grid would fall below 2pt per key.
-    let base_top = if cramped { 80. } else { 102. } * u;
+    let show_ruler = !cramped || ruled_rows >= 12;
+    let base_top = if show_ruler { ruler_bottom } else { 80. * u };
     let top = base_top + chord_height;
-    let strip_y = h - if compact { 38. } else { 43. } * u;
-    let strip_top = strip_y - 36. * u;
+    // Expand above the stationary footer. A second click on Edit notes
+    // closes it instead of hitting a newly mounted nudge button.
+    let strip_top = h - if compact { 38. } else { 43. } * u;
+    let controls_top = if edits {
+        strip_top - 36. * u
+    } else {
+        strip_top
+    };
     let lane_h = if cfg!(feature = "workspace-experimental") {
         // Keep the brush at the 260pt split minimum, then give it a
         // proportional share without taking the last two points per key.
-        let available = strip_top - top - (6. + 2. * f32::from(rows)) * u;
+        let available = controls_top - top - (6. + 2. * f32::from(rows)) * u;
         (h * 0.14).min(available).clamp(30. * u, 80. * u)
     } else if compact {
         30. * u
     } else {
         46. * u
     };
-    let lane_y = strip_top - 4. * u - lane_h;
+    let lane_y = controls_top - 4. * u - lane_h;
     let lane_visible = !cramped && lane_y - 2. * u - top >= f32::from(rows) * 2. * u;
     let grid_bottom = if cramped {
-        h - 8. * u
+        short_bottom
     } else if lane_visible {
         lane_y - 2. * u
     } else {
-        strip_top - 2. * u
+        controls_top - 2. * u
     };
     let row_h = ((grid_bottom - top) / f32::from(rows)).max(2. * u);
     let cell_w = (w - 84. * u) / vis_cols as f32;
@@ -3850,9 +4331,14 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .create
         .as_ref()
         .filter(|c| c.matches(clip, (base, zoom)));
-    // The cells remain generous hit targets, but the brighter bars are
-    // projected from both original endpoints, including intra-cell repeats.
+    // The cells remain generous hit targets. Only the projected endpoints
+    // below paint notes, including intra-cell repeats and clipped holds.
     let mut bars = Vec::new();
+    let mut selected_keys = [false; 128];
+    // Give the selection room for a rim and a solid centre without
+    // resizing the pointer target or painting over another pitch.
+    let note_h = cell_height * 0.6;
+    let selected_h = note_h.max((row_h * 0.9).min(7. * u));
     for (index, n) in grid.notes.iter().enumerate() {
         let Ok(row) = pitches.binary_search(&n.key) else {
             continue;
@@ -3864,31 +4350,41 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             continue;
         };
         let top = row_h * f32::from(rows - 1 - row);
-        let color = if map.outside(n.key) {
-            s.direction().tokens().danger
-        } else if s.notes.batch.contains(selected, index) {
-            p.ink
-        } else {
-            p.accent
-        };
+        let active = s.notes.batch.contains(selected, index);
+        selected_keys[usize::from(n.key)] |= active;
+        let relative = n.start - base;
+        let column = (0..span)
+            .contains(&relative)
+            .then_some((relative / grid.step) as usize);
+        let value = level(index);
+        let value = stroke.map_or(value, |s| s.level(index, column, value));
         let played = sounded
             .as_ref()
             .is_some_and(|r| r.start < (n.start + n.duration) as f64 && r.end > n.start as f64);
-        bars.push((
+        let width = pixels.end - pixels.start;
+        let rect = [pixels.start, top + cell_height * 0.2, width, note_h];
+        bars.push(surface::Block {
             index,
-            [
-                pixels.start,
-                top + cell_height * 0.2,
-                pixels.end - pixels.start,
-                cell_height * 0.6,
-            ],
-            color.alpha(if played { 0.9 } else { 0.35 }),
-        ));
+            rect,
+            velocity: value,
+            selection: active.then_some(if selected_h > note_h {
+                [
+                    pixels.start,
+                    top + (row_h - selected_h) * 0.5,
+                    width,
+                    selected_h,
+                ]
+            } else {
+                rect
+            }),
+            outside: map.outside(n.key),
+            played,
+            attack: column.is_some(),
+        });
         let offset = i64::from(row) * vis_cols;
-        let relative = n.start - base;
-        if (0..span).contains(&relative) {
-            attacks.push((index, (relative / grid.step) as usize, level(index)));
-            let hit = &mut hits[(offset + relative / grid.step) as usize];
+        if let Some(col) = column {
+            attacks.push((index, col, value));
+            let hit = &mut hits[offset as usize + col];
             if Some(index) == selected || !hit.is_some_and(|i| s.notes.batch.contains(selected, i))
             {
                 *hit = Some(index);
@@ -3899,17 +4395,43 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             tails[offset as usize + sustain.start..offset as usize + sustain.end].fill(true);
         }
     }
-    let active_cell = selected
-        .and_then(|i| grid.notes.get(i))
+    let active_cell = primary_note
         .filter(|note| pitches.binary_search(&note.key).is_ok())
         .filter(|note| (base..base + span).contains(&note.start))
         .map(|note| note_cell_key(id, note.key, note.start, base, grid.step));
+    let selection = match primary_note {
+        None => String::new(),
+        Some(_) if s.notes.batch.multiple() => {
+            let count = s.notes.batch.count();
+            match &harmony {
+                Some(reading) => format!(" {count} selected: {}.", reading.face),
+                None => format!(" {count} selected."),
+            }
+        }
+        Some(note) => format!(
+            " Selected {} at tick {}, velocity {}.",
+            pitch(note.key),
+            note.start,
+            note.velocity
+        ),
+    };
     let mut note_grid = el()
         .key("notes-grid")
         .role("grid")
         .label(format!(
+            "Piano roll for {}. {} {}, {} {}. {} {mode:?}, {} to {}.{selection}",
+            clip.name(),
+            grid.notes.len(),
+            if grid.notes.len() == 1 { "note" } else { "notes" },
+            grid.bars,
+            if grid.bars == 1 { "bar" } else { "bars" },
+            pitch_class(root),
+            pitch(bottom_key),
+            pitch(top_key),
+        ))
+        .help(format!(
             concat!(
-                "Piano roll for {}. {} notes, {} bars. {}Arrows select, Enter seeks. Shift+Enter cues the first sounding note of the selection and reports its range. L sets the rehearsal loop to the played selection. {primary}+Shift+Left or Right moves the loop one pass earlier or later. {primary}+Shift+W previews a copy one stored loop earlier in this clip, {primary}+Shift+D one loop later. Enter applies, Escape cancels. {primary}+Shift+P compares with the stored loop. {primary}+Shift+Home reveals its first missed edge without seeking. {primary}+Shift+End extends the loop to cover the selection without toggling playback. {primary}+Shift+Page Up selects attacks in the loop, Page Down with the same modifiers includes held notes. ",
+                "{}Arrows select, Enter seeks. Shift+Tab to the toolbar, then Up and Enter to set selected velocity. Shift+Enter cues the first sounding note of the selection and reports its range. L sets the rehearsal loop to the played selection. {primary}+Shift+Left or Right moves the loop one pass earlier or later. {primary}+Shift+W previews a copy one stored loop earlier in this clip, {primary}+Shift+D one loop later. Enter applies, Escape cancels. {primary}+Shift+P compares with the stored loop. {primary}+Shift+Home reveals its first missed edge without seeking. {primary}+Shift+End extends the loop to cover the selection without toggling playback. {primary}+Shift+Page Up selects attacks in the loop, Page Down with the same modifiers includes held notes. ",
                 "P picks up the primary note's pitch and velocity for step entry. O picks up its onset. Q picks up its written duration as an exact advance and gate. N rests one step. B or C finds the previous or next free step for the full gated voicing. Shift+End continues at an adjacent clip. I subdivides one note into ratchet strikes. R repeats the selected phrase by count and beat interval. G places the diatonic 1-5-6-4 chord progression using the current inversion, advance and gate. ",
                 "{primary}+Shift+M previews moving the first attack to the step cursor. {primary}+Shift+F aligns the last release instead. Enter applies, Escape cancels. ",
                 "Period previews staccato. Type a percentage of each playable length, Enter applies, Escape cancels. {primary}+Shift+I previews pitch inversion about a pivot. X previews retrograde between two source ticks, excluding the end. {primary}+Shift+R strums simultaneous notes by signed ticks in pitch order, preserving releases. ",
@@ -3918,8 +4440,6 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 "Shift-click toggles notes; Shift-drag empty cells selects a rectangle. {primary}+Shift+U selects all attacks at the primary note's onset. {primary}+Shift+G selects attacks between two source ticks, excluding the end. ",
                 "{primary}+A selects all, {primary}+Shift+A selects played notes, {primary}+Shift+T selects trimmed notes. Shortened notes belong to both. {primary}+C copies, {primary}+X cuts, {primary}+V pastes, {primary}+Shift+V pastes across adjacent clips from a Shift-clicked empty cell. {primary}+D duplicates. Delete removes selection."
             ),
-            clip.name(),
-            grid.notes.len(), grid.bars,
             harmony.as_ref().map_or_else(String::new, |r| format!("{} ", r.detail)),
             if cfg!(feature = "workspace-experimental") { "V scales selected velocities by percent. M draws a velocity ramp by source tick. " } else { "" },
             primary = super::commands::PRIMARY
@@ -3927,7 +4447,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         .row_count(rows as usize)
         .column_count(vis_cols as usize)
         .focusable(true)
-        .focus_ring(2., -2., p.accent)
+        .focus_ring(2., -2., p.ink)
         .on_key(grid_key)
         // Ctrl wheel zooms time, Alt wheel zooms pitch, plain wheel scrolls
         // keys, Shift or horizontal wheel scrolls bars.
@@ -4030,7 +4550,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 && !s.menus.is_open()
                 && s.tour.is_none()
             {
-                tx.focus("notes-grid", false);
+                tx.focus("notes-grid", true);
             }
         });
     }
@@ -4042,10 +4562,22 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     // the bar lines below keep the subdivision readable without overlap.
     let beat_w = cell_w * (cols / 4) as f32;
     let ruler = ruler::Ruler::new(grid.bars as u64, beat_w, u, true);
-    #[cfg(feature = "workspace-experimental")]
-    {
-        panel = performance::keybed(panel, p, &pitches, top, row_h);
-    }
+    let roll_height = row_h * f32::from(rows);
+    let divisions = surface::Divisions {
+        base,
+        step: grid.step,
+        count: vis_cols,
+        cell_w,
+    };
+    let (with_keys, mut bands) = surface::rows(
+        panel,
+        p,
+        map,
+        &pitches,
+        &selected_keys,
+        [top, row_h, roll_width],
+    );
+    panel = with_keys;
     // Keep the playback ribbon outside the hit grid. It describes sample
     // coverage; a partially sounding cell can still reject a new attack.
     if let Some(range) = &sounded
@@ -4071,18 +4603,6 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             );
         }
     }
-    // Reserve a full line box plus breathing room, including when the
-    // first/last C is nudged inside the grid. Rows run bottom to top.
-    let label_h = 18. * u;
-    let pitch_width = if cfg!(feature = "workspace-experimental") {
-        31.
-    } else {
-        42.
-    } * u;
-    let mut label_bottom = top + row_h * f32::from(rows);
-    let highlighted: [bool; 12] = std::array::from_fn(|class| {
-        grid.scale != Scale::Chromatic && scale::contains(class as u8, grid.root, grid.scale.into())
-    });
     for col in 0..vis_cols {
         let x = left + cell_w * col as f32;
         let tick = base + col * grid.step;
@@ -4096,17 +4616,23 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             let end = range.end.min((tick + grid.step) as f64);
             ((end - start) / grid.step as f64).clamp(0., 1.) as f32
         });
-        if !cramped
+        let column_rect = [col as f32 * cell_w, 0., cell_w, roll_height];
+        if coverage < 1. {
+            bands = bands.rect(column_rect, p.bg.alpha(0.78 * (1. - coverage)));
+        }
+        if insertion == Some(tick) {
+            bands = bands.rect(column_rect, surface::selection().alpha(0.18));
+        }
+        if show_ruler
             && beat
             && ruler.fits((tick / (BAR / 4)) as u64, (vis_cols - col) as f32 * cell_w)
         {
-            let strong = bar_start || !cfg!(feature = "workspace-experimental");
             panel = panel.child(
                 p.label(
                     format!("{}.{}", tick / BAR + 1, 1 + in_bar / (cols / 4)),
                     12.,
-                    if strong { 650. } else { 550. },
-                    if strong { p.accent } else { p.dim },
+                    if bar_start { 700. } else { 550. },
+                    if bar_start { p.accent } else { p.dim },
                 )
                 .key(format!("notes-ruler-{tick}"))
                 .size(ruler.width, 18. * u)
@@ -4119,56 +4645,9 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 continue;
             };
             let y = top + row_h * f32::from(rows - 1 - row);
-            let black = matches!(key % 12, 1 | 3 | 6 | 8 | 10);
-            let octave_anchor = if fold {
-                key % 12 == root % 12
-            } else {
-                key.is_multiple_of(12)
-            };
-            if col == 0 && (row_h >= label_h || octave_anchor) {
-                let label_y = (y + (row_h - label_h) / 2.)
-                    .clamp(top, top + row_h * f32::from(rows) - label_h);
-                if label_y + label_h <= label_bottom + 0.01 {
-                    label_bottom = label_y;
-                    if let Some(degree) = degree_label(grid.root, grid.scale, key) {
-                        let color = if degree == "1" { p.accent } else { p.dim };
-                        panel = panel.child(
-                            p.label(degree, 10., 650., color)
-                                .key(format!("roll-degree-{key}"))
-                                .size(20. * u, label_h)
-                                .truncate()
-                                .absolute(2. * u, label_y),
-                        );
-                    }
-                    panel = panel.child(
-                        p.label(
-                            pitch(key),
-                            12.,
-                            650.,
-                            if key.is_multiple_of(12) {
-                                p.accent
-                            } else {
-                                p.dim
-                            },
-                        )
-                        .key(format!("roll-row-label-{key}"))
-                        .size(pitch_width, label_h)
-                        .truncate()
-                        .absolute(23. * u, label_y),
-                    );
-                }
-            }
             let slot = (i64::from(row) * vis_cols + col) as usize;
             let hit = hits[slot];
             let active = hit.is_some_and(|i| s.notes.batch.contains(selected, i));
-            let velocity_at = |i: usize| {
-                let value = level(i);
-                #[cfg(feature = "workspace-experimental")]
-                if let Some(stroke) = stroke {
-                    return stroke.preview(i, col as usize, value);
-                }
-                value
-            };
             let preview = preview_cells[slot]
                 || create.is_some_and(|c| {
                     let row = if let Some(last) = c.marquee_to {
@@ -4180,46 +4659,15 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         && row
                         && (c.span.0..=c.span.1).contains(&(col as usize))
                 });
-            let fill = if preview {
-                p.dim.mix(p.accent, 0.75)
-            } else if active {
-                p.panel.mix(p.accent, 0.68)
-            } else if let Some(i) = hit {
-                p.panel
-                    .mix(p.accent, 0.18 + f32::from(velocity_at(i)) / 360.)
-            } else if insertion == Some(tick) {
-                p.panel.mix(p.accent, 0.32)
-            } else if tails[slot] {
-                p.panel.mix(p.accent, 0.24)
-            } else if coverage < 1. {
-                p.bg.mix(p.dim, coverage * 0.18)
-            } else {
-                let row_bg = if highlighted[usize::from(key % 12)] {
-                    p.panel
-                        .mix(p.accent, if key % 12 == grid.root { 0.16 } else { 0.08 })
+            if preview {
+                let marquee = create.is_some_and(|c| c.marquee_to.is_some());
+                let tint = if marquee {
+                    surface::selection().alpha(0.24)
                 } else {
-                    p.panel
+                    p.accent.alpha(0.42)
                 };
-                row_bg.mix(
-                    p.dim,
-                    if bar_start {
-                        0.22
-                    } else if key.is_multiple_of(12) {
-                        0.18
-                    } else if beat {
-                        0.15
-                    } else if black {
-                        0.
-                    } else {
-                        0.065
-                    },
-                )
-            };
-            let fill = if !active && !preview && (hit.is_some() || tails[slot]) {
-                fill.mix(p.bg, (1. - coverage) * 0.45)
-            } else {
-                fill
-            };
+                bands = bands.rect([x - left, y - top, cell_w, row_h], tint);
+            }
             let action: std::borrow::Cow<'_, str> = if let Some(i) = hit {
                 let note = grid.notes[i];
                 let outside = if map.outside(note.key) {
@@ -4236,12 +4684,14 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             let mut cell = el()
                 .key(format!("notes-cell-{id}-{key}-{tick}"))
                 .size(cell_width, cell_height)
-                .radius(2.)
-                .fill(fill)
-                .hover_fill(if writable || hit.is_some() {
-                    fill.mix(p.accent, 0.5)
+                .hover_fill(if active {
+                    surface::selection().alpha(0.32)
+                } else if hit.is_some() || (writable && tails[slot]) {
+                    p.accent.alpha(0.25)
+                } else if writable {
+                    p.accent.alpha(0.12)
                 } else {
-                    fill
+                    rune::Color::TRANSPARENT
                 })
                 .role("gridcell")
                 .focusable(false)
@@ -4260,11 +4710,6 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     }
                 ));
             if let Some(i) = hit {
-                if cell_height >= 13. * u && cell_width >= 23. * u {
-                    cell =
-                        cell.center()
-                            .child(p.label(velocity_at(i).to_string(), 11., 750., p.bg));
-                }
                 cell = targets::bind(cell, clip, &grid, i, vp, cell_w, row_h, map);
             } else {
                 let target = RollTarget::Cell(key, tick);
@@ -4373,22 +4818,34 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     }
                 });
             }
-            if active && hit == selected {
-                cell = cell.focus_ring_for("notes-grid", 2., 1., p.ink);
-            }
             note_grid = note_grid.child(cell.absolute(x - left, y - top));
         }
     }
-    let roll_height = row_h * f32::from(rows);
-    // Use the same rectangles and stacking order for paint and pointer input.
+    let background = divisions.lines(bands, p, roll_height);
+    panel = panel.child(
+        rune::canvas(background.view_box(roll_width, roll_height))
+            .key("roll-grid-lines")
+            .size(roll_width, roll_height)
+            .absolute(left, top)
+            .a11y_hidden(),
+    );
+    // Paint and pointer input share exact endpoints and stacking order.
     // A fresh attack sits above an older sustain even in an unsorted recipe.
     // Equal starts prefer the primary selection, then the last written note.
-    bars.sort_unstable_by_key(|&(i, _, _)| (grid.notes[i].start, Some(i) == selected, i));
+    bars.sort_unstable_by_key(|block| {
+        let i = block.index;
+        (grid.notes[i].start, Some(i) == selected, i)
+    });
     let mut timing = rune::Shape::new();
+    let mut primary_bounds = None;
     let revision = s.song.ctl.document_revision();
-    for (i, rect, color) in bars {
-        timing = timing.rect(rect, color);
-        let [x, y, width, height] = rect;
+    for block in &bars {
+        timing = block.paint(timing, p);
+        let i = block.index;
+        if Some(i) == selected {
+            primary_bounds = block.selection;
+        }
+        let [x, y, width, height] = block.rect;
         let bar = el()
             .key(format!("notes-bar-{id}-{revision}-{i}"))
             .size(width, height)
@@ -4409,6 +4866,43 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .a11y_hidden()
             .absolute(0., 0.),
     );
+    // The grid cell remains the accessible active descendant. Its snapped
+    // column can start before the attack and end long before the release.
+    if let Some([x, y, w, h]) = primary_bounds {
+        note_grid = note_grid.child(
+            el().key("roll-note-selection")
+                .size(w, h)
+                .absolute(x, y)
+                .focus_ring_for("notes-grid", u, 0., p.ink)
+                .a11y_hidden(),
+        );
+    }
+    // Read from the topmost attack down. Never print a value across a
+    // retrigger, a neighbouring row, or a dimmed, unplayed note.
+    let mut next = [roll_width; 128];
+    for block in bars.iter().rev() {
+        let key = grid.notes[block.index].key;
+        let [x, y, w, h] = block.rect;
+        let end = &mut next[usize::from(key)];
+        let available = w.min(*end - x);
+        *end = x;
+        if !block.played || !block.attack || h < 12. * u || available < 28. * u {
+            continue;
+        }
+        let text = if available >= 62. * u {
+            format!("{}  {}", pitch(key), block.velocity)
+        } else {
+            block.velocity.to_string()
+        };
+        note_grid = note_grid.child(
+            p.label(text, 10., 700., p.bg)
+                .key(format!("roll-note-label-{}", block.index))
+                .size(available - 6. * u, 12. * u)
+                .truncate()
+                .a11y_hidden()
+                .absolute(x + 3. * u, y + (h - 12. * u) * 0.5),
+        );
+    }
     // The comparison is paint only. It never contributes hit cells, note
     // indices, velocities, pitch bounds or clipboard entries.
     #[cfg(feature = "workspace-experimental")]
@@ -4441,12 +4935,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     // width — so the visible stop at the clip end is apparent before the
     // control even disables.
     let cursor = step_tick(s, clip);
-    let tones = step_tones(s);
+    let tones = if step { step_tones(s) } else { Vec::new() };
     let step_duration = s.notes.step_duration.unwrap_or(480);
     let gated = s.notes.gate.ticks(step_duration);
-    let fits = gated.is_some_and(|length| {
-        navigation::stamp_ready(s, clip, &grid, cursor, length, &tones).is_ok()
-    });
+    let fits = step
+        && gated.is_some_and(|length| {
+            navigation::stamp_ready(s, clip, &grid, cursor, length, &tones).is_ok()
+        });
     // The end is inclusive here: the stopped cursor sits exactly on the clip
     // end, and hiding the marker there would erase the visible stop.
     if repeating {
@@ -4468,12 +4963,13 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 note_grid = note_grid.child(
                     el().key(format!("roll-repeat-ghost-{i}"))
                         .size(width, (row_h - 2.).max(2.))
-                        .fill(p.accent.alpha(0.35))
+                        .fill(surface::selection().alpha(0.18))
+                        .border(1., surface::selection().alpha(0.75))
                         .absolute(x, y + 1.),
                 );
             }
         }
-    } else if !tiers.narrow && !cramped && (base..=base + span).contains(&cursor) {
+    } else if step && (base..=base + span).contains(&cursor) {
         let cx =
             ((cursor - base) as f32 / grid.step as f32 * cell_w).min(vis_cols as f32 * cell_w - 2.);
         let height = row_h * f32::from(rows);
@@ -4504,7 +5000,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 note_grid = note_grid.child(
                     el().key(key)
                         .size(gw, (row_h - 2.).max(2.))
-                        .fill(p.accent.alpha(0.28))
+                        .fill(p.accent.alpha(0.10))
+                        .border(1., p.accent.alpha(0.55))
                         .absolute(cx + 1., gy + 1.),
                 );
             }
@@ -4554,47 +5051,43 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     let source = clip.clone();
     let lane_w = cell_w * vis_cols as f32;
     if lane_visible {
-        let mut shape = rune::Shape::new();
-        for col in 0..vis_cols as usize {
-            let x = col as f32 * cell_w;
-            let preview = stroke.and_then(|v| v.values[col]);
-            shape = shape.rect(
-                [x, 0., cell_width, lane_h],
-                if preview.is_some() {
-                    p.panel.mix(p.accent, 0.18)
-                } else {
-                    p.panel
-                },
-            );
+        let mut shape = rune::Shape::new().rect([0., 0., lane_w, lane_h], p.panel);
+        for level in [32., 64., 96.] {
+            if level == 64. || lane_h >= 56. * u {
+                let y = lane_h * (1. - level / 127.);
+                shape = shape.rect([0., y, lane_w, u], p.grid.alpha(0.48));
+            }
+        }
+        shape = divisions.lines(shape, p, lane_h);
+        if let Some(stroke) = stroke {
+            for (col, value) in stroke.values.iter().enumerate() {
+                if value.is_some() {
+                    shape = shape.rect(
+                        [col as f32 * cell_w, 0., cell_w, lane_h],
+                        p.accent.alpha(0.12),
+                    );
+                }
+            }
         }
         #[cfg(not(feature = "workspace-experimental"))]
-        for &(i, col, v) in &attacks {
-            let value = stroke.and_then(|s| s.values[col]).unwrap_or(v);
+        for &(i, col, value) in &attacks {
             let height = (lane_h * f32::from(value) / 127.).max(2.);
             let inset = (cell_width * 0.15).min(2.);
             let x = col as f32 * cell_w + inset;
             let width = cell_width - 2. * inset;
-            shape = shape
-                .rect([x, lane_h - height, width, height], p.accent.alpha(0.32))
-                .rect(
-                    [x, lane_h - height, width, 2.],
-                    if s.notes.batch.contains(selected, i) {
-                        p.accent
-                    } else {
-                        p.dim
-                    },
-                );
+            shape = surface::stem(
+                shape,
+                p,
+                [x, lane_h - height, width, height],
+                value,
+                s.notes.batch.contains(selected, i),
+            );
         }
         #[cfg(feature = "workspace-experimental")]
         {
-            shape = performance::stems(
-                shape,
-                p,
-                [cell_w, cell_width, lane_h],
-                &mut attacks,
-                stroke,
-                |i| s.notes.batch.contains(selected, i),
-            );
+            shape = performance::stems(shape, p, [cell_w, cell_width, lane_h], &mut attacks, |i| {
+                s.notes.batch.contains(selected, i)
+            });
             panel = performance::readout(panel, p, lane_y, lane_h, stroke, selected.map(level));
         }
         #[cfg(not(feature = "workspace-experimental"))]
@@ -4616,8 +5109,12 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
         } else {
             lane.label("Drag to paint velocities for visible notes by column")
         };
+        let plot = rune::canvas(shape.view_box(lane_w, lane_h))
+            .key("roll-velocity-plot")
+            .size(lane_w, lane_h)
+            .a11y_hidden();
         panel = panel.child(
-            lane.child(rune::canvas(shape.view_box(lane_w, lane_h)).size(lane_w, lane_h))
+            lane.child(plot)
                 .on_drag(move |s: &mut Studio, d, tx| {
                     if !s.notes.pointer.accepts(d) {
                         return;
@@ -4711,54 +5208,83 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             grid.bars * BAR,
         );
     }
-    let y = strip_y;
-    let nav = neighbors(
-        grid.notes
-            .iter()
-            .enumerate()
-            .map(|(i, n)| (n.start, n.key, i))
-            .collect(),
-        selected,
-    );
-    for (j, target) in nav.into_iter().enumerate() {
-        if tiers.narrow || tiers.cramped {
-            break;
-        }
-        let source = clip.clone();
-        let key = format!("notes-choose-{j}");
-        toolbar = toolbar.child(
-            toolbar_wire(
-                p.control(
-                    &key,
-                    if j == 0 { "‹ Note" } else { "Note ›" },
-                    66.,
-                    false,
-                    move |s| {
-                        if let Some((start, key, i)) = target
-                            && current(s).is_some_and(|c| Arc::ptr_eq(c, &source))
-                        {
-                            reveal_note(s, &source, start, key);
-                            select(s, i);
+    if let Some(x) = tiers.note_controls {
+        let top = 48. * u;
+        let width = if cramped { 52. } else { 66. };
+        toolbar = toolbar.child(control_group(p, x, top, width * 2. + 4.));
+        for j in 0..2 {
+            let source = clip.clone();
+            let key = format!("notes-choose-{j}");
+            let action = key.clone();
+            toolbar = toolbar.child(
+                toolbar_wire(
+                    grouped(
+                        p.control(
+                            &key,
+                            if j == 0 { "‹ Note" } else { "Note ›" },
+                            width,
+                            false,
+                            |_| {},
+                        ),
+                        p,
+                        false,
+                    )
+                    .label(if j == 0 {
+                        "Select previous note"
+                    } else {
+                        "Select next note"
+                    })
+                    .help(if j == 0 {
+                        "Previous attack · Left on the roll"
+                    } else {
+                        "Next attack · Right on the roll"
+                    })
+                    .disabled(grid.notes.is_empty())
+                    .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                        if current(s).is_some_and(|c| Arc::ptr_eq(c, &source)) {
+                            activate_toolbar(s, tx, &action);
+                            // Keep the composite ready for the next keyboard edit.
+                            tx.focus("notes-toolbar", false);
                         }
-                    },
+                    }),
+                    &key,
+                    cursor_key.as_deref() == Some(key.as_str()),
+                    p.accent,
                 )
-                .disabled(target.is_none()),
-                &key,
-                cursor_key.as_deref() == Some(key.as_str()),
-                p.accent,
+                .absolute(x + j as f32 * (width + 4.) * u, top),
+            );
+        }
+    }
+    if can_step {
+        toolbar = toolbar.child(
+            disclosure(
+                p,
+                STEP_MODE,
+                "Step entry",
+                "Step entry: pitch, duration, chords and gate. On the grid: P picks pitch, Q duration, O onset, N rests",
+                88.,
+                step,
+                cursor_key.as_deref(),
             )
-            .absolute((16. + j as f32 * 70.) * u, y - 36. * u),
+            .absolute(16. * u, strip_top),
         );
     }
-    if !tiers.narrow && !cramped {
-        // Step entry: pitch, duration and insert-and-advance read left to
-        // right between the note navigation and the velocity cluster, one
-        // transport-independent way to write exactly the intended note.
-        let step_key = step_root(s);
-        panel = panel.child(
-            p.label("Step", 12., 650., p.dim)
-                .absolute(176. * u, y - 30. * u),
+    if !cramped && (selected.is_some() || edits) {
+        toolbar = toolbar.child(
+            disclosure(
+                p,
+                EDIT_MODE,
+                "Edit notes",
+                "Edit selected notes. Shift-drag a note to resize, Shift+Up or Down to transpose, Delete to remove",
+                86.,
+                edits,
+                cursor_key.as_deref(),
+            )
+            .absolute(if can_step { 110. } else { 16. } * u, strip_top),
         );
+    }
+    if step {
+        let step_key = step_root(s);
         for (j, (suffix, face)) in [("down", "\u{2212}"), ("up", "+")].into_iter().enumerate() {
             let key = format!("notes-step-key-{suffix}");
             let enabled = if j == 0 { step_key > 0 } else { step_key < 127 };
@@ -4778,7 +5304,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     cursor_key.as_deref() == Some(key.as_str()),
                     p.accent,
                 )
-                .absolute((204. + j as f32 * 62.) * u, y - 36. * u),
+                .absolute((204. + j as f32 * 62.) * u, strip_top),
             );
         }
         panel = panel.child(
@@ -4792,7 +5318,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 700.,
                 p.ink,
             )
-            .absolute(238. * u, y - 30. * u),
+            .absolute(238. * u, strip_top + 6. * u),
         );
         for (j, suffix) in ["down", "up"].into_iter().enumerate() {
             let key = format!("notes-step-dur-{suffix}");
@@ -4819,7 +5345,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     cursor_key.as_deref() == Some(key.as_str()),
                     p.accent,
                 )
-                .absolute((300. + j as f32 * 112.) * u, y - 36. * u),
+                .absolute((300. + j as f32 * 112.) * u, strip_top),
             );
         }
         panel = panel.child(
@@ -4828,7 +5354,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 .help(format!("Advance {step_duration} ticks. D = dotted, T = triplet. The second value is the sounding length after the gate."))
                 .w(76.*u)
                 .truncate_fade()
-                .absolute(334. * u, y - 30. * u),
+                .absolute(334. * u, strip_top + 6. * u),
         );
         toolbar = toolbar.child(
             toolbar_wire(
@@ -4839,7 +5365,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 cursor_key.as_deref() == Some("notes-step-insert"),
                 p.accent,
             )
-            .absolute(446. * u, y - 36. * u),
+            .absolute(446. * u, strip_top),
         );
         toolbar = toolbar.child(
             toolbar_wire(
@@ -4852,7 +5378,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 cursor_key.as_deref() == Some("notes-step-back"),
                 p.accent,
             )
-            .absolute(516. * u, y - 36. * u),
+            .absolute(516. * u, strip_top),
         );
         let (face, name, _) = s.notes.stamp.shape();
         let inversion = s.notes.stamp.clamp_inversion(s.notes.inversion);
@@ -4877,7 +5403,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 cursor_key.as_deref() == Some("notes-chord"),
                 p.accent,
             )
-            .absolute(574. * u, y - 36. * u),
+            .absolute(574. * u, strip_top),
         );
         if direct_step {
             for (i, (key, stamp)) in CHORD_OPTIONS.into_iter().enumerate() {
@@ -4894,7 +5420,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         cursor_key.as_deref() == Some(key),
                         p.accent,
                     )
-                    .absolute((628. + 39. * i as f32) * u, y - 36. * u),
+                    .absolute((628. + 39. * i as f32) * u, strip_top),
                 );
             }
             for (i, (key, gate)) in GATE_OPTIONS.into_iter().enumerate() {
@@ -4918,17 +5444,28 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         cursor_key.as_deref() == Some(key),
                         p.accent,
                     )
-                    .absolute((832. + 40. * i as f32) * u, y - 36. * u),
+                    .absolute((832. + 40. * i as f32) * u, strip_top),
                 );
             }
         }
         let (num, den) = s.notes.gate.fraction();
         let gate_face = format!("{num}/{den}");
-        toolbar=toolbar.child(toolbar_wire(
-            p.control("notes-step-gate",if direct_step { "Gate" } else { &gate_face },40.,!direct_step && s.notes.gate!=Gate::Full,cycle_gate)
-                .label(format!("Gate {num}/{den} of the {step_duration} tick advance. Cycle full, three-quarter and half. O picks up the selected note onset.")),
-            "notes-step-gate",cursor_key.as_deref()==Some("notes-step-gate"),p.accent,
-        ).absolute(if direct_step { 788. } else { 630. } * u,y-36.*u));
+        let gate = p.control(
+            "notes-step-gate",
+            if direct_step { "Gate" } else { &gate_face },
+            40.,
+            !direct_step && s.notes.gate != Gate::Full,
+            cycle_gate,
+        );
+        toolbar = toolbar.child(
+            toolbar_wire(
+                gate.label(format!("Gate {num}/{den} of the {step_duration} tick advance. Cycle full, three-quarter and half. O picks up the selected note onset.")),
+                "notes-step-gate",
+                cursor_key.as_deref() == Some("notes-step-gate"),
+                p.accent,
+            )
+            .absolute(if direct_step { 788. } else { 630. } * u, strip_top),
+        );
         if tiers.key_controls && s.notes.stamp != Stamp::Single {
             let names = if tones.iter().any(|&key| key > 127) {
                 if step_key < 0 {
@@ -4970,7 +5507,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     cursor_key.as_deref() == Some("notes-inversion"),
                     p.accent,
                 )
-                .absolute((768. + step_extra) * u, y - 36. * u),
+                .absolute((768. + step_extra) * u, strip_top),
             );
         }
         if tiers.octave_controls {
@@ -5003,7 +5540,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         cursor_key.as_deref() == Some(key),
                         p.accent,
                     )
-                    .absolute((912. + step_extra + 48. * j as f32) * u, y - 36. * u),
+                    .absolute((912. + step_extra + 48. * j as f32) * u, strip_top),
                 );
             }
         }
@@ -5025,7 +5562,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     cursor_key.as_deref() == Some(progression::BUTTON),
                     p.accent,
                 )
-                .absolute((1012. + step_extra) * u, y - 36. * u),
+                .absolute((1012. + step_extra) * u, strip_top),
             );
         }
         let bar = cursor / BAR + 1;
@@ -5058,38 +5595,42 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             )
             .size((w - 990. * u).min(90. * u), 18. * u)
             .truncate()
-            .absolute((676. + step_extra) * u, y - 30. * u),
+            .absolute((676. + step_extra) * u, strip_top + 6. * u),
         );
     }
     if !cramped {
         panel = panel.child(
             p.label(format!("New vel {velocity}"), 12., 600., p.dim)
-                .absolute(w - 306. * u, y - 30. * u),
+                .absolute(w - 306. * u, strip_top + 6. * u),
         );
-        for (j, delta) in [-10i8, -1, 1, 10].into_iter().enumerate() {
+        toolbar = toolbar.child(control_group(p, w - 220. * u, strip_top, 204.));
+        for (j, delta) in VELOCITY_DELTAS.into_iter().enumerate() {
             let v = velocity.saturating_add_signed(delta).clamp(1, 127);
             let key = format!("notes-new-velocity-{delta}");
             toolbar = toolbar.child(
                 toolbar_wire(
-                    p.control(&key, &format!("{delta:+}"), 48., false, move |s| {
-                        s.notes.new_velocity = Some(v);
-                    })
+                    grouped(
+                        p.control(&key, &format!("{delta:+}"), 48., false, move |s| {
+                            s.notes.new_velocity = Some(v);
+                        }),
+                        p,
+                        false,
+                    )
                     .label(format!("New note velocity {delta:+}"))
                     .disabled(v == velocity),
                     &key,
                     cursor_key.as_deref() == Some(key.as_str()),
                     p.accent,
                 )
-                .absolute(w - (220. - j as f32 * 52.) * u, y - 36. * u),
+                .absolute(w - (220. - j as f32 * 52.) * u, strip_top),
             );
         }
     }
+    let y = controls_top;
     if let Some(i) = selected
         && let Some(&n) = grid.notes.get(i)
         && !cramped
     {
-        let end = grid.bars * BAR;
-        let enabled = |key: &str| items.iter().any(|(name, on)| name == key && *on);
         let (release, detail) = release_readout(s, clip, n);
         let release_x = if tiers.invert {
             916.
@@ -5099,7 +5640,22 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             760.
         } * u;
         let release_w = w - release_x - 414. * u;
-        if release_w >= 102. * u && !repeating {
+        if !step && header_note.is_some() {
+            panel = panel.child(
+                p.label(
+                    format!("Length {}t  ·  {release}", n.duration),
+                    12.,
+                    600.,
+                    p.dim,
+                )
+                .key("roll-release")
+                .label(detail.clone())
+                .help(detail.clone())
+                .size(summary_w, 18. * u)
+                .truncate()
+                .absolute(selection_x, strip_top + 6. * u),
+            );
+        } else if edits && release_w >= 102. * u && !repeating {
             panel = panel.child(
                 p.label(release, 11., 600., p.dim)
                     .key("roll-release")
@@ -5133,6 +5689,8 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     }
                 } else if summary_w < 240. * u && s.notes.batch.multiple() {
                     format!("{} selected", s.notes.batch.count())
+                } else if summary_w < 164. * u {
+                    selection_caption(&n, false)
                 } else if summary_w < 240. * u {
                     format!("{} · {}t · v{}", pitch(n.key), n.start, n.velocity)
                 } else if tiers.slim && s.notes.batch.multiple() {
@@ -5162,12 +5720,34 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             .key("notes-selection-summary")
             .help(preview_caption.map_or(detail, |(_, full)| full))
         };
+        if header_note.is_none() {
+            panel = panel.child(
+                summary
+                    .size(summary_w, 18. * u)
+                    .truncate()
+                    .absolute(selection_x, strip_top + 6. * u),
+            );
+        }
+    } else if !cramped && !step && !edits {
+        let x = if can_step { 116. } else { 16. } * u;
         panel = panel.child(
-            summary
-                .size(summary_w, 18. * u)
-                .truncate()
-                .absolute(selection_x, y - 30. * u),
+            p.label(
+                "Drag to draw   ·   Shift-drag to select or resize   ·   Drag Vel to paint",
+                12.,
+                550.,
+                p.dim,
+            )
+            .size((w - 314. * u - x).max(0.), 18. * u)
+            .truncate()
+            .absolute(x, strip_top + 6. * u),
         );
+    }
+    if edits
+        && let Some(i) = selected
+        && let Some(&n) = grid.notes.get(i)
+    {
+        let end = grid.bars * BAR;
+        let enabled = |key: &str| items.iter().any(|(name, on)| name == key && *on);
         let step = if s.notes.fine { 1 } else { grid.step };
         if !tiers.narrow {
             toolbar = toolbar.child(
@@ -5200,19 +5780,27 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 let change = edit_delta(EDIT_ACTIONS[j], step);
                 let edit_key = format!("notes-edit-{j}");
                 let enabled = enabled(&edit_key);
+                let x = (82. + j as f32 * 76.) * u;
+                if j % 2 == 0 {
+                    toolbar = toolbar.child(control_group(p, x, y, 148.));
+                }
                 toolbar = toolbar.child(
                     toolbar_wire(
-                        p.control(&edit_key, name, 72., false, move |s| {
-                            if enabled && selected_note_index(s, &source) == Some(i) {
-                                apply_constrained_delta(s, &source, i, n, end, change);
-                            }
-                        })
+                        grouped(
+                            p.control(&edit_key, name, 72., false, move |s| {
+                                if enabled && selected_note_index(s, &source) == Some(i) {
+                                    apply_constrained_delta(s, &source, i, n, end, change);
+                                }
+                            }),
+                            p,
+                            false,
+                        )
                         .disabled(!enabled),
                         &edit_key,
                         cursor_key.as_deref() == Some(edit_key.as_str()),
                         p.accent,
                     )
-                    .absolute((82. + j as f32 * 76.) * u, y),
+                    .absolute(x, y),
                 );
             }
         }
@@ -5237,7 +5825,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 )
                 .absolute(690. * u, y),
             );
-            if let Some(field) = length::field(s, p, false) {
+            if let Some(field) = length::field(s, p, length::Slot::Length) {
                 panel = panel.child(field.absolute(690. * u, y));
             }
         }
@@ -5310,6 +5898,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                         .absolute(w - 406. * u, y + 6. * u),
                 );
             }
+            toolbar = toolbar.child(control_group(p, w - 344. * u, y, 218.));
             for (j, delta) in VELOCITY_DELTAS.into_iter().enumerate() {
                 let change = MidiTransform {
                     velocity: delta.into(),
@@ -5320,11 +5909,15 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 let enabled = enabled(&vel_key);
                 toolbar = toolbar.child(
                     toolbar_wire(
-                        p.control(&vel_key, &format!("{delta:+}"), 50., false, move |s| {
-                            if enabled && selected_note_index(s, &source) == Some(i) {
-                                apply_constrained_delta(s, &source, i, n, end, change);
-                            }
-                        })
+                        grouped(
+                            p.control(&vel_key, &format!("{delta:+}"), 50., false, move |s| {
+                                if enabled && selected_note_index(s, &source) == Some(i) {
+                                    apply_constrained_delta(s, &source, i, n, end, change);
+                                }
+                            }),
+                            p,
+                            false,
+                        )
                         .label(format!("Selected velocity {delta:+}"))
                         .disabled(!enabled),
                         &vel_key,
@@ -5335,7 +5928,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 );
             }
         }
-    } else if !cramped {
+    } else if edits {
         panel = panel.child(
             p.label(
                 super::commands::shortcut(if tiers.slim { "Shift-click notes to select · Ctrl+C / V / D" } else {
@@ -5352,7 +5945,7 @@ pub fn view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     }
     // Keep the pressed key mounted across deletion, even for the last note.
     let source = clip.clone();
-    if !cramped {
+    if edits {
         toolbar = toolbar.child(
             toolbar_wire(
                 p.control("notes-remove", "Remove", 90., false, move |s| {
@@ -5495,6 +6088,108 @@ mod tests {
     }
 
     #[test]
+    fn responsive_roll_title_clears_actions_and_preserves_grid_focus() -> anyhow::Result<()> {
+        // Full page and docked editor bodies at 1024×576 and 1440×900.
+        for (w, h) in [(1024., 425.), (1024., 168.), (1440., 749.), (1440., 264.)] {
+            let mut rt = studio_runtime_sized(w, h)?;
+            rt.state.switch(Page::Notes);
+            rt.window_focus(true);
+            rt.frame(0.);
+            rt.frame(0.016);
+            let grid = rt.presented("notes-grid").unwrap().0;
+            let title = rt.presented("notes-clip-title").unwrap().0;
+            assert!(title[2] >= 220., "{w}×{h}: {title:?}");
+            let expected = expected_title(&rt.state, false);
+            assert!(rt.elements().iter().any(|e| {
+                e.key.as_deref() == Some("notes-clip-title")
+                    && e.text.as_deref() == Some(expected.as_str())
+            }));
+            for selected in [false, true] {
+                if selected {
+                    key(&mut rt, rune::Key::Right);
+                    rt.settle_all();
+                    rt.frame(0.016);
+                }
+                assert_eq!(rt.presented_focus_key(), Some("notes-grid"));
+                let rect = |id: &str| {
+                    rt.presented(id)
+                        .unwrap_or_else(|| panic!("{w}×{h}: {id}"))
+                        .0
+                };
+                assert_eq!(rect("notes-grid"), grid);
+                assert_eq!(rect("notes-clip-title"), title);
+                let next = rect("notes-clip-next");
+                let limit = rect(if selected {
+                    "notes-snap-50"
+                } else {
+                    "notes-import"
+                })[0];
+                let summary = rect(if selected && (h < 230. || w == 1440.) {
+                    "notes-selection-summary"
+                } else {
+                    "notes-clip-summary"
+                });
+                for [x, y, width, height] in [title, summary] {
+                    assert!(x >= next[0] + next[2] && x + width <= limit);
+                    assert!(y >= 0. && y + height <= rect("notes-up")[1]);
+                }
+                if w == 1024. {
+                    assert!(title[1] + title[3] <= summary[1]);
+                } else {
+                    assert!(title[0] + title[2] <= summary[0]);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn mounted_roll_names_the_music_and_exposes_shortcuts_separately() -> anyhow::Result<()> {
+        for (w, h, range) in [(640., 133., "C4 to B4"), (1100., 620., "C4 to B6")] {
+            let mut rt = studio_runtime_sized(w, h)?;
+            rt.state.switch(Page::Notes);
+            let before = rt.state.song.doc().clone();
+            rt.frame(0.);
+            rt.frame(0.016);
+            rt.update(|_, tx| assert!(tx.focus_within("notes-grid") && tx.focus_visible()));
+            let tree = rt.accessibility_tree();
+            let (_, grid) = tree.nodes.iter().find(|(id, _)| *id == tree.focus).unwrap();
+            assert_eq!(grid.author_id(), Some("notes-grid"));
+            let name = grid.label().unwrap();
+            assert_eq!(
+                name,
+                format!("Piano roll for Lantern call. 19 notes, 4 bars. F# Minor, {range}.")
+            );
+            assert!(name.split_whitespace().count() <= 20, "{name}");
+            let help = grid.description().expect("piano roll shortcuts");
+            for action in [
+                "Arrows select",
+                "Shift+Enter",
+                "Period previews staccato",
+                "Delete removes selection",
+            ] {
+                assert!(help.contains(action) && !name.contains(action), "{action}");
+            }
+            assert_eq!(
+                help.contains("V scales selected velocities"),
+                cfg!(feature = "workspace-experimental")
+            );
+
+            key(&mut rt, rune::Key::Right);
+            let tree = rt.accessibility_tree();
+            let (_, grid) = tree.nodes.iter().find(|(id, _)| *id == tree.focus).unwrap();
+            assert_eq!(grid.author_id(), Some("notes-grid"));
+            assert!(grid.label().unwrap().contains("Selected E4 at tick 240"));
+            let cell = cell_key(&rt.state, 64, 240);
+            assert!(tree.nodes.iter().any(|(id, node)| {
+                Some(*id) == grid.active_descendant() && node.author_id() == Some(cell.as_str())
+            }));
+            assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn note_grid_is_one_keyboard_stop_and_arrows_move_between_notes() -> anyhow::Result<()> {
         let mut rt = studio_runtime()?;
         rt.frame(0.0);
@@ -5529,6 +6224,7 @@ mod tests {
 
         key(&mut rt, rune::Key::Right);
         assert_eq!(selected_start(&rt), Some(720));
+        rt.update(|_, tx| assert!(tx.focus_visible()));
         key(&mut rt, rune::Key::Left);
         assert_eq!(selected_start(&rt), Some(240));
         key(&mut rt, rune::Key::Enter);
@@ -5819,10 +6515,11 @@ mod tests {
             "notes-new",
             "notes-export",
             "notes-prev-bar",
-            "notes-grid-240",
+            GRID_OPTIONS,
             "notes-pattern-0",
             "notes-choose-0",
-            "notes-remove",
+            STEP_MODE,
+            BAR_OPTIONS,
         ] {
             let item = elements
                 .iter()
@@ -5932,7 +6629,10 @@ mod tests {
         );
         // Focus stays on the composite container the whole time.
         assert_eq!(focused_key(&rt).as_deref(), Some("notes-toolbar"));
-        // Enter activates: aim the cursor at the 1/16 grid step and activate.
+        // Open the divisions before roving to the 1/16 control.
+        rt.state.notes.toolbar_cursor = Some(GRID_OPTIONS.into());
+        key(&mut rt, rune::Key::Enter);
+        assert!(rt.find("notes-grid-240").is_some());
         rt.state.notes.toolbar_cursor = Some("notes-grid-240".to_owned());
         rt.frame(0.016);
         key(&mut rt, rune::Key::Enter);
@@ -5991,6 +6691,8 @@ mod tests {
     fn toolbar_cursor_follows_pointer_presses() -> anyhow::Result<()> {
         let mut rt = studio_runtime()?;
         rt.frame(0.0);
+        rt.click(GRID_OPTIONS);
+        rt.frame(0.016);
         rt.click("notes-grid-120");
         rt.frame(0.016);
         assert_eq!(
@@ -6049,19 +6751,26 @@ mod tests {
         for (index, bars) in [1, 4, 8, 16].into_iter().enumerate() {
             let before = rt.state.song.doc().clone();
             if bars == 4 {
-                // From the append button, rove through 1 to 4, choose it,
-                // then return to append. Choosing never edits the open clip.
+                // From append, open the chooser, move from 1 to 4, choose
+                // it and return to append. Choosing never edits the clip.
                 rt.update(|_, tx| tx.focus("notes-toolbar", true));
                 rt.frame(0.016);
                 key(&mut rt, rune::Key::Right);
+                key(&mut rt, rune::Key::Enter);
+                assert_eq!(
+                    rt.state.notes.toolbar_cursor.as_deref(),
+                    Some("notes-new-bars-1")
+                );
                 key(&mut rt, rune::Key::Right);
                 key(&mut rt, rune::Key::Enter);
-                key(&mut rt, rune::Key::Left);
+                assert_eq!(rt.state.notes.toolbar_cursor.as_deref(), Some(BAR_OPTIONS));
                 key(&mut rt, rune::Key::Left);
                 assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
                 key(&mut rt, rune::Key::Enter);
             } else {
                 if bars != 1 {
+                    rt.click(BAR_OPTIONS);
+                    rt.frame(0.016);
                     rt.click(&format!("notes-new-bars-{bars}"));
                     rt.frame(0.016);
                     assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
@@ -6531,8 +7240,10 @@ mod tests {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/night-market/Night Market.rizz.json");
         let song = crate::Score::load(&path, true)?;
+        let mut studio = Studio::new(song);
+        studio.notes.step_open = true;
         Ok(Runtime::new(
-            Studio::new(song),
+            studio,
             |s, _: &mut Cx<Studio>| {
                 let p = Palette::new(s.style, 1920., 1080., 1.);
                 view(s, &p, 1920., 1080.)
@@ -6548,6 +7259,8 @@ mod tests {
         // Exercise the direct controls above their 1700-point breakpoint.
         let mut rt = studio_runtime_sized(2560., 1080.)?;
         rt.frame(0.);
+        rt.click(STEP_MODE);
+        rt.frame(0.016);
         assert!(rt.state.notes.tiers.get().direct_step);
         let before = rt.state.song.doc().clone();
         rt.click("notes-pick-minor");
@@ -6590,6 +7303,8 @@ mod tests {
         }
         let mut compact = studio_runtime_sized(1200., 620.)?;
         compact.frame(0.);
+        compact.click(STEP_MODE);
+        compact.frame(0.016);
         assert!(compact.find("notes-pick-minor").is_none());
         compact.click("notes-chord");
         compact.frame(0.016);
@@ -6734,6 +7449,8 @@ mod tests {
         );
         rt.frame(0.);
         rt.click("notes-edge");
+        rt.frame(0.016);
+        rt.click(EDIT_MODE);
         rt.settle_all();
         assert!(
             rt.elements()
@@ -7079,6 +7796,8 @@ mod tests {
             Env::new(true, 1.),
         );
         rt.frame(0.);
+        rt.click(STEP_MODE);
+        rt.frame(0.016);
         rt.click("notes-step-key-up");
         rt.frame(0.016);
         rt.click("notes-step-insert");

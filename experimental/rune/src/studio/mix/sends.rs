@@ -162,12 +162,23 @@ pub(super) fn gain_row(
     row
 }
 
+pub(super) fn needs_return(strip: &RoutingStrip) -> bool {
+    WORKSPACE && strip.destinations.is_empty() && strip.sends.is_empty()
+}
+
 pub(super) fn open(s: &mut Studio, strip: &RoutingStrip, index: usize, tx: &mut Tx) {
     if strip.revision != s.song.ctl.document_revision()
         || index > strip.sends.len()
         || index >= v2::MAX_SENDS
     {
         s.notice = STALE.into();
+        return;
+    }
+    // An empty destination picker cannot complete the first send. Offer
+    // the same explicit return creation and separate confirmation as R.
+    #[cfg(feature = "workspace-experimental")]
+    if needs_return(strip) {
+        routes::first_send(s, strip, tx);
         return;
     }
     s.mix.sends.picker = Some(Binding::capture(s, strip, index));

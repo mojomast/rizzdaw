@@ -269,3 +269,82 @@ fn changed_or_missing_bytes_fail_despite_warm_pcm_and_allow_verified_retry() -> 
     assert!(Arc::ptr_eq(&before, ctl.project()));
     Ok(())
 }
+
+#[test]
+fn publication_rechecks_same_size_replacement_and_revokes_earlier_receipt() -> Result<()> {
+    use rizz_persist::paths::MediaCheckError;
+
+    let (dir, ctl, id) = session()?;
+    let mut draft = ctl.sampler_bank_draft(id, SELECTION)?;
+    draft.recut(cuts(), [0; PADS], &[])?;
+    let done = draft.prepare(&ctl)?();
+    let bank = draft.admit(&ctl, id, SELECTION, &[], done)?;
+    let earlier = draft.revalidate_for_publication(&ctl, &bank)?()?;
+
+    let path = dir.path().join("stereo.wav");
+    let original = fs::read(&path)?;
+    let mut changed = original.clone();
+    changed[128] ^= 1;
+    let replacement = dir.path().join("replacement.wav");
+    fs::write(&replacement, changed)?;
+    fs::rename(replacement, &path)?;
+    assert_eq!(fs::metadata(&path)?.len(), original.len() as u64);
+
+    // Scheduling is memory-only. The worker must see the changed digest
+    // even though the already admitted bank and resident PCM are unchanged.
+    let job = draft.revalidate_for_publication(&ctl, &bank)?;
+    let error = std::thread::spawn(job).join().unwrap().err().unwrap();
+    assert!(matches!(
+        error.downcast_ref::<MediaCheckError>(),
+        Some(MediaCheckError::HashMismatch { .. })
+    ));
+    assert!(
+        draft
+            .accept_receipt(&ctl, &bank, id, SELECTION, &[], earlier)
+            .is_err()
+    );
+
+    fs::write(path, original)?;
+    let fresh = draft.revalidate_for_publication(&ctl, &bank)?()?;
+    draft.accept_receipt(&ctl, &bank, id, SELECTION, &[], fresh)
+}
+
+#[test]
+fn deselection_revokes_completed_and_in_flight_checks_even_after_return() -> Result<()> {
+    let (_dir, ctl, id) = session()?;
+    let mut draft = ctl.sampler_bank_draft(id, SELECTION)?;
+    draft.recut(cuts(), [0; PADS], &[])?;
+    let done = draft.prepare(&ctl)?();
+    let bank = draft.admit(&ctl, id, SELECTION, &[], done)?;
+    let receipt = draft.revalidate_for_publication(&ctl, &bank)?()?;
+    draft.cancel();
+    assert!(
+        draft
+            .accept_receipt(&ctl, &bank, id, SELECTION, &[], receipt)
+            .is_err()
+    );
+    assert!(draft.revalidate_for_publication(&ctl, &bank).is_err());
+
+    let done = draft.prepare(&ctl)?();
+    let bank = draft.admit(&ctl, id, SELECTION, &[], done)?;
+    let delayed = draft.revalidate_for_publication(&ctl, &bank)?;
+    draft.cancel();
+    let done = draft.prepare(&ctl)?();
+    let current = draft.admit(&ctl, id, SELECTION, &[], done)?;
+    let fresh = draft.revalidate_for_publication(&ctl, &current)?()?;
+    assert!(
+        draft
+            .accept_receipt(&ctl, &current, id, SELECTION, &[], delayed()?)
+            .is_err()
+    );
+    draft.accept_receipt(&ctl, &current, id, SELECTION, &[], fresh)?;
+
+    // Even identical cuts on an older bank do not share publication rights.
+    let receipt = draft.revalidate_for_publication(&ctl, &current)?()?;
+    assert!(
+        draft
+            .accept_receipt(&ctl, &bank, id, SELECTION, &[], receipt)
+            .is_err()
+    );
+    Ok(())
+}

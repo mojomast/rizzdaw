@@ -1,7 +1,7 @@
 //! Physical controls belong to the verified crop, never the F19 snapshot.
 //! Drag and text previews stay local until release or a valid submission.
-use super::{Origin, Studio, Tokens, editor, instrument};
-use crate::design::{CAPTION, NUMBER};
+use super::{BODY, Origin, Studio, Tokens, editor, instrument};
+use crate::design::NUMBER;
 use rune::{El, Key, Phase, TextEdit, col, el, row, text, text_input};
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -266,7 +266,7 @@ fn control(s: &Studio, t: Tokens, width: f32, field: Field, value: f32, revision
         .focusable(true)
         .focus_ring(2., -1., t.accent)
         .instant_changes()
-        .child(text(label).font(CAPTION).color(t.text).absolute(2., 0.))
+        .child(text(label).font(BODY).color(t.text).absolute(0., 0.))
         .child(
             el().size(travel, 4.)
                 .radius(2.)
@@ -352,14 +352,14 @@ pub(super) fn shown(s: &Studio, mut texture: Texture) -> Texture {
 }
 
 pub(super) fn height(width: f32) -> f32 {
-    if width >= 600. { 32. } else { 110. }
+    if width >= 600. { 32. } else { 104. }
 }
 
 pub(super) fn view(s: &Studio, t: Tokens, width: f32, revision: u64, texture: Texture) -> El {
     let (mut controls, w) = if width >= 600. {
         (row().gap(12.), (width - 24.) / 3.)
     } else {
-        (col().gap(7.), width)
+        (col().gap(4.), width)
     };
     for f in [Field::Size, Field::Density, Field::Pitch] {
         controls = controls.child(control(s, t, w, f, f.value(texture), revision));

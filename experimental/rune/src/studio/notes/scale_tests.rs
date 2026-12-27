@@ -145,6 +145,8 @@ fn scale_lock_snaps_draw_move_and_step_preserves_release_and_undo() -> anyhow::R
     assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
 
     // Step entry via keyboard stays in key and its ghost uses the same pitch.
+    rt.click(super::STEP_MODE);
+    rt.frame(0.016);
     rt.click("notes-step-key-up");
     rt.frame(0.016);
     rt.update(|_, tx| tx.focus("notes-toolbar", true));
@@ -752,6 +754,8 @@ fn folded_keyboard_entry_ghost_and_selection_agree() -> anyhow::Result<()> {
 
     // Default step root 60 is off-scale; stepping up lands on key 61, which
     // is the first visible folded row. Its ghost must use that same row.
+    rt.click(super::STEP_MODE);
+    rt.frame(0.016);
     rt.click("notes-step-key-up");
     rt.frame(0.016);
     let (pitches, _) = folded_map(&rt)?;

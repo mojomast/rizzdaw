@@ -12,6 +12,7 @@ use rune::{El, Tx, el};
 
 /// Tab strip height in points at scale 1.0.
 pub const TAB_STRIP: f32 = 36.0;
+pub(super) const SPLITTER_HALF: f32 = 5.;
 
 fn can_leave(s: &mut Studio) -> bool {
     #[cfg(feature = "workspace-experimental")]
@@ -87,6 +88,9 @@ pub fn view(s: &Studio, _cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32)
     let active_index = tab_index(tab);
     let cursor_index = s.bottom_tab_cursor.map_or(active_index, tab_index);
     let cursor_key = tab_key_name(BottomTab::ALL[cursor_index]);
+    let tab_w = if w < 1120. * u { 72. } else { 84. };
+    let tabs_end = (10. + 3. * tab_w + 2. * 6.) * u;
+    let face_y = 5. * u; // clear the splitter hit area
     let mut strip = el()
         .key("bottom-tabs")
         .role("toolbar")
@@ -94,7 +98,7 @@ pub fn view(s: &Studio, _cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32)
         .focusable(true)
         .on_key(tab_strip_key)
         .active_descendant(cursor_key.clone())
-        .size(280.0 * u, strip_h)
+        .size(tabs_end, strip_h)
         .absolute(0., 0.);
     let mut x = 10.0 * u;
     for t in BottomTab::ALL {
@@ -105,46 +109,64 @@ pub fn view(s: &Studio, _cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32)
         };
         let key = tab_key_name(t);
         let mut face = p
-            .control(&key, t.name(), 84., t == tab, move |s| select_keep(s, t))
+            .control(&key, t.name(), tab_w, t == tab, move |s| select_keep(s, t))
+            .focus_selected(t == tab)
             .focusable(false);
-        if key == cursor_key {
-            face = face.focus_ring_for("bottom-tabs", 2., 1., p.accent);
+        if t != tab {
+            face = face.fill(p.panel).border(1., p.panel);
         }
-        strip = strip.child(tooltip(face, tip).absolute(x, 5.0 * u));
-        x += 90.0 * u;
+        if key == cursor_key {
+            let ring = if t == tab { p.ink } else { p.accent };
+            face = face.focus_ring_for("bottom-tabs", 2. * u, u, ring);
+        }
+        strip = strip.child(tooltip(face, tip).absolute(x, face_y));
+        x += (tab_w + 6.) * u;
     }
     tree = tree.child(strip);
-    // Context hint for the editor tab: what the editor is editing. Narrow
-    // panels drop it — the fixed-position Zoom/Float/Close cluster on the
-    // right would otherwise collide with the text.
-    if tab == BottomTab::Editor
-        && w > 760.0 * u
-        && let Some(track) = s.song.doc().tracks().get(s.track)
-    {
-        let clip = track.clips().get(s.clip);
-        let what = clip.map_or_else(
-            || "No clip selected".to_owned(),
-            |c| format!("{}  /  {}", track.name(), c.name()),
-        );
-        tree = tree.child(
-            p.label(what.chars().take(48).collect::<String>(), 11.5, 500., p.dim)
-                .absolute(x + 10.0 * u, 11.0 * u),
-        );
-    }
     let panel = super::float::Panel::from_bottom_tab(tab);
     let floated = panel.floated(s);
-    #[cfg(feature = "workspace-experimental")]
-    if tab == BottomTab::Editor && !floated && w >= 630. * u {
+    // Budget from the right. An absent Compose leaves no empty action slot.
+    let compose = cfg!(feature = "workspace-experimental")
+        && tab == BottomTab::Editor
+        && !floated
+        && w >= 630. * u;
+    let close_x = w - (10. + 64.) * u;
+    let float_x = close_x - (14. + 64.) * u;
+    let zoom_x = float_x - (6. + 80.) * u - if compose { (6. + 88.) * u } else { 0. };
+    let context_x = tabs_end + 20. * u;
+    let context_w = zoom_x - context_x - 12. * u;
+    if tab == BottomTab::Editor
+        && context_w >= 152. * u
+        && let Some(track) = s.song.doc().tracks().get(s.track)
+    {
+        // Bound the two names independently so a long track never hides the clip.
+        let name = format!("{:02}  {}", s.track + 1, track.name());
+        let clip = track
+            .clips()
+            .get(s.clip)
+            .map_or("No clip selected", |c| c.name());
+        let track_w = (context_w * 0.45).min(280. * u);
         tree = tree.child(
-            p.control(
-                "workspace-compose",
-                "Compose",
-                82.,
-                false,
-                crate::workspace::open,
-            )
-            .help("Edit Piano Roll and Forge side by side below the arrangement")
-            .absolute(w - 246. * u, 5. * u),
+            rune::row()
+                .size(context_w, strip_h)
+                .absolute(context_x, 0.)
+                .center_y()
+                .gap(8. * u)
+                .child(
+                    p.label(&name, 12., 550., p.dim)
+                        .key("bottom-track-title")
+                        .max_w(track_w)
+                        .truncate_middle()
+                        .help_when_truncated(name),
+                )
+                .child(p.label("/", 12., 500., p.dim).a11y_hidden())
+                .child(
+                    p.label(clip, 13., 650., p.ink)
+                        .key("bottom-clip-title")
+                        .max_w(context_w - track_w - 24. * u)
+                        .truncate_middle()
+                        .help_when_truncated(clip.to_owned()),
+                ),
         );
     }
     let float_keys = match panel {
@@ -154,7 +176,9 @@ pub fn view(s: &Studio, _cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32)
         super::float::Panel::Browser => ["Ctrl", "Shift", "7"],
     };
     let mut zoom_face = tooltip(
-        p.control("bottom-zoom", "Zoom", 64., false, move |s| zoom(s, tab)),
+        p.control("bottom-zoom", "Full page", 80., false, move |s| {
+            zoom(s, tab)
+        }),
         "Open this panel as a full page",
     )
     .label("Open this panel as a full page");
@@ -163,23 +187,37 @@ pub fn view(s: &Studio, _cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32)
     } else {
         "Detach this panel into its own window"
     };
+    let float_label = if floated { "Focus" } else { "Float" };
     let float_face = p
-        .control("bottom-float", "Float", 64., floated, |_| {})
+        .control("bottom-float", float_label, 64., floated, |_| {})
         .on_press(move |s: &mut Studio, tx: &mut Tx| {
             super::float::float(s, panel, tx);
         })
         .label(float_tip);
-    // The shortcut toggles docking; pressing Float on an open window focuses it.
+    // The shortcut toggles docking; the open-window action only focuses it.
     let mut float_face = if floated {
         tooltip(float_face, float_tip)
     } else {
         tooltip_keys(float_face, float_tip, float_keys)
     };
-    // Editor can mount Compose between these buttons. Keep its separate stops.
+    // Mount the separate Editor stops in the same order as their faces.
     if tab == BottomTab::Editor {
-        tree = tree
-            .child(zoom_face.absolute(w - 316. * u, 5. * u))
-            .child(float_face.absolute(w - 158. * u, 5. * u));
+        tree = tree.child(zoom_face.absolute(zoom_x, face_y));
+        #[cfg(feature = "workspace-experimental")]
+        if compose {
+            tree = tree.child(
+                p.control(
+                    "workspace-compose",
+                    "Compose",
+                    88.,
+                    false,
+                    crate::workspace::open,
+                )
+                .help("Edit Piano Roll and Forge side by side below the arrangement")
+                .absolute(zoom_x + 86. * u, face_y),
+            );
+        }
+        tree = tree.child(float_face.absolute(float_x, face_y));
     } else {
         let cursor = if s.bottom_float_cursor {
             float_face = float_face.focus_ring_for("bottom-actions", 2., 1., p.accent);
@@ -191,14 +229,14 @@ pub fn view(s: &Studio, _cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32)
         tree = tree.child(
             el().key("bottom-actions")
                 .role("toolbar")
-                .label("Panel actions. Left and Right select Zoom or Float; Enter activates.")
+                .label(format!("Panel actions. Left and Right select Full page or {float_label}; Enter activates."))
                 .focusable(true)
                 .active_descendant(cursor)
                 .on_key(action_key)
-                .size(222. * u, strip_h)
-                .absolute(w - 316. * u, 0.)
-                .child(zoom_face.focusable(false).absolute(0., 5. * u))
-                .child(float_face.focusable(false).absolute(158. * u, 5. * u)),
+                .size(float_x - zoom_x + 64. * u, strip_h)
+                .absolute(zoom_x, 0.)
+                .child(zoom_face.focusable(false).absolute(0., face_y))
+                .child(float_face.focusable(false).absolute(float_x - zoom_x, face_y)),
         );
     }
     tree = tree.child(
@@ -212,7 +250,9 @@ pub fn view(s: &Studio, _cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32)
             ["Tab"],
         )
         .label("Close the bottom panel  ·  Tab reopens it")
-        .absolute(w - 82.0 * u, 5.0 * u),
+        .fill(p.panel)
+        .border(1., p.panel)
+        .absolute(close_x, face_y),
     );
     if floated {
         #[cfg(feature = "workspace-experimental")]
@@ -226,7 +266,7 @@ pub fn view(s: &Studio, _cx: &mut rune::Cx<Studio>, p: &Palette, w: f32, h: f32)
         return tree.child(
             el().size(w, content_h).absolute(0., strip_h).child(
                 p.label(
-                    "Press Float to focus the panel  ·  close its window to re-dock",
+                    "Press Focus to bring the panel forward  ·  close its window to re-dock",
                     13.,
                     550.,
                     p.dim,
@@ -351,8 +391,34 @@ pub fn editor_pub(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     }
 }
 
-/// Horizontal splitter above the slot: drag to resize, arrows when focused,
-/// double-click to collapse or restore.
+/// A single playable octave needs less space than the preset browser.
+/// The user's splitter choice always wins, and Keep restores the editor.
+pub(crate) fn visible_height(s: &Studio, u: f32, avail: f32) -> f32 {
+    let height = s.layout.bottom_height(u, avail);
+    if s.performance_take.active()
+        && crate::timeline_tools::sounds_visible(s)
+        && s.layout.automatic_editor_height()
+    {
+        height.min((avail * 0.44).clamp(168. * u, 230. * u))
+    } else {
+        height
+    }
+}
+
+/// Start from the visible split, including any window constraint. A click or
+/// a drag against a limit must leave the remembered height alone.
+fn commit_height(s: &mut Studio, height: f32, u: f32, avail: f32) {
+    s.layout.bottom_preview = None;
+    let height = super::layout::Layout::clamp_bottom_height(height, u, avail);
+    if height != visible_height(s, u, avail) {
+        let layout = &mut s.layout;
+        layout.set_bottom_tab_height(layout.bottom_tab, height / u);
+        layout.mark();
+    }
+}
+
+/// Horizontal splitter above the slot: drag or use arrows to resize,
+/// double-click to collapse.
 pub fn splitter(p: &Palette, w: f32, y: f32, avail: f32) -> El {
     let u = p.scale;
     tooltip(
@@ -361,15 +427,14 @@ pub fn splitter(p: &Palette, w: f32, y: f32, avail: f32) -> El {
             .label("Bottom panel height")
             .focusable(true)
             .focus_ring(2., -2., p.accent)
-            .size(w, 10. * u)
-            .absolute(0., y - 5. * u)
+            .cursor(rune::Cursor::ResizeNs)
+            .size(w, 2. * SPLITTER_HALF * u)
+            .absolute(0., y - SPLITTER_HALF * u)
             .center()
             .hover_fill(p.accent.alpha(0.22))
             .on_step(move |s: &mut Studio, delta, _| {
-                let tab = s.layout.bottom_tab;
-                let height = (s.layout.bottom_tab_height(tab) + delta as f32 * 12.).max(80.);
-                s.layout.set_bottom_tab_height(tab, height);
-                s.layout.mark();
+                let height = visible_height(s, u, avail) + delta as f32 * 12. * u;
+                commit_height(s, height, u, avail);
             })
             .on_double_press(|s: &mut Studio, _tx: &mut rune::Tx| {
                 if can_leave(s) {
@@ -381,15 +446,18 @@ pub fn splitter(p: &Palette, w: f32, y: f32, avail: f32) -> El {
             .on_drag(move |s: &mut Studio, d, tx| {
                 let tab = s.layout.bottom_tab;
                 if d.phase == rune::Phase::Down {
-                    d.data = s.layout.bottom_tab_height(tab);
+                    d.data = visible_height(s, u, avail);
+                } else if !matches!(s.layout.bottom_preview, Some((t, _)) if t == tab) {
+                    s.layout.bottom_preview = None;
+                    return;
                 }
-                let height = if d.cancelled() {
-                    d.data
+                if d.cancelled() {
+                    s.layout.bottom_preview = None;
+                } else if d.phase == rune::Phase::Up {
+                    commit_height(s, d.data - d.dy, u, avail);
                 } else {
-                    (d.data - d.dy / u).clamp(80., (avail / u) * 0.8)
-                };
-                s.layout.set_bottom_tab_height(tab, height);
-                s.layout.mark();
+                    s.layout.bottom_preview = Some((tab, d.data - d.dy));
+                }
                 tx.instant();
             })
             .child(
@@ -398,7 +466,7 @@ pub fn splitter(p: &Palette, w: f32, y: f32, avail: f32) -> El {
                     .fill(p.dim)
                     .a11y_hidden(),
             ),
-        "Drag to resize the bottom panel; double-click to close it",
+        "Drag or use arrow keys to resize the bottom panel; double-click to close it",
     )
 }
 
@@ -743,7 +811,7 @@ mod tests {
             message.rect,
             status.rect
         );
-        assert_eq!(status.text.as_deref(), Some("NULL AUDIO"));
+        assert_eq!(status.text.as_deref(), Some("Output off"));
 
         let mut narrow = Runtime::new(
             Studio::new(Score::load(&path, true)?),
@@ -856,6 +924,145 @@ mod tests {
             .find(|e| e.key.as_deref() == Some("bottom-slot"))
             .map(|e| e.rect[3])
             .unwrap_or(0.0)
+    }
+
+    fn compact_runtime() -> anyhow::Result<Runtime<Studio>> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        let mut song = Score::load(&path, true)?;
+        song.ctl.add_track("Fifth")?;
+        song.ctl.add_track("Sixth")?;
+        song.reindex();
+        let mut rt = Runtime::new(
+            Studio::new(song),
+            crate::view,
+            (1024., 576.),
+            Env::new(true, 1.),
+        );
+        rt.window_focus(true);
+        rt.frame(0.);
+        Ok(rt)
+    }
+
+    #[test]
+    fn responsive_dock_titles_fit_and_editor_focus_follows_the_row() -> anyhow::Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/afterglow/Afterglow.rizz.json");
+        for size in [(1024., 576.), (1440., 900.)] {
+            let mut s = Studio::new(Score::load(&path, true)?);
+            let track = s.song.doc().tracks()[s.track].id();
+            let clip = s.selected().expect("audio clip").id();
+            let track_name = "Wide string section · ".repeat(4);
+            let clip_name = "Long held notes from the last chorus · ".repeat(3);
+            s.song.ctl.rename_track(track, track_name.trim())?;
+            s.song.ctl.rename_clip(clip, clip_name.trim())?;
+            s.song.reindex();
+            let mut rt = Runtime::new(s, crate::view, size, Env::new(true, 1.));
+            rt.on_key = Some(crate::studio_key);
+            rt.window_focus(true);
+            rt.frame(0.);
+            let [left, top, width, _] = rt.presented("bottom-slot").unwrap().0;
+            let body = rt.presented("inspector").unwrap().0;
+            let mut right = left;
+            for id in [
+                "bottom-tab-editor",
+                "bottom-tab-mixer",
+                "bottom-tab-devices",
+                "bottom-track-title",
+                "bottom-clip-title",
+                "bottom-zoom",
+                #[cfg(feature = "workspace-experimental")]
+                "workspace-compose",
+                "bottom-float",
+                "bottom-close",
+            ] {
+                let [x, y, w, h] = rt
+                    .presented(id)
+                    .unwrap_or_else(|| panic!("{size:?}: {id}"))
+                    .0;
+                assert!(
+                    x >= right && w > 0. && x + w <= left + width,
+                    "{size:?}: {id}"
+                );
+                assert!(y >= top && h > 0. && y + h <= body[1], "{size:?}: {id}");
+                right = x + w;
+            }
+            rt.update(|_, tx| tx.focus("bottom-tabs", true));
+            rt.frame(0.016);
+            key(&mut rt, rune::Key::Right);
+            assert_eq!(rt.state.bottom_tab_cursor, Some(BottomTab::Mixer));
+            assert_eq!(rt.state.layout.bottom_tab, BottomTab::Editor);
+            assert_eq!(rt.presented_focus_key(), Some("bottom-tabs"));
+            for stop in [
+                "bottom-zoom",
+                #[cfg(feature = "workspace-experimental")]
+                "workspace-compose",
+                "bottom-float",
+                "bottom-close",
+            ] {
+                key(&mut rt, rune::Key::Tab);
+                assert_eq!(rt.presented_focus_key(), Some(stop), "{size:?}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn compact_editor_keeps_four_lanes_clear_and_inspector_operable() -> anyhow::Result<()> {
+        let mut rt = compact_runtime()?;
+        assert_eq!(rt.state.visible_rows.get(), 4);
+        let splitter_top = rt.presented("resize-bottom").unwrap().0[1];
+        for track in &rt.state.song.doc().tracks()[..4] {
+            let [_, y, _, h] = rt.presented(&format!("lane-{}", track.id())).unwrap().0;
+            assert!(h >= 38. && y + h <= splitter_top);
+        }
+        let [_, top, _, height] = rt.presented("inspector").unwrap().0;
+        assert_eq!(height, 168.);
+        for control in ["inspector-name", "gain", "volume"] {
+            let [_, y, _, h] = rt.presented(control).unwrap().0;
+            assert!(y >= top && y + h <= top + height, "{control}");
+        }
+
+        rt.update(|_, tx| tx.focus("resize-bottom", true));
+        rt.frame(0.016);
+        key(&mut rt, rune::Key::Right);
+        assert_eq!(rt.state.layout.bottom_height_editor, 216.);
+        key(&mut rt, rune::Key::Right);
+        assert_eq!(presented_bottom_height(&mut rt), 228.);
+        assert!(rt.find("inspector-fade-in").is_some());
+        assert_eq!(focused_key(&rt).as_deref(), Some("resize-bottom"));
+        Ok(())
+    }
+
+    #[test]
+    fn compact_drag_previews_from_the_visible_split_and_cancels_cleanly() -> anyhow::Result<()> {
+        let mut rt = compact_runtime()?;
+        let (x, y) = rt.find("resize-bottom").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_move(x, y - 20.);
+        rt.frame(0.016);
+        assert_eq!(rt.presented("bottom-slot").unwrap().0[3], 224.);
+        assert_eq!(rt.state.layout.bottom_height_editor, 300.);
+        rt.cancel_pointer();
+        rt.frame(0.016);
+        assert_eq!(presented_bottom_height(&mut rt), 204.);
+        assert_eq!(rt.state.layout.bottom_height(1., 535.), 300.);
+
+        let x = x + 40.;
+        rt.pointer_down(x, y);
+        rt.pointer_move(x, y - 30.);
+        rt.frame(0.016);
+        rt.pointer_up(x, y - 30.);
+        rt.frame(0.016);
+        assert_eq!(rt.state.layout.bottom_height_editor, 234.);
+        rt.update(|s, _| s.layout.float_editor = true);
+        rt.frame(0.016);
+        assert!(rt.find("inspector").is_none());
+        rt.update(|s, _| s.layout.float_editor = false);
+        rt.frame(0.016);
+        assert_eq!(presented_bottom_height(&mut rt), 234.);
+        assert!(rt.find("inspector").is_some());
+        Ok(())
     }
 
     #[test]

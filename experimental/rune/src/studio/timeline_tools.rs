@@ -168,7 +168,27 @@ pub(super) fn strip_height(s: &Studio, scale: f32) -> f32 {
     }
 }
 
+pub(super) fn start_instrument(s: &mut Studio, tx: &mut rune::Tx) {
+    if s.page != Page::Arrange || s.performance_take.active() {
+        return;
+    }
+    if !sounds_visible(s) {
+        show(s, Tool::Sounds);
+    }
+    if !sounds_visible(s) {
+        return;
+    }
+    crate::performance_take::record(s);
+    if s.performance_take.recording() && sounds_visible(s) {
+        crate::browser::forge_sounds::stop(s);
+        tx.focus_when_shown("sounds-perform", true);
+    }
+}
+
 pub(super) fn strip(s: &Studio, p: &Palette, w: f32) -> El {
+    if s.performance_take.active() {
+        return crate::performance_take::strip(s, p, w);
+    }
     let u = p.scale;
     let mut row = el()
         .key("arrange-tools")
@@ -179,126 +199,97 @@ pub(super) fn strip(s: &Studio, p: &Palette, w: f32) -> El {
     let mut x = 8.;
     let recording = s.timeline.recording || s.record.active();
     let back = s.timeline.previous_zoom.is_some();
+    // Budget for the expanded Recent notes group even while it is off.
+    // Standard row: 453 through Zoom, optional 101 for Clear range,
+    // 114 for Record MIDI and 286 for the three Recent actions.
+    let has_range = selection(s).is_some();
+    let compact = w < (if has_range { 954. } else { 853. }) * u;
+    let width = |full, small| if compact { small } else { full };
     let buttons: [(&str, &str, f32, bool, fn(&mut Studio)); 6] = [
         (
             "arrange-sounds",
             "Sounds",
-            72.,
+            width(72., 58.),
             mounted(s) && s.timeline.tool == Some(Tool::Sounds),
             |s| show(s, Tool::Sounds),
         ),
-        ("arrange-slice", "Slice", 58., sampler_visible(s), |s| {
-            show(s, Tool::Sampler)
-        }),
-        ("arrange-input", "Audio in", 78., recording, |s| {
-            s.timeline.recording = !s.timeline.recording
-        }),
-        ("arrange-loop", "Loop selection", 116., false, loop_range),
+        (
+            "arrange-slice",
+            "Slice",
+            width(58., 44.),
+            sampler_visible(s),
+            |s| show(s, Tool::Sampler),
+        ),
+        (
+            "arrange-input",
+            "Audio in",
+            width(78., 60.),
+            recording,
+            |s| s.timeline.recording = !s.timeline.recording,
+        ),
+        (
+            "arrange-loop",
+            "Loop selection",
+            width(116., 46.),
+            false,
+            loop_range,
+        ),
         (
             "arrange-zoom",
             if back { "Zoom back" } else { "Zoom to fit" },
-            96.,
+            width(96., 46.),
             back,
             zoom,
         ),
-        ("arrange-clear", "Clear range", 96., false, |s| {
-            s.timeline.selection = None
-        }),
+        (
+            "arrange-clear",
+            "Clear range",
+            width(96., 64.),
+            false,
+            |s| s.timeline.selection = None,
+        ),
     ];
-    for (key, title, width, active, action) in buttons {
-        if key == "arrange-clear" && selection(s).is_none() {
+    for (key, title, button_w, active, action) in buttons {
+        if key == "arrange-clear" && !has_range {
             continue;
         }
-        row = row.child(
-            p.control(key, title, width, active, action)
-                .press_on_return()
-                .absolute(x * u, 4. * u),
-        );
-        x += width + 5.;
-    }
-    let taking = s.performance_take.recording();
-    let pending = s.performance_take.active();
-    let tx_label = if taking {
-        "Stop take"
-    } else if pending {
-        "Keep MIDI"
-    } else {
-        "Record MIDI"
-    };
-    let tx_x = if pending { 8. } else { x };
-    if pending {
-        row = el()
-            .key("arrange-tools")
-            .role("group")
-            .label("Instrument take")
-            .size(w, strip_height(s, u))
-            .fill(p.panel);
-        row = row.child(
-            p.control(
-                "take-cancel",
-                "Cancel take",
-                100.,
-                false,
-                crate::performance_take::cancel,
-            )
-            .press_on_return()
-            .absolute(122. * u, 4. * u),
-        );
-        let description = if taking {
-            "Recording instrument · UI timing"
-        } else {
-            "Review · Keep creates an editable MIDI clip"
+        let caption = match key {
+            "arrange-loop" if compact => "Loop",
+            "arrange-zoom" if compact && back => "Back",
+            "arrange-zoom" if compact => "Fit",
+            "arrange-clear" if compact => "Deselect",
+            _ => title,
         };
-        row = row.child(
-            p.label(description, 12., 650., p.accent)
-                .absolute(232. * u, 10. * u),
-        );
+        let mut button = p.control(key, caption, button_w, active, action);
+        if caption != title {
+            button = button.label(title).help(title);
+        }
+        row = row.child(button.press_on_return().absolute(x * u, 4. * u));
+        x += button_w + width(5., 4.);
     }
-    let action_key = match (taking, pending) {
-        (true, _) => "arrange-midi-stop",
-        (false, true) => "arrange-midi-keep",
-        _ => "arrange-midi-take",
-    };
+    let take_w = width(108., 90.);
     row = row.child(
-        p.control(action_key, tx_label, 108., taking, |_| {})
-            .preserve_focus_on_press(taking)
-            .on_press(move |s: &mut Studio, tx: &mut rune::Tx| {
-                if taking != s.performance_take.recording()
-                    || pending != s.performance_take.active()
-                {
-                    return;
-                }
-                if taking {
-                    crate::performance_take::finish_input(s, tx);
-                } else if pending {
-                    crate::performance_take::keep(s);
-                } else {
-                    if !sounds_visible(s) {
-                        show(s, Tool::Sounds);
-                    }
-                    if !sounds_visible(s) {
-                        return;
-                    }
-                    crate::performance_take::record(s);
-                    if s.performance_take.recording() && sounds_visible(s) {
-                        crate::browser::forge_sounds::stop(s);
-                        tx.focus_when_shown("sounds-perform", true);
-                    }
-                }
-            })
+        p.control("arrange-midi-take", "Record MIDI", take_w, false, |_| {})
+            .on_press(start_instrument)
             .press_on_return()
-            .absolute(tx_x * u, 4. * u),
+            .absolute(x * u, 4. * u),
     );
-    if pending {
-        return row;
-    }
-    x += 114.;
+    let gap = width(6., 4.);
+    x += take_w + gap;
     let enabled = s.recent.enabled();
     let review = s.timeline.review.is_some();
-    let capture = if enabled { 286. } else { 122. };
-    if w >= (x + capture) * u {
+    let review_w = width(90., 72.);
+    let clear_w = width(62., 46.);
+    let actions_w = gap + review_w + gap + clear_w;
+    let room = w / u - x - 8.;
+    let (recent, recent_w) = if room >= 112. + actions_w {
+        ("Recent notes", 112.)
+    } else {
+        ("Recent", 58.)
+    };
+    if room >= recent_w {
         row = row.child(
-            p.control("recent-enable", "Recent notes", 112., enabled, |s| {
+            p.control("recent-enable", recent, recent_w, enabled, |s| {
                 s.timeline.review = None;
                 s.recent.set_enabled(!s.recent.enabled());
                 s.notice = if s.recent.enabled() {
@@ -308,16 +299,22 @@ pub(super) fn strip(s: &Studio, p: &Palette, w: f32) -> El {
                 }
                 .into();
             })
+            .label("Recent notes")
+            .help(if enabled {
+                "Disable Recent notes and clear the captured notes"
+            } else {
+                "Recent notes · remember up to 16 bars of playing for 60 seconds"
+            })
             .press_on_return()
             .absolute(x * u, 4. * u),
         );
-        x += 118.;
-        if enabled {
+        x += recent_w + gap;
+        if enabled && room >= recent_w + actions_w {
             row = row.child(
                 p.control(
                     "recent-review",
                     if review { "Keep MIDI" } else { "Capture" },
-                    90.,
+                    review_w,
                     review,
                     move |s| {
                         if review {
@@ -331,15 +328,15 @@ pub(super) fn strip(s: &Studio, p: &Palette, w: f32) -> El {
                 .absolute(x * u, 4. * u),
             );
             row = row.child(
-                p.control("recent-clear", "Clear", 62., false, |s| {
+                p.control("recent-clear", "Clear", clear_w, false, |s| {
                     s.timeline.review = None;
                     s.recent.clear();
                     s.notice = "Recent notes cleared".into();
                 })
                 .press_on_return()
-                .absolute((x + 96.) * u, 4. * u),
+                .absolute((x + review_w + gap) * u, 4. * u),
             );
-            x += 164.;
+            x += actions_w;
         }
     }
     if w > (x + 180.) * u {
@@ -373,8 +370,145 @@ pub(super) fn panel(s: &Studio, p: &Palette, w: f32, h: f32) -> Option<El> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::{Env, Runtime};
+    use rizzdaw_cli::Staging;
+    use rune::{AppSpec, Env, Key, KeyEvent, Pick, Runtime};
     use std::sync::Arc;
+
+    fn toolbar(size: (f32, f32)) -> anyhow::Result<(Staging, Runtime<Studio>)> {
+        let dir = Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("Toolbar.rizz"))?;
+        let mut song = crate::Score::load(&path, true)?;
+        let track = song.ctl.add_live_forge_track("Ballast")?;
+        song.reindex();
+        let mut s = Studio::new(song);
+        s.paths.local = dir.path().join("profile");
+        s.ui_zoom = 1.;
+        s.select_track(1);
+        assert_eq!(s.song.doc().tracks()[s.track].id(), track);
+        let mut rt = crate::studio_input(AppSpec::without_init("Studio", size, crate::view), s)
+            .headless_runtime(size, Env::new(true, 1.));
+        rt.window_focus(true);
+        rt.frame(0.);
+        rt.frame(0.016);
+        Ok((dir, rt))
+    }
+
+    fn press(rt: &mut Runtime<Studio>, key: Key) {
+        let event = KeyEvent::from(key);
+        rt.key(event.clone());
+        rt.key_up(event);
+        rt.frame(0.016);
+    }
+
+    fn check_actions(rt: &mut Runtime<Studio>) {
+        let [left, top, width, height] = rt.presented("arrange-tools").unwrap().0;
+        let mut right = left;
+        for key in [
+            "arrange-sounds",
+            "arrange-slice",
+            "arrange-input",
+            "arrange-loop",
+            "arrange-zoom",
+            "arrange-clear",
+            "arrange-midi-take",
+            "recent-enable",
+            "recent-review",
+            "recent-clear",
+        ] {
+            if (key == "arrange-clear" && selection(&rt.state).is_none())
+                || (matches!(key, "recent-review" | "recent-clear") && !rt.state.recent.enabled())
+            {
+                assert!(rt.find(key).is_none());
+                continue;
+            }
+            let [x, y, w, h] = rt
+                .presented(key)
+                .unwrap_or_else(|| panic!("{key} at {width}"))
+                .0;
+            assert!(x >= right && x + w <= left + width, "{key} at {width}");
+            assert!(y >= top && y + h <= top + height, "{key} at {height}");
+            let hit = rt.element_at_with(x + w / 2., y + h / 2., Pick::new().interactive(true));
+            assert_eq!(hit.expect("live action").key(), Some(key), "{width}");
+            right = x + w;
+        }
+    }
+
+    #[test]
+    fn compact_range_keeps_record_midi_visible_and_keyboard_playable() -> anyhow::Result<()> {
+        let (_dir, mut rt) = toolbar((640., 400.))?;
+        let before = rt.state.song.doc().clone();
+        let [x, y, w, h] = rt.presented("ruler").unwrap().0;
+        rt.pointer_down(x + w * 0.25, y + h / 2.);
+        rt.pointer_move(x + w * 0.75, y + h / 2.);
+        rt.frame(0.016);
+        rt.pointer_up(x + w * 0.75, y + h / 2.);
+        rt.frame(0.016);
+        assert!(selection(&rt.state).is_some());
+        check_actions(&mut rt);
+        rt.click("recent-enable");
+        rt.frame(0.016);
+        assert!(rt.state.recent.enabled());
+        check_actions(&mut rt);
+        rt.update(|_, tx| tx.focus("arrange-clear", true));
+        rt.frame(0.016);
+        press(&mut rt, Key::Tab);
+        assert_eq!(rt.presented_focus_key(), Some("arrange-midi-take"));
+        press(&mut rt, Key::Enter);
+        assert!(rt.state.performance_take.recording(), "{}", rt.state.notice);
+        assert_eq!(rt.presented_focus_key(), Some("sounds-perform"));
+        assert!(rt.find("arrange-midi-stop").is_some());
+        assert!(rt.find("recent-enable").is_none());
+        rt.click("take-cancel");
+        rt.frame(0.016);
+        assert!(!rt.state.performance_take.active());
+        check_actions(&mut rt);
+        assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
+        Ok(())
+    }
+
+    #[test]
+    fn compact_recent_toggle_keeps_its_place_and_tab_order_when_enabled() -> anyhow::Result<()> {
+        let (_dir, mut rt) = toolbar((689., 640.))?;
+        for (width, range) in [
+            (689., false),
+            (852., false),
+            (853., false),
+            (790., true),
+            (953., true),
+            (954., true),
+            (1280., true),
+        ] {
+            rt.update(move |s, _| {
+                s.timeline.selection = if range { Span::new(0, 960) } else { None };
+            });
+            rt.set_viewport((width, 640.), 1.5);
+            rt.frame(0.016);
+            // Finish the previous Capture button's exit before remounting
+            // it across a breakpoint where Record MIDI takes its old space.
+            rt.settle_all();
+            rt.frame(0.016);
+            rt.update(|_, tx| tx.focus("arrange-midi-take", true));
+            rt.frame(0.016);
+            press(&mut rt, Key::Tab);
+            assert_eq!(rt.presented_focus_key(), Some("recent-enable"), "{width}");
+            let toggle = rt.presented("recent-enable").unwrap().0;
+            press(&mut rt, Key::Enter);
+            assert!(rt.state.recent.enabled());
+            assert_eq!(rt.presented_focus_key(), Some("recent-enable"), "{width}");
+            assert_eq!(rt.presented("recent-enable").unwrap().0, toggle, "{width}");
+            check_actions(&mut rt);
+            press(&mut rt, Key::Tab);
+            assert_eq!(rt.presented_focus_key(), Some("recent-review"));
+            press(&mut rt, Key::Tab);
+            assert_eq!(rt.presented_focus_key(), Some("recent-clear"));
+            rt.click("recent-enable");
+            rt.frame(0.016);
+            assert!(!rt.state.recent.enabled());
+            assert!(rt.find("recent-review").is_none());
+            assert!(rt.find("recent-clear").is_none());
+        }
+        Ok(())
+    }
 
     #[test]
     fn arrangement_toolbar_keeps_one_editor_and_loops_without_seeking() -> anyhow::Result<()> {

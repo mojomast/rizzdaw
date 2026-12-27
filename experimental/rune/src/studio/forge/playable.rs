@@ -15,8 +15,14 @@ use super::{
 };
 use rizz_vm::forge::control::{Gesture as ScalarGesture, ScalarControl, parse, position, readout};
 use rizz_vm::forge::{Draft, Preset, Target};
-use rizzdaw_rune::design::{CAPTION, LABEL, NUMBER, Tokens};
-use rune::{El, Phase, col, row, spacer, text};
+use rizzdaw_rune::design::{CAPTION, SECTION, TITLE, Tokens};
+use rune::{El, Phase, TextStyle, col, row, spacer, text};
+
+#[path = "playable/surface.rs"]
+mod surface;
+
+const BODY: TextStyle = TextStyle::new(14., 550.).lh(18.);
+const VALUE: TextStyle = TextStyle::new(14., 550.).mono().lh(18.);
 
 /// The canonical continuous scalar prefix, in `forge_node::control_id` order.
 /// These are the seven host-backed parameters of the independent VST3
@@ -30,6 +36,19 @@ pub(crate) const SCALARS: [&str; 7] = [
     "osc2.level",
     "glide.time",
 ];
+
+fn name(key: &'static str) -> &'static str {
+    match key {
+        "filter1.cutoff" => "Cutoff A",
+        "filter2.cutoff" => "Cutoff B",
+        "osc1.pos" => "Wave A",
+        "osc2.pos" => "Wave B",
+        "osc1.level" => "Level A",
+        "osc2.level" => "Level B",
+        "glide.time" => "Glide time",
+        _ => key,
+    }
+}
 
 fn descriptor(key: &str) -> &'static rizz_dsp::forge::params::Descriptor {
     rizz_dsp::forge::params::DESCRIPTORS
@@ -46,6 +65,20 @@ pub(super) fn open(s: &mut Studio, target: Target) {
     if s.forge.editor.is_some() {
         s.forge.playable = true;
     }
+}
+
+/// Start or reap just the two source banks. Returns true while work remains.
+/// Normal windows use Forge poll after mount. A headless view with polling
+/// disabled can call this before capture without servicing audio or devices.
+pub(crate) fn prepare_sources(s: &mut Studio) -> bool {
+    if !s.forge.playable {
+        return false;
+    }
+    let Some(e) = &mut s.forge.editor else {
+        return false;
+    };
+    super::viz::maintain_sources(&mut e.viz, &e.draft);
+    e.viz.waiting()
 }
 
 fn step_scalar(draft: &mut Draft, key: &'static str, delta: f64, fine: bool) -> Result<(), String> {
@@ -123,16 +156,20 @@ fn knob(
         .routes()
         .iter()
         .any(|r| r["dest"].as_str() == Some(key));
-    let face = fx::knob_face(size, x as f32, colors, ready, None)
+    let face = fx::knob_face(
+        size, x as f32, colors, ready, d.min < 0. && d.min == -d.max,
+        s.forge.controls.transaction.as_ref().is_some_and(|tr| tr.key() == key),
+        controls::travel(&e.draft, key),
+    )
         .key(format!("forge-play-{key}"))
         .role("slider")
-        .label(key)
+        .label(name(key))
         .range_value(x, 0., 1.)
         .a11y_value(label.clone())
         .help(format!(
             "{} Drag up/right to increase. Up/Down or wheel adjust; Shift for fine changes. Enter or click the value to type. Delete or double-click resets.{}",
             d.help,
-            if modulated { " Modulated." } else { "" }
+            if modulated { " Outer arc: configured draft modulation range." } else { "" }
         ));
     if !ready {
         return face.disabled(true);
@@ -179,15 +216,21 @@ fn knob(
             }
         })
         .on_wheel(move |s: &mut Studio, wheel, tx| {
-            if wheel.cancelled || wheel.momentum || wheel.mods.cmd || wheel.mods.alt {
-                return true;
-            }
-            let ticks = -wheel
-                .ticks
-                .unwrap_or_else(|| wheel.unrouted_dy.unwrap_or(wheel.dy) / 40.);
-            if !ticks.is_finite() || ticks == 0. {
+            if wheel.touch
+                || wheel.cancelled
+                || wheel.momentum
+                || !dock::wheel_target(s, tx, &format!("forge-play-{key}"), wheel.precise)
+            {
                 return false;
             }
+            let Some(ticks) = crate::precision::wheel_ticks(
+                wheel.mods,
+                wheel.dx,
+                wheel.unrouted_dy.unwrap_or(wheel.dy),
+                wheel.ticks,
+            ) else {
+                return false;
+            };
             dock::focus(s, tx, format!("forge-play-{key}"));
             step_one(s, f64::from(ticks), wheel.mods.shift);
             tx.instant();
@@ -218,7 +261,7 @@ fn knob_column(
     t: Tokens,
     key: &'static str,
     size: f32,
-    captions: bool,
+    width: f32,
     dock: &Dock,
 ) -> El {
     let d = descriptor(key);
@@ -231,16 +274,16 @@ fn knob_column(
     // the typed text open for correction.
     let entry = s.forge.controls.entry_for(key);
     let readout_slot = if let Some(edit) = entry {
-        rune::text_input(edit, rune::TextStyle::new(11., 500.))
+        rune::text_input(edit, VALUE)
             .key(format!("forge-entry-{key}"))
             .on_mount(move |_: &mut Studio, tx| {
                 tx.focus(format!("forge-entry-{key}"), false);
             })
-            .label(format!("Exact value for {key}"))
+            .label(format!("Exact value for {}", name(key)))
             .help("Type a value with units, Enter commits, Escape cancels.")
             .single_line()
-            .size(84., 20.)
-            .padding(4.)
+            .size((width - 8.).min(132.), 24.)
+            .padding(2.)
             .color(t.text)
             .fill(t.background)
             .radius(4.)
@@ -288,8 +331,15 @@ fn knob_column(
             })
     } else {
         let readout = text(label)
-            .font(NUMBER)
-            .color(t.text)
+            .font(VALUE)
+            .px(6.)
+            .fill(t.background)
+            .radius(t.control_radius)
+            .color(if e.writable(s, target) {
+                t.accent
+            } else {
+                t.secondary
+            })
             .max_lines(1)
             .key(format!("forge-play-readout-{key}"));
         if e.writable(s, target) {
@@ -308,29 +358,24 @@ fn knob_column(
             readout
         }
     };
-    let column = col()
+    col()
+        .w(width)
         .items_center()
-        .gap(2.)
-        .child(text(key).font(CAPTION).color(t.secondary).max_lines(1))
+        .gap(4.)
+        .child(text(name(key)).font(BODY).color(t.text).max_lines(1))
         .child(knob(s, e, t, key, size, dock))
-        .child(readout_slot);
-    if captions {
-        column.child(
-            text(d.help.split('.').next().unwrap_or(key))
-                .font(CAPTION)
-                .color(t.secondary)
-                .max_lines(1),
-        )
-    } else {
-        column
-    }
+        // Keep the pointer target still when the exact editor replaces a value.
+        .child(row().h(24.).center_y().child(readout_slot))
 }
 
-pub(super) fn view(s: &Studio, e: &editor::Editor, t: Tokens, w: f32, h: f32) -> El {
+pub(super) fn view(s: &Studio, e: &editor::Editor, t: Tokens, w: f32, h: f32, dock: &Dock) -> El {
+    if !s.forge.playable {
+        return surface::editing(s, e, t, w, h, dock);
+    }
     let target = e.draft.target();
     let ready = e.writable(s, target);
     let current = e.current(s);
-    let dock = Dock::new(s, "forge-play-filter1.cutoff", t.accent);
+    let layout = surface::Layout::new(w, h, s.forge.picker.is_some(), e.keybed.expanded(true));
 
     let identity = e.title(s);
     use rizz_vm::forge::FactoryModification;
@@ -345,34 +390,27 @@ pub(super) fn view(s: &Studio, e: &editor::Editor, t: Tokens, w: f32, h: f32) ->
     } else {
         "Applied".into()
     };
-    let status = if e.audition.enabled() && e.audition.status().is_some() {
+    let silent = e.audition.enabled() && e.audition.status().is_some();
+    let status = if silent {
         format!("{status} · audition silent")
     } else {
         status
     };
 
     let mut header = row()
+        .key("forge-play-identity")
         .center_y()
         .gap(8.)
-        .h(20.)
-        .child({
-            let face = text(status)
-                .font(CAPTION)
-                .color(if current { t.accent } else { t.warning });
-            if current {
-                face
-            } else {
-                face.key("forge-play-stale")
-                    .label("The arrangement changed since this session opened · cancel and reopen")
-            }
-        })
+        .min_w(0.)
+        .grow(1.)
         .child(
-            text(identity.clone())
-                .font(LABEL)
+            text(e.draft.name().to_owned())
+                .font(if w >= 960. { TITLE } else { SECTION })
                 .color(t.text)
                 .min_w(0.)
                 .truncate()
-                .help_when_truncated(identity)
+                .label(identity.clone())
+                .help(identity)
                 .key("forge-play-title"),
         );
     if relation == FactoryModification::Modified {
@@ -387,7 +425,7 @@ pub(super) fn view(s: &Studio, e: &editor::Editor, t: Tokens, w: f32, h: f32) ->
         let origin = if relation == FactoryModification::Unmodified {
             "Factory"
         } else if e.draft.patch().get("preset").is_some() {
-            "Embedded · no factory match"
+            "Embedded"
         } else {
             "Custom"
         };
@@ -400,6 +438,32 @@ pub(super) fn view(s: &Studio, e: &editor::Editor, t: Tokens, w: f32, h: f32) ->
                 .label(origin),
         );
     }
+    // Give source and audition problems the whole available status area.
+    if current
+        && !e.submitted
+        && !silent
+        && s.forge.picker.is_none()
+        && let Some(summary) = layout.source_summary(&e.draft, t)
+    {
+        header = header.child(summary);
+    }
+    let status = text(status.clone())
+        .font(BODY)
+        .color(if !current || silent {
+            t.warning
+        } else {
+            t.accent
+        })
+        .min_w(0.)
+        .truncate()
+        .help_when_truncated(status);
+    header = header.child(spacer()).child(if current {
+        status.key("forge-play-status")
+    } else {
+        status
+            .key("forge-play-stale")
+            .label("The arrangement changed since this session opened · cancel and reopen")
+    });
 
     // Preset stepping is a draft edit through the same validation path as
     // every other control; the browser's dirty-guard does not apply here
@@ -408,10 +472,11 @@ pub(super) fn view(s: &Studio, e: &editor::Editor, t: Tokens, w: f32, h: f32) ->
         .center_y()
         .gap(4.)
         .child({
-            let face = fx::button(t, "forge-play-preset-prev", "<", 26., false, ready, |_| {})
+            let face = fx::button(t, "forge-play-preset-prev", "<", 32., false, ready, |_| {})
                 .press_on_return()
+                .label("Previous factory preset")
                 .help("Previous factory preset (draft edit; Cancel restores)")
-                .h(24.);
+                .h(32.);
             if ready {
                 dock.button(face, "forge-play-preset-prev", move |s, _tx| {
                     step_preset(s, target, -1)
@@ -421,10 +486,11 @@ pub(super) fn view(s: &Studio, e: &editor::Editor, t: Tokens, w: f32, h: f32) ->
             }
         })
         .child({
-            let face = fx::button(t, "forge-play-preset-next", ">", 26., false, ready, |_| {})
+            let face = fx::button(t, "forge-play-preset-next", ">", 32., false, ready, |_| {})
                 .press_on_return()
+                .label("Next factory preset")
                 .help("Next factory preset (draft edit; Cancel restores)")
-                .h(24.);
+                .h(32.);
             if ready {
                 dock.button(face, "forge-play-preset-next", move |s, _tx| {
                     step_preset(s, target, 1)
@@ -438,7 +504,7 @@ pub(super) fn view(s: &Studio, e: &editor::Editor, t: Tokens, w: f32, h: f32) ->
         t,
         "forge-audition",
         "Audition",
-        66.,
+        84.,
         e.audition.enabled(),
         !e.submitted && current,
         |_| {},
@@ -465,7 +531,7 @@ pub(super) fn view(s: &Studio, e: &editor::Editor, t: Tokens, w: f32, h: f32) ->
         t,
         "forge-cancel",
         "Cancel",
-        62.,
+        72.,
         false,
         !e.submitted,
         |_| {},
@@ -477,12 +543,12 @@ pub(super) fn view(s: &Studio, e: &editor::Editor, t: Tokens, w: f32, h: f32) ->
             editor::cancel(s, target);
             if s.forge.editor.is_none() {
                 s.forge.playable = false;
-                tx.focus("forge-play", true);
+                tx.focus(editor::pedal_key(s, "forge-play"), true);
             }
         })
     };
     let can_apply = ready && e.draft.dirty();
-    let apply_button = fx::button(t, "forge-apply", "Apply", 62., true, can_apply, |_| {});
+    let apply_button = fx::button(t, "forge-apply", "Apply", 72., can_apply, can_apply, |_| {});
     let apply_button = if can_apply {
         dock.button(apply_button, "forge-apply", move |s, tx| {
             editor::apply(s, target);
@@ -491,14 +557,13 @@ pub(super) fn view(s: &Studio, e: &editor::Editor, t: Tokens, w: f32, h: f32) ->
     } else {
         apply_button
     };
-    let deep_button = fx::button(t, "forge-play-deep", "Deep edit", 72., false, true, |_| {})
+    let deep_button = fx::button(t, "forge-play-deep", "Deep edit", 92., false, true, |_| {})
         .press_on_return()
         .help("Open the full patch editor on this same draft")
-        .h(24.);
+        .h(32.);
     let deep_button = dock.button(deep_button, "forge-play-deep", move |s, tx| {
         if s.forge.editor.is_some() {
-            crate::typing::cancel(s);
-            s.forge.playable = false;
+            super::keybed::switch_mode(s, false);
             dock::focus(s, tx, "forge-tab-Sound");
         }
     });
@@ -508,10 +573,10 @@ pub(super) fn view(s: &Studio, e: &editor::Editor, t: Tokens, w: f32, h: f32) ->
     } else {
         format!("forge-play-{}", SCALARS[0])
     };
-    let browse_button = fx::button(t, "forge-play-browse", "Browse", 62., false, ready, |_| {})
+    let browse_button = fx::button(t, "forge-play-browse", "Browse", 76., false, ready, |_| {})
         .press_on_return()
         .help("Search and preview factory presets; arrows preview, Enter or a row press chooses, Escape closes")
-        .h(24.);
+        .h(32.);
     let browse_button = if ready {
         dock.button(browse_button, "forge-play-browse", move |s, tx| {
             if s.forge.editor.is_some() && s.forge.picker.is_none() {
@@ -525,78 +590,52 @@ pub(super) fn view(s: &Studio, e: &editor::Editor, t: Tokens, w: f32, h: f32) ->
     };
     let bar = row()
         .center_y()
-        .gap(6.)
+        .gap(8.)
+        .size(layout.inner(), layout.bar)
         .key("forge-play-bar")
         .on_mount(move |_: &mut Studio, tx| tx.focus(initial.clone(), true))
         .child(stepper)
         .child(browse_button)
-        .child(spacer())
-        .child(audition_button)
-        .child(cancel_button)
-        .child(apply_button)
+        .child(header)
+        .child(audition_button.h(32.))
+        .child(cancel_button.h(32.))
+        .child(apply_button.h(32.))
         .child(deep_button);
 
-    // Seven canonical controls in one row. Content keeps its minimum size
-    // and the viewport scrolls — overflowing children would otherwise paint
-    // outside the panel and lose hit correctness, exactly like the deep
-    // editor's forge-viewport frame. Knobs never shrink below a playable hit
-    // area, and short layouts drop the help captions before scrolling.
-    let knob_size = if w >= 900. { 64. } else { 52. };
-    let pad = if w < 600. { 8. } else { 14. };
-    let gap = 10.;
-    let captions = h >= 260.;
-    let column_h = knob_size + if captions { 74. } else { 58. };
-    let content_w = 2. * pad + SCALARS.len() as f32 * (knob_size + 30.);
-    let width = w.max(content_w);
-    let keybed_h = super::keybed::required_height(width);
-    let content_h = 2. * pad + 20. + 28. + 3. * gap + column_h + keybed_h;
-    let height = h.max(content_h);
-    let mut knobs = row().center_y().gap(8.).key("forge-play-knobs");
-    for key in SCALARS {
-        knobs = knobs.child(knob_column(s, e, t, key, knob_size, captions, &dock));
-    }
-
+    let (width, height) = (layout.width, layout.height);
+    // Preserve the dock's scalar bindings while the picker occupies their slot.
+    let knobs = layout.controls(s, e, t, dock);
     let body = if s.forge.picker.is_some() {
-        super::picker::view(s, target, t, width - 2. * pad, column_h + 28.)
+        super::picker::view(s, target, t, layout.inner(), layout.body)
     } else {
-        row().center_y().child(knobs)
+        layout.instrument(e, t, knobs)
     };
     let panel = col()
-        // The docked ring focuses this panel by key; without it keyboard
-        // input never enters the surface.
-        .key(dock::ROOT)
+        .key(if dock.enabled() {
+            "forge-play-panel"
+        } else {
+            dock::ROOT
+        })
         .size(width, height)
         .min_w(width)
         .min_h(height)
-        .padding(pad)
-        .gap(gap)
+        .padding(layout.pad)
+        .gap(layout.gap)
         .fill(t.panel)
         .radius(t.panel_radius)
-        .child(header)
         .child(bar)
         .child(body)
-        .child(super::keybed::view(s, e, t, width));
-    let panel = dock
-        .finish(panel)
-        .chain_on_key(super::keybed::physical_down)
-        .chain_on_key_up(super::keybed::physical_up)
-        .chain_on_focus_within_change(|s: &mut Studio, within, _| {
-            if !within && super::keybed::eligible(s) {
-                crate::typing::cancel(s);
-            }
-        });
-    if width > w || height > h {
-        let inner = if width > w {
-            row().size(w, height).min_h(height).scroll_x().child(panel)
-        } else {
-            panel
-        };
-        col()
-            .key("forge-play-viewport")
-            .size(w, h)
-            .scroll(rune::ScrollSpec::default())
-            .child(inner)
+        .child(layout.keyboard(s, e, t, dock));
+    let inner = if width > w {
+        row().size(w, height).min_h(height).scroll_x().child(panel)
     } else {
         panel
-    }
+    };
+    // Keep the bar (and its initial-focus mount) under the same parent when
+    // collapsing the keyboard takes a short dock below the scroll threshold.
+    col()
+        .key("forge-play-viewport")
+        .size(w, h)
+        .scroll(rune::ScrollSpec::default())
+        .child(inner)
 }

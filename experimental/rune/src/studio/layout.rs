@@ -11,6 +11,8 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 
+const DEFAULT_BOTTOM_HEIGHT: f32 = 300.;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum BottomTab {
     Editor,
@@ -90,6 +92,8 @@ pub struct Layout {
     pub bottom_height: f32,
     /// Editor-tab bottom slot height in points at scale 1.0.
     pub bottom_height_editor: f32,
+    /// Distinguish an explicit resize to 300 points from the adaptive default.
+    editor_height_overridden: bool,
     /// Mixer-tab bottom slot height in points at scale 1.0.
     pub bottom_height_mixer: f32,
     /// Devices-tab bottom slot height in points at scale 1.0.
@@ -140,6 +144,9 @@ pub struct Layout {
     /// Runtime-only: floating windows reopen once, on the first poll after launch.
     #[serde(skip)]
     pub floats_restored: bool,
+    /// A drag previews a size without overwriting the saved preference on cancel.
+    #[serde(skip)]
+    pub(super) bottom_preview: Option<(BottomTab, f32)>,
     /// Runtime-only: layout changed since last save; poll() flushes at most every 1.5s.
     #[serde(skip)]
     pub dirty: bool,
@@ -153,10 +160,11 @@ impl Default for Layout {
             browser_open: false,
             browser_width: 320.0,
             bottom_open: true,
-            bottom_height: 300.0,
-            bottom_height_editor: 300.0,
-            bottom_height_mixer: 300.0,
-            bottom_height_devices: 300.0,
+            bottom_height: DEFAULT_BOTTOM_HEIGHT,
+            bottom_height_editor: DEFAULT_BOTTOM_HEIGHT,
+            editor_height_overridden: false,
+            bottom_height_mixer: DEFAULT_BOTTOM_HEIGHT,
+            bottom_height_devices: DEFAULT_BOTTOM_HEIGHT,
             bottom_tab: BottomTab::Editor,
             theme: Direction::Precision,
             accent: None,
@@ -181,6 +189,7 @@ impl Default for Layout {
             audio_sample_rate: None,
             audio_buffer_size: None,
             floats_restored: false,
+            bottom_preview: None,
             dirty: false,
             last_save: None,
         }
@@ -281,23 +290,76 @@ impl Layout {
     /// height, while the per-tab fields are authoritative going forward.
     pub fn set_bottom_tab_height(&mut self, tab: BottomTab, height: f32) {
         match tab {
-            BottomTab::Editor => self.bottom_height_editor = height,
+            BottomTab::Editor => {
+                self.bottom_height_editor = height;
+                self.editor_height_overridden = true;
+            }
             BottomTab::Mixer => self.bottom_height_mixer = height,
             BottomTab::Devices => self.bottom_height_devices = height,
         }
         self.bottom_height = height;
     }
 
-    /// Clamp the active tab's bottom height in points to a sane range for the window.
+    /// The splitter and the rendered dock must agree on both limits.
+    pub(super) fn clamp_bottom_height(height: f32, u: f32, avail: f32) -> f32 {
+        height.clamp(150. * u, (avail * 0.68).max(150. * u))
+    }
+
+    pub(super) fn automatic_editor_height(&self) -> bool {
+        self.bottom_tab == BottomTab::Editor
+            && !self.editor_height_overridden
+            && self.bottom_preview.is_none()
+    }
+
     pub fn bottom_height(&self, u: f32, avail: f32) -> f32 {
-        (self.bottom_tab_height(self.bottom_tab) * u)
-            .clamp(150.0 * u, (avail * 0.68).max(150.0 * u))
+        let tab = self.bottom_tab;
+        let saved = self.bottom_tab_height(tab);
+        let height = if let Some((_, preview)) = self.bottom_preview.filter(|(t, _)| *t == tab) {
+            preview
+        } else if tab == BottomTab::Editor
+            && !self.editor_height_overridden
+            && saved == DEFAULT_BOTTOM_HEIGHT
+        {
+            // Match Palette::render_arrangement: ruler, four minimum rows and
+            // the splitter's upper half. On shorter windows keep room for the
+            // tab strip and compact inspector, subject to the normal limits.
+            let arrangement = (30. + 4. * 38. + crate::bottom::SPLITTER_HALF) * u;
+            let compact_editor = (crate::bottom::TAB_STRIP + 138.) * u;
+            (avail - arrangement).clamp(compact_editor, saved * u)
+        } else {
+            saved * u
+        };
+        Self::clamp_bottom_height(height, u, avail)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_default_editor_yields_space_to_compact_tracks() -> serde_json::Result<()> {
+        let mut layout: Layout = serde_json::from_str(r#"{"bottom_height_editor":300}"#)?;
+        assert_eq!(layout.bottom_height(1., 391.), 204.);
+        assert_eq!(layout.bottom_height(1.5, 586.5), 306.);
+        assert_eq!(layout.bottom_height(1., 535.), 300.);
+        assert_eq!(layout.bottom_height(1., 315.), 174.);
+        assert_eq!(layout.bottom_height(1., 200.), 150.);
+        assert_eq!(layout.bottom_height_editor, 300.);
+        assert!(!layout.dirty);
+
+        for tab in [BottomTab::Mixer, BottomTab::Devices] {
+            layout.bottom_tab = tab;
+            assert!((layout.bottom_height(1., 391.) - 265.88).abs() < 0.01);
+        }
+        layout.bottom_tab = BottomTab::Editor;
+        layout.set_bottom_tab_height(BottomTab::Editor, 300.);
+        let restored: Layout = serde_json::from_value(serde_json::to_value(&layout)?)?;
+        assert!((restored.bottom_height(1., 391.) - 265.88).abs() < 0.01);
+        let older: Layout = serde_json::from_str(r#"{"bottom_height_editor":251}"#)?;
+        assert_eq!(older.bottom_height(1., 391.), 251.);
+        Ok(())
+    }
 
     #[test]
     fn failed_save_stays_dirty_and_retries_after_throttle() -> io::Result<()> {

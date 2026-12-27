@@ -130,6 +130,8 @@ fn exact_length_control_clears_velocity_and_remove_at_tier_edges() -> anyhow::Re
         rt.frame(0.);
         rt.click(&cell_key(&rt.state, 64, 240));
         rt.frame(0.016);
+        rt.click(EDIT_MODE);
+        rt.frame(0.016);
         let elements = rt.elements();
         let field = elements
             .iter()

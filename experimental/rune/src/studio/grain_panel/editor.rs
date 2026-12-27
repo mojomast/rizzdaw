@@ -1,9 +1,9 @@
 //! Exact source-frame controls for verified project captures only. Edits reuse
 //! the existing full-window peak bins, including while previewing typed text.
 use super::frames::{Edge, History, Span};
-use super::{CloudModel, Origin, Studio, Tokens, button, interrupt};
-use crate::design::{CAPTION, LABEL, NUMBER};
-use rune::{El, Key, TextEdit, el, row, text, text_input};
+use super::{BODY, CloudModel, CloudTarget, Origin, Studio, Tokens, button, interrupt, waveform};
+use crate::design::{CAPTION, NUMBER};
+use rune::{El, Key, TextEdit, row, text, text_input};
 
 pub(super) struct Entry {
     edge: Edge,
@@ -35,6 +35,7 @@ fn begin(s: &mut Studio, revision: u64, edge: Edge) {
     let mut edit = TextEdit::new(&seed);
     edit.set_selection(0, seed.len());
     interrupt(s);
+    s.grain_panel.advanced = true;
     s.grain_panel.entry = Some(Entry { edge, edit });
 }
 
@@ -93,10 +94,33 @@ fn nudge(s: &mut Studio, revision: u64, edge: Edge, delta: i64) {
     }
 }
 
-fn shown(crop: &History, m: &CloudModel) -> Span {
+pub(super) fn shown(crop: &History, m: &CloudModel) -> Span {
     crop.bounds
         .from_cloud(m.crop_start, m.crop_end)
         .unwrap_or(crop.current)
+}
+
+// The pointer can cross the opposite edge. Use it only to flag a rejected
+// edit; the waveform and all times must stay on the accepted frame edges.
+pub(super) fn preview_edge(s: &Studio) -> Option<(Edge, bool)> {
+    let c = s.grain_panel.capture.as_ref()?;
+    let Origin::Clip { crop, .. } = &c.origin else {
+        return None;
+    };
+    if let Some(entry) = &s.grain_panel.entry {
+        return Some((entry.edge, pending(s, crop).is_some()));
+    }
+    let m = &c.preview;
+    let d = s.grain_panel.ui.drag.as_ref()?;
+    if d.cloud != m.key || d.revision != m.data_revision {
+        return None;
+    }
+    let (edge, start, end) = match d.target {
+        CloudTarget::CropStart => (Edge::Start, d.current, m.crop_end),
+        CloudTarget::CropEnd => (Edge::End, m.crop_start, d.current),
+        _ => return None,
+    };
+    Some((edge, crop.bounds.from_cloud(start, end).is_some()))
 }
 
 pub(super) fn field(
@@ -106,18 +130,19 @@ pub(super) fn field(
     t: Tokens,
     width: f32,
     edge: Edge,
+    rate: u32,
 ) -> El {
     let revision = m.data_revision;
     let (key, label) = match edge {
         Edge::Start => ("start", "Start"),
-        Edge::End => ("end", "End excl."),
+        Edge::End => ("end", "End"),
     };
     let (min, max) = crop.limits(edge);
     let mut line = row()
         .size(width, 28.)
         .gap(4.)
         .center_y()
-        .child(text(label).font(LABEL).color(t.secondary).w(width - 172.));
+        .child(text(label).font(BODY).color(t.secondary).w(width - 172.));
     if let Some(entry) = s.grain_panel.entry.as_ref().filter(|e| e.edge == edge) {
         let valid = pending(s, crop).is_some();
         let entry_key = match edge {
@@ -183,10 +208,17 @@ pub(super) fn field(
             );
     }
     let value = shown(crop, m).value(edge);
-    let face = button(t, &format!("grain-value-{key}"), &value.to_string(),
+    let time = waveform::time(value - crop.bounds.start, rate);
+    let display = if s.grain_panel.advanced {
+        format!("{value} fr")
+    } else {
+        time.clone()
+    };
+    let face = button(t, &format!("grain-value-{key}"), &display,
         &format!("{label} source frame {value}. Enter an integer from {min} to {max}"), 96., move |s| begin(s,revision,edge))
+        .a11y_value(time)
         .press_on_return()
-        .help("Type an absolute native source frame. Arrows step one frame, Shift steps 100. Home/End select the allowed limits.")
+        .help("Time from the start of the verified clip. End is exclusive. Click for exact source frames. Arrows step one frame, Shift steps 100. Home/End select the limits.")
         .on_key_preview(move |s: &mut Studio, ev, tx| {
             if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo {return false;}
             let step = if ev.mods.shift {100} else {1};
@@ -218,38 +250,44 @@ pub(super) fn field(
     line
 }
 
-pub(super) fn footer(
-    s: &Studio,
-    crop: &History,
-    m: &CloudModel,
-    t: Tokens,
-    width: f32,
-    rate: u32,
-) -> El {
+pub(super) fn footer(s: &Studio, crop: &History, m: &CloudModel, t: Tokens) -> El {
     let revision = m.data_revision;
-    let span = shown(crop, m);
-    let length = span.frames();
-    let mut footer = el().size(width - 76., 82.);
+    let advanced = s.grain_panel.advanced;
+    let mut footer = row().gap(4.).child(
+        button(
+            t,
+            "grain-advanced",
+            if advanced { "Time" } else { "Advanced" },
+            if advanced { "Show clip time" } else { "Show absolute source frames and phrase syntax" },
+            92.,
+            move |s| {
+                if current(s, revision) && !s.grain_panel.editing() && s.grain_panel.ui.drag.is_none() {
+                    s.grain_panel.advanced = !advanced;
+                }
+            },
+        )
+        .help("Switch between time in the clip and exact source frames. Advanced also shows MIDI phrase syntax when available.")
+        .press_on_return()
+        .disabled(s.grain_panel.editing() || s.grain_panel.ui.drag.is_some()),
+    );
     if crop.can_undo() {
         footer = footer.child(
             button(
                 t,
                 "grain-undo",
-                "Undo crop",
+                "Undo",
                 "Undo the last local crop",
-                100.,
+                64.,
                 move |s| commit(s, revision, History::undo),
             )
-            .absolute(0., 0.),
-        );
-    } else {
-        footer = footer.child(
-            text("Source frames")
-                .font(CAPTION)
-                .color(t.secondary)
-                .absolute(0., 6.),
+            .help("Undo the last crop edit")
+            .press_on_return(),
         );
     }
+    footer
+}
+
+pub(super) fn hint(s: &Studio, crop: &History, t: Tokens, width: f32) -> El {
     let (hint, color) = if let Some(entry) = &s.grain_panel.entry {
         let (min, max) = crop.limits(entry.edge);
         if pending(s, crop).is_some() {
@@ -257,29 +295,25 @@ pub(super) fn footer(
         } else {
             (format!("Enter {min} to {max}"), t.danger)
         }
+    } else if let Some((edge, valid)) = preview_edge(s) {
+        if valid {
+            let label = if edge == Edge::Start { "Start" } else { "End" };
+            (format!("{label} · Release to set · Esc cancels"), t.accent)
+        } else {
+            ("Keep at least 2 frames · Esc cancels".into(), t.danger)
+        }
+    } else if s.grain_panel.advanced {
+        ("Source frames · End is exclusive".into(), t.secondary)
     } else {
-        ("Click a frame to type · Min 2 frames".into(), t.secondary)
+        ("Drag edges · [ trim start · ] trim end".into(), t.secondary)
     };
-    footer
-        .child(
-            text(format!(
-                "{length} fr · {:.3} ms",
-                length as f64 * 1000. / f64::from(rate)
-            ))
-            .key("grain-crop-length")
-            .font(NUMBER)
-            .color(t.text)
-            .w(width)
-            .absolute(0., 34.),
-        )
-        .child(
-            text(hint)
-                .key("grain-crop-hint")
-                .font(CAPTION)
-                .color(color)
-                .w(width)
-                .absolute(0., 55.),
-        )
+    text(hint.clone())
+        .key("grain-crop-hint")
+        .help(hint)
+        .font(CAPTION)
+        .color(color)
+        .w(width)
+        .truncate()
 }
 
 #[cfg(test)]
@@ -304,6 +338,98 @@ mod tests {
             w.write_sample(((i as f32 * 0.1).sin() * 12_000.0) as i16)?;
         }
         w.finalize()?;
+        Ok(())
+    }
+
+    #[test]
+    fn waveform_crop_feedback_uses_clip_time_and_cancels_without_a_late_commit()
+    -> anyhow::Result<()> {
+        let dir = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+        let path = crate::Controller::create(&dir.path().join("CropTime.rizz"))?;
+        let mut song = crate::Score::load(&path, true)?;
+        let audio = dir.path().join("Source.wav");
+        write_wav(&audio, 110_250, 44_100)?;
+        let track = song.doc().tracks()[0].id();
+        let clip = song.ctl.import_audio(&audio, track, 0)?;
+        song.ctl
+            .trim_clip(clip, rizz_core::edit::TrimEdge::Start, 960)?;
+        song.reindex();
+        let mut s = Studio::new(song);
+        s.select_clip(0, 0);
+        super::super::request_clip(&mut s);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while s.grain_panel.loader.waiting() {
+            super::super::project::poll(&mut s);
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let c = s.grain_panel.capture.as_ref().unwrap();
+        let id = format!("wui-cloud-{}-surface", c.preview.key);
+        let current = |s: &Studio| history(s, s.grain_panel.revision).unwrap().current;
+        let original = Span {
+            start: 22_050,
+            end: 110_250,
+        };
+        assert_eq!(current(&s), original);
+        let mut rt = Runtime::new(
+            s,
+            |s, cx: &mut Cx<Studio>| super::super::view(s, cx, 760., 320.),
+            (760., 320.),
+            Env::new(true, 1.),
+        );
+        rt.frame(0.);
+        let read = |rt: &Runtime<Studio>, key: &str| {
+            rt.elements()
+                .iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .and_then(|e| e.text.clone())
+                .unwrap_or_default()
+        };
+        let [x, y, w, h] = rt.presented(&id).unwrap().0;
+        let mid = y + h / 2.;
+        assert!(read(&rt, "grain-crop-hint").contains("[ trim start"));
+        rt.pointer_down(x + 2., mid);
+        rt.pointer_move(x + w * 0.25, mid);
+        rt.frame(0.016);
+        assert_eq!(read(&rt, "grain-wave-time-start"), "Start  500.0 ms");
+        assert_eq!(read(&rt, "grain-wave-time-end"), "End  2.000 s");
+        assert_eq!(read(&rt, "grain-wave-duration"), "Duration  1.500 s");
+        assert_eq!(current(&rt.state), original);
+        rt.pointer_up(x + w * 0.25, mid);
+        rt.frame(0.016);
+        let trimmed = Span {
+            start: 44_100,
+            ..original
+        };
+        assert_eq!(current(&rt.state), trimmed);
+
+        rt.pointer_down(x + w - 2., mid);
+        rt.pointer_move(x + w * 0.125, mid);
+        rt.frame(0.016);
+        assert!(read(&rt, "grain-crop-hint").contains("at least 2 frames"));
+        assert!(read(&rt, "grain-wave-time-end").is_empty());
+        assert_eq!(read(&rt, "grain-crop-length"), "Crop  ·  1.500 s");
+        rt.pointer_move(x + w * 0.75, mid);
+        rt.frame(0.016);
+        assert_eq!(read(&rt, "grain-wave-time-end"), "End  1.500 s");
+        assert_eq!(read(&rt, "grain-wave-duration"), "Duration  1.000 s");
+        assert!(read(&rt, "grain-crop-hint").contains("Esc cancels"));
+        let esc = KeyEvent::from(Key::Escape);
+        rt.key(esc.clone());
+        rt.key_up(esc);
+        rt.pointer_up(x + w * 0.75, mid);
+        rt.frame(0.016);
+        assert_eq!(current(&rt.state), trimmed);
+        assert!(read(&rt, "grain-wave-duration").is_empty());
+
+        rt.update(|_, tx| tx.focus(id.clone(), true));
+        rt.frame(0.016);
+        let key = KeyEvent::from(Key::Text("]".into()));
+        rt.key(key.clone());
+        rt.key_up(key);
+        rt.frame(0.016);
+        assert_eq!(current(&rt.state).end, 110_249);
+        assert_eq!(read(&rt, "grain-crop-length"), "Crop  ·  1.499977 s");
         Ok(())
     }
 

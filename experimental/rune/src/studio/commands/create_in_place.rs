@@ -68,18 +68,8 @@ fn arrange_choice(rt: &mut Runtime<Studio>, row: &str) {
     assert!(!rt.state.menus.is_open());
 }
 
-#[test]
-fn arrange_granular_loads_selected_audio_without_creating_a_track() -> anyhow::Result<()> {
+fn load_selected_audio(rt: &mut Runtime<Studio>) {
     use std::time::{Duration, Instant};
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/afterglow/Afterglow.rizz.json");
-    let mut s = Studio::new(crate::Score::load(&path, true)?);
-    s.select_clip(0, 0);
-    let mut rt = arrange(s)?;
-    let before = rt.state.song.doc().clone();
-    let clip = rt.state.selected().unwrap().id();
-    let depth = rt.state.song.ctl.undo_stack().undo_len();
-    arrange_choice(&mut rt, "menu-grains");
     docked(&rt.state, Panel::Grains);
     assert_eq!(rt.presented_focus_key(), Some("wui-tab-grains"));
     rt.click("grain-selected-clip");
@@ -96,6 +86,20 @@ fn arrange_granular_loads_selected_audio_without_creating_a_track() -> anyhow::R
         rt.find("grain-print").is_some(),
         cfg!(feature = "manifold-experimental")
     );
+}
+
+#[test]
+fn arrange_granular_loads_selected_audio_without_creating_a_track() -> anyhow::Result<()> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/afterglow/Afterglow.rizz.json");
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    s.select_clip(0, 0);
+    let mut rt = arrange(s)?;
+    let before = rt.state.song.doc().clone();
+    let clip = rt.state.selected().unwrap().id();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    arrange_choice(&mut rt, "menu-grains");
+    load_selected_audio(&mut rt);
     assert_eq!(rt.state.selected().unwrap().id(), clip);
     assert!(Arc::ptr_eq(&before, rt.state.song.doc()));
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
@@ -201,7 +205,7 @@ fn ctrl_k_compose_keeps_new_instruments_and_selection_in_place() -> anyhow::Resu
             .drum_rack(drum.clips()[rt.state.clip].id())
             .is_ok()
     );
-    command(&mut rt, "forge");
+    choose(&mut rt, "forge", 1, 2);
     docked(&rt.state, Panel::Notes);
     let forge = &rt.state.song.doc().tracks()[rt.state.track];
     assert!(forge.native_instrument().is_some());
@@ -273,7 +277,7 @@ fn grain_aliases_show_audio_guidance_and_preserve_forge_selection() -> anyhow::R
             .as_deref()
             .is_some_and(|t| t.contains("audio clip") && t.contains("Selected clip"))
     }));
-    command(&mut rt, "forge");
+    command(&mut rt, "add forge");
     let before = rt.state.song.doc().clone();
     let selection = (rt.state.track, rt.state.clip, rt.state.edit.group.clone());
     let depth = rt.state.song.ctl.undo_stack().undo_len();
@@ -283,6 +287,15 @@ fn grain_aliases_show_audio_guidance_and_preserve_forge_selection() -> anyhow::R
         assert!(rt.find("grain-selected-clip").is_some());
         assert!(rt.find("grain-prepare").is_none());
     }
+    rt.click("compose-left");
+    rt.settle_all();
+    assert!(!workspace::mounted(&rt.state, Panel::Forge));
+    choose(&mut rt, "forge", 0, 2);
+    docked(&rt.state, Panel::Forge);
+    docked(&rt.state, Panel::Grains);
+    assert_eq!(rt.presented_focus_key(), Some("compose-forge"));
+    assert!(rt.find("forge-edit").is_some());
+    assert!(!crate::forge::editing(&rt.state));
     choose(&mut rt, "sample", 0, 2);
     assert!(rt.state.page == Page::Sampler);
     choose(&mut rt, "sample", 1, 2);
@@ -293,6 +306,158 @@ fn grain_aliases_show_audio_guidance_and_preserve_forge_selection() -> anyhow::R
         (rt.state.track, rt.state.clip, rt.state.edit.group.clone()),
         selection
     );
+    Ok(())
+}
+
+#[cfg(feature = "manifold-experimental")]
+#[test]
+fn ctrl_k_grain_selection_round_trip_returns_to_the_source_before_replacing_it()
+-> anyhow::Result<()> {
+    let (dir, song) = crate::forge::staged_afterglow()?;
+    let mut s = Studio::new(song);
+    s.paths.local = dir.path().join("profile");
+    let mut rt = arrange(s)?;
+    command(&mut rt, "add forge");
+    let forge = rt.state.track;
+    command(&mut rt, "add strings");
+    let strings = rt.state.track;
+    assert_ne!(strings, forge);
+    let doc = rt.state.song.doc().clone();
+    let depth = rt.state.song.ctl.undo_stack().undo_len();
+    rt.update(|s, _| s.select_clip(0, 0));
+    command(&mut rt, "grain");
+    load_selected_audio(&mut rt);
+    rt.click("grain-start-more");
+    rt.frame(0.016);
+    assert!(rt.state.grain_preview_edited());
+    for (track, command_name) in [(forge, "forge"), (strings, "strings")] {
+        rt.update(|s, tx| {
+            s.select_track(track);
+            workspace::sync(s, tx);
+        });
+        rt.frame(0.016);
+        choose(&mut rt, command_name, 0, 2);
+        command(&mut rt, "grain");
+        rt.update(|s, tx| {
+            workspace::sync(s, tx);
+        });
+        rt.frame(0.016);
+        assert_eq!(rt.state.track, track);
+        assert!(rt.find("grain-return").is_some());
+        assert!(rt.find("grain-print").is_none());
+        command(&mut rt, "add forge");
+        assert!(rt.state.notice.contains("Grains"), "{}", rt.state.notice);
+        assert_eq!(rt.state.track, track);
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        rt.click("grain-return");
+        rt.frame(0.016);
+        assert_eq!((rt.state.track, rt.state.clip), (0, 0));
+        assert!(rt.state.grain_preview_edited());
+        assert!(rt.find("grain-phrase").is_some());
+    }
+    rt.update(|s, tx| {
+        s.select_track(forge);
+        workspace::sync(s, tx);
+    });
+    rt.frame(0.016);
+    rt.click("grain-discard-paused");
+    rt.frame(0.016);
+    assert_eq!(rt.state.track, forge);
+    assert!(!rt.state.grain_preview_edited());
+    assert!(rt.find("grain-selected-clip").is_some());
+    assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+    Ok(())
+}
+
+#[cfg(feature = "manifold-experimental")]
+#[test]
+fn ctrl_k_grain_forge_strings_round_trip_keeps_owner_drafts_and_history() -> anyhow::Result<()> {
+    use crate::{manifold::Host, native_part};
+
+    let (dir, song) = crate::forge::staged_afterglow()?;
+    let mut s = Studio::new(song);
+    s.paths.local = dir.path().join("profile");
+    let mut rt = arrange(s)?;
+    let original = rt.state.song.doc().clone();
+    command(&mut rt, "open forge");
+    docked(&rt.state, Panel::Forge);
+    assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+    command(&mut rt, "add strings");
+    docked(&rt.state, Panel::Strings);
+    native_part::discovery::stage(&mut rt.state, "Glass Bow").unwrap();
+    let strings = |s: &Studio| {
+        let editor = s.manifold().editor.as_ref().unwrap();
+        (editor.instance, editor.baseline_revision, editor.draft)
+    };
+    let draft = strings(&rt.state);
+    assert!(native_part::draft_pending(&rt.state));
+
+    // Select audio once, before loading Grain. The Strings draft still
+    // belongs to its own part. Never prepare keys or start playback.
+    rt.update(|s, _| s.select_clip(0, 0));
+    command(&mut rt, "grain");
+    load_selected_audio(&mut rt);
+    rt.update(|_, tx| tx.focus("grain-phrase", true));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("grain-phrase"));
+    rt.paste("64 - 67");
+    rt.frame(0.016);
+    assert!(rt.state.grain_preview_edited());
+    rt.update(|_, tx| tx.focus("wui-tab-grains", true));
+    rt.frame(0.016);
+
+    let doc = rt.state.song.doc().clone();
+    let owner = doc.tracks()[rt.state.track].id();
+    let clip = rt.state.selected().unwrap().id();
+    rt.state.edit.group.insert(clip);
+    let group = rt.state.edit.group.clone();
+    let history = |s: &Studio| {
+        let stack = s.song.ctl.undo_stack();
+        (
+            s.song.ctl.document_revision(),
+            stack.undo_len(),
+            stack.redo_len(),
+        )
+    };
+    let before = history(&rt.state);
+    for (query, count, panel, focus, body) in [
+        (
+            "forge",
+            2,
+            Panel::Forge,
+            "compose-forge",
+            "compose-source-title",
+        ),
+        (
+            "strings",
+            2,
+            Panel::Strings,
+            "wui-tab-strings",
+            "strings-status-hint",
+        ),
+        ("grain", 1, Panel::Grains, "wui-tab-grains", "grain-phrase"),
+    ] {
+        choose(&mut rt, query, 0, count);
+        rt.update(|s, tx| {
+            workspace::sync(s, tx);
+        });
+        rt.frame(0.016);
+        docked(&rt.state, panel);
+        assert_eq!(rt.presented_focus_key(), Some(focus));
+        assert!(rt.find(body).is_some(), "missing {body}");
+        assert!(Arc::ptr_eq(&doc, rt.state.song.doc()));
+        assert_eq!(history(&rt.state), before);
+        assert_eq!(doc.tracks()[rt.state.track].id(), owner);
+        assert_eq!(rt.state.selected().unwrap().id(), clip);
+        assert_eq!(rt.state.edit.group, group);
+        assert_eq!(strings(&rt.state), draft);
+        assert!(native_part::draft_pending(&rt.state));
+        assert!(rt.state.grain_preview_edited());
+        assert!(!crate::forge::editing(&rt.state));
+        assert!(!crate::grain_panel::print_pending(&rt.state));
+    }
+    assert!(rt.find("grain-use-phrase").is_none());
     Ok(())
 }
 
@@ -329,6 +494,9 @@ fn chooser_preserves_standalone_pages_and_respects_floating_editor() -> anyhow::
     let mut rt = session(&dir)?;
     rt.state.layout.float_editor = true;
     let before = rt.state.song.doc().clone();
+    command(&mut rt, "open forge");
+    assert!(rt.state.notice.contains("Dock the floating Editor"));
+    assert!(rt.state.layout.float_editor && !workspace::active(&rt.state));
     command(&mut rt, "compose");
     assert!(rt.state.layout.float_editor && !workspace::active(&rt.state));
     assert!(Arc::ptr_eq(&before, rt.state.song.doc()));

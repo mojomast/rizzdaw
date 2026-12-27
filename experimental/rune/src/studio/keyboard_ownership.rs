@@ -336,6 +336,8 @@ fn path_select_all_from_field_and_button_never_selects_clips() -> anyhow::Result
     let (_dir, mut rt) = mount(Page::Arrange)?;
     let before = rt.state.song.doc().clone();
     let group = rt.state.edit.group.clone();
+    rt.click("project-path-toggle");
+    rt.frame(0.016);
     rt.click("project-save-path");
     rt.frame(0.016);
     assert!(!path(&rt).is_empty());
@@ -579,6 +581,8 @@ fn floating_select_all_cannot_reselect_the_main_path() -> anyhow::Result<()> {
     .unwrap();
     rt.resolve_file_dialog(None).unwrap();
     rt.window_focus(true);
+    rt.frame(0.016);
+    rt.click("project-path-toggle");
     rt.frame(0.016);
     rt.click("project-save-path");
     rt.frame(0.016);

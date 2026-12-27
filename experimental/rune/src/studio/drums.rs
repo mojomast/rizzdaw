@@ -2100,6 +2100,96 @@ mod tests {
     }
 
     #[test]
+    fn cold_reopen_variation_kick_and_keyboard_undo_keep_the_source_intact() -> anyhow::Result<()> {
+        use rune::{AppSpec, Key, KeyEvent, Mods};
+
+        let (mut seed, dir) = blank_runtime()?;
+        seed.frame(0.);
+        seed.click("drum-add-track");
+        seed.frame(0.016);
+        let beat = seed.state.selected().expect("Pulse beat").id();
+        let saved = seed.state.song.ctl.save_copy()?;
+        drop(seed);
+
+        // Mount the main window so the focused grid and Studio's fallback
+        // shortcut handler see the same key events as in the application.
+        let mut s = Studio::new(Score::load(&saved, true)?);
+        s.paths.local = dir.0.join("profile");
+        s.ui_zoom = 1.;
+        s.layout.bottom_open = false;
+        let (lane, index, reopened) = drum_clip(&s).expect("saved drum clip");
+        assert_eq!(reopened, beat);
+        s.select_clip(lane, index);
+        let size = (1440., 900.);
+        let mut rt = crate::studio_input(AppSpec::without_init("Studio", size, crate::view), s)
+            .headless_runtime(size, Env::new(true, 1.));
+        rt.window_focus(true);
+        rt.frame(0.);
+        let command = |rt: &mut Runtime<Studio>, c| {
+            let event = KeyEvent {
+                key: Key::Command(c),
+                mods: Mods::CMD
+                    | if cfg!(target_os = "macos") {
+                        Mods::LOGO
+                    } else {
+                        Mods::CTRL
+                    },
+            };
+            rt.key(event.clone());
+            rt.key_up(event);
+            rt.frame(0.016);
+        };
+        command(&mut rt, '6');
+        rt.settle_all();
+        assert!(rt.state.page == crate::Page::Drums);
+        assert!(rt.state.null);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), 0);
+        let original = rt.state.song.doc().clone();
+        rt.click("drum-variation");
+        rt.frame(0.016);
+        let variation = rt.state.selected().expect("selected variation").id();
+        assert_ne!(variation, beat);
+        assert_eq!((rt.state.anchor, rt.state.song.clips), (3840, 2));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), 1);
+        let pair = rt.state.song.doc().clone();
+        let kick_label = |rt: &Runtime<Studio>| {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some("drum-step-0-0"))
+                .and_then(|e| e.label)
+                .expect("mounted kick cell")
+        };
+        let initial = kick_label(&rt);
+        assert!(initial.ends_with("velocity 121"), "{initial}");
+        let (x, y) = rt.find("drum-step-0-0").unwrap();
+        rt.pointer_down(x, y);
+        rt.frame(0.016);
+        assert!(Arc::ptr_eq(&pair, rt.state.song.doc()), "preview only");
+        assert!(kick_label(&rt).ends_with("velocity 0"));
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        assert_eq!(rt.presented_focus_key(), Some("drum-steps"));
+        assert!(kick_label(&rt).ends_with("velocity 0"));
+        assert_eq!(step_value(&rt.state, variation, 0, 0), 0);
+        assert_eq!(step_value(&rt.state, beat, 0, 0), 121);
+        assert!(Arc::ptr_eq(
+            &original.tracks()[lane].clips()[index],
+            &rt.state.song.doc().tracks()[lane].clips()[index],
+        ));
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), 2);
+
+        command(&mut rt, 'z');
+        assert!(Arc::ptr_eq(&pair, rt.state.song.doc()));
+        assert_eq!(rt.state.selected().unwrap().id(), variation);
+        assert_eq!(kick_label(&rt), initial);
+        assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), 1);
+        command(&mut rt, 'z');
+        assert!(Arc::ptr_eq(&original, rt.state.song.doc()));
+        assert_eq!(rt.state.selected().unwrap().id(), beat);
+        Ok(())
+    }
+
+    #[test]
     fn drum_grid_is_one_keyboard_stop_with_roving_cell_activation() -> anyhow::Result<()> {
         let (mut rt, _project) = studio_runtime()?;
         rt.frame(0.0);
