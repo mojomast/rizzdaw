@@ -189,6 +189,8 @@ fn queue(label: String) -> (Writer, Device) {
 
 /// One in-flight capture: epoch-anchored tick mapping plus every held gate.
 struct Take {
+    // Fixed admission edge. The tempo anchor below moves while recording.
+    started_at: Instant,
     epoch: Instant,
     stop_cutoff: Option<Instant>,
     start_tick: i64,
@@ -566,6 +568,7 @@ impl Input {
         self.clear_monitor_events();
         self.take_failure = None;
         self.take = Some(Take {
+            started_at: now,
             epoch: now,
             stop_cutoff: None,
             start_tick,
@@ -784,7 +787,10 @@ impl Input {
         let Some(take) = &mut self.take else {
             return;
         };
-        if take.stop_cutoff.is_some_and(|cutoff| e.time > cutoff) {
+        // Driver-relative timestamps may predate Record even when the packet
+        // is received after it. Preserve live device state above, but never
+        // fold a pre-roll attack into tick zero of this take.
+        if e.time < take.started_at || take.stop_cutoff.is_some_and(|cutoff| e.time > cutoff) {
             return;
         }
         let tick = take.position(e.time).round() as u64;
@@ -867,6 +873,58 @@ mod tests {
             .collect();
         assert_eq!(edges, [(0, true), (40, false), (40, true), (80, false)]);
         assert!(input.take_monitor_events().unwrap().is_empty());
+    }
+
+    #[test]
+    fn delayed_pre_record_attack_cannot_enter_the_first_tick() {
+        let mut input = Input::new();
+        let mut writer = input.inject("driver");
+        let epoch = Instant::now();
+        // Establish the device clock before recording. The callback then
+        // delivers last session's tap after the Record gesture.
+        ms(0, &[0xb0, 1, 0], &mut writer, epoch, 0);
+        input
+            .start_take(epoch + Duration::from_millis(150), 120., 15360)
+            .unwrap();
+        ms(125, &[0x90, 60, 70], &mut writer, epoch, 175);
+        ms(145, &[0x80, 60, 0], &mut writer, epoch, 180);
+        ms(150, &[0x90, 60, 91], &mut writer, epoch, 185);
+        ms(275, &[0x80, 60, 0], &mut writer, epoch, 330);
+        let (start, notes) = input.stop_take(epoch + Duration::from_millis(400)).unwrap();
+        let observed: Vec<_> = notes
+            .iter()
+            .map(|n| (n.start, n.duration, n.velocity))
+            .collect();
+        assert_eq!(start, 15360);
+        assert_eq!(observed, [(0, 240, 91)]);
+    }
+
+    #[test]
+    fn delayed_pre_record_key_remains_monitor_only_across_a_tempo_change() {
+        let mut input = Input::new();
+        let mut writer = input.inject("driver");
+        let epoch = Instant::now();
+        ms(0, &[0xb0, 1, 0], &mut writer, epoch, 0);
+        input
+            .start_take(epoch + Duration::from_millis(100), 120., 0)
+            .unwrap();
+        ms(75, &[0x90, 60, 60], &mut writer, epoch, 125);
+        ms(150, &[0x90, 64, 80], &mut writer, epoch, 175);
+        assert!(input.poll(epoch + Duration::from_millis(200), 240.));
+        let projected = input.take_timed_monitor_events().unwrap();
+        assert_eq!(projected.len(), 2);
+        assert_eq!(projected[0].0, epoch + Duration::from_millis(75));
+        ms(250, &[0x80, 60, 0], &mut writer, epoch, 250);
+        ms(300, &[0x80, 64, 0], &mut writer, epoch, 300);
+        let (_, notes) = input.stop_take(epoch + Duration::from_millis(350)).unwrap();
+        // 50 ms into the take = 96 ticks. Duration is 50 ms at 120 BPM
+        // followed by 100 ms at 240 BPM, or 96 + 384 ticks.
+        assert_eq!(notes.len(), 1);
+        assert_eq!(
+            (notes[0].key, notes[0].start, notes[0].duration),
+            (64, 96, 480)
+        );
+        assert_eq!(input.activity().0, 0);
     }
 
     #[test]
