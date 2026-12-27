@@ -88,11 +88,14 @@ fn ordered() -> [Option<Strike>; 16] {
     })
 }
 
+#[path = "sampler/loop_editor.rs"]
+mod loop_editor;
 #[path = "sampler/wave.rs"]
 mod wave;
 
 pub struct State {
     wave: wave::Editor,
+    loops: loop_editor::Editor,
     groove_track: Option<rizz_core::TrackId>,
     pad: usize,
     pitch: [i8; 16],
@@ -116,6 +119,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             wave: Default::default(),
+            loops: Default::default(),
             groove_track: None,
             pad: 0,
             pitch: [0; 16],
@@ -248,6 +252,7 @@ fn render_hit(s: &Studio, source: Source, pad: usize) -> anyhow::Result<DecodedB
 }
 
 pub(super) fn stop(s: &mut Studio) {
+    s.sampler.loops.cancel();
     s.sampler.pending = None;
     s.sampler.preview = None;
     s.sampler.output.stop();
@@ -283,6 +288,9 @@ pub(super) fn commit_preview(s: &mut Studio, tx: &mut rune::Tx, allowed: bool) -
     {
         stop(s);
         return true;
+    }
+    if let Some(changed) = loop_editor::poll(s, tx) {
+        return changed;
     }
     if let Some(buffer) = s.sampler.pending.take() {
         let frames = buffer.frames();
@@ -523,7 +531,7 @@ pub(super) fn inline_view(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
     );
     if h >= y + 96. * u {
         panel = panel.child(
-            wave::view(s, p, source, &audio, w - 16. * u, h - y - 56. * u)
+            loop_editor::view(s, p, source, &audio, w - 16. * u, h - y - 56. * u)
                 .absolute(8. * u, y + 49. * u),
         );
     }
