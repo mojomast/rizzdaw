@@ -91,6 +91,8 @@ fn trigger_key(menu: Menu) -> String {
 
 pub struct State {
     open: Option<Menu>,
+    /// First transfer of input ownership, including an Alt/F10 menu walk.
+    input_until: std::time::Instant,
     /// Keyboard/hover highlight position within the open menu's items.
     hot: usize,
     /// Pixel scroll offset of a menu taller than its window-fitted height.
@@ -120,6 +122,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             open: None,
+            input_until: std::time::Instant::now(),
             hot: 0,
             scroll: 0.,
             viewport: Cell::new(200.),
@@ -157,8 +160,14 @@ pub fn open(s: &mut Studio, menu: Menu) {
         && !s.link.open
     {
         let bar_hot = MENUS.iter().position(|(m, _)| *m == menu).unwrap_or(0);
+        let input_until = if s.menus.is_open() || s.menus.access_keys_active() {
+            s.menus.input_until
+        } else {
+            std::time::Instant::now()
+        };
         s.menus = State {
             open: Some(menu),
+            input_until,
             bar_hot,
             ..Default::default()
         };
@@ -190,6 +199,9 @@ fn focus_trigger(s: &mut Studio, tx: &mut Tx, index: usize) {
         return;
     }
     let index = index % MENUS.len();
+    if !s.menus.access_keys_active() {
+        s.menus.input_until = std::time::Instant::now();
+    }
     s.menus.bar_hot = index;
     s.menus.menu_keys = true;
     tx.focus(trigger_key(MENUS[index].0), true);
@@ -1619,8 +1631,11 @@ pub fn overlay(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             if tx.press_point().is_some_and(|p| {
                 (left..right).contains(&p.window_x) && (top..bottom).contains(&p.window_y)
             }) {
+                // Dismissal restores UI eligibility, not ownership of any
+                // MIDI received while the menu was handling input.
+                let cutoff = s.menus.input_until;
                 dismiss(s, tx, false);
-                s.stop_from_ui(tx);
+                s.stop_from_ui(tx, cutoff);
                 return;
             }
             let hit = tx.press_point().and_then(|point| {

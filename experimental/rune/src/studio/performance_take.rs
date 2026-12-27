@@ -427,7 +427,10 @@ fn capture_stop(s: &mut Studio, tx: &rune::Tx, cutoff: Instant) -> Result<()> {
 }
 
 pub(super) fn finish_input(s: &mut Studio, tx: &mut rune::Tx) {
-    let cutoff = Instant::now();
+    finish_input_at(s, tx, Instant::now());
+}
+
+pub(super) fn finish_input_at(s: &mut Studio, tx: &mut rune::Tx, cutoff: Instant) {
     if !s.performance_take.recording() {
         return;
     }

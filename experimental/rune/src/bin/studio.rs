@@ -884,9 +884,9 @@ impl Studio {
         }
     }
 
-    fn stop_from_ui(&mut self, tx: &mut Tx) {
+    fn stop_from_ui(&mut self, tx: &mut Tx, cutoff: std::time::Instant) {
         let review = self.performance_take.recording().then(|| {
-            performance_take::finish_input(self, tx);
+            performance_take::finish_input_at(self, tx, cutoff);
             std::mem::take(&mut self.notice)
         });
         self.stop_transport();
