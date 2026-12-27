@@ -119,6 +119,31 @@ fn write_fixture_audio<const N: usize>(
     Ok(())
 }
 
+fn finish_prepare(s: &mut Studio) -> Result<()> {
+    let revision = s.grain_panel.revision;
+    start(s, revision, false)?;
+    let job = s
+        .grain_panel
+        .instrument
+        .job
+        .take()
+        .context("Missing prepare job")?;
+    finish(s, job)?;
+    assert!(s.grain_panel.instrument.ready.is_some());
+    Ok(())
+}
+
+fn grain_runtime(s: Studio) -> rune::Runtime<Studio> {
+    let mut rt = rune::Runtime::new(
+        s,
+        |s, cx: &mut rune::Cx<Studio>| super::super::view(s, cx, 760., 520.),
+        (760., 520.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(0.016);
+    rt
+}
+
 // Studio adopts only the clean generation that it opened. Importing before
 // constructing Studio would exercise the Save As chooser instead of Save.
 fn save_fixture(root: &Path) -> Result<Studio> {
