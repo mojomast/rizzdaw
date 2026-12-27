@@ -469,13 +469,24 @@ fn resume_after_menu_with_clock(
     cutoff: Instant,
     now: impl FnOnce() -> Instant,
 ) {
+    let owned = s.midiin.menu_gap.take() == Some(cutoff);
     if !s.performance_take.recording() || !s.midiin.monitor {
+        // A limit or poll failure may already have retired this take.
+        // Clear only its monitor gap, never a separate recorder's input.
+        if owned
+            && !s.midiin.input.recording()
+            && let Err(err) = resume_monitor(s, now())
+        {
+            s.notice = format!("MIDI interrupted · {err} · {}", s.notice);
+        }
         return;
     }
-    let resumed = now();
     // Even a refused snapshot may already have consumed a pedal change.
     // Always release menu ownership, preserving the first interruption.
     let snapshot = capture_stop(s, tx, cutoff);
+    // The snapshot discards the whole menu-owned prefix. Start admitting
+    // new packets only after that drain; never fence the queue again here.
+    let resumed = now();
     if let Err(err) = snapshot.and(resume_monitor(s, resumed)) {
         retire(s, cutoff);
         crate::typing::reset_gates(s);
@@ -508,6 +519,7 @@ pub(super) fn finish_input_at(s: &mut Studio, tx: &mut rune::Tx, cutoff: Instant
         cutoff
     };
     let result = capture_stop(s, tx, cutoff);
+    s.midiin.menu_gap = None;
     retire(s, cutoff);
     crate::typing::reset_gates(s);
     let result = if s.midiin.monitor {

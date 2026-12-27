@@ -29,6 +29,8 @@ pub struct State {
     monitor_generation: u64,
     // A callback delivered after menu dismissal can carry an older timestamp.
     pub(super) resumed_at: Option<Instant>,
+    // Menu ownership can outlive the take (limit) or monitor (overflow).
+    pub(super) menu_gap: Option<Instant>,
     // Only gates accepted for this monitor epoch, never the recorder's full
     // sounding set (which can span blur, Stop, or a change of instrument).
     gates: Vec<MonitorEvent>,

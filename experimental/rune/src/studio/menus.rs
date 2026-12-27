@@ -167,6 +167,7 @@ fn claim_input(s: &mut Studio) -> std::time::Instant {
         s.song.ctl.panic_monitor();
         crate::typing::clear_owners(s, cutoff);
         crate::midiin::clear_replay(s);
+        s.midiin.menu_gap = Some(cutoff);
     }
     cutoff
 }
@@ -1657,6 +1658,9 @@ pub fn overlay(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 let cutoff = s.menus.input_until;
                 // Stop owns the one and only snapshot on this path.
                 s.menus.close();
+                if !s.performance_take.recording() {
+                    crate::performance_take::resume_after_menu(s, tx, cutoff);
+                }
                 tx.return_focus(trigger_key(menu), false);
                 tx.instant();
                 s.stop_from_ui(tx, cutoff);
