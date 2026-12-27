@@ -55,7 +55,9 @@ fn instrument(s: &Studio) -> Option<rizz_core::TrackId> {
 /// performance, even when two tracks have identical patches and names.
 pub fn monitoring(s: &Studio) -> bool {
     s.midiin.monitor
-        && (matches!(s.page, Page::Record | Page::Notes) || crate::forge::keybed::eligible(s))
+        && (matches!(s.page, Page::Record | Page::Notes)
+            || crate::forge::keybed::eligible(s)
+            || crate::timeline_tools::sounds_visible(s))
         && s.midiin.input.connected()
         && s.midiin.monitor_generation == s.midiin.input.generation()
         && !s.lost
@@ -772,6 +774,37 @@ mod tests {
         writer.receive(0, msg, std::time::Instant::now());
         rt.frame(0.016);
         rt.frame(0.016);
+    }
+
+    #[test]
+    fn arrange_sounds_monitor_requires_opt_in_and_rejects_retargeting() -> anyhow::Result<()> {
+        let (_dir, mut s) = studio("sounds-monitor")?;
+        let first = s.song.ctl.add_live_forge_track("Ballast")?;
+        let second = s.song.ctl.add_live_forge_track("Ballast")?;
+        s.song.reindex();
+        let lane = |s: &Studio, id| {
+            s.song
+                .doc()
+                .tracks()
+                .iter()
+                .position(|t| t.id() == id)
+                .unwrap()
+        };
+        s.select_track(lane(&s, first));
+        let _writer = s.midiin.input.inject("Keys");
+        crate::timeline_tools::show(&mut s, crate::timeline_tools::Tool::Sounds);
+        assert!(!monitoring(&s));
+        toggle_monitor(&mut s);
+        assert!(monitoring(&s));
+        s.select_track(lane(&s, second));
+        assert!(!monitoring(&s));
+        disarm(&mut s);
+        s.select_track(lane(&s, first));
+        assert!(!monitoring(&s));
+        toggle_monitor(&mut s);
+        crate::timeline_tools::close(&mut s);
+        assert!(!monitoring(&s));
+        Ok(())
     }
 
     #[test]

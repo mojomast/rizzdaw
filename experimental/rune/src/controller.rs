@@ -352,6 +352,12 @@ impl DocumentController {
         self.history.restore_revision
     }
 
+    /// Recording admission must include an accepted Play before telemetry
+    /// catches up, and an accepted Stop while its audible fade is still live.
+    pub fn playback_pending_or_active(&self) -> bool {
+        self.audio.playback_pending_or_active()
+    }
+
     pub fn play(&mut self) -> Result<()> {
         #[cfg(feature = "manifold-experimental")]
         self.check_manifold_sources()?;
