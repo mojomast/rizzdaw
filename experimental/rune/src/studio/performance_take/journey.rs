@@ -491,11 +491,7 @@ fn stop_dispatch_menu_polls_do_not_follow_disconnect_or_track_change() -> Result
     for disconnect in [false, true] {
         let (_dir, mut rt) = sounds()?;
         let owner = rt.state.track;
-        let other = rt
-            .state
-            .song
-            .ctl
-            .add_live_forge_track("Other destination")?;
+        let other = rt.state.song.ctl.add_live_forge_track("Ballast")?;
         rt.state.song.reindex();
         let lane = rt
             .state
