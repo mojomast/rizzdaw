@@ -568,6 +568,9 @@ fn collect(
 
 #[cfg(test)]
 mod tests {
+    mod slice_integrity {
+        include!("collect/slice_integrity.rs");
+    }
     use super::*;
     use serde_json::{Value, json};
     use std::sync::Arc;
