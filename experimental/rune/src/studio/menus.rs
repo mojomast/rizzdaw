@@ -91,6 +91,8 @@ fn trigger_key(menu: Menu) -> String {
 
 pub struct State {
     open: Option<Menu>,
+    /// First transfer of input ownership, including an Alt/F10 menu walk.
+    input_until: std::time::Instant,
     /// Keyboard/hover highlight position within the open menu's items.
     hot: usize,
     /// Pixel scroll offset of a menu taller than its window-fitted height.
@@ -120,6 +122,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             open: None,
+            input_until: std::time::Instant::now(),
             hot: 0,
             scroll: 0.,
             viewport: Cell::new(200.),
@@ -140,6 +143,9 @@ impl State {
     pub fn access_keys_active(&self) -> bool {
         self.menu_keys
     }
+    pub(super) fn input_cutoff(&self) -> Option<std::time::Instant> {
+        (self.is_open() || self.access_keys_active()).then_some(self.input_until)
+    }
     pub fn close(&mut self) {
         self.open = None;
         self.appearance = false;
@@ -147,6 +153,23 @@ impl State {
         self.alt_tap = false;
         self.menu_keys = false;
     }
+}
+
+fn claim_input(s: &mut Studio) -> std::time::Instant {
+    if let Some(cutoff) = s.menus.input_cutoff() {
+        return cutoff;
+    }
+    let cutoff = std::time::Instant::now();
+    if s.performance_take.recording() && s.midiin.monitor {
+        // Release live owners now. A typing key-up under the menu must not
+        // send to an ineligible voice and cancel the whole take. Keep the
+        // device queue intact for the recording-only snapshot.
+        s.song.ctl.panic_monitor();
+        crate::typing::clear_owners(s, cutoff);
+        crate::midiin::clear_replay(s);
+        s.midiin.menu_gap = Some(cutoff);
+    }
+    cutoff
 }
 
 pub fn open(s: &mut Studio, menu: Menu) {
@@ -157,8 +180,10 @@ pub fn open(s: &mut Studio, menu: Menu) {
         && !s.link.open
     {
         let bar_hot = MENUS.iter().position(|(m, _)| *m == menu).unwrap_or(0);
+        let input_until = claim_input(s);
         s.menus = State {
             open: Some(menu),
+            input_until,
             bar_hot,
             ..Default::default()
         };
@@ -190,6 +215,7 @@ fn focus_trigger(s: &mut Studio, tx: &mut Tx, index: usize) {
         return;
     }
     let index = index % MENUS.len();
+    s.menus.input_until = claim_input(s);
     s.menus.bar_hot = index;
     s.menus.menu_keys = true;
     tx.focus(trigger_key(MENUS[index].0), true);
@@ -333,12 +359,12 @@ pub fn keyboard(s: &mut Studio, event: &KeyEvent, tx: &mut Tx) -> bool {
                 .any(|(menu, _)| trigger_key(menu) == focused)
         });
         if !trigger_focused {
-            s.menus.menu_keys = false;
+            release_input(s, tx);
             return false;
         }
         match event.key {
             Key::Escape => {
-                s.menus.menu_keys = false;
+                release_input(s, tx);
                 return true;
             }
             Key::Left | Key::Right => {
@@ -365,19 +391,27 @@ pub fn keyboard(s: &mut Studio, event: &KeyEvent, tx: &mut Tx) -> bool {
                 }
                 // Not a menu access key: leave access-key mode and let the key
                 // keep its ordinary meaning.
-                s.menus.menu_keys = false;
+                release_input(s, tx);
             }
             _ => {
-                s.menus.menu_keys = false;
+                release_input(s, tx);
             }
         }
     }
     false
 }
 
+fn release_input(s: &mut Studio, tx: &Tx) {
+    let cutoff = s.menus.input_cutoff();
+    s.menus.close();
+    if let Some(cutoff) = cutoff {
+        crate::performance_take::resume_after_menu(s, tx, cutoff);
+    }
+}
+
 fn toggle(s: &mut Studio, tx: &mut Tx, menu: Menu) {
     if s.menus.open == Some(menu) {
-        s.menus.close();
+        release_input(s, tx);
     } else {
         open(s, menu);
     }
@@ -873,7 +907,7 @@ fn execute(s: &mut Studio, tx: &mut Tx, key: &str) {
     if let Some(menu @ (Menu::Transport | Menu::AddTrack)) = s.menus.open {
         tx.return_focus(trigger_key(menu), tx.focus_visible());
     }
-    s.menus.close();
+    release_input(s, tx);
     tx.instant();
     if let Some(index) = key
         .strip_prefix("open-recent-")
@@ -1573,7 +1607,7 @@ pub fn bar(s: &Studio, p: &Palette, w: f32) -> El {
 /// dismissal came from the keyboard.
 pub fn dismiss(s: &mut Studio, tx: &mut Tx, ring: bool) {
     if let Some(menu) = s.menus.open {
-        s.menus.close();
+        release_input(s, tx);
         tx.return_focus(trigger_key(menu), ring);
         tx.instant();
     }
@@ -1619,8 +1653,17 @@ pub fn overlay(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             if tx.press_point().is_some_and(|p| {
                 (left..right).contains(&p.window_x) && (top..bottom).contains(&p.window_y)
             }) {
-                dismiss(s, tx, false);
-                s.stop_transport();
+                // Dismissal restores UI eligibility, not ownership of any
+                // MIDI received while the menu was handling input.
+                let cutoff = s.menus.input_until;
+                // Stop owns the one and only snapshot on this path.
+                s.menus.close();
+                if !s.performance_take.recording() {
+                    crate::performance_take::resume_after_menu(s, tx, cutoff);
+                }
+                tx.return_focus(trigger_key(menu), false);
+                tx.instant();
+                s.stop_from_ui(tx, cutoff);
                 return;
             }
             let hit = tx.press_point().and_then(|point| {

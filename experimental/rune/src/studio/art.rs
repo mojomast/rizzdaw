@@ -863,7 +863,11 @@ impl Palette {
                 .absolute(play_x * u, 44. * u),
             )
             .child(
-                self.control("stop", "Stop", 58., false, Studio::stop_transport)
+                self.control("stop", "Stop", 58., false, |_| {})
+                    .on_press(|s: &mut Studio, tx: &mut rune::Tx| {
+                        s.stop_from_ui(tx, std::time::Instant::now())
+                    })
+                    .preserve_focus_on_press(s.performance_take.recording())
                     .press_on_down()
                     .absolute(stop_x, stop_y),
             );

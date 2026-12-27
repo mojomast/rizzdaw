@@ -53,6 +53,15 @@ pub fn focus(s: &mut Studio, focused: bool) {
         // The driver can enqueue notes while the window is unfocused even
         // when the UI never got a chance to poll during the interruption.
         crate::midiin::reset_gates(s);
+        // Blur may already have retired the take before the menu closed.
+        // Reset the monitor's pedal and reject delayed unfocused packets
+        // before they can turn a fresh key release into a sustained note.
+        if s.midiin.monitor
+            && !s.midiin.input.recording()
+            && let Err(err) = crate::performance_take::resume_monitor(s, std::time::Instant::now())
+        {
+            s.notice = format!("MIDI interrupted · {err} · {}", s.notice);
+        }
     }
     s.typing.suspended = !focused;
     if !focused {
@@ -76,16 +85,20 @@ pub fn cancel(s: &mut Studio) {
 pub fn reset_gates(s: &mut Studio) {
     let at = std::time::Instant::now();
     crate::performance_take::retire(s, at);
+    if s.typing.target.is_some() {
+        s.song.ctl.panic_monitor();
+    }
+    clear_owners(s, at);
+    crate::midiin::reset_gates(s);
+}
+
+pub(super) fn clear_owners(s: &mut Studio, at: std::time::Instant) {
     s.recent.retire(at);
     s.typing.recent.fill(None);
     s.typing.keybed_opens.clear();
     s.typing.midi_opens.clear();
-    if s.typing.target.is_some() {
-        s.song.ctl.panic_monitor();
-    }
     s.typing.held = 0;
     keybed::reset(s);
-    crate::midiin::reset_gates(s);
 }
 
 fn keyboard_page(s: &Studio) -> bool {
@@ -125,6 +138,13 @@ fn keyboard_focus(s: &Studio, tx: &Tx) -> bool {
 }
 
 fn selected(s: &Studio) -> Option<&Arc<Track>> {
+    if s.menus.input_cutoff().is_some() {
+        return None;
+    }
+    eligible_track(s)
+}
+
+fn eligible_track(s: &Studio) -> Option<&Arc<Track>> {
     if (!keyboard_page(s) && !keybed::eligible(s) && !crate::midiin::monitoring(s))
         || s.typing.suspended
         || s.lost
@@ -133,8 +153,6 @@ fn selected(s: &Studio) -> Option<&Arc<Track>> {
         || s.commands.is_open()
         || s.link.open
         || s.dock.modal()
-        || s.menus.is_open()
-        || s.menus.access_keys_active()
         || s.tour.is_some()
     {
         return None;
@@ -159,19 +177,38 @@ pub(crate) fn native_candidate(track: &Track) -> bool {
 }
 
 fn matches(s: &Studio) -> bool {
+    selected(s).is_some_and(|track| matches_track(s, track))
+}
+
+fn matches_track(s: &Studio, track: &Arc<Track>) -> bool {
     let Some(target) = &s.typing.target else {
         return false;
     };
-    selected(s).is_some_and(|track| {
-        Arc::ptr_eq(&target.track, track)
-            && target.keybed == keybed::eligible(s)
-            && target.rate == s.song.ctl.render_rate()
-            && target.bpm == s.song.doc().tempo().get()
-    })
+    Arc::ptr_eq(&target.track, track)
+        && target.keybed == keybed::eligible(s)
+        && target.rate == s.song.ctl.render_rate()
+        && target.bpm == s.song.doc().tempo().get()
+}
+
+/// Menu acquisition silenced the voice. Only a still-valid monitored take
+/// can retain its preparation; no keyboard or live MIDI is admitted here.
+pub(super) fn paused_take(s: &Studio, tx: &Tx) -> Option<std::time::Instant> {
+    let cutoff = s.menus.input_cutoff()?;
+    (s.performance_take.recording()
+        && !tx.text_focused()
+        && crate::midiin::monitoring(s)
+        && eligible_track(s)
+            .is_some_and(|track| s.typing.target.is_none() || matches_track(s, track)))
+    .then_some(cutoff)
 }
 
 pub fn ready(s: &Studio) -> bool {
     s.typing.ready && matches(s)
+}
+
+/// A pending first tap need not have prepared a voice. Never start one at Stop.
+pub(super) fn stop_eligible(s: &Studio, tx: &Tx) -> bool {
+    !tx.text_focused() && selected(s).is_some() && (s.typing.target.is_none() || matches(s))
 }
 
 pub fn warming(s: &Studio) -> bool {
@@ -324,9 +361,19 @@ pub(super) enum Origin {
     Midi,
 }
 
-/// Timestamp only the original accepted input batch on the UI thread.
-/// The monitor may later replay cold gates; those are not new performances.
+/// Pointer gestures originate on the UI thread.
 pub(super) fn capture_original(s: &mut Studio, source: Origin, events: &[Input]) {
+    capture_original_at(s, source, std::time::Instant::now(), events);
+}
+
+/// Use the callback time for device gates. Cold monitor replay bypasses
+/// this path: it never represents another performance.
+pub(super) fn capture_original_at(
+    s: &mut Studio,
+    source: Origin,
+    at: std::time::Instant,
+    events: &[Input],
+) {
     if (!s.recent.enabled() && !s.performance_take.recording()) || !matches(s) {
         return;
     }
@@ -334,7 +381,6 @@ pub(super) fn capture_original(s: &mut Studio, source: Origin, events: &[Input])
         return;
     };
     let track = target.track.id();
-    let at = std::time::Instant::now();
     crate::performance_take::accept(s, track, at, events);
     let openings = match source {
         Origin::Keybed => &mut s.typing.keybed_opens,
@@ -366,6 +412,9 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
         reset_gates(s);
         s.notice="Plucked String · notes released · check pitch range or reduce simultaneous MIDI events".into();
         return true;
+    }
+    if paused_take(s, tx).is_some() {
+        return false;
     }
     let active = !tx.text_focused()
         && (keyboard_focus(s, tx) || keybed::eligible(s) || crate::midiin::monitoring(s));

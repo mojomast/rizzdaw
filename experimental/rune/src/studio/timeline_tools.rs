@@ -269,7 +269,7 @@ pub(super) fn strip(s: &Studio, p: &Palette, w: f32) -> El {
                     return;
                 }
                 if taking {
-                    crate::performance_take::stop(s);
+                    crate::performance_take::finish_input(s, tx);
                 } else if pending {
                     crate::performance_take::keep(s);
                 } else {

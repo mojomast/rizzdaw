@@ -49,7 +49,10 @@ fn selected_project() -> Result<Studio> {
 }
 
 fn mount(song: crate::Score) -> Result<Studio> {
-    let mut s = Studio::new(song);
+    mount_studio(Studio::new(song))
+}
+
+fn mount_studio(mut s: Studio) -> Result<Studio> {
     s.switch(crate::Page::Arrange);
     s.layout = Default::default();
     s.select_clip(0, 0);
@@ -85,8 +88,21 @@ fn fixture_frames<const N: usize>(root: &Path, frame: impl Fn(i32) -> [i16; N]) 
     let path = crate::Controller::create(&root.join("Song.rizz"))?;
     let mut song = crate::Score::load(&path, true)?;
     let source = root.join("Source.wav");
+    write_fixture_audio(&source, frame)?;
+    let track = song.doc().tracks()[0].id();
+    song.ctl.import_audio(&source, track, 0)?;
+    song.reindex();
+    let mut s = mount(song)?;
+    s.grain_panel.instrument.phrase.text = "60".into();
+    Ok(s)
+}
+
+fn write_fixture_audio<const N: usize>(
+    source: &Path,
+    frame: impl Fn(i32) -> [i16; N],
+) -> Result<()> {
     let mut wav = hound::WavWriter::create(
-        &source,
+        source,
         hound::WavSpec {
             channels: N.try_into()?,
             sample_rate: 48_000,
@@ -100,12 +116,23 @@ fn fixture_frames<const N: usize>(root: &Path, frame: impl Fn(i32) -> [i16; N]) 
         }
     }
     wav.finalize()?;
-    let track = song.doc().tracks()[0].id();
-    song.ctl.import_audio(&source, track, 0)?;
-    song.reindex();
-    let mut s = mount(song)?;
-    s.grain_panel.instrument.phrase.text = "60".into();
-    Ok(s)
+    Ok(())
+}
+
+// Studio adopts only the clean generation that it opened. Importing before
+// constructing Studio would exercise the Save As chooser instead of Save.
+fn save_fixture(root: &Path) -> Result<Studio> {
+    let path = crate::Controller::create(&root.join("Song.rizz"))?;
+    let mut s = Studio::new(crate::Score::load(&path, true)?);
+    assert!(s.target.is_some());
+    s.paths.local = root.join("profile");
+    let source = root.join("Source.wav");
+    write_fixture_audio(&source, |_| [2048])?;
+    let track = s.song.doc().tracks()[0].id();
+    s.song.ctl.import_audio(&source, track, 0)?;
+    s.song.reindex();
+    assert!(s.song.ctl.undo_stack().is_dirty());
+    mount_studio(s)
 }
 
 fn fixture_at_rate(
@@ -723,14 +750,14 @@ fn assert_print_guard(s: &mut Studio, tx: &mut Tx) {
 #[test]
 fn save_discloses_unprinted_grain_edits_and_keeps_the_preview_intact() -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
-    let mut s = print_fixture(folder.path())?;
-    s.paths.local = folder.path().join("profile");
+    let mut s = save_fixture(folder.path())?;
     adjust(&mut s, Field::Size, 172.);
     s.grain_panel.instrument.phrase.text = "60 64 - 67".into();
     let original = s.song.doc().clone();
     let source = s.song.ctl.source().to_owned();
     let mut rt = rune::Runtime::new(s, crate::view, (1440., 900.), rune::Env::new(true, 1.));
     rt.frame(0.);
+    assert!(rt.state.target.is_some(), "Save requires the opened target");
     rt.update(|s, tx| s.save_current(tx));
     crate::session::settle_save(&mut rt);
     assert!(
@@ -854,8 +881,7 @@ fn stale_grain_save_as_cannot_publish_or_rebind_after_edit_and_undo() -> Result<
 #[test]
 fn saving_during_new_requires_a_separate_grain_discard_decision() -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
-    let mut s = print_fixture(folder.path())?;
-    s.paths.local = folder.path().join("profile");
+    let mut s = save_fixture(folder.path())?;
     let original = s.song.ctl.source().to_owned();
     let next = folder.path().join("Next.rizz");
     let session = s.session_id;
@@ -869,6 +895,10 @@ fn saving_during_new_requires_a_separate_grain_discard_decision() -> Result<()> 
     rt.update(|s, tx| s.request(action.clone(), tx));
     rt.frame(0.016);
     assert!(rt.find("save-and-continue").is_some());
+    assert!(
+        rt.state.target.is_some(),
+        "Save before New must be in place"
+    );
     rt.click("save-and-continue");
     rt.frame(0.016);
     assert!(!rt.state.song.ctl.undo_stack().is_dirty());
