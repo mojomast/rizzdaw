@@ -205,4 +205,133 @@ mod tests {
         assert!(!ctl.undo_stack().can_undo());
         Ok(())
     }
+
+    const BAR_FIVE: i64 = 15_360;
+
+    fn uneven_slices() -> [Range<usize>; 16] {
+        // The inline editor shares 17 native-frame cuts across 16 pads.
+        let cuts = [
+            132, 3158, 8241, 11192, 16075, 19801, 23582, 28726, 31874, 35342, 40021, 45142, 48972,
+            52395, 56690, 60902, 63795,
+        ];
+        std::array::from_fn(|i| cuts[i]..cuts[i + 1])
+    }
+
+    #[test]
+    fn bar_five_stereo_cuts_keep_editable_edges_through_redo_and_cold_reopen() -> Result<()> {
+        let (dir, mut ctl) = session()?;
+        let track = ctl.project().tracks()[0].id();
+        let target = ctl.add_live_forge_track("Ballast")?;
+        let (source, take, backing) = {
+            let path = dir.path().join("uneven.wav");
+            let slices = uneven_slices();
+            let mut pcm = vec![[0.; 2]; 72_000];
+            for (i, slice) in slices.iter().enumerate() {
+                pcm[4800 + slice.start] = [(i + 1) as f32 / 32., -0.75];
+            }
+            super::super::write_pcm(File::create_new(&path)?, 32_000, &pcm)?;
+            let source = ctl.import_audio(&path, track, 0)?;
+            ctl.trim_clip(source, TrimEdge::Start, 192)?;
+            let (audio, region) = ctl.sampler_selection(source, Some(288..4128))?;
+            assert_eq!(region, 4800..68_800);
+            assert_eq!((audio.sample_rate(), ctl.render_rate()), (32_000, 48_000));
+            for slice in &slices {
+                let j = region.start + slice.start;
+                assert_eq!([audio.channel(0)[j], audio.channel(1)[j]], pcm[j]);
+            }
+
+            let before = ctl.project().clone();
+            let take = ctl.record_sampler_groove(
+                target,
+                BAR_FIVE,
+                audio.sample_rate(),
+                region.len(),
+                &slices,
+            )?;
+            let recorded = ctl.project().clone();
+            let backing = recorded.track(target).unwrap().clip(take).unwrap().media();
+            assert!(ctl.undo()?);
+            assert!(Arc::ptr_eq(&before, ctl.project()));
+            assert!(ctl.redo()?);
+            assert!(Arc::ptr_eq(&recorded, ctl.project()));
+            (source, take, backing)
+        };
+
+        let check = |ctl: &DocumentController| -> Result<Arc<rizz_core::Clip>> {
+            let original = ctl.project().track(track).unwrap().clip(source).unwrap();
+            assert_eq!(original.source_offset(), Samples(3200));
+            assert_ne!(original.media(), backing);
+            let owner = ctl.project().track(target).unwrap();
+            let clip = owner.clip(take).unwrap();
+            let sources = ctl.forge_midi_sources(target)?;
+            assert_eq!(sources.len(), 1);
+            assert!(Arc::ptr_eq(&sources[0], clip));
+            assert_eq!(clip.media(), backing);
+            assert_eq!((clip.start(), clip.end()), (Ticks(BAR_FIVE), Ticks(19_200)));
+            let grid = DocumentController::editable_midi_grid(owner, clip)?;
+            assert_eq!((grid.bars, grid.notes.len()), (1, 16));
+            // 120 BPM: round each native edge at 3/50 tick per frame.
+            // Frame 16075 is a half-tick tie. The outer cuts leave silence.
+            let ticks = [
+                8, 189, 494, 672, 965, 1188, 1415, 1724, 1912, 2121, 2401, 2709, 2938, 3144, 3401,
+                3654, 3828,
+            ];
+            for (i, note) in grid.notes.iter().enumerate() {
+                let (on, off) = (ticks[i], ticks[i + 1]);
+                assert_eq!((note.key, note.velocity), (60 + i as u8, 127));
+                assert_eq!((note.start, note.duration), (on, off - on));
+                let span = ctl.note_span(clip, &[i])?;
+                assert_eq!((span.playing, span.shortened), (1, 0));
+                assert_eq!(span.ticks, BAR_FIVE + on..BAR_FIVE + off);
+                assert_eq!(span.frames, 384_000 + on * 25..384_000 + off * 25);
+            }
+            Ok(clip.clone())
+        };
+        check(&ctl)?;
+        let saved = dir.path().join("Bar five.rizz");
+        ctl.save_as(&saved)?;
+        drop(ctl);
+        let mut reopened = DocumentController::open(saved, true)?;
+        assert!(!reopened.undo_stack().can_undo());
+        let clip = check(&reopened)?;
+        reopened.resize_note(&clip, 15, 100)?;
+        let edited = reopened
+            .project()
+            .track(target)
+            .unwrap()
+            .clip(take)
+            .unwrap();
+        assert_eq!(edited.media(), backing);
+        assert_eq!(reopened.note_span(edited, &[15])?.frames, 475_350..477_850);
+        assert!(reopened.undo()?);
+        check(&reopened)?;
+        Ok(())
+    }
+
+    #[test]
+    fn bar_five_silent_tail_still_blocks_overlap_without_losing_redo() -> Result<()> {
+        let (_dir, mut ctl) = session()?;
+        let target = ctl.add_live_forge_track("Ballast")?;
+        let slices = uneven_slices();
+        let record = |ctl: &mut DocumentController, at| {
+            ctl.record_sampler_groove(target, at, 32_000, 64_000, &slices)
+        };
+        record(&mut ctl, BAR_FIVE)?;
+        let first = ctl.project().clone();
+        record(&mut ctl, 19_200)?;
+        let both = ctl.project().clone();
+        assert!(ctl.undo()?);
+        let revision = ctl.document_revision();
+        // The populated take cannot be reused as an empty starter, and even
+        // its silent final tick belongs to the clip until bar six.
+        for at in [BAR_FIVE, 19_199] {
+            let err = record(&mut ctl, at).unwrap_err();
+            assert!(err.to_string().contains("already occupies"), "{err}");
+            assert!(Arc::ptr_eq(&first, ctl.project()));
+            assert_eq!(ctl.document_revision(), revision);
+        }
+        assert!(ctl.redo()?);
+        assert!(Arc::ptr_eq(&both, ctl.project()));
+        Ok(())
+    }
 }
