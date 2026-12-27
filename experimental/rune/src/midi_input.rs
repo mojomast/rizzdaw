@@ -345,6 +345,7 @@ pub struct Input {
     generation: u64,
     take: Option<Take>,
     monitor: Monitor,
+    monitor_resumed: Option<Instant>,
     wheels: [Wheels; 16],
     pedal: [bool; 16],
     /// Raw (channel, key) -> the key is physically down. Releases may be
@@ -368,6 +369,7 @@ impl Input {
             generation: 0,
             take: None,
             monitor: Monitor::default(),
+            monitor_resumed: None,
             wheels: [Wheels::default(); 16],
             pedal: [false; 16],
             sounding: BTreeMap::new(),
@@ -481,6 +483,22 @@ impl Input {
         self.monitor = Monitor::default();
     }
 
+    /// Resume after a menu-owned interval, once the old recording-only
+    /// snapshot has been consumed. Drop stale control state as well as notes:
+    /// filtering projected gates alone cannot undo a pedal-down packet.
+    /// Do not fence the queue again: it may already contain a fresh attack.
+    pub fn resume_monitor_after_gap(&mut self, resumed: Instant) -> Result<(), String> {
+        if self.recording() {
+            return Err("Finish the active MIDI recorder first".into());
+        }
+        let boundary = self
+            .monitor_resumed
+            .map_or(resumed, |last| last.max(resumed));
+        self.release_all();
+        self.monitor_resumed = Some(boundary);
+        Ok(())
+    }
+
     /// Fence the consumer queue at Stop, monitor arming or focus loss. A
     /// packet submitted after this snapshot can sound on the very next poll.
     pub fn cancel_monitor_input(&mut self) {
@@ -586,6 +604,7 @@ impl Input {
 
     fn release_all(&mut self) {
         self.clear_monitor_events();
+        self.monitor_resumed = None;
         self.sounding.clear();
         self.pedal.fill(false);
         self.wheels.fill(Wheels::default());
@@ -723,6 +742,16 @@ impl Input {
                 Packet::Reset(_t) => {
                     self.reset("MIDI system reset");
                     ok = false;
+                }
+                // Only a monitor-only gap may reject packets. Physical loss
+                // and reset markers above remain authoritative at all times.
+                Packet::Key(Event { time, .. })
+                | Packet::Control(_, _, _, time)
+                | Packet::Bend(_, _, time)
+                | Packet::Pressure(_, _, time)
+                    if self.take.is_none() && self.monitor_resumed.is_some_and(|t| time < t) =>
+                {
+                    ()
                 }
                 Packet::Control(ch, cc, value, time) => self.control(ch, cc, value, time),
                 Packet::Bend(ch, bend, time) => {
@@ -1450,6 +1479,135 @@ mod tests {
         // 50 ms at 240 BPM adds another 192 ticks.
         let geometry: Vec<_> = notes.iter().map(|n| (n.key, n.start, n.duration)).collect();
         assert_eq!(geometry, [(60, 96, 144), (64, 240, 240)]);
+    }
+
+    #[test]
+    fn menu_pedal_cannot_own_a_fresh_release_even_if_delivered_late() {
+        for delayed in [false, true] {
+            let mut input = Input::new();
+            let mut writer = input.inject("menu clock");
+            let t = Instant::now();
+            ms(0, &[0x90, 60, 75], &mut writer, t, 0);
+            ms(50, &[0x80, 60, 0], &mut writer, t, 50);
+            if !delayed {
+                ms(125, &[0xb0, 64, 127], &mut writer, t, 125);
+            }
+            assert_eq!(
+                input
+                    .take_stop_gates(t + Duration::from_millis(100))
+                    .unwrap()
+                    .len(),
+                2
+            );
+            if delayed {
+                ms(125, &[0xb0, 64, 127], &mut writer, t, 175);
+            }
+            ms(175, &[0x90, 65, 93], &mut writer, t, 175);
+            input
+                .resume_monitor_after_gap(t + Duration::from_millis(150))
+                .unwrap();
+            ms(225, &[0x80, 65, 0], &mut writer, t, 225);
+            assert!(input.poll(t + Duration::from_millis(250), 120.));
+            let batch = input.take_timed_monitor_events().unwrap();
+            assert_eq!(batch.len(), 2);
+            assert!(matches!(batch[0].1, MonitorEvent::NoteOn { pitch: 65, .. }));
+            assert!(matches!(
+                batch[1].1,
+                MonitorEvent::NoteOff { pitch: 65, .. }
+            ));
+            assert_eq!(batch[1].0, t + Duration::from_millis(225));
+            assert_eq!(input.activity().0, 0);
+        }
+    }
+
+    #[test]
+    fn resume_gap_preserves_recorder_ownership_and_new_pedal_intent() {
+        let (mut input, mut writer, t) = started();
+        ms(0, &[0x90, 60, 96], &mut writer, t, 0);
+        assert!(input.resume_monitor_after_gap(t).is_err());
+        let (_, notes) = input.stop_take(t + Duration::from_millis(125)).unwrap();
+        assert_eq!(notes[0].duration, 240);
+        input
+            .resume_monitor_after_gap(t + Duration::from_millis(150))
+            .unwrap();
+        ms(160, &[0xb0, 64, 127], &mut writer, t, 160);
+        ms(170, &[0x90, 60, 96], &mut writer, t, 170);
+        ms(180, &[0x80, 60, 0], &mut writer, t, 180);
+        assert!(input.poll(t + Duration::from_millis(200), 120.));
+        assert_eq!(input.take_monitor_events().unwrap().len(), 1);
+        ms(220, &[0xb0, 64, 0], &mut writer, t, 220);
+        assert!(input.poll(t + Duration::from_millis(230), 120.));
+        assert!(matches!(
+            input.take_monitor_events().unwrap().as_slice(),
+            [MonitorEvent::NoteOff { pitch: 60, .. }]
+        ));
+    }
+
+    #[test]
+    fn delayed_gate_batch_matches_live_drain_across_tempo_changes() {
+        // All edges are measured in driver milliseconds. Compare against a
+        // separate integer PPQ oracle, including the two sides of each tempo
+        // boundary and a pedal-held release spanning several tempo changes.
+        let tick = |ms: u64| -> u32 {
+            let weighted = 120 * ms.min(50)
+                + 90 * ms.saturating_sub(50).min(50)
+                + 151 * ms.saturating_sub(100).min(60)
+                + 77 * ms.saturating_sub(160);
+            ((weighted * 960 + 30_000) / 60_000) as u32
+        };
+        let notes = [
+            (1, 49),
+            (49, 50),
+            (50, 101),
+            (89, 137),
+            (103, 168),
+            (177, 229),
+        ];
+        let mut expected = Vec::new();
+        let mut packets = Vec::new();
+        for (i, (on, off)) in notes.into_iter().enumerate() {
+            let key = 60 + i as u8;
+            packets.push((on, [0x90, key, 90]));
+            packets.push((off, [0x80, key, 0]));
+            expected.push((key, tick(on), tick(off) - tick(on)));
+        }
+        packets.extend([
+            (10, [0x91, 72, 82]),
+            (15, [0xb1, 64, 127]),
+            (25, [0x81, 72, 0]),
+            (201, [0xb1, 64, 0]),
+        ]);
+        expected.push((72, tick(10), tick(201) - tick(10)));
+        packets.sort_by_key(|p| p.0);
+        for delayed in [false, true] {
+            let (mut input, mut writer, epoch) = started();
+            ms(0, &[0xb0, 1, 0], &mut writer, epoch, 0);
+            let mut next = packets.iter().peekable();
+            for (cut, bpm) in [(50, 90.), (100, 151.), (160, 77.), (241, 77.)] {
+                while next
+                    .peek()
+                    .is_some_and(|(time, _)| *time <= cut && (!delayed || cut == 241))
+                {
+                    let &(time, data) = next.next().unwrap();
+                    ms(
+                        time,
+                        &data,
+                        &mut writer,
+                        epoch,
+                        if delayed { cut } else { time },
+                    );
+                }
+                assert!(input.poll(epoch + Duration::from_millis(cut), bpm));
+            }
+            assert!(next.next().is_none());
+            let (_, actual) = input.stop_take(epoch + Duration::from_millis(245)).unwrap();
+            let mut geometry: Vec<_> = actual
+                .iter()
+                .map(|n| (n.key, n.start, n.duration))
+                .collect();
+            geometry.sort_unstable();
+            assert_eq!(geometry, expected, "delayed={delayed}");
+        }
     }
 
     #[test]
