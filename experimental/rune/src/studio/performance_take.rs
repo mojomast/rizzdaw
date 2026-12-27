@@ -19,6 +19,12 @@ use std::{
 
 const END: i64 = MAX_TAKE_BARS as i64 * TICKS_PER_BAR;
 
+// Studio can still display Stopped after Play is queued, or while the
+// device finishes its stop fade. Neither interval is safe for a take.
+fn playback(s: &Studio) -> bool {
+    s.playing || s.song.ctl.playback_pending_or_active()
+}
+
 fn busy(s: &Studio) -> bool {
     s.record.active() || s.midiin.active() || s.automation.active() || crate::forge::pending(s)
 }
@@ -34,7 +40,7 @@ struct Target {
 
 impl Target {
     fn selected(s: &Studio) -> Result<Self> {
-        ensure!(!s.playing, "Stop playback before recording an instrument");
+        ensure!(!playback(s), "Stop playback first");
         ensure!(!s.lost, "Reconnect the audio output first");
         ensure!(
             !busy(s),
@@ -68,19 +74,22 @@ impl Target {
 
     // A seek cannot redirect a take. A document change, even edit + undo,
     // invalidates its instrument snapshot. Track indices are never owners.
-    fn current(self, s: &Studio) -> bool {
+    fn same_snapshot(self, s: &Studio) -> bool {
         self.session == s.session_id
             && self.revision == s.song.ctl.document_revision()
-            && s.song
-                .doc()
-                .tracks()
-                .get(s.track)
-                .is_some_and(|t| t.id() == self.track)
             && self.tempo.get() == s.song.doc().tempo().get()
     }
 
+    fn track_selected(self, s: &Studio) -> bool {
+        s.song
+            .doc()
+            .tracks()
+            .get(s.track)
+            .is_some_and(|t| t.id() == self.track)
+    }
+
     fn can_continue(self, s: &Studio) -> bool {
-        self.current(s) && !s.playing && !s.lost && !busy(s)
+        self.same_snapshot(s) && self.track_selected(s) && !playback(s) && !s.lost && !busy(s)
     }
 }
 
@@ -263,8 +272,14 @@ pub(super) fn record(s: &mut Studio) {
         s.notice = "Move the playhead to a valid recording position".into();
         return;
     }
-    // End pre-roll before arming, including pending cold-monitor owners.
-    crate::typing::reset_gates(s);
+    // Keep replaces the track snapshot. If Record beats the next poll, a
+    // stale monitor would cancel the new take on its first key. Retire it
+    // before arming, but reuse a matching prepared or warming voice.
+    if crate::typing::ready(s) || crate::typing::warming(s) {
+        crate::typing::reset_gates(s);
+    } else {
+        crate::typing::cancel(s);
+    }
     s.performance_take.0 = Some(Take::new(target, Instant::now()));
     s.notice = format!(
         "Recording instrument at tick {} · UI timing · up to {MAX_TAKE_BARS} bars",
@@ -295,6 +310,7 @@ pub(super) fn accept(s: &mut Studio, track: TrackId, at: Instant, events: &[Inpu
 /// Gate reset (blur, text focus, monitor loss or transport stop) freezes the
 /// take for review. Never call back into typing here: it owns that reset.
 pub(super) fn retire(s: &mut Studio, at: Instant) {
+    let interrupted = s.performance_take.recording() && playback(s);
     let Some(take) = s.performance_take.0.as_mut().filter(|t| t.recording) else {
         return;
     };
@@ -304,15 +320,27 @@ pub(super) fn retire(s: &mut Studio, at: Instant) {
     take.recording = false;
     if take.notes.is_empty() {
         s.performance_take.0 = None;
-        s.notice = "No instrument notes recorded · Record and play a key".into();
+        s.notice = if interrupted {
+            "No instrument notes recorded · Stop playback and record again"
+        } else {
+            "No instrument notes recorded · Record and play a key"
+        }
+        .into();
     } else {
-        let reason = if limit {
+        let reason = if interrupted {
+            "Playback interrupted recording"
+        } else if limit {
             "16-bar limit"
         } else {
             "Instrument stopped"
         };
+        let action = if interrupted {
+            "Stop playback to Keep, or Cancel"
+        } else {
+            "Keep or Cancel"
+        };
         s.notice = format!(
-            "{reason} · {} notes at tick {} · Keep or Cancel",
+            "{reason} · {} notes at tick {} · {action}",
             take.notes.len(),
             take.target.start
         );
@@ -353,14 +381,16 @@ pub(super) fn keep(s: &mut Studio) {
         return;
     };
     let target = take.target;
-    if !target.current(s) {
-        s.notice =
-            "Instrument or project changed · return to the original track or cancel the take"
-                .into();
+    if !target.same_snapshot(s) {
+        s.notice = "Project changed · Cannot keep this take · Cancel and record again".into();
+        return;
+    }
+    if !target.track_selected(s) {
+        s.notice = "Selection changed · Return to the original track to Keep, or Cancel".into();
         return;
     }
     if let Err(err) = Target::selected(s) {
-        s.notice = err.to_string();
+        s.notice = format!("{err} · Take still pending · retry Keep or Cancel");
         return;
     }
     // Preserve review on a rejected edit (overlap, unavailable engine, etc.).
@@ -387,10 +417,16 @@ pub(super) fn keep(s: &mut Studio) {
         }
         s.notice = "Instrument take kept as editable MIDI · Undo removes the take".into();
     } else {
-        s.notice
-            .push_str(" · Take still pending · retry Keep or Cancel");
+        s.notice.push_str(&format!(
+            " · Take still pending at tick {} · retry Keep or Cancel",
+            target.start
+        ));
     }
 }
+
+#[cfg(test)]
+#[path = "performance_take/journey.rs"]
+mod journey;
 
 #[cfg(test)]
 mod tests {
@@ -611,19 +647,31 @@ mod tests {
         );
         s.session_id = ProjectId::new();
         keep(&mut s);
-        assert!(s.notice.contains("changed"));
+        assert!(s.notice.contains("Cancel and record again"));
         s.session_id = session;
         s.select_track(0);
         keep(&mut s);
-        assert!(s.notice.contains("changed"));
+        assert!(s.notice.contains("Return to the original track"));
         s.select_track(1);
+        s.position = 0; // Seeking to a writable origin cannot redirect this review.
         keep(&mut s);
         assert!(s.notice.contains("occupies"), "{}", s.notice);
+        assert!(s.notice.contains("pending at tick 240"));
         assert!(s.performance_take.active());
         cancel(&mut s);
         assert!(!s.performance_take.active());
         assert!(Arc::ptr_eq(s.song.doc(), &before));
         assert_eq!(s.song.ctl.undo_stack().undo_len(), depth);
+
+        record(&mut s);
+        accept(&mut s, id, Instant::now(), &[on(0, 1, 82), off(0, 1)]);
+        stop(&mut s);
+        keep(&mut s);
+        assert!(!s.performance_take.active(), "{}", s.notice);
+        let clip = s.selected().unwrap();
+        assert_eq!(clip.start().get(), 0);
+        assert_eq!(Controller::midi_grid(clip)?.notes, [expected(0, 1, 82)]);
+        assert_eq!(s.song.ctl.undo_stack().undo_len(), depth + 1);
         Ok(())
     }
 
