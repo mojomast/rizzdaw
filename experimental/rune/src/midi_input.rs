@@ -61,8 +61,8 @@ struct Event {
 enum Packet {
     Key(Event),
     Control(u8, u8, u8, Instant),
-    Bend(u8, i16),
-    Pressure(u8, u8),
+    Bend(u8, i16, Instant),
+    Pressure(u8, u8, Instant),
     Reset(Instant),
     Overflow(Instant),
 }
@@ -102,12 +102,13 @@ impl Writer {
                 v @ 0..=127,
             ] => Packet::Control(status & 15, *cc, *v, self.timestamp(micros, now)),
             // Pressure is monitor-only; leave the take clock anchor alone.
-            [status @ 0xd0..=0xdf, value @ 0..=127] => Packet::Pressure(status & 15, *value),
+            [status @ 0xd0..=0xdf, value @ 0..=127] => Packet::Pressure(status & 15, *value, now),
             // MIDI 1.0 Tables 1 and 3: bend is LSB first, centred on 0x2000.
-            [status @ 0xe0..=0xef, lo @ 0..=127, hi @ 0..=127] => {
-                self.timestamp(micros, now);
-                Packet::Bend(status & 15, i16::from(*hi) * 128 + i16::from(*lo) - 8192)
-            }
+            [status @ 0xe0..=0xef, lo @ 0..=127, hi @ 0..=127] => Packet::Bend(
+                status & 15,
+                i16::from(*hi) * 128 + i16::from(*lo) - 8192,
+                self.timestamp(micros, now),
+            ),
             [0xff] => Packet::Reset(self.timestamp(micros, now)),
             _ => return,
         };
@@ -208,7 +209,7 @@ impl Take {
 /// source keeps its last writer across batches, independently of note gates.
 #[derive(Default)]
 struct Monitor {
-    events: Vec<MonitorEvent>,
+    events: Vec<(Instant, MonitorEvent)>,
     lost: bool,
     bend_owner: Option<u8>,
     wheel_owner: Option<u8>,
@@ -216,7 +217,7 @@ struct Monitor {
 }
 
 impl Monitor {
-    fn push(&mut self, event: MonitorEvent) {
+    fn push(&mut self, time: Instant, event: MonitorEvent) {
         if self.lost {
             return;
         }
@@ -226,7 +227,7 @@ impl Monitor {
             self.lost = true;
             return;
         }
-        self.events.push(event);
+        self.events.push((time, event));
     }
 
     fn gate(&mut self, e: Event, was_sounding: bool) {
@@ -234,45 +235,60 @@ impl Monitor {
         let pitch = e.key;
         let note_id = 0x20000 + i32::from(channel) * 128 + i32::from(pitch);
         if was_sounding {
-            self.push(MonitorEvent::NoteOff {
-                sample: 0,
-                channel,
-                pitch,
-                note_id,
-            });
+            self.push(
+                e.time,
+                MonitorEvent::NoteOff {
+                    sample: 0,
+                    channel,
+                    pitch,
+                    note_id,
+                },
+            );
         }
         if e.velocity > 0 {
-            self.push(MonitorEvent::NoteOn {
-                sample: 0,
-                channel,
-                pitch,
-                note_id,
-                velocity: f32::from(e.velocity) / 127.,
-            });
+            self.push(
+                e.time,
+                MonitorEvent::NoteOn {
+                    sample: 0,
+                    channel,
+                    pitch,
+                    note_id,
+                    velocity: f32::from(e.velocity) / 127.,
+                },
+            );
         }
     }
 
-    fn reset_controllers(&mut self, channel: u8) {
+    fn reset_controllers(&mut self, channel: u8, time: Instant) {
         if self.bend_owner == Some(channel) {
             self.bend_owner = None;
-            self.push(MonitorEvent::Bend {
-                sample: 0,
-                value: 0.,
-            });
+            self.push(
+                time,
+                MonitorEvent::Bend {
+                    sample: 0,
+                    value: 0.,
+                },
+            );
         }
         if self.wheel_owner == Some(channel) {
             self.wheel_owner = None;
-            self.push(MonitorEvent::Wheel {
-                sample: 0,
-                value: 0.,
-            });
+            self.push(
+                time,
+                MonitorEvent::Wheel {
+                    sample: 0,
+                    value: 0.,
+                },
+            );
         }
         if self.pressure_owner == Some(channel) {
             self.pressure_owner = None;
-            self.push(MonitorEvent::Pressure {
-                sample: 0,
-                value: 0.,
-            });
+            self.push(
+                time,
+                MonitorEvent::Pressure {
+                    sample: 0,
+                    value: 0.,
+                },
+            );
         }
     }
 }
@@ -370,6 +386,18 @@ impl Input {
     /// Consume the complete monitor batch after `poll`. On loss the caller
     /// must cancel audio out of band; a partial batch is never returned.
     pub fn take_monitor_events(&mut self) -> Result<Vec<MonitorEvent>, String> {
+        Ok(self
+            .take_timed_monitor_events()?
+            .into_iter()
+            .map(|(_, event)| event)
+            .collect())
+    }
+
+    /// Consume the same single batch, retaining the driver's monotonic gate
+    /// times for recording. Retriggers share one edge and deferred releases
+    /// use pedal-up time. Pressure uses callback arrival without altering the
+    /// device-time anchor. Do not interpret these as output sample positions.
+    pub fn take_timed_monitor_events(&mut self) -> Result<Vec<(Instant, MonitorEvent)>, String> {
         if self.monitor.lost {
             self.clear_monitor_events();
             return Err("MIDI monitor overflow: cancel live audio".into());
@@ -618,20 +646,26 @@ impl Input {
                     ok = false;
                 }
                 Packet::Control(ch, cc, value, time) => self.control(ch, cc, value, time),
-                Packet::Bend(ch, bend) => {
+                Packet::Bend(ch, bend, time) => {
                     self.wheels[ch as usize].bend = bend;
                     self.monitor.bend_owner = Some(ch);
-                    self.monitor.push(MonitorEvent::Bend {
-                        sample: 0,
-                        value: f32::from(bend) / 8192.,
-                    });
+                    self.monitor.push(
+                        time,
+                        MonitorEvent::Bend {
+                            sample: 0,
+                            value: f32::from(bend) / 8192.,
+                        },
+                    );
                 }
-                Packet::Pressure(ch, value) => {
+                Packet::Pressure(ch, value, time) => {
                     self.monitor.pressure_owner = Some(ch);
-                    self.monitor.push(MonitorEvent::Pressure {
-                        sample: 0,
-                        value: f32::from(value) / 127.,
-                    });
+                    self.monitor.push(
+                        time,
+                        MonitorEvent::Pressure {
+                            sample: 0,
+                            value: f32::from(value) / 127.,
+                        },
+                    );
                 }
                 Packet::Key(event) => self.event(event, false),
             }
@@ -652,16 +686,19 @@ impl Input {
             1 => {
                 self.wheels[i].modulation = value;
                 self.monitor.wheel_owner = Some(channel);
-                self.monitor.push(MonitorEvent::Wheel {
-                    sample: 0,
-                    value: f32::from(value) / 127.,
-                });
+                self.monitor.push(
+                    time,
+                    MonitorEvent::Wheel {
+                        sample: 0,
+                        value: f32::from(value) / 127.,
+                    },
+                );
                 return;
             }
             121 => {
                 self.wheels[i] = Wheels::default();
                 self.pedal[i] = false;
-                self.monitor.reset_controllers(channel);
+                self.monitor.reset_controllers(channel, time);
             }
             64 => {
                 self.pedal[i] = value >= 64;
@@ -763,6 +800,56 @@ mod tests {
         let now = Instant::now();
         input.start_take(now, 120., 0).unwrap();
         (input, writer, now)
+    }
+
+    #[test]
+    fn delayed_drain_keeps_device_spacing_reattack_and_pedal_edges() {
+        let (mut input, mut writer, epoch) = started();
+        // The driver delivers a delayed burst with distinct source timestamps.
+        ms(1000, &[0x90, 60, 99], &mut writer, epoch, 0);
+        for (at, msg) in [
+            (1010, [0xb0, 64, 127]),
+            (1020, [0x80, 60, 0]),
+            (1040, [0x90, 60, 70]),
+            (1050, [0x80, 60, 0]),
+            (1080, [0xb0, 64, 0]),
+        ] {
+            ms(at, &msg, &mut writer, epoch, 100);
+        }
+        assert!(input.poll(epoch + Duration::from_millis(190), 120.));
+        let events = input.take_timed_monitor_events().unwrap();
+        let edges: Vec<_> = events
+            .iter()
+            .map(|(when, event)| {
+                (
+                    when.duration_since(epoch).as_millis(),
+                    matches!(event, MonitorEvent::NoteOn { .. }),
+                )
+            })
+            .collect();
+        assert_eq!(edges, [(0, true), (40, false), (40, true), (80, false)]);
+        assert!(input.take_monitor_events().unwrap().is_empty());
+    }
+
+    #[test]
+    fn timed_monitor_cancellation_drops_the_old_prefix_and_its_timestamps() {
+        let (mut input, mut writer, epoch) = started();
+        ms(0, &[0x90, 60, 99], &mut writer, epoch, 0);
+        input.cancel_monitor_input();
+        ms(12, &[0x91, 64, 80], &mut writer, epoch, 12);
+        assert!(input.poll(epoch + Duration::from_millis(60), 120.));
+        let events = input.take_timed_monitor_events().unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].0, epoch + Duration::from_millis(12));
+        assert!(matches!(
+            events[0].1,
+            MonitorEvent::NoteOn {
+                pitch: 64,
+                channel: 1,
+                ..
+            }
+        ));
+        assert!(input.take_timed_monitor_events().unwrap().is_empty());
     }
 
     #[test]
