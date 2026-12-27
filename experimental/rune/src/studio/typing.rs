@@ -14,6 +14,7 @@ use std::{
 };
 
 const KEYS: &[u8] = b"awsedftgyhujk";
+const FIRST_PITCH: u8 = 60;
 
 #[cfg(feature = "manifold-experimental")]
 use rizzdaw_rune::controller::manifold::{Source, inspect, voice::Audition};
@@ -258,8 +259,17 @@ fn prepare(s: &mut Studio, tx: &mut Tx) {
     }
 }
 
+/// Accepted typing gestures, including cold preparation. Only the matching
+/// track can display them. MIDI and pointer ownership are separate.
+pub(crate) fn held_pitch(s: &Studio, pitch: u8) -> bool {
+    let Some(index) = pitch.checked_sub(FIRST_PITCH) else {
+        return false;
+    };
+    usize::from(index) < KEYS.len() && s.typing.held & (1 << index) != 0 && matches(s)
+}
+
 fn note(index: usize, down: bool) -> Input {
-    let pitch = 60 + index as u8;
+    let pitch = FIRST_PITCH + index as u8;
     let note_id = 0x10000 + index as i32;
     if down {
         Input::NoteOn {
@@ -560,7 +570,11 @@ mod tests {
                 assert!(crate::studio_key_capture(s, &key(c), tx));
             }
             assert_eq!(s.typing.held.count_ones(), 3);
+            let held: Vec<_> = (0..=127).filter(|&p| held_pitch(s, p)).collect();
+            assert_eq!(held, [60, 64, 67]);
             assert!(up(s, &key('D'), tx));
+            assert!(!held_pitch(s, 64));
+            assert!(held_pitch(s, 60) && held_pitch(s, 67));
             assert!(!up(s, &key('d'), tx));
             assert!(!down(s, &KeyEvent::from(Key::Command('a')), tx));
         });
@@ -575,9 +589,12 @@ mod tests {
         assert!(status(&rt.state).unwrap().contains("AG"));
         rt.state.stop_transport();
         assert_eq!(rt.state.typing.held, 0);
+        assert!(!(0..=127).any(|p| held_pitch(&rt.state, p)));
         rt.update(|s, tx| {
             assert!(down(s, &key('s'), tx));
+            assert!(held_pitch(s, 62));
             s.select_track(0);
+            assert!(!held_pitch(s, 62));
             assert!(!up(s, &key('s'), tx));
             assert!(!down(s, &key('a'), tx));
         });
