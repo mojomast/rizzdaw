@@ -152,6 +152,22 @@ impl State {
     }
 }
 
+fn claim_input(s: &mut Studio) -> std::time::Instant {
+    if s.menus.is_open() || s.menus.access_keys_active() {
+        return s.menus.input_until;
+    }
+    let cutoff = std::time::Instant::now();
+    if s.performance_take.recording() && s.midiin.monitor {
+        // Release live owners now. A typing key-up under the menu must not
+        // send to an ineligible voice and cancel the whole take. Keep the
+        // device queue intact for the recording-only snapshot.
+        s.song.ctl.panic_monitor();
+        crate::typing::clear_owners(s, cutoff);
+        crate::midiin::clear_replay(s);
+    }
+    cutoff
+}
+
 pub fn open(s: &mut Studio, menu: Menu) {
     if s.prompt.is_none()
         && s.forge.replace.is_none()
@@ -160,11 +176,7 @@ pub fn open(s: &mut Studio, menu: Menu) {
         && !s.link.open
     {
         let bar_hot = MENUS.iter().position(|(m, _)| *m == menu).unwrap_or(0);
-        let input_until = if s.menus.is_open() || s.menus.access_keys_active() {
-            s.menus.input_until
-        } else {
-            std::time::Instant::now()
-        };
+        let input_until = claim_input(s);
         s.menus = State {
             open: Some(menu),
             input_until,
@@ -199,9 +211,7 @@ fn focus_trigger(s: &mut Studio, tx: &mut Tx, index: usize) {
         return;
     }
     let index = index % MENUS.len();
-    if !s.menus.access_keys_active() {
-        s.menus.input_until = std::time::Instant::now();
-    }
+    s.menus.input_until = claim_input(s);
     s.menus.bar_hot = index;
     s.menus.menu_keys = true;
     tx.focus(trigger_key(MENUS[index].0), true);

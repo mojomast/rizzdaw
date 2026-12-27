@@ -433,7 +433,7 @@ pub(super) fn resume_after_menu(s: &mut Studio, tx: &rune::Tx, cutoff: Instant) 
     if !s.performance_take.recording() || !s.midiin.monitor {
         return;
     }
-    s.song.ctl.panic_monitor();
+    let resumed = Instant::now();
     if let Err(err) = capture_stop(s, tx, cutoff) {
         retire(s, cutoff);
         crate::typing::reset_gates(s);
@@ -443,11 +443,11 @@ pub(super) fn resume_after_menu(s: &mut Studio, tx: &rune::Tx, cutoff: Instant) 
     if let Some(take) = &mut s.performance_take.0 {
         take.close_all(take.tick(cutoff), false);
         take.sustain = false;
+        take.device_edge = take.device_edge.max(resumed);
     }
     // The snapshot already consumed the menu prefix. A second queue fence
     // could swallow the first new attack arriving during this handoff.
-    crate::typing::clear_owners(s, cutoff);
-    crate::midiin::clear_replay(s);
+    s.midiin.resumed_at = Some(resumed);
     s.midiin.input.clear_monitor_events();
 }
 

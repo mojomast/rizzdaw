@@ -27,6 +27,8 @@ pub struct State {
     pub monitor: bool,
     monitor_track: Option<rizz_core::TrackId>,
     monitor_generation: u64,
+    // A callback delivered after menu dismissal can carry an older timestamp.
+    pub(super) resumed_at: Option<Instant>,
     // Only gates accepted for this monitor epoch, never the recorder's full
     // sounding set (which can span blur, Stop, or a change of instrument).
     gates: Vec<MonitorEvent>,
@@ -103,6 +105,7 @@ pub(crate) fn toggle_monitor(s: &mut Studio) {
     s.midiin.input.cancel_monitor_input();
     s.midiin.monitor_track = Some(track);
     s.midiin.monitor_generation = s.midiin.input.generation();
+    s.midiin.resumed_at = None;
     s.midiin.monitor = true;
     #[cfg(feature = "manifold-experimental")]
     if s.song
@@ -190,7 +193,10 @@ fn route_input(s: &mut Studio, tx: &mut Tx) -> bool {
         .midiin
         .input
         .take_timed_monitor_events()
-        .and_then(|events| {
+        .and_then(|mut events| {
+            if let Some(resumed) = s.midiin.resumed_at {
+                events.retain(|(at, _)| *at >= resumed);
+            }
             if events.is_empty() {
                 return Ok(false);
             }
