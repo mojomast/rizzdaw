@@ -54,7 +54,8 @@ impl Panel {
         match self {
             Self::Notes => (760. * u, 260. * u),
             Self::Automation => (760. * u, 360. * u),
-            Self::Equalizer => (760., 330.),
+            // EQ owns its vertical scroll so keyboard reveal reaches the actual pane.
+            Self::Equalizer => (760., 0.),
             Self::Precision => (760., 300.),
             Self::Grains => (760., 320.),
             #[cfg(feature = "manifold-experimental")]
@@ -125,7 +126,12 @@ impl Panel {
             body
         };
         if height > h {
-            col().size(w, h).scroll(ScrollSpec::default()).child(body)
+            let viewport = col().size(w, h).scroll(ScrollSpec::default());
+            if self == Self::Forge {
+                viewport.key("compose-forge-scroll").child(body)
+            } else {
+                viewport.child(body)
+            }
         } else {
             body
         }

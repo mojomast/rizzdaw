@@ -676,6 +676,7 @@ pub fn view_sized<S: EqHost + 'static>(
         let bkey2 = band.key.clone();
         let entering = state.entry.as_deref() == Some(band.key.as_str());
         let focus_key = band.key.clone();
+        let target = format!("{key}-band-{}", band.key);
         let h = band.handle(drag);
         let freq = h.hz;
         let (lo, hi) = band.freq_bounds(model);
@@ -693,7 +694,7 @@ pub fn view_sized<S: EqHost + 'static>(
             t.secondary
         };
         let mut band_col = col()
-            .key(format!("{key}-band-{}", band.key))
+            .key(target.clone())
             .role("slider")
             .label(format!("{} frequency", band.label))
             .a11y_value(label.clone())
@@ -702,6 +703,7 @@ pub fn view_sized<S: EqHost + 'static>(
             .on_focus_change(move |s: &mut S, focused, tx| {
                 if focused && find_band(s, &focus_key).is_some_and(|(r, _)| r == revision) {
                     s.eq_ui_mut().selected = Some(focus_key.clone());
+                    tx.scroll_into_view(target.clone());
                     tx.instant();
                 }
             })
@@ -801,8 +803,9 @@ pub fn view_sized<S: EqHost + 'static>(
             .child(text(label).font(CAPTION).color(color));
         if entering {
             let ui = s.eq_ui();
+            let entry_key = format!("wui-eq-entry-{bkey2}");
             let field = text_input(ui.entry_edit(), CAPTION)
-                .key(format!("wui-eq-entry-{bkey2}"))
+                .key(entry_key.clone())
                 .label("exact frequency Hz")
                 .single_line()
                 .autofocus()
@@ -818,8 +821,10 @@ pub fn view_sized<S: EqHost + 'static>(
                     }
                     _ => false,
                 })
-                .on_focus_change(move |s: &mut S, focused, _tx| {
-                    if !focused {
+                .on_focus_change(move |s: &mut S, focused, tx| {
+                    if focused {
+                        tx.scroll_into_view(entry_key.clone());
+                    } else {
                         dispatch_eq(s, EqAction::EntryFocusLost);
                     }
                 });

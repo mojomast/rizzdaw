@@ -7,6 +7,9 @@ use std::{
 
 #[path = "journey/beat.rs"]
 mod beat;
+#[cfg(feature = "workspace-experimental")]
+#[path = "journey/compact.rs"]
+pub(crate) mod compact;
 
 struct CopyFolder(PathBuf);
 impl Drop for CopyFolder {

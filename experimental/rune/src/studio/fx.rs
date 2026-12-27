@@ -1907,6 +1907,9 @@ fn wire_parameter_control(control: El, t: Tokens, spec: ParamControl) -> El {
             tx.instant();
         })
         .on_focus_change(move |s: &mut Studio, focused, tx| {
+            if focused && s.fx.overflow == Some(device) {
+                tx.scroll_into_view_in("fx-saturation-scroll", format!("fx-knob-{key}"));
+            }
             if !focused && s.fx.wheel.take_if(|w| w.owner == owner).is_some() {
                 tx.instant();
             }
@@ -5327,6 +5330,7 @@ impl Rack<'_> {
             BuiltinKind::Squash => Some("fx-squash-scroll"),
             BuiltinKind::AutoFilter => Some("fx-auto-filter-scroll"),
             BuiltinKind::Shaper if compact => Some("fx-shaper-scroll"),
+            BuiltinKind::Saturation if compact => Some("fx-saturation-scroll"),
             _ => None,
         };
         // Reserve both compact rows before the first measurement, even in

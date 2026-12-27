@@ -1157,6 +1157,7 @@ pub(super) fn panel_view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32, dock
         height = height.max(78. + 48. + explore::height(&e.draft) + 22. * lines as f32);
     }
     let (bw, bh) = (width - 16., height - 78.);
+    let mut shortcut = None;
     let content = if enlarge {
         let face = fx::button(
             t,
@@ -1167,10 +1168,34 @@ pub(super) fn panel_view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32, dock
             true,
             |_| {},
         );
-        dock.button(face, "forge-enlarge", move |s, tx| {
+        let promote = dock.button(face, "forge-enlarge", move |s, tx| {
             super::reveal(s);
             tx.focus(entry, true);
-        })
+        });
+        // Keep the smallest printed dock's Zoom/Cancel path. With room for
+        // the header, section navigation and a row, or a live key strip
+        // sharing that space, expose Voice in the same vertical viewport.
+        if dock.enabled()
+            && w >= 516.
+            && e.page == Page::Sound
+            && super::vsection::voice_section(group)
+            && (h >= 78. + 34. + 30.
+                || s.song
+                    .doc()
+                    .track(target.track)
+                    .is_some_and(|track| super::model::live_midi(track)))
+        {
+            title = title.child(spacer()).child(
+                text("Scroll for Polyphony and Glide")
+                    .font(CAPTION)
+                    .color(t.secondary),
+            );
+            height += 36.;
+            shortcut = Some(promote);
+            controls::view(s, &e.draft, &e.viz, t, (bw, bh), ready, dock).key("forge-sound-page")
+        } else {
+            promote
+        }
     } else if comparing {
         if let Some(view) = &compare_view {
             compare_surface(view, e, t, bw, bh, dock)
@@ -1235,6 +1260,11 @@ pub(super) fn panel_view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32, dock
         } else {
             el().size(bw, bh).center().child(content)
         });
+    let panel = if let Some(shortcut) = shortcut {
+        panel.child(shortcut)
+    } else {
+        panel
+    };
     // Keep the editor mounted across keyboard reflow and matrix edits.
     // Recreating its bar would send focus back to the initial control.
     {
@@ -1846,6 +1876,14 @@ mod tests {
     }
 
     fn instrument() -> anyhow::Result<(Folder, Studio, TrackId)> {
+        let (folder, mut s, track) = midi_fixture()?;
+        start_compat_print(&mut s, track)?;
+        assert_eq!(wait(&mut s)?, track);
+        s.song.reindex();
+        Ok((folder, s, track))
+    }
+
+    fn midi_fixture() -> anyhow::Result<(Folder, Studio, TrackId)> {
         let folder = Folder(
             std::env::temp_dir().join(format!("rune-editor-{}", rizz_core::ProjectId::new())),
         );
@@ -1856,9 +1894,6 @@ mod tests {
         let midi = folder.0.join("note.mid");
         fs::write(&midi,b"MThd\0\0\0\x06\0\x01\0\x02\x01\xe0MTrk\0\0\0\x05\x9e\0\xff\x2f\0MTrk\0\0\0\x0d\x81\x70\x92\x40\x60\x83\x60\x40\0\0\xff\x2f\0")?;
         s.song.ctl.import_midi(track, &midi)?;
-        start_compat_print(&mut s, track)?;
-        assert_eq!(wait(&mut s)?, track);
-        s.song.reindex();
         Ok((folder, s, track))
     }
 
@@ -2512,6 +2547,259 @@ mod tests {
                 draft.routes().iter().find(|r| r["slot"] == 1).unwrap()["dest"],
                 DESCRIPTORS[1].key
             );
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    fn compact_live() -> anyhow::Result<(Folder, Studio, TrackId)> {
+        let (folder, mut s, track) = midi_fixture()?;
+        s.song.ctl.assign_live_preset(track, "Copper Kite")?;
+        s.song.reindex();
+        s.layout = Default::default();
+        s.paths.local = folder.0.join("profile");
+        s.ui_zoom = 1.;
+        Ok((folder, s, track))
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn compact_design_dials_reveal_and_edit() -> anyhow::Result<()> {
+        use crate::journey::compact::{rect, visible, wheel};
+        use rune::Key;
+        let sizes = [((1280., 720.), 1.), ((1440., 900.), 1.)]
+            .into_iter()
+            .chain(crate::journey::compact::WINDOWS);
+        for ((size, scale), live) in sizes
+            .map(|size| (size, true))
+            .chain(crate::journey::compact::WINDOWS.map(|size| (size, false)))
+        {
+            let (_folder, mut s, track) = if live { compact_live()? } else { instrument()? };
+            crate::forge::open_first_editor(&mut s);
+            s.switch(crate::Page::Arrange);
+            s.layout.bottom_tab = crate::layout::BottomTab::Devices;
+            s.layout.bottom_open = true;
+            let doc = s.song.doc().clone();
+            let depth = s.song.ctl.undo_stack().undo_len();
+            let mut rt = crate::journey::compact::mount(s, size, scale);
+            settle(&mut rt);
+            let [x, y, w, h] = rect(&rt, "forge-viewport");
+            if h < 182. {
+                assert!(rt.find("forge-enlarge").is_some());
+            }
+            crate::journey::compact::tab(&mut rt, dock::ROOT);
+            for name in ["forge-deep-polyphony", "forge-deep-glide.time"] {
+                reach(&mut rt, name);
+                visible(&rt, name);
+                key(&mut rt, Key::Enter);
+                settle(&mut rt);
+                visible(&rt, &name.replace("forge-deep-", "forge-entry-"));
+                key(&mut rt, Key::Escape);
+                settle(&mut rt);
+                assert_eq!(active_control(&rt), name);
+            }
+            key(&mut rt, Key::Home);
+            settle(&mut rt);
+            wheel(&mut rt, x + w - 30., y + h - 12., 0., 260.);
+            for (field, delta) in [("polyphony", 40.), ("glide.time", -40.)] {
+                let name = format!("forge-deep-{field}");
+                let [_, top, _, height] = rect(&rt, &name);
+                wheel(
+                    &mut rt,
+                    x + w - 30.,
+                    y + h - 12.,
+                    0.,
+                    y + (h - height) / 2. - top,
+                );
+                let initial = draft_value(&mut rt, field);
+                let (x, y) = visible(&rt, &name);
+                rt.pointer_down(x, y);
+                rt.pointer_move(x, y + delta);
+                rt.pointer_up(x, y + delta);
+                settle(&mut rt);
+                let edited = draft_value(&mut rt, field);
+                assert_ne!(edited, initial, "{field}");
+                assert_eq!(active_control(&rt), name);
+                key(&mut rt, Key::Enter);
+                settle(&mut rt);
+                visible(&rt, &format!("forge-entry-{field}"));
+                key(&mut rt, Key::Escape);
+                settle(&mut rt);
+                assert_eq!(draft_value(&mut rt, field), edited);
+                assert_eq!(active_control(&rt), name);
+                key(&mut rt, Key::Down);
+                assert_ne!(draft_value(&mut rt, field), edited);
+            }
+            reach(&mut rt, "forge-apply");
+            key(&mut rt, Key::Enter);
+            if !live {
+                assert_eq!(wait(&mut rt.state)?, track);
+            }
+            assert_ne!(
+                doc.track(track).unwrap().native_instrument(),
+                rt.state
+                    .song
+                    .doc()
+                    .track(track)
+                    .unwrap()
+                    .native_instrument()
+            );
+            assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+            assert!(rt.state.song.ctl.undo()?);
+            assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn compact_compose_forge_actions() -> anyhow::Result<()> {
+        use crate::journey::compact::{WINDOWS, press, rect, visible, wheel};
+        for (size, scale) in WINDOWS {
+            for (keyboard, apply) in [(true, true), (false, false), (false, true), (true, false)] {
+                let (_folder, mut s, track) = compact_live()?;
+                crate::workspace::capture_eq(&mut s);
+                let draft = &mut s.forge.editor.as_mut().unwrap().draft;
+                draft.set_plain("glide.time", 0.42).unwrap();
+                let doc = s.song.doc().clone();
+                let depth = s.song.ctl.undo_stack().undo_len();
+                let mut rt = crate::journey::compact::mount(s, size, scale);
+                settle(&mut rt);
+                if keyboard {
+                    crate::journey::compact::tab(&mut rt, dock::ROOT);
+                    key(&mut rt, rune::Key::End);
+                    settle(&mut rt);
+                    visible(&rt, &active_control(&rt));
+                }
+                let activate = |rt: &mut Runtime<Studio>, name: &str, dx: f32, dy: f32| {
+                    if keyboard {
+                        key(rt, rune::Key::Home);
+                        reach(rt, name);
+                        visible(rt, name);
+                        key(rt, rune::Key::Enter);
+                    } else {
+                        let [x, y, _, h] = rect(rt, "compose-pane-forge");
+                        // Scroll up over the keyboard strip, down over the mode bar.
+                        wheel(rt, x + 8., y + if dy > 0. { h - 10. } else { 12. }, 0., dy);
+                        wheel(rt, x + 8., y + 12., dx, 0.);
+                        if size.0 < 1000. {
+                            let (split, mid) = visible(rt, "compose-divider");
+                            wheel(rt, split, mid, dx, 0.);
+                        }
+                        press(rt, name);
+                    }
+                    settle(rt);
+                };
+                for open in [true, false] {
+                    activate(&mut rt, "forge-keybed-toggle", 420., -420.);
+                    assert_eq!(
+                        rt.state
+                            .forge
+                            .editor
+                            .as_ref()
+                            .unwrap()
+                            .keybed
+                            .expanded(false),
+                        open
+                    );
+                }
+                if apply {
+                    activate(&mut rt, "forge-apply", -420., 420.);
+                    assert_ne!(
+                        doc.track(track).unwrap().native_instrument(),
+                        rt.state
+                            .song
+                            .doc()
+                            .track(track)
+                            .unwrap()
+                            .native_instrument()
+                    );
+                    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+                    assert!(rt.state.song.ctl.undo()?);
+                } else {
+                    activate(&mut rt, "forge-cancel", -420., 420.);
+                    assert!(rt.state.forge.editor.is_none());
+                }
+                assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+                assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth);
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn compact_compose_high_eq_bands() -> anyhow::Result<()> {
+        use crate::journey::compact::{WINDOWS, rect, visible, wheel};
+        for (size, scale) in WINDOWS {
+            for i in [7, 8] {
+                let (_folder, mut s, track) = compact_live()?;
+                s.song.ctl.insert_builtin(
+                    rizz_core::edit::DeviceTarget::Track(track),
+                    0,
+                    rizz_core::BuiltinKind::Equalizer,
+                )?;
+                crate::workspace::capture_eq(&mut s);
+                let doc = s.song.doc().clone();
+                let depth = s.song.ctl.undo_stack().undo_len();
+                let mut rt = crate::journey::compact::mount(s, size, scale);
+                settle(&mut rt);
+                let suffix = format!("-surface-handle-{i}");
+                let name = rt
+                    .elements()
+                    .into_iter()
+                    .filter_map(|e| e.key)
+                    .find(|k| k.ends_with(&suffix))
+                    .expect("high EQ band");
+                // Return from the far end of a split wider than the screen.
+                if scale > 1. {
+                    let (split, mid) = visible(&rt, "compose-divider");
+                    wheel(&mut rt, split, mid, -420., 0.);
+                }
+                let band = rt
+                    .elements()
+                    .into_iter()
+                    .filter_map(|e| e.key)
+                    .find(|k| {
+                        k.starts_with("wui-eq-")
+                            && k.contains("-band-")
+                            && k.ends_with(&format!(":{}", i - 1))
+                    })
+                    .unwrap();
+                crate::journey::compact::tab(&mut rt, &band);
+                key(&mut rt, rune::Key::Enter);
+                settle(&mut rt);
+                visible(
+                    &rt,
+                    &format!("wui-eq-entry-{}", band.split_once("-band-").unwrap().1),
+                );
+                key(&mut rt, rune::Key::Escape);
+                settle(&mut rt);
+                assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+                crate::journey::compact::tab(&mut rt, &band);
+                key(&mut rt, rune::Key::Left);
+                let slot = &rt.state.song.doc().track(track).unwrap().devices()[0];
+                assert!(slot.params().get(&format!("band{i}_freq_hz")).is_some());
+                assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+                assert!(rt.state.song.ctl.undo()?);
+                assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+                crate::eq_panel::prepare_capture(&mut rt.state);
+                settle(&mut rt);
+                let [_, top, _, _] = rect(&rt, "eq-panel");
+                wheel(&mut rt, 120., top + 52., 0., 520.);
+                wheel(&mut rt, 120., top + 52., -520., 0.);
+                wheel(&mut rt, 120., top + 52., 0., -70.);
+                let (x, y) = visible(&rt, &name);
+                rt.pointer_down(x, y);
+                rt.pointer_move(x - 20., y - 8.);
+                rt.pointer_up(x - 20., y - 8.);
+                settle(&mut rt);
+                let slot = &rt.state.song.doc().track(track).unwrap().devices()[0];
+                assert!(slot.params().get(&format!("band{i}_freq_hz")).is_some());
+                assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+                assert!(rt.state.song.ctl.undo()?);
+                assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+            }
         }
         Ok(())
     }

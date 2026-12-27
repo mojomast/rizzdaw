@@ -525,7 +525,7 @@ pub(crate) fn view(s: &Studio, cx: &mut Cx<Studio>, w: f32, h: f32) -> El {
     let current = state.stamp == Some(stamp);
     panel = panel.child(header(s, stamp));
     if current && let Some(model) = &state.model {
-        let size = canvas_size(w, h);
+        let size = canvas_size(w, h.max(330.));
         let content = eq::view_sized(s, cx, t, model, size)
             .w(size.width)
             .min_w(size.width)

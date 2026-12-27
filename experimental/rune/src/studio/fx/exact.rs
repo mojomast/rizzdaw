@@ -276,7 +276,12 @@ impl Owner {
             .radius(3.)
             .focus_ring(1., 1., color)
             .caret_color(t.accent)
-            .on_mount(move |_: &mut Studio, tx| tx.focus(format!("fx-entry-{key}"), false))
+            .on_mount(move |s: &mut Studio, tx| {
+                tx.focus(format!("fx-entry-{key}"), false);
+                if s.fx.overflow == Some(self.device) {
+                    tx.scroll_into_view_in("fx-saturation-scroll", format!("fx-knob-{key}"));
+                }
+            })
             .on_edit_opt(move |s: &mut Studio| {
                 s.fx.entry
                     .as_mut()

@@ -1120,6 +1120,7 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                 a.reverse[pad],
                 move |s| s.sampler.reverse[pad] = !s.sampler.reverse[pad],
             )
+            .press_on_return()
             .absolute(w - 132. * u, edit_y),
         );
     let duration = native_time(cuts[pad + 1] - cuts[pad], rate);
@@ -1155,6 +1156,7 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     s.sampler.reverse.fill(reverse);
                 },
             )
+            .press_on_return()
             .absolute(w - 134. * u, 8. * u),
         );
 
@@ -1260,6 +1262,7 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
                     a.steps[i].is_some_and(|v| v.pad == pad),
                     move |s| s.sampler.place(i),
                 )
+                .press_on_return()
                 .absolute(x, steps_y + 26. * u),
             );
         if let Some(hit) = a.steps[i] {
@@ -1508,18 +1511,21 @@ fn view_inner(s: &Studio, p: &Palette, w: f32, h: f32) -> El {
             p.control("sampler-sequence", "In order", 88., false, |s| {
                 s.sampler.steps = ordered()
             })
+            .press_on_return()
             .absolute(w - 298. * u, choices_y),
         )
         .child(
             p.control("sampler-flip", "Flip order", 88., false, |s| {
                 s.sampler.steps.reverse()
             })
+            .press_on_return()
             .absolute(w - 202. * u, choices_y),
         )
         .child(
             p.control("sampler-clear", "Clear", 78., false, |s| {
                 s.sampler.steps.fill(None)
             })
+            .press_on_return()
             .absolute(w - 106. * u, choices_y),
         )
         .child(
@@ -1828,6 +1834,96 @@ mod tests {
             offset: range.start,
             frames: range.len(),
         })
+    }
+
+    #[cfg(feature = "workspace-experimental")]
+    #[test]
+    fn compact_edges_pointer_and_tab() -> anyhow::Result<()> {
+        use crate::journey::compact::{WINDOWS, press, settle, tab, wheel};
+        for keyboard in [false, true] {
+            for (size, scale) in WINDOWS {
+                let (_dir, mut s) = wave::journey::fixture()?;
+                s.switch(Page::Sampler);
+                let doc = s.song.doc().clone();
+                let depth = s.song.ctl.undo_stack().undo_len();
+                let mut rt = crate::journey::compact::mount(s, size, scale);
+                settle(&mut rt);
+                let activate = |rt: &mut Runtime<Studio>, name| {
+                    if keyboard {
+                        tab(rt, name);
+                        let event = rune::KeyEvent::from(rune::Key::Enter);
+                        rt.key(event.clone());
+                        rt.key_up(event);
+                        settle(rt);
+                    } else {
+                        press(rt, name);
+                    }
+                };
+                if !keyboard {
+                    wheel(&mut rt, 200., 200., -180., 0.);
+                }
+                activate(&mut rt, "sampler-pad-15");
+                assert_eq!(rt.state.sampler.pad, 15);
+                activate(&mut rt, "sampler-reverse-pad");
+                assert!(rt.state.sampler.reverse[15] && !rt.state.sampler.reverse[14]);
+                activate(&mut rt, "sampler-reverse");
+                assert!(rt.state.sampler.reverse.iter().all(|v| *v));
+                if !keyboard {
+                    wheel(&mut rt, 200., 200., 0., -200.);
+                }
+                activate(&mut rt, "sampler-flip");
+                assert_eq!(rt.state.sampler.steps[0].unwrap().pad, 15);
+                activate(&mut rt, "sampler-sequence");
+                assert_eq!(rt.state.sampler.steps[0].unwrap().pad, 0);
+                activate(&mut rt, "sampler-clear");
+                assert!(rt.state.sampler.steps.iter().all(Option::is_none));
+                activate(&mut rt, "sampler-step-15");
+                assert_eq!(rt.state.sampler.steps[15].unwrap().pad, 15);
+                assert!(rt.state.sampler.steps[..15].iter().all(Option::is_none));
+                if keyboard {
+                    tab(&mut rt, "sampler-print-bar");
+                    let esc = rune::KeyEvent::from(rune::Key::Escape);
+                    rt.key(esc.clone());
+                    rt.key_up(esc);
+                    settle(&mut rt);
+                    assert_eq!(rt.state.sampler.pad, 15);
+                    assert!(rt.state.page == Page::Arrange);
+                    rt.state.switch(Page::Sampler);
+                    settle(&mut rt);
+                }
+                assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+                // 32 kHz at 120 BPM: two seconds per bar, 28,800 trimmed
+                // frames divided evenly among sixteen pads.
+                for (name, frames) in [("sampler-print-bar", 64_000), ("sampler-print-pad", 1800)] {
+                    if name == "sampler-print-pad" {
+                        rt.state.song.reindex();
+                        rt.state.select_clip(0, 0);
+                        rt.state.switch(Page::Sampler);
+                        settle(&mut rt);
+                        if !keyboard {
+                            wheel(&mut rt, 200., 200., -180., 0.);
+                            wheel(&mut rt, 200., 200., 0., -200.);
+                        }
+                    }
+                    activate(&mut rt, name);
+                    assert_eq!(
+                        rt.state.song.doc().tracks()[0].clips().len(),
+                        2,
+                        "{}",
+                        rt.state.notice
+                    );
+                    let clips = rt.state.song.doc().tracks()[0].clips();
+                    assert_eq!(rt.state.selected().unwrap().id(), clips[1].id());
+                    assert_ne!(clips[1].media(), clips[0].media());
+                    let pcm = rt.state.song.ctl.native_audio(clips[1].media()).unwrap();
+                    assert_eq!(pcm.frames(), frames, "{name}");
+                    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), depth + 1);
+                    assert!(rt.state.song.ctl.undo()?);
+                    assert!(std::sync::Arc::ptr_eq(&doc, rt.state.song.doc()));
+                }
+            }
+        }
+        Ok(())
     }
 
     #[test]

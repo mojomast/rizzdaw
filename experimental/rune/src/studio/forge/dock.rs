@@ -26,6 +26,24 @@ pub(super) fn focus(s: &mut Studio, tx: &mut Tx, key: impl Into<String>) {
     if docked(s) {
         tx.focus(ROOT, true);
         tx.scroll_into_view(key.clone());
+        // The editor and keyboard have their own scroll regions. Reveal the
+        // corresponding edge of the enclosing short Compose pane as well.
+        #[cfg(feature = "workspace-experimental")]
+        if crate::workspace::mounted(s, crate::workspace::Panel::Forge) {
+            tx.scroll_into_view_in("bottom-slot", "compose-pane-forge");
+            match key.as_str() {
+                "forge-keybed-toggle" => tx.scroll_to_bottom_instant("compose-forge-scroll"),
+                k if k.starts_with("forge-env-select-") => {
+                    tx.scroll_to_bottom_instant("compose-forge-scroll")
+                }
+                "forge-apply" | "forge-cancel" | "forge-compare" | "forge-audition"
+                | "forge-tab-Sound" | "forge-tab-Matrix" | "forge-tab-Perform"
+                | "instrument-play" | "instrument-shape" | "instrument-design" => {
+                    tx.scroll_to_y("compose-forge-scroll", 0.)
+                }
+                _ => {}
+            }
+        }
         s.forge.dock_cursor = Some(key);
     } else {
         tx.focus(key, true);
