@@ -119,6 +119,31 @@ fn write_fixture_audio<const N: usize>(
     Ok(())
 }
 
+fn finish_prepare(s: &mut Studio) -> Result<()> {
+    let revision = s.grain_panel.revision;
+    start(s, revision, false)?;
+    let job = s
+        .grain_panel
+        .instrument
+        .job
+        .take()
+        .context("Missing prepare job")?;
+    finish(s, job)?;
+    assert!(s.grain_panel.instrument.ready.is_some());
+    Ok(())
+}
+
+fn grain_runtime(s: Studio) -> rune::Runtime<Studio> {
+    let mut rt = rune::Runtime::new(
+        s,
+        |s, cx: &mut rune::Cx<Studio>| super::super::view(s, cx, 760., 520.),
+        (760., 520.),
+        rune::Env::new(true, 1.),
+    );
+    rt.frame(0.016);
+    rt
+}
+
 // Studio adopts only the clean generation that it opened. Importing before
 // constructing Studio would exercise the Save As chooser instead of Save.
 fn save_fixture(root: &Path) -> Result<Studio> {
@@ -1377,6 +1402,293 @@ fn grain_orphan_source_collects_and_offline_recall_preserves_pcm() -> Result<()>
     recall_take(&mut restored, take.clip)?;
     assert!(restored.grain_panel.capture.is_some());
     assert!(restored.song.ctl.native_audio(print).unwrap().channels() == pcm.as_slice());
+    Ok(())
+}
+
+#[test]
+fn failed_grain_recall_after_source_replacement_preserves_prior_playable_state() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    let print_job = print_job(&mut s)?;
+    let done = finish_print_import(&mut s, print_job)?;
+    let print_media = s
+        .song
+        .doc()
+        .track(done.track)
+        .and_then(|t| t.clip(done.clip))
+        .context("Missing print")?
+        .media();
+    let printed_pcm = s
+        .song
+        .ctl
+        .native_audio(print_media)
+        .context("Offline print")?
+        .channels()
+        .to_vec();
+    let printed_bytes = fs::read(&done.path)?;
+    recall_take(&mut s, done.clip)?;
+    finish_prepare(&mut s)?;
+    assert!(ready(&s));
+    let document = s.song.doc().clone();
+    let undo_len = s.song.ctl.undo_stack().undo_len();
+    let (recipe, crop_before, texture_before, phrase_before) = {
+        let capture = s.grain_panel.capture.as_ref().context("Missing recall")?;
+        let Origin::Clip {
+            crop,
+            texture,
+            selection,
+            ..
+        } = &capture.origin
+        else {
+            anyhow::bail!("Expected recalled clip");
+        };
+        (
+            selection.recipe.as_ref().unwrap().clone(),
+            crop.current,
+            *texture,
+            s.grain_panel.instrument.phrase.text.clone(),
+        )
+    };
+
+    let source = folder.path().join("Source.wav");
+    let mut replaced = fs::read(&source)?;
+    let last = replaced.len() - 1;
+    replaced[last] ^= 0x5a;
+    fs::write(&source, &replaced)?;
+    project::recall(&mut s);
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(&mut s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(s.grain_panel.loader.status().is_some());
+
+    let capture = s
+        .grain_panel
+        .capture
+        .as_ref()
+        .context("Failed recall destroyed the prior capture")?;
+    let Origin::Clip {
+        crop,
+        texture,
+        selection,
+        ..
+    } = &capture.origin
+    else {
+        anyhow::bail!("Expected recalled clip");
+    };
+    assert!(std::sync::Arc::ptr_eq(
+        &recipe,
+        selection.recipe.as_ref().unwrap()
+    ));
+    assert_eq!(crop.current, crop_before);
+    assert_eq!(*texture, texture_before);
+    assert_eq!(s.grain_panel.instrument.phrase.text, phrase_before);
+    assert!(ready(&s), "failed recall destroyed the prepared keys");
+    assert!(std::sync::Arc::ptr_eq(&document, s.song.doc()));
+    assert_eq!(s.song.ctl.undo_stack().undo_len(), undo_len);
+    assert!(s.song.ctl.native_audio(print_media).unwrap().channels() == printed_pcm.as_slice());
+    assert_eq!(fs::read(&done.path)?, printed_bytes);
+    Ok(())
+}
+
+#[test]
+fn mounted_cancel_pending_recall_preserves_prior_sound_and_blocks_stale_worker() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    let print_job = print_job(&mut s)?;
+    let done = finish_print_import(&mut s, print_job)?;
+    recall_take(&mut s, done.clip)?;
+    finish_prepare(&mut s)?;
+    assert!(ready(&s));
+    let first_recipe = {
+        let capture = s
+            .grain_panel
+            .capture
+            .as_ref()
+            .context("Missing first recall")?;
+        let Origin::Clip { selection, .. } = &capture.origin else {
+            anyhow::bail!("Expected recalled clip");
+        };
+        selection.recipe.as_ref().unwrap().clone()
+    };
+    let document = s.song.doc().clone();
+    let undo_len = s.song.ctl.undo_stack().undo_len();
+    let printed_pcm = s
+        .song
+        .ctl
+        .native_audio(
+            s.song
+                .doc()
+                .track(done.track)
+                .and_then(|t| t.clip(done.clip))
+                .context("Missing print")?
+                .media(),
+        )
+        .context("Offline print")?
+        .channels()
+        .to_vec();
+    let printed_bytes = fs::read(&done.path)?;
+    let mut rt = grain_runtime(s);
+    assert!(rt.find("grain-recall").is_some());
+    rt.click("grain-recall");
+    rt.frame(0.016);
+    assert!(rt.state.grain_panel.loader.waiting());
+    rt.update(|s, _| {
+        project::poll(s);
+    });
+    assert!(rt.state.grain_panel.loader.waiting());
+    assert!(ready(&rt.state));
+    rt.click("grain-recall-cancel");
+    rt.frame(0.016);
+    assert!(!rt.state.grain_panel.loader.waiting());
+    assert!(ready(&rt.state), "cancel retired the prepared keys");
+    assert!(std::sync::Arc::ptr_eq(&document, rt.state.song.doc()));
+
+    // Let the canceled decode finish before asking for a fresh recall. The
+    // first fresh poll must discard that stale worker, not install it.
+    std::thread::sleep(Duration::from_millis(100));
+    rt.click("grain-recall");
+    rt.frame(0.016);
+    rt.update(|s, _| {
+        project::poll(s);
+    });
+    assert!(rt.state.grain_panel.loader.waiting());
+    assert!(ready(&rt.state), "stale canceled recall replaced the sound");
+    {
+        let capture = rt
+            .state
+            .grain_panel
+            .capture
+            .as_ref()
+            .context("Missing preserved capture")?;
+        let Origin::Clip { selection, .. } = &capture.origin else {
+            anyhow::bail!("Expected recalled clip");
+        };
+        assert!(std::sync::Arc::ptr_eq(
+            &first_recipe,
+            selection.recipe.as_ref().unwrap()
+        ));
+    }
+
+    rt.update(|s, _| {
+        project::poll(s);
+    });
+    let until = Instant::now() + Duration::from_secs(15);
+    while rt.state.grain_panel.loader.waiting() {
+        rt.update(|s, _| {
+            project::poll(s);
+        });
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let capture = rt
+        .state
+        .grain_panel
+        .capture
+        .as_ref()
+        .context("Missing fresh recall")?;
+    let Origin::Clip { selection, .. } = &capture.origin else {
+        anyhow::bail!("Expected recalled clip");
+    };
+    assert!(!std::sync::Arc::ptr_eq(
+        &first_recipe,
+        selection.recipe.as_ref().unwrap()
+    ));
+    assert!(rt.state.grain_panel.instrument.ready.is_none());
+    assert!(std::sync::Arc::ptr_eq(&document, rt.state.song.doc()));
+    assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), undo_len);
+    assert!(
+        rt.state
+            .song
+            .ctl
+            .native_audio(
+                rt.state
+                    .song
+                    .doc()
+                    .track(done.track)
+                    .and_then(|t| t.clip(done.clip))
+                    .context("Missing print")?
+                    .media(),
+            )
+            .unwrap()
+            .channels()
+            == printed_pcm.as_slice()
+    );
+    assert_eq!(fs::read(&done.path)?, printed_bytes);
+    Ok(())
+}
+
+#[test]
+fn successful_grain_recall_replaces_prior_state_only_after_verification() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    let first_job = print_job(&mut s)?;
+    let first = finish_print_import(&mut s, first_job)?;
+    recall_take(&mut s, first.clip)?;
+    finish_prepare(&mut s)?;
+    assert!(ready(&s));
+    let first_recipe = {
+        let capture = s
+            .grain_panel
+            .capture
+            .as_ref()
+            .context("Missing first recall")?;
+        let Origin::Clip { selection, .. } = &capture.origin else {
+            anyhow::bail!("Expected recalled clip");
+        };
+        selection.recipe.as_ref().unwrap().clone()
+    };
+    let document = s.song.doc().clone();
+    let undo_len = s.song.ctl.undo_stack().undo_len();
+    let first_bytes = fs::read(&first.path)?;
+
+    project::recall(&mut s);
+    assert!(s.grain_panel.loader.waiting());
+    project::poll(&mut s);
+    assert!(s.grain_panel.loader.waiting());
+    let pending_capture = s
+        .grain_panel
+        .capture
+        .as_ref()
+        .context("Verified replacement hid the prior capture")?;
+    let Origin::Clip { selection, .. } = &pending_capture.origin else {
+        anyhow::bail!("Expected recalled clip");
+    };
+    assert!(std::sync::Arc::ptr_eq(
+        &first_recipe,
+        selection.recipe.as_ref().unwrap()
+    ));
+    assert!(ready(&s), "verified replacement hid the prepared keys");
+
+    let until = Instant::now() + Duration::from_secs(15);
+    while s.grain_panel.loader.waiting() {
+        project::poll(&mut s);
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(s.grain_panel.loader.status().is_none());
+    let capture = s
+        .grain_panel
+        .capture
+        .as_ref()
+        .context("Missing replacement")?;
+    let Origin::Clip { selection, .. } = &capture.origin else {
+        anyhow::bail!("Expected recalled clip");
+    };
+    assert_eq!(selection.clip, first.clip);
+    assert!(!std::sync::Arc::ptr_eq(
+        &first_recipe,
+        selection.recipe.as_ref().unwrap()
+    ));
+    assert!(
+        s.grain_panel.instrument.ready.is_none(),
+        "replacement inherited the prior prepared keys"
+    );
+    assert!(std::sync::Arc::ptr_eq(&document, s.song.doc()));
+    assert_eq!(s.song.ctl.undo_stack().undo_len(), undo_len);
+    assert_eq!(fs::read(&first.path)?, first_bytes);
     Ok(())
 }
 
