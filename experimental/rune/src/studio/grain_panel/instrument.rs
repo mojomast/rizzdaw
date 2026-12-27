@@ -206,6 +206,79 @@ fn monitor_free(s: &Studio) -> bool {
 }
 
 impl Studio {
+    /// A pristine source audition needs no discard decision. Once edited,
+    /// its lifetime is independent of the document's saved revision.
+    pub(crate) fn grain_preview_edited(&self) -> bool {
+        let panel = &self.grain_panel;
+        let Some(capture) = &panel.capture else {
+            return false;
+        };
+        let Origin::Clip {
+            selection,
+            crop,
+            texture,
+            ..
+        } = &capture.origin
+        else {
+            return false;
+        };
+        self.grain_preview_only()
+            && (selection.recipe.is_some()
+                || crop.current != crop.bounds
+                || *texture != Texture::default()
+                || capture.preview.position != capture.original.position
+                || capture.preview.spray != capture.original.spray
+                || !panel.instrument.phrase.text.is_empty()
+                || panel.instrument.donor.is_some()
+                || panel.texture_edit.is_some()
+                || panel.entry.is_some()
+                || panel.ui.drag.is_some())
+    }
+
+    /// A verified Arrangement clip is a source, not a saved performance.
+    /// Keep this separate from document dirtiness: Save must never render
+    /// audio, manufacture a recipe or add a history entry by itself.
+    pub(crate) fn grain_preview_only(&self) -> bool {
+        let panel = &self.grain_panel;
+        let Some(capture) = &panel.capture else {
+            return false;
+        };
+        let Origin::Clip {
+            selection,
+            crop,
+            texture,
+            ..
+        } = &capture.origin
+        else {
+            return false;
+        };
+        if selection.session != self.session_id {
+            return false;
+        }
+        let Some(saved) = selection.recipe.as_deref() else {
+            return true;
+        };
+        if panel.editing()
+            || panel.ui.drag.is_some()
+            || saved.source.region() != (crop.current.start..crop.current.end)
+            || saved.position != capture.preview.position
+            || saved.spray != capture.preview.spray
+            || saved.size_ms != texture.size_ms
+            || saved.density != texture.density
+            || saved.pitch != texture.pitch
+        {
+            return true;
+        }
+        match &saved.performance {
+            Performance::Phrase(text) => {
+                *text != panel.instrument.phrase.text || panel.instrument.donor.is_some()
+            }
+            Performance::Region(_) => {
+                !panel.instrument.phrase.text.is_empty() || donor::snapshot(self).is_none()
+            }
+        }
+    }
+
     // Controller::stop already silences held and queued monitor events, even
     // when the transport queue rejects Stop. Keep the prepared voice and Hold
     // preference; a fresh press must attack rather than release the old gate.

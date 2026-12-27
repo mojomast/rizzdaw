@@ -110,6 +110,14 @@ impl Studio {
         self.layout.mark();
     }
 
+    fn saved_project_notice(&self) -> &'static str {
+        #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+        if self.grain_preview_only() {
+            return "Project saved · Grain preview is temporary · Print WAV, then save to keep the take";
+        }
+        "Saved project"
+    }
+
     pub fn save_current(&mut self, tx: &mut Tx) {
         if self.project_path.active() || self.prompt.is_some() {
             return;
@@ -149,7 +157,7 @@ impl Studio {
                     self.notice = if self.dirty() {
                         "Snapshot saved · newer changes unsaved"
                     } else {
-                        "Saved project"
+                        self.saved_project_notice()
                     }
                     .into();
                 }
@@ -173,7 +181,7 @@ impl Studio {
         };
         match target.save(&mut self.song.ctl) {
             Ok(()) => {
-                self.notice = "Saved project".into();
+                self.notice = self.saved_project_notice().into();
                 true
             }
             Err(e) => {
@@ -259,6 +267,13 @@ impl Studio {
         self.song.ctl.undo_stack().is_dirty() || self.song.ctl.plugin_changes_pending()
     }
 
+    fn needs_grain_decision(&self) -> bool {
+        #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+        return self.grain_preview_edited();
+        #[cfg(not(all(feature = "workspace-experimental", feature = "manifold-experimental")))]
+        false
+    }
+
     pub(super) fn undo(&mut self) {
         self.history(true);
     }
@@ -298,6 +313,11 @@ impl Studio {
     }
 
     fn prompt_transition(&mut self, action: Transition) {
+        // Don't retarget an outstanding discard decision underneath a held
+        // pointer (e.g. a native Quit arriving while New is awaiting review).
+        if self.prompt.is_some() && self.needs_grain_decision() {
+            return;
+        }
         #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
         self.retire_grain_audition();
         self.prompt = Some(action);
@@ -316,7 +336,7 @@ impl Studio {
             self.notice = crate::output::WAIT_NOTICE.into();
             return;
         }
-        if self.dirty() {
+        if self.dirty() || self.needs_grain_decision() {
             self.prompt_transition(action);
         } else {
             self.proceed(action, tx)
@@ -552,7 +572,7 @@ pub fn close_request(s: &mut Studio, _: &mut Tx) -> CloseResponse {
     if s.take_pending() || s.output.busy() {
         return CloseResponse::Defer;
     }
-    if s.dirty() && !s.allow_close {
+    if (s.dirty() || s.needs_grain_decision()) && !s.allow_close {
         s.prompt_transition(Transition::Close);
         CloseResponse::Defer
     } else {
@@ -572,7 +592,7 @@ pub fn quit_request(s: &mut Studio, _: &mut Tx) -> QuitResponse {
     if s.take_pending() || s.output.busy() {
         return QuitResponse::Defer;
     }
-    if s.dirty() && !s.allow_close {
+    if (s.dirty() || s.needs_grain_decision()) && !s.allow_close {
         s.prompt_transition(Transition::Quit);
         QuitResponse::Defer
     } else {
@@ -904,7 +924,7 @@ fn check_destination(source: &Path, path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn publish_as(s: &mut Studio, tx: &mut Tx, path: &Path, continuing: bool) -> bool {
+pub(super) fn publish_as(s: &mut Studio, tx: &mut Tx, path: &Path, continuing: bool) -> bool {
     if s.wait_for_save() {
         return false;
     }
@@ -916,10 +936,19 @@ fn publish_as(s: &mut Studio, tx: &mut Tx, path: &Path, continuing: bool) -> boo
     if continuing && s.forge_pending() {
         return false;
     }
+    #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+    if let Some(reason) = crate::grain_panel::save_as_blocker(s) {
+        s.notice = reason.into();
+        return false;
+    }
+    #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+    let old_path = s.song.ctl.source().to_owned();
     match check_destination(s.song.ctl.source(), path)
         .and_then(|()| s.song.ctl.save_as_verified(path))
     {
         Ok(target) => {
+            #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+            crate::grain_panel::rebind_saved_preview(s, &old_path);
             s.project_path.retry_name = None;
             // The menu reads candidate() directly, before the next poll
             // binds recovery to the new source. Retire only the old offer
@@ -930,9 +959,13 @@ fn publish_as(s: &mut Studio, tx: &mut Tx, path: &Path, continuing: bool) -> boo
             s.layout.mark();
             s.layout.flush(&s.paths.local);
             s.notice = format!("Saved {}", path.display());
+            if s.needs_grain_decision() {
+                s.notice = format!("{} · {}", s.saved_project_notice(), path.display());
+            }
             // Cancel, failure or outstanding changes leave the decision open.
             if continuing
                 && !s.dirty()
+                && !s.needs_grain_decision()
                 && let Some(action) = s.prompt.take()
             {
                 s.proceed(action, tx);
@@ -998,6 +1031,7 @@ pub(crate) fn save_and_continue(s: &mut Studio, tx: &mut Tx) {
         choose_project(s, tx, SaveIntent::SaveAndContinue);
     } else if s.save_in_place()
         && !s.dirty()
+        && !s.needs_grain_decision()
         && let Some(action) = s.prompt.take()
     {
         // A clean undo stack alone doesn't prove the file still exists or
@@ -1006,7 +1040,72 @@ pub(crate) fn save_and_continue(s: &mut Studio, tx: &mut Tx) {
     }
 }
 
-fn confirmation(action: &Transition, p: &Palette, w: f32, h: f32) -> El {
+fn confirmation(s: &Studio, action: &Transition, p: &Palette, w: f32, h: f32) -> El {
+    let grain = s.needs_grain_decision();
+    if grain && !s.dirty() {
+        let expected = action.clone();
+        let session = s.session_id;
+        let revision = s.song.ctl.document_revision();
+        let u = p.scale;
+        let prompt = el()
+            .key("grain-unsaved")
+            .role("dialog")
+            .label("Discard unprinted Grain edits? Keep editing to print the take before leaving.")
+            .modal(true, |s: &mut Studio| s.prompt = None)
+            .size(304. * u, 148. * u)
+            .fill(p.panel)
+            .radius(8. * u)
+            .border(1., p.dim)
+            .child(
+                p.label("Discard unprinted Grain edits?", 16., 700., p.accent)
+                    .absolute(12. * u, 14. * u),
+            )
+            .child(
+                p.label("Save keeps the song, not this preview.", 13., 500., p.ink)
+                    .absolute(12. * u, 46. * u),
+            )
+            .child(
+                p.label("Use Print WAV, then save the take.", 13., 500., p.ink)
+                    .absolute(12. * u, 68. * u),
+            )
+            .child(
+                p.control("grain-keep-editing", "Keep editing", 126., true, |s| {
+                    s.prompt = None
+                })
+                .autofocus()
+                .press_on_return()
+                .absolute(12. * u, 105. * u),
+            )
+            .child(
+                p.control(
+                    "grain-discard-preview",
+                    "Discard preview",
+                    144.,
+                    false,
+                    |_| {},
+                )
+                .on_press(move |s: &mut Studio, tx: &mut Tx| {
+                    // A later document edit must get its own save decision.
+                    if s.session_id == session
+                        && s.song.ctl.document_revision() == revision
+                        && s.prompt.as_ref() == Some(&expected)
+                        && !s.dirty()
+                        && s.needs_grain_decision()
+                        && let Some(action) = s.prompt.take()
+                    {
+                        s.proceed(action, tx);
+                    }
+                })
+                .press_on_return()
+                .absolute(148. * u, 105. * u),
+            );
+        return el()
+            .absolute(0., 0.)
+            .size(w, h)
+            .center()
+            .fill(p.bg.alpha(0.72))
+            .child(prompt);
+    }
     let question = match action {
         Transition::Quit => "Save changes before quitting RizzDAW?",
         Transition::Close => "Save changes before closing this window?",
@@ -1028,7 +1127,11 @@ fn confirmation(action: &Transition, p: &Palette, w: f32, h: f32) -> El {
         )
         .child(
             p.label(
-                "If you choose Don’t save, your changes will be lost.",
+                if grain {
+                    "Don’t save discards song and Grain preview edits."
+                } else {
+                    "If you choose Don’t save, your changes will be lost."
+                },
                 13.,
                 500.,
                 p.dim,

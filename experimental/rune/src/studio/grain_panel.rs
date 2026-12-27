@@ -305,6 +305,53 @@ pub(crate) fn print_pending(s: &Studio) -> bool {
     s.grain_panel.instrument.printing() || s.song.ctl.grain_import_active()
 }
 
+/// Reject a stale chooser before publishing a sibling. Save As can commit
+/// pending plugin state and advance the document revision; a clip-bound
+/// preview cannot be carried across that change by updating its path alone.
+#[cfg(feature = "manifold-experimental")]
+pub(crate) fn save_as_blocker(s: &Studio) -> Option<&'static str> {
+    if print_pending(s) {
+        return Some("Wait for the Grain print and import to finish before Save As");
+    }
+    if !s.grain_preview_edited() {
+        return None;
+    }
+    if s.song.ctl.plugin_changes_pending() {
+        return Some("Finish the plugin edit before saving a copy with a Grain preview");
+    }
+    if !s.grain_panel.capture.as_ref().is_some_and(|c| c.current(s)) {
+        return Some("Grain source changed · check the selected clip before Save As");
+    }
+    None
+}
+
+/// Save As publishes a sibling file. Carry the existing verified preview
+/// only across a path-only change, never through a replacement document.
+#[cfg(feature = "manifold-experimental")]
+pub(crate) fn rebind_saved_preview(s: &mut Studio, old_path: &std::path::Path) {
+    let Some(capture) = &s.grain_panel.capture else {
+        return;
+    };
+    let Origin::Clip { selection, .. } = &capture.origin else {
+        return;
+    };
+    if selection.path != old_path {
+        return;
+    }
+    let mut updated = selection.clone();
+    updated.path = s.song.ctl.source().to_owned();
+    if !updated.current(s) {
+        return;
+    }
+    if let Some(Capture {
+        origin: Origin::Clip { selection, .. },
+        ..
+    }) = &mut s.grain_panel.capture
+    {
+        *selection = updated;
+    }
+}
+
 #[cfg(feature = "manifold-experimental")]
 pub(crate) fn on_print_imported(
     s: &mut Studio,

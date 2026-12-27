@@ -721,6 +721,187 @@ fn assert_print_guard(s: &mut Studio, tx: &mut Tx) {
 }
 
 #[test]
+fn save_discloses_unprinted_grain_edits_and_keeps_the_preview_intact() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    s.paths.local = folder.path().join("profile");
+    adjust(&mut s, Field::Size, 172.);
+    s.grain_panel.instrument.phrase.text = "60 64 - 67".into();
+    let original = s.song.doc().clone();
+    let source = s.song.ctl.source().to_owned();
+    let mut rt = rune::Runtime::new(s, crate::view, (1440., 900.), rune::Env::new(true, 1.));
+    rt.frame(0.);
+    rt.update(|s, tx| s.save_current(tx));
+    crate::session::settle_save(&mut rt);
+    assert!(
+        rt.state.notice.contains("Grain preview is temporary"),
+        "{}",
+        rt.state.notice
+    );
+    assert!(rt.state.notice.contains("Print WAV"));
+    assert!(std::sync::Arc::ptr_eq(&original, rt.state.song.doc()));
+    assert_eq!(rt.state.grain_panel.instrument.phrase.text, "60 64 - 67");
+    let reopened = crate::Score::load(&source, true)?;
+    assert_eq!(reopened.doc().tracks().len(), original.tracks().len());
+    assert_eq!(reopened.doc().media(), original.media());
+    assert!(Recipe::recall(reopened.doc(), &reopened.doc().tracks()[0].clips()[0]).is_err());
+    let saved = fs::read(&source)?;
+    let sibling = folder.path().join("Session Copy.rizz");
+    rt.update(|s, tx| assert!(crate::session::publish_as(s, tx, &sibling, false)));
+    project::poll(&mut rt.state);
+    assert!(rt.state.grain_preview_edited());
+    assert_eq!(rt.state.grain_panel.instrument.phrase.text, "60 64 - 67");
+    assert_eq!(fs::read(&source)?, saved);
+    assert!(!rt.state.song.ctl.undo_stack().is_dirty());
+    rt.update(|s, tx| s.request(crate::Transition::Close, tx));
+    rt.frame(0.016);
+    assert!(rt.find("grain-keep-editing").is_some());
+    assert!(rt.find("grain-discard-preview").is_some());
+    rt.click("grain-keep-editing");
+    rt.frame(0.016);
+    assert!(rt.state.prompt.is_none() && rt.state.grain_preview_edited());
+    assert!(!rt.state.allow_close);
+    Ok(())
+}
+
+#[test]
+fn grain_copy_refusal_preserves_owner_and_blocks_publication_during_print() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    s.paths.local = folder.path().join("profile");
+    adjust(&mut s, Field::Size, 172.);
+    s.grain_panel.instrument.phrase.text = "60 64 - 67".into();
+    let before = s.song.doc().clone();
+    let original = s.song.ctl.source().to_owned();
+    let bytes = fs::read(&original)?;
+    let occupied = folder.path().join("Other.rizz");
+    let destination = folder.path().join("After Print.rizz");
+    let other = crate::Controller::create(&occupied)?;
+    let other_bytes = fs::read(&other)?;
+    let mut rt = rune::Runtime::new(s, crate::view, (1280., 720.), rune::Env::new(true, 1.));
+
+    // A failed picker choice must not adopt another file or discard the draft.
+    rt.update(|s, tx| assert!(!crate::session::publish_as(s, tx, &occupied, false)));
+    assert_eq!(fs::read(&other)?, other_bytes);
+    assert_eq!(rt.state.song.ctl.source(), original);
+    assert!(rt.state.grain_preview_edited());
+    assert!(
+        rt.state
+            .grain_panel
+            .capture
+            .as_ref()
+            .unwrap()
+            .current(&rt.state)
+    );
+
+    // Hold the job in its normal slot. A fast worker may finish before the
+    // second chooser returns, but only the Studio poll can consume it.
+    let revision = rt.state.grain_panel.revision;
+    start(&mut rt.state, revision, true)?;
+    assert!(super::super::print_pending(&rt.state));
+    rt.update(|s, tx| assert!(!crate::session::publish_as(s, tx, &destination, false)));
+    assert!(rt.state.notice.contains("Wait for the Grain print"));
+    assert!(!destination.exists());
+    assert!(std::sync::Arc::ptr_eq(&before, rt.state.song.doc()));
+    assert_eq!(fs::read(&original)?, bytes);
+
+    let job = rt.state.grain_panel.instrument.job.take().unwrap();
+    let done = finish_print_import(&mut rt.state, job)?;
+    let printed = rt
+        .state
+        .song
+        .doc()
+        .tracks()
+        .iter()
+        .find_map(|t| t.clip(done.clip))
+        .context("Missing printed take")?;
+    let recipe = Recipe::recall(rt.state.song.doc(), printed)?;
+    assert_eq!(recipe.size_ms, 172.);
+    assert!(matches!(recipe.performance, Performance::Phrase(ref text) if text == "60 64 - 67"));
+    assert_eq!(fs::read(&other)?, other_bytes);
+    Ok(())
+}
+
+#[test]
+fn stale_grain_save_as_cannot_publish_or_rebind_after_edit_and_undo() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    s.paths.local = folder.path().join("profile");
+    let original = s.song.ctl.source().to_owned();
+    let bytes = fs::read(&original)?;
+    let copy = folder.path().join("Stale Copy.rizz");
+    let before = s.song.doc().clone();
+    s.grain_panel.instrument.phrase.text = "60 64 - 67".into();
+    assert!(super::super::save_as_blocker(&s).is_none());
+    let mut rt = rune::Runtime::new(s, crate::view, (1280., 720.), rune::Env::new(true, 1.));
+    // Another edit completes while the destination chooser owns focus.
+    rt.state
+        .song
+        .ctl
+        .rename_track(before.tracks()[0].id(), "Temporary")?;
+    assert!(rt.state.song.ctl.undo()?);
+    assert!(std::sync::Arc::ptr_eq(rt.state.song.doc(), &before));
+    rt.update(|s, tx| assert!(!crate::session::publish_as(s, tx, &copy, false)));
+    assert!(rt.state.notice.contains("Grain source changed"));
+    assert_eq!(rt.state.song.ctl.source(), original);
+    assert_eq!(fs::read(&original)?, bytes);
+    assert!(!copy.exists());
+    assert_eq!(rt.state.grain_panel.instrument.phrase.text, "60 64 - 67");
+    assert!(rt.state.song.ctl.redo()?);
+    Ok(())
+}
+
+#[test]
+fn saving_during_new_requires_a_separate_grain_discard_decision() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut s = print_fixture(folder.path())?;
+    s.paths.local = folder.path().join("profile");
+    let original = s.song.ctl.source().to_owned();
+    let next = folder.path().join("Next.rizz");
+    let session = s.session_id;
+    s.grain_panel.instrument.phrase.text = "60 64 - 67".into();
+    let size = (1280., 720.);
+    let mut rt = crate::studio_input(crate::AppSpec::without_init("Studio", size, crate::view), s)
+        .headless_runtime(size, rune::Env::new(true, 1.));
+    rt.window_focus(true);
+    rt.frame(0.);
+    let action = crate::Transition::New(next.clone(), None);
+    rt.update(|s, tx| s.request(action.clone(), tx));
+    rt.frame(0.016);
+    assert!(rt.find("save-and-continue").is_some());
+    rt.click("save-and-continue");
+    rt.frame(0.016);
+    assert!(!rt.state.song.ctl.undo_stack().is_dirty());
+    assert!(rt.state.grain_preview_edited());
+    assert!(rt.find("grain-discard-preview").is_some());
+    assert!(!next.exists());
+    let saved = fs::read(&original)?;
+    rt.update(|s, tx| {
+        assert!(matches!(
+            crate::session::quit_request(s, tx),
+            rune::QuitResponse::Defer
+        ));
+        assert!(s.prompt.as_ref() == Some(&action));
+    });
+    rt.key(rune::KeyEvent::from(rune::Key::Escape));
+    rt.key_up(rune::KeyEvent::from(rune::Key::Escape));
+    rt.frame(0.016);
+    assert!(rt.state.prompt.is_none());
+    assert_eq!(rt.state.session_id, session);
+    assert_eq!(rt.state.grain_panel.instrument.phrase.text, "60 64 - 67");
+    assert!(!next.exists());
+    rt.update(|s, tx| s.request(action.clone(), tx));
+    rt.frame(0.016);
+    rt.click("grain-discard-preview");
+    rt.frame(0.016);
+    assert!(next.is_file());
+    assert_ne!(rt.state.session_id, session);
+    assert_eq!(fs::read(original)?, saved);
+    assert!(!rt.state.grain_preview_edited());
+    Ok(())
+}
+
+#[test]
 fn grains_example_phrase_is_explicit_and_print_reopens_as_audio() -> Result<()> {
     let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
     let mut s = print_fixture(folder.path())?;
@@ -977,6 +1158,10 @@ fn verify_moved_take(legacy: Option<&Path>) -> Result<()> {
     assert_ne!(fresh.song.doc().tempo().get(), saved_tempo);
     let before = fresh.song.doc().clone();
     recall_take(&mut fresh, done.clip)?;
+    assert!(
+        !fresh.grain_preview_edited(),
+        "a recalled, untouched print needs no discard decision"
+    );
     let c = fresh
         .grain_panel
         .capture

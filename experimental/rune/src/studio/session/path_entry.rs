@@ -696,7 +696,7 @@ pub(crate) fn project_overlay(s: &Studio, p: &Palette, w: f32, h: f32, tree: El)
             tree.on_key_preview(|s: &mut Studio, event, _| {
                 event.key == Key::Escape && s.prompt.take().is_some()
             })
-            .child(super::confirmation(action, p, w, h))
+            .child(super::confirmation(s, action, p, w, h))
         } else {
             tree
         };
