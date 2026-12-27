@@ -48,6 +48,89 @@ fn start(rt: &mut Runtime<Studio>) {
 }
 
 #[test]
+fn delayed_monitor_packets_respect_recent_opt_in_clear_and_the_next_press() -> Result<()> {
+    let (_dir, mut rt) = sounds()?;
+    let mut writer = rt.state.midiin.input.inject("Injected keys");
+    rt.update(|_, tx| tx.instant());
+    rt.frame(0.016);
+    click(&mut rt, "sounds-monitor");
+    assert!(crate::midiin::monitoring(&rt.state));
+    let track = rt.state.song.doc().tracks()[rt.state.track].id();
+    let session = rt.state.session_id;
+    let drain = |rt: &mut Runtime<Studio>| {
+        rt.update(|s, tx| {
+            assert!(s.midiin.input.injected());
+            crate::midiin::poll(s, tx);
+        });
+        rt.frame(0.016);
+    };
+    // The injected driver has its own microsecond counter. A constant
+    // zero would stamp every short-interval event at the first attack.
+    let epoch = Instant::now();
+    let mut packet = |message: [u8; 3]| {
+        let now = Instant::now();
+        writer.receive(now.duration_since(epoch).as_micros() as u64, &message, now);
+    };
+    for button in ["recent-enable", "recent-clear"] {
+        packet([0x90, 60, 85]);
+        click(&mut rt, button);
+        assert!(rt.state.recent.enabled());
+        packet([0x80, 60, 0]);
+        drain(&mut rt);
+        assert!(rt.state.recent.target(session, track).is_none());
+        packet([0x90, 60, 96]);
+        packet([0x80, 60, 0]);
+        drain(&mut rt);
+        let target = rt
+            .state
+            .recent
+            .target(session, track)
+            .expect("fresh attack");
+        let notes = rt
+            .state
+            .recent
+            .preview(target, Instant::now(), rt.state.song.doc().tempo());
+        assert_eq!(notes.len(), 1);
+        assert_eq!((notes[0].key, notes[0].velocity), (60, 96));
+    }
+    assert!(rt.state.song.doc().track(track).unwrap().clips().is_empty());
+    Ok(())
+}
+
+#[test]
+fn queued_chord_and_pedal_keep_callback_edges_through_one_monitor_drain() -> Result<()> {
+    let (_dir, mut rt) = sounds()?;
+    let mut writer = rt.state.midiin.input.inject("Injected keys");
+    rt.update(|_, tx| tx.instant());
+    rt.frame(0.016);
+    click(&mut rt, "sounds-monitor");
+    start(&mut rt);
+    assert!(crate::midiin::monitoring(&rt.state));
+    let origin = take(&rt).origin;
+    let ms = |n| origin + Duration::from_millis(n);
+    writer.receive(125_000, &[0x90, 60, 85], ms(125));
+    writer.receive(125_000, &[0x91, 60, 70], ms(125));
+    writer.receive(200_000, &[0xb0, 64, 127], ms(200));
+    writer.receive(250_000, &[0x80, 60, 0], ms(250));
+    writer.receive(250_000, &[0x81, 60, 0], ms(250));
+    writer.receive(375_000, &[0xb0, 64, 0], ms(375));
+    rt.update(|s, tx| {
+        assert!(s.midiin.input.injected());
+        crate::midiin::poll(s, tx);
+    });
+    assert!(take(&rt).open.is_empty());
+    let edges: Vec<_> = take(&rt)
+        .notes
+        .iter()
+        .map(|n| (n.start, n.duration, n.velocity))
+        .collect();
+    assert_eq!(edges, [(240, 480, 85), (240, 240, 70)]);
+    click(&mut rt, "arrange-midi-stop");
+    assert_eq!(take(&rt).notes.len(), 2);
+    Ok(())
+}
+
+#[test]
 fn arrange_four_bar_cold_chord_keep_record_again_and_reopen() -> Result<()> {
     let (_dir, mut rt) = sounds()?;
     let before = rt.state.song.doc().clone();

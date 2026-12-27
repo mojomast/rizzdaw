@@ -324,9 +324,19 @@ pub(super) enum Origin {
     Midi,
 }
 
-/// Timestamp only the original accepted input batch on the UI thread.
-/// The monitor may later replay cold gates; those are not new performances.
+/// Pointer gestures originate on the UI thread.
 pub(super) fn capture_original(s: &mut Studio, source: Origin, events: &[Input]) {
+    capture_original_at(s, source, std::time::Instant::now(), events);
+}
+
+/// Use the callback time for device gates. Cold monitor replay bypasses
+/// this path: it never represents another performance.
+pub(super) fn capture_original_at(
+    s: &mut Studio,
+    source: Origin,
+    at: std::time::Instant,
+    events: &[Input],
+) {
     if (!s.recent.enabled() && !s.performance_take.recording()) || !matches(s) {
         return;
     }
@@ -334,7 +344,6 @@ pub(super) fn capture_original(s: &mut Studio, source: Origin, events: &[Input])
         return;
     };
     let track = target.track.id();
-    let at = std::time::Instant::now();
     crate::performance_take::accept(s, track, at, events);
     let openings = match source {
         Origin::Keybed => &mut s.typing.keybed_opens,

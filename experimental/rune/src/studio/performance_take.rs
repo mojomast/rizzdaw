@@ -106,10 +106,13 @@ struct Take {
     target: Target,
     origin: Instant,
     last: Instant,
+    device_edge: Instant,
+    ui_edge: Instant,
     recording: bool,
     sustain: bool,
     open: BTreeMap<Key, Gate>,
     // Store in attack order. Open notes share the completed note budget.
+    attacks: Vec<Instant>,
     notes: Vec<MidiNote>,
 }
 
@@ -119,9 +122,12 @@ impl Take {
             target,
             origin,
             last: origin,
+            device_edge: origin,
+            ui_edge: origin,
             recording: true,
             sustain: false,
             open: BTreeMap::new(),
+            attacks: Vec::new(),
             notes: Vec::new(),
         }
     }
@@ -171,10 +177,24 @@ impl Take {
         if !self.recording || at < self.origin {
             return Ok(());
         }
-        ensure!(at >= self.last, "Instrument input arrived out of order");
-        self.last = at;
         let tick = self.tick(at);
         for &event in events {
+            // MIDI and the UI are independently ordered. A device callback can
+            // wait in the queue across a later typing edge. A stale release
+            // from the same stream must never consume a more recent attack.
+            let edge = match event {
+                Input::NoteOn { note_id, .. } | Input::NoteOff { note_id, .. }
+                    if (0x20000..0x20800).contains(&note_id) =>
+                {
+                    &mut self.device_edge
+                }
+                _ => &mut self.ui_edge,
+            };
+            if at < *edge {
+                continue;
+            }
+            *edge = at;
+            self.last = self.last.max(at);
             match event {
                 Input::NoteOn {
                     channel,
@@ -200,19 +220,33 @@ impl Take {
                         "Instrument take exceeds {MAX_TAKE_NOTES} notes"
                     );
                     self.close(key, tick);
+                    // Compare original times, including attacks that quantize
+                    // to the same tick. Preserve received order for ties.
+                    let index = self.attacks.partition_point(|&time| time <= at);
+                    if index != self.notes.len() {
+                        for gate in self.open.values_mut() {
+                            if gate.index >= index {
+                                gate.index += 1;
+                            }
+                        }
+                    }
+                    self.attacks.insert(index, at);
                     self.open.insert(
                         key,
                         Gate {
-                            index: self.notes.len(),
+                            index,
                             sustained: false,
                         },
                     );
-                    self.notes.push(MidiNote {
-                        start: tick.min(END - 1),
-                        duration: 1,
-                        key: pitch,
-                        velocity: ((velocity * 127.).round() as u8).max(1),
-                    });
+                    self.notes.insert(
+                        index,
+                        MidiNote {
+                            start: tick.min(END - 1),
+                            duration: 1,
+                            key: pitch,
+                            velocity: ((velocity * 127.).round() as u8).max(1),
+                        },
+                    );
                 }
                 Input::NoteOff {
                     channel,
@@ -474,6 +508,45 @@ mod tests {
             },
             origin,
         )
+    }
+
+    #[test]
+    fn delayed_device_release_survives_a_later_typing_attack() -> Result<()> {
+        let origin = Instant::now();
+        let ms = |n| origin + Duration::from_millis(n);
+        let mut t = take(origin);
+        t.push(origin, &[on(0, 0x2003c, 85)])?;
+        t.push(ms(150), &[on(0, 0x10000, 96)])?;
+        t.push(ms(125), &[off(0, 0x2003c)])?;
+        assert_eq!(t.last, ms(150));
+        t.push(ms(400), &[off(0, 0x10000)])?;
+        assert_eq!(t.notes, [expected(0, 240, 85), expected(288, 480, 96)]);
+        assert!(t.open.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn delayed_attack_preserves_rests_retrigger_order_and_both_gate_owners() -> Result<()> {
+        let origin = Instant::now();
+        let ms = |n| origin + Duration::from_millis(n);
+        let mut t = take(origin);
+        t.push(ms(250), &[on(0, 0x10000, 96)])?;
+        t.push(ms(125), &[on(0, 0x2003c, 85)])?;
+        t.push(ms(250), &[off(0, 0x2003c), on(0, 0x2003c, 74)])?;
+        t.push(ms(200), &[off(0, 0x2003c), off(0, 0x10000)])?;
+        assert_eq!(t.open.len(), 2);
+        t.push(ms(500), &[off(0, 0x10000)])?;
+        t.push(ms(375), &[off(0, 0x2003c)])?;
+        assert_eq!(
+            t.notes,
+            [
+                expected(240, 240, 85),
+                expected(480, 480, 96),
+                expected(480, 240, 74),
+            ]
+        );
+        assert!(t.open.is_empty());
+        Ok(())
     }
 
     #[test]

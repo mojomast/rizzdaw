@@ -182,22 +182,38 @@ fn route_input(s: &mut Studio, tx: &mut Tx) -> bool {
         s.midiin.input.clear_monitor_events();
         return false;
     }
-    let result = s.midiin.input.take_monitor_events().and_then(|events| {
-        if events.is_empty() {
-            return Ok(false);
-        }
-        if !crate::typing::begin(s, tx) {
-            return Ok(false);
-        }
-        if crate::typing::ready(s) {
-            s.song
-                .ctl
-                .monitor_inputs(&events)
-                .map_err(|e| e.to_string())?;
-        }
-        crate::typing::capture_original(s, crate::typing::Origin::Midi, &events);
-        for event in events {
-            match event {
+    let result = s
+        .midiin
+        .input
+        .take_timed_monitor_events()
+        .and_then(|events| {
+            if events.is_empty() {
+                return Ok(false);
+            }
+            if !crate::typing::begin(s, tx) {
+                return Ok(false);
+            }
+            if crate::typing::ready(s) {
+                // Preserve monitor admission as one ordered, all-or-nothing batch.
+                let batch: Vec<_> = events.iter().map(|&(_, event)| event).collect();
+                s.song
+                    .ctl
+                    .monitor_inputs(&batch)
+                    .map_err(|e| e.to_string())?;
+            }
+            for (at, event) in events {
+                if matches!(
+                    event,
+                    MonitorEvent::NoteOn { .. } | MonitorEvent::NoteOff { .. }
+                ) {
+                    crate::typing::capture_original_at(
+                        s,
+                        crate::typing::Origin::Midi,
+                        at,
+                        std::slice::from_ref(&event),
+                    );
+                }
+                match event {
                 MonitorEvent::NoteOn { .. } => s.midiin.gates.push(event),
                 MonitorEvent::NoteOff { note_id, .. } => s.midiin.gates.retain(|gate| {
                     !matches!(gate, MonitorEvent::NoteOn { note_id: id, .. } if *id == note_id)
@@ -207,9 +223,9 @@ fn route_input(s: &mut Studio, tx: &mut Tx) -> bool {
                 MonitorEvent::Pressure { .. } => s.midiin.expression[2] = Some(event),
                 _ => {}
             }
-        }
-        Ok(true)
-    });
+            }
+            Ok(true)
+        });
     match result {
         Ok(changed) => changed,
         Err(message) => {
