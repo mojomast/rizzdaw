@@ -479,9 +479,23 @@ pub(super) fn finish_input_at(s: &mut Studio, tx: &mut rune::Tx, cutoff: Instant
         return;
     }
     s.song.ctl.panic_monitor();
+    // Alt or F10 can own input before a popup (and its scrim) exists.
+    // Release that ownership without the ordinary dismissal snapshot.
+    let cutoff = if let Some(menu) = s.menus.input_cutoff() {
+        s.menus.close();
+        tx.instant();
+        cutoff.min(menu)
+    } else {
+        cutoff
+    };
     let result = capture_stop(s, tx, cutoff);
     retire(s, cutoff);
     crate::typing::reset_gates(s);
+    if s.midiin.monitor {
+        // reset_gates fenced the pending queue. Drivers may deliver older
+        // packets later, including a note played under a now-closed menu.
+        s.midiin.resumed_at = Some(Instant::now());
+    }
     if let Err(err) = result {
         s.notice = format!("MIDI interrupted · {err} · {}", s.notice);
     }
