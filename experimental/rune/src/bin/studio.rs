@@ -751,6 +751,8 @@ impl Studio {
             stopped = true;
             c.seek(tick)
         });
+        #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+        self.clear_grain_gate();
         if self.notice.is_empty() {
             self.project_stopped_seek(tick);
         } else if stopped {
@@ -781,6 +783,8 @@ impl Studio {
         if self.playing {
             typing::cancel(self);
             self.run(Controller::stop);
+            #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+            self.clear_grain_gate();
             if self.notice.is_empty() {
                 self.stopped_seek = None;
             }

@@ -59,6 +59,10 @@ pub(super) struct State {
 impl State {
     fn reset_gate(&mut self) {
         self.hold = false;
+        self.clear_gate();
+    }
+
+    fn clear_gate(&mut self) {
         self.gate = None;
         self.peaks = None;
         self.stale = false;
@@ -202,6 +206,13 @@ fn monitor_free(s: &Studio) -> bool {
 }
 
 impl Studio {
+    // Controller::stop already silences held and queued monitor events, even
+    // when the transport queue rejects Stop. Keep the prepared voice and Hold
+    // preference; a fresh press must attack rather than release the old gate.
+    pub(crate) fn clear_grain_gate(&mut self) {
+        self.grain_panel.instrument.clear_gate();
+    }
+
     // The modal can appear without a focus transition. Retire an audition
     // once, even if the subtree subsequently loses focus. Keep the worker
     // slot until join; independent print jobs have no monitor epoch.

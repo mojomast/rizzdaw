@@ -154,6 +154,10 @@ mod protocol {
                 Action::Seek => s.song.ctl.seek(i64::from(self.ticks.unwrap_or_default())),
                 Action::Proposal => return invalid(),
             };
+            #[cfg(all(feature = "workspace-experimental", feature = "manifold-experimental"))]
+            if matches!(self.action, Action::Stop | Action::Pause) {
+                s.clear_grain_gate();
+            }
             if result.is_err() {
                 return error("rejected", "The session did not accept this command.");
             }

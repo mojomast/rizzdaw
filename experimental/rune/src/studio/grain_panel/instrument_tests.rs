@@ -4428,3 +4428,47 @@ fn mounted_delete_undo_and_project_replacement_refuse_held_selected_clip_activat
     assert_eq!(rt.state.song.ctl.undo_stack().undo_len(), 0);
     Ok(())
 }
+
+#[test]
+fn global_stop_in_place_clears_grain_gate_and_accepts_first_fresh_press() -> Result<()> {
+    let folder = rizzdaw_cli::Staging::new(&std::env::temp_dir())?;
+    let mut rt = prepared_panel(folder.path())?;
+    rt.click("grain-hold");
+    rt.frame(0.016);
+    assert!(rt.state.grain_panel.instrument.hold);
+    rt.update(|_, tx| tx.focus("grain-note-60", true));
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("grain-note-60"));
+    let key = rune::KeyEvent::from(rune::Key::Enter);
+    rt.key(key.clone());
+    rt.key_up(key.clone());
+    rt.frame(0.016);
+    assert_eq!(rt.state.grain_panel.instrument.gate.map(|x| x.0), Some(60));
+    rt.state.stop_transport();
+    rt.frame(0.016);
+    assert_eq!(rt.presented_focus_key(), Some("grain-note-60"));
+    assert!(ready(&rt.state));
+    let cleared = rt.state.grain_panel.instrument.gate.is_none();
+    rt.key(key.clone());
+    rt.key_up(key);
+    rt.frame(0.016);
+    let pitch = rt.state.grain_panel.instrument.gate.map(|x| x.0);
+    assert_eq!(
+        (cleared, pitch),
+        (true, Some(60)),
+        "global Stop and fresh pad attack"
+    );
+    assert!(rt.state.grain_panel.instrument.hold);
+    // Also cancel a queued attack before the next service poll, twice.
+    let rev = rt.state.grain_panel.revision;
+    rt.state.stop_transport();
+    play(&mut rt.state, rev, 60)?;
+    rt.state.stop_transport();
+    rt.state.stop_transport();
+    assert!(rt.state.grain_panel.instrument.gate.is_none());
+    play(&mut rt.state, rev, 60)?;
+    assert_eq!(rt.state.grain_panel.instrument.gate.map(|x| x.0), Some(60));
+    rt.state.stop_at(0);
+    assert!(rt.state.grain_panel.instrument.gate.is_none());
+    Ok(())
+}
