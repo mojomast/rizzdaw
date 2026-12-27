@@ -1698,7 +1698,10 @@ pub(super) fn knob_face(
         colors.accent.mix(Color::BLACK, 0.42)
     };
     let stroke_width = (size * 0.056).clamp(2.4, 5.);
-    let inset = (size * 0.08).max(3.);
+    // Reserve the outer band inside the knob's hit bounds. A child extending
+    // beyond those bounds can be clipped by a scrolling Forge viewport.
+    let tick_space = (size * 0.08).max(3.);
+    let inset = tick_space + if modulation.is_some() { 3.5 } else { 0. };
     let track = Shape::new().stroke_with(
         arc_span_points(size, inset, 0., 1.),
         false,
@@ -1722,7 +1725,7 @@ pub(super) fn knob_face(
         if !major && size < 58. {
             continue;
         }
-        let length = if major { inset * 0.76 } else { inset * 0.36 };
+        let length = if major { tick_space * 0.76 } else { tick_space * 0.36 };
         let (a, b) = radial_arc_segment(size, inset, tick as f32 / 10., 0., length);
         value_shape = value_shape.segment(
             a,
@@ -1732,7 +1735,7 @@ pub(super) fn knob_face(
             colors.ink.alpha(if major && enabled { 0.9 } else { 0.38 }),
         );
     }
-    let body_inset = (size * 0.156).max(5.5);
+    let body_inset = (size * 0.156).max(5.5).max(inset + stroke_width * 0.65);
     let body = size - 2.0 * body_inset;
     let cap_inset = size * 0.418;
     let cap = size - 2.0 * cap_inset;
@@ -1749,16 +1752,13 @@ pub(super) fn knob_face(
         out = out.hover_fill(dark(colors.accent, 0.79));
     }
     if let Some((range, key, observed)) = modulation {
-        let ring_size = size + 8.0;
         let ring_arc = light(colors.accent, 0.28).alpha(if enabled { 0.92 } else { 0.42 });
         let ring_tick = colors.ink.alpha(if enabled { 0.88 } else { 0.38 });
         out = out.child(
-            canvas(modulation_ring_shape(
-                ring_size, range, ring_arc, ring_tick, observed,
-            ))
+            canvas(modulation_ring_shape(size, range, ring_arc, ring_tick, observed))
             .key(format!("fx-mod-ring-{key}"))
-            .size(ring_size, ring_size)
-            .absolute(-4.0, -4.0)
+            .size(size, size)
+            .absolute(0., 0.)
             .a11y_hidden(),
         );
     }

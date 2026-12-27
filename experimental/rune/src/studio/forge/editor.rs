@@ -841,7 +841,7 @@ pub(super) fn panel_view(s: &Studio, e: &Editor, t: Tokens, w: f32, h: f32, dock
             // Retain the old control's focus until choose_page moves it.
             .preserve_focus_on_press(true)
             .checked(e.page == page)
-            .label(purpose)
+            .label(name)
             .help(if dock.enabled() {
                 format!("{purpose}. Enter opens this page; Up and Down switch Forge pages.")
             } else {
