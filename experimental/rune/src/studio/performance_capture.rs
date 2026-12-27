@@ -98,6 +98,10 @@ impl Openings {
             ),
             _ => return,
         };
+        // An out-of-order release must not consume a newer opening stamp.
+        if state.target(session, track).is_some() && !state.in_order(key.note_id, at) {
+            return;
+        }
         if attack {
             let Some(stamp) = state.arm(session, track) else {
                 return;
@@ -138,6 +142,8 @@ pub(super) struct State {
     generation: u64,
     sustain: bool,
     last: Option<Instant>,
+    device_edge: Option<Instant>,
+    ui_edge: Option<Instant>,
     // Ordered by attack, even when releases arrive in the opposite order.
     // The same budget covers unfinished, pedal-held and completed notes.
     notes: VecDeque<Attack>,
@@ -161,6 +167,8 @@ impl State {
         self.notes.clear();
         self.sustain = false;
         self.last = None;
+        self.device_edge = None;
+        self.ui_edge = None;
     }
 
     /// Bind explicitly, never as a side effect of receiving a delayed event.
@@ -184,9 +192,28 @@ impl State {
         })
     }
 
+    // MIDI events are already ordered within the driver queue. That queue
+    // can drain after a newer typing edge, so only compare like clocks.
+    fn device(id: i32) -> bool {
+        (0x20000..0x20800).contains(&id)
+    }
+
+    fn in_order(&self, id: i32, at: Instant) -> bool {
+        let edge = if Self::device(id) {
+            self.device_edge
+        } else {
+            self.ui_edge
+        };
+        edge.is_none_or(|last| at >= last)
+            && self
+                .last
+                .is_none_or(|last| last.saturating_duration_since(at) < HISTORY)
+    }
+
     fn advance(&mut self, at: Instant) {
-        self.last = Some(at);
-        self.expire(at);
+        let latest = self.last.map_or(at, |last| last.max(at));
+        self.last = Some(latest);
+        self.expire(latest);
     }
 
     /// Idle expiry must not move the timestamp fence for buffered input.
@@ -228,6 +255,8 @@ impl State {
             return;
         }
         let at = self.last.map_or(at, |last| last.max(at));
+        self.ui_edge = Some(at);
+        self.device_edge = Some(at);
         self.advance(at);
         for note in &mut self.notes {
             if !matches!(note.gate, Gate::Ended(_)) {
@@ -246,8 +275,25 @@ impl State {
             self.retire(at);
             return;
         }
-        if self.last.is_some_and(|last| at < last) {
-            return;
+        match event {
+            Input::NoteOn { note_id, .. } | Input::NoteOff { note_id, .. } => {
+                if !self.in_order(note_id, at) {
+                    return;
+                }
+                if Self::device(note_id) {
+                    self.device_edge = Some(at);
+                } else {
+                    self.ui_edge = Some(at);
+                }
+            }
+            Input::Bend { .. } | Input::Wheel { .. } | Input::Pressure { .. } => return,
+            _ => {
+                if self.last.is_some_and(|last| at < last) {
+                    return;
+                }
+                self.ui_edge = Some(at);
+                self.device_edge = Some(at);
+            }
         }
         self.advance(at);
         let release = if self.sustain {
@@ -277,16 +323,24 @@ impl State {
                 }
                 // A retrigger replaces its previous gate even under sustain.
                 self.close(key, Gate::Ended(at));
+                let mut index = self.notes.partition_point(|n| n.at <= at);
                 if self.notes.len() == MAX_TAKE_NOTES {
+                    if index == 0 {
+                        return;
+                    }
                     self.notes.pop_front();
+                    index -= 1;
                 }
                 self.serial = self.serial.wrapping_add(1);
-                self.notes.push_back(Attack {
-                    key,
-                    velocity: ((velocity * 127.).round() as u8).max(1),
-                    at,
-                    gate: Gate::Down,
-                });
+                self.notes.insert(
+                    index,
+                    Attack {
+                        key,
+                        velocity: ((velocity * 127.).round() as u8).max(1),
+                        at,
+                        gate: Gate::Down,
+                    },
+                );
             }
             Input::NoteOff {
                 channel,
@@ -421,6 +475,60 @@ mod tests {
             velocity,
             key: 60,
         }
+    }
+
+    #[test]
+    fn late_device_batch_preserves_chronology_and_does_not_consume_a_newer_gate() {
+        let (mut state, owner) = armed();
+        let mut midi = Openings::default();
+        let start = Instant::now();
+        let ms = |n| start + Duration::from_millis(n);
+        state.push(owner, ms(150), false, on(0, 0x10000, 96));
+        midi.accept(
+            &mut state,
+            owner.session,
+            owner.track,
+            start,
+            on(0, 0x2003c, 85),
+        );
+        midi.accept(
+            &mut state,
+            owner.session,
+            owner.track,
+            ms(125),
+            off(0, 0x2003c),
+        );
+        midi.accept(
+            &mut state,
+            owner.session,
+            owner.track,
+            ms(250),
+            on(0, 0x2003c, 72),
+        );
+        midi.accept(
+            &mut state,
+            owner.session,
+            owner.track,
+            ms(200),
+            off(0, 0x2003c),
+        );
+        midi.accept(
+            &mut state,
+            owner.session,
+            owner.track,
+            ms(375),
+            off(0, 0x2003c),
+        );
+        state.push(owner, ms(400), false, off(0, 0x10000));
+        assert_eq!(
+            state.preview(owner, ms(500), TEMPO),
+            [
+                expected(0, 240, 85),
+                expected(288, 480, 96),
+                expected(480, 240, 72)
+            ]
+        );
+        assert!(state.phrase(owner, ms(500)).is_some());
     }
 
     #[test]
