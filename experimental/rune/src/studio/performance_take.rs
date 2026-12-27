@@ -329,7 +329,13 @@ pub(super) fn accept(s: &mut Studio, track: TrackId, at: Instant, events: &[Inpu
     if take.target.track != track || at < take.origin {
         return;
     }
-    if !take.target.can_continue(s) || take.remaining(at).is_zero() {
+    if !take.target.can_continue(s) {
+        // This packet was refused. Its timestamp cannot date an unrelated
+        // interruption of an already held key.
+        retire(s, Instant::now());
+        return;
+    }
+    if take.remaining(at).is_zero() {
         retire(s, at);
         return;
     }
@@ -386,6 +392,18 @@ pub(super) fn stop(s: &mut Studio) {
         retire(s, Instant::now());
         crate::typing::reset_gates(s);
     }
+}
+
+pub(super) fn finish_input(s: &mut Studio, tx: &mut rune::Tx) {
+    let cutoff = Instant::now();
+    let Some(take) = s.performance_take.0.as_ref().filter(|t| t.recording) else {
+        return;
+    };
+    if take.target.can_continue(s) {
+        crate::midiin::finish_monitor_batch(s, tx, cutoff);
+    }
+    retire(s, cutoff);
+    crate::typing::reset_gates(s);
 }
 
 pub(super) fn cancel(s: &mut Studio) {
@@ -469,7 +487,7 @@ mod tests {
     use rizzdaw_cli::Staging;
     use std::sync::Arc;
 
-    fn on(channel: u8, note_id: i32, velocity: u8) -> Input {
+    pub(super) fn on(channel: u8, note_id: i32, velocity: u8) -> Input {
         Input::NoteOn {
             sample: 0,
             channel,

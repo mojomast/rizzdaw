@@ -171,9 +171,23 @@ fn held_count(s: &Studio) -> usize {
     )).count()
 }
 
+/// A press can reach Studio before its next MIDI poll. Snapshot only the
+/// existing queue; no port discovery or device maintenance belongs in Stop.
+pub(super) fn finish_monitor_batch(s: &mut Studio, tx: &mut Tx, cutoff: Instant) {
+    if !monitoring(s) || tx.text_focused() {
+        return;
+    }
+    if s.midiin.input.poll(cutoff, s.song.doc().tempo().get()) {
+        route_input(s, tx, Some(cutoff));
+    } else {
+        disarm(s);
+        s.notice = s.midiin.input.notice().to_owned();
+    }
+}
+
 /// Drain the projection exactly once. While warming keep just the outstanding
 /// attacks in performance order, never taps or a backlog of controller moves.
-fn route_input(s: &mut Studio, tx: &mut Tx) -> bool {
+fn route_input(s: &mut Studio, tx: &mut Tx, cutoff: Option<Instant>) -> bool {
     if !monitoring(s) {
         disarm(s);
         return false;
@@ -186,7 +200,10 @@ fn route_input(s: &mut Studio, tx: &mut Tx) -> bool {
         .midiin
         .input
         .take_timed_monitor_events()
-        .and_then(|events| {
+        .and_then(|mut events| {
+            if let Some(end) = cutoff {
+                events.retain(|(at, _)| *at <= end);
+            }
             if events.is_empty() {
                 return Ok(false);
             }
@@ -527,7 +544,7 @@ pub fn poll(s: &mut Studio, tx: &mut Tx) -> bool {
         s.notice = s.midiin.input.notice().to_owned();
         changed = true;
     } else {
-        changed |= route_input(s, tx);
+        changed |= route_input(s, tx, None);
     }
     changed |= before != (s.midiin.input.activity(), held_count(s));
     // An involuntary end (overflow, reset, panic, disconnect) drops only

@@ -98,6 +98,59 @@ fn delayed_monitor_packets_respect_recent_opt_in_clear_and_the_next_press() -> R
 }
 
 #[test]
+fn explicit_stop_accepts_a_complete_queued_tap_without_a_prior_poll() -> Result<()> {
+    let (_dir, mut rt) = sounds()?;
+    let mut writer = rt.state.midiin.input.inject("Injected keys");
+    rt.update(|_, tx| tx.instant());
+    rt.frame(0.016);
+    click(&mut rt, "sounds-monitor");
+    start(&mut rt);
+    let origin = Instant::now() - Duration::from_millis(500);
+    let pending = rt.state.performance_take.0.as_mut().unwrap();
+    pending.origin = origin;
+    pending.device_edge = origin;
+    let ms = |n| origin + Duration::from_millis(n);
+    writer.receive(125_000, &[0x90, 60, 85], ms(125));
+    writer.receive(250_000, &[0x80, 60, 0], ms(250));
+    click(&mut rt, "arrange-midi-stop");
+    let review = take(&rt);
+    assert!(!review.recording && review.open.is_empty());
+    assert_eq!(review.notes.len(), 1);
+    let note = &review.notes[0];
+    assert_eq!((note.start, note.duration, note.velocity), (240, 240, 85));
+    rt.update(|s, tx| {
+        crate::midiin::poll(s, tx);
+    });
+    assert_eq!(take(&rt).notes.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn queued_play_cannot_backdate_a_held_key_to_a_refused_device_packet() -> Result<()> {
+    let (_dir, mut rt) = sounds()?;
+    start(&mut rt);
+    let origin = Instant::now() - Duration::from_millis(500);
+    let pending = rt.state.performance_take.0.as_mut().unwrap();
+    pending.origin = origin;
+    pending.last = origin;
+    pending.ui_edge = origin;
+    pending.push(origin, &[super::tests::on(0, 0x10000, 96)])?;
+    let track = pending.target.track;
+    rt.state.song.ctl.play()?;
+    super::accept(
+        &mut rt.state,
+        track,
+        origin + Duration::from_millis(125),
+        &[super::tests::on(0, 0x2003c, 85)],
+    );
+    let review = take(&rt);
+    assert!(!review.recording && review.open.is_empty());
+    assert_eq!(review.notes.len(), 1);
+    assert!(review.notes[0].duration >= 960);
+    stop_playback(&mut rt.state)
+}
+
+#[test]
 fn queued_chord_and_pedal_keep_callback_edges_through_one_monitor_drain() -> Result<()> {
     let (_dir, mut rt) = sounds()?;
     let mut writer = rt.state.midiin.input.inject("Injected keys");
